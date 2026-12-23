@@ -1213,41 +1213,57 @@ async def test_an_archive_away_between_passes_holds_before_prepared(
     assert recap_sent(h) == [("recap", "open", "2026")]
 
 
+@pytest.mark.parametrize(
+    ("when", "later", "which"),
+    [
+        (jst(2026, 12, 10, 12), jst(2026, 12, 10, 12, 15), "open"),
+        (jst(2027, 1, 9, 9), jst(2027, 1, 9, 9, 15), "ready"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_a_room_held_out_keeps_the_recap_owed(
-    clock, real_year, monkeypatch, safe_logs
+async def test_a_room_held_out_holds_a_listed_year_even_when_prepared(
+    clock, real_year, monkeypatch, when, later, which
 ):
-    """A room held out keeps every pass from ending prepared (B2), so the
-    notice stays owed and unrecorded while the shelf is served without her."""
+    """The owner's ruling (wait until it can be read): one room held out, the
+    year still listed from her group mate's room, and a stale ``prepared``
+    answer of true. The years scan is not whole, so the notice stays owed
+    and unrecorded with ``recap_years_incomplete``, and ``prepared`` is not
+    asked. Once her room can be read again the notice is sent."""
     from backend.services.memories import facts as mf
     from backend.tests import test_memories_recap as tr
 
     hold = {"now": 1000.0}
     monkeypatch.setattr(mi, "_hold_clock", lambda: hold["now"])
     real = mi._load_msgs
+    unreadable = {"on": True}
 
     def load(path: Path):
-        if path.parent.name == tr.SHIZUKU[1]:
+        if unreadable["on"] and path.parent.name == tr.SHIZUKU[1]:
             raise PermissionError(13, "denied")
         return real(path)
 
     monkeypatch.setattr(mi, "_load_msgs", load)
-    h = Harness(clock, memories_notify_on_this_day=False)
-    h.unprepared.add((HINATA, 2026))  # what the pass that saw her left
-    clock.move(jst(2026, 12, 10, 12))
-    await h.make().tick()  # out of reach, not held yet
+    h = Harness(clock, memories_notify_on_this_day=False)  # prepared: true
+    clock.move(when)
+    await h.make().tick()  # out of reach, not held yet: not whole either
+    assert h.sent == [] and rows() == {}
     hold["now"] += mi.HOLD_OUT_SPAN_S
-    clock.move(jst(2026, 12, 10, 12, 15))
     with capture_logs() as logs:
         await h.make().tick()
     assert any(
         e["event"] == "recap.read_incomplete" and e.get("reason") == mf.ROOM_HELD_OUT
         for e in logs
     )  # she is held out now
+    years = [e for e in logs if e["event"] == "recap.years"]
+    assert years and all(e["count"] >= 1 for e in years)  # 2026 is still listed
     assert h.sent == [] and rows() == {}
-    # the shelf lists the year from her group mate's room; the answer holds it
-    assert recap_skips(logs, "not_prepared_yet") == [("debug", HINATA, 1)]
-    assert h.prepared_asked[-1][:2] == (HINATA, 2026)
+    assert recap_skips(logs, "recap_years_incomplete") == [("info", HINATA, 1)]
+    assert recap_skips(logs, "not_prepared_yet") == []
+    assert h.prepared_asked == []
+    unreadable["on"] = False  # her room can be read again
+    clock.move(later)
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", which, "2026")]
 
 
 @pytest.fixture

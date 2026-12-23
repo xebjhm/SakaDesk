@@ -35,14 +35,15 @@ Contract with the scheduler (``notify_scheduler``):
   per skipped occasion (outcome ``skipped``), so the next tick neither
   rebuilds nor re-logs it.
 - **A recap year without a recap is still owed.** :func:`recap_plan`
-  returns ``None`` when the year is not in ``recap.recap_years_checked`` at
-  this tick (the first sync may not have brought the year's messages yet):
-  the scheduler records nothing and asks again on its next tick while the
-  window is open. A year that may only look empty (a room listing that was
-  not whole, or a failed or stale room read) raises
-  :class:`RecapYearsIncomplete` instead, which the scheduler
-  logs as its own quiet skip (``recap_years_incomplete``) and does not
-  record either.
+  returns ``None`` when a whole ``recap.recap_years_checked`` does not list
+  the year at this tick (the first sync may not have brought the year's
+  messages yet): the scheduler records nothing and asks again on its next
+  tick while the window is open. A scan that was not whole (a room listing
+  that was not whole, or a failed, stale or held-out room read) raises
+  :class:`RecapYearsIncomplete` instead, also when it lists the year from
+  the other rooms (the notice waits until the year can be read whole); the
+  scheduler logs it as its own quiet skip (``recap_years_incomplete``) and
+  does not record it either.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
   has a moment today: the scheduler records ``empty`` when every service's
   room listing was whole, and otherwise leaves the day owed.
@@ -109,8 +110,8 @@ PICTURE = "picture"
 
 
 class RecapYearsIncomplete(RuntimeError):
-    """The years shelf could not list or read every room: not now, ask again
-    next tick."""
+    """The years shelf could not list or read every room, whether or not it
+    lists the year: not now, ask again next tick."""
 
 
 @dataclass(frozen=True)
@@ -506,24 +507,25 @@ async def recap_plan(
 ) -> MemoryToastPlan | Skipped | None:
     """The recap toast (``open`` / ``ready``).
 
-    ``None`` when that year has no recap at this tick
-    (``recap.recap_years_checked``): the occasion stays owed, the scheduler
-    records nothing and asks again on a later tick inside the window (it
-    logs the quiet ``no_recap_yet`` skip; nothing is logged here).
-    :class:`RecapYearsIncomplete` instead when the year is not listed but the
-    scan's room listing or one of its room reads was not whole (the
-    scheduler records nothing for it either); a person's start that is not
-    settled yet, alone, is no such read (the list reads no start), so that
-    tick gives ``None``.
-    :class:`Skipped` (``no_recap``) only for an occasion without a year.
+    :class:`RecapYearsIncomplete` whenever the years scan
+    (``recap.recap_years_checked``) was not whole: its room listing or one
+    of its room reads was not (a room out of reach or held out, an archive
+    away), whether or not the year is listed from the other rooms; the
+    scheduler records nothing and asks again on a later tick. A person's
+    start that is not settled yet, alone, is no such read (the list reads no
+    start). ``None`` when the scan was whole and does not list the year: the
+    occasion stays owed, the scheduler records nothing and asks again on a
+    later tick inside the window (it logs the quiet ``no_recap_yet`` skip;
+    nothing is logged here). :class:`Skipped` (``no_recap``) only for an
+    occasion without a year.
     """
     year = occasion.number
     if year is None:
         return _skipped(service, occasion, "no_recap")
     years, whole = await recap.recap_years_checked(sdir, now=ctx.now)
+    if not whole:
+        raise RecapYearsIncomplete
     if year not in years:
-        if not whole:
-            raise RecapYearsIncomplete
         return None
     which = occasion.subject
     return MemoryToastPlan(

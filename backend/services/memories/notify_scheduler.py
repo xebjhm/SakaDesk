@@ -59,8 +59,9 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    them): nothing is recorded, they stay owed and are asked again
    (``memories_notify_skip kind=birthday|anniversary reason=rooms_unlisted``,
    info, ``count`` = such occasions, at most once per kind and service per
-   :data:`FAILURE_LOG_INTERVAL`). A recap year missing from a years scan that could not read
-   every room is owed and unrecorded the same way
+   :data:`FAILURE_LOG_INTERVAL`). A recap occasion whose years scan could
+   not read every room, whether or not the scan lists its year from the
+   other rooms, is owed and unrecorded the same way
    (``reason=recap_years_incomplete``, info, ``count`` per service, at most
    once per service per :data:`FAILURE_LOG_INTERVAL`). The recap occasions
    of a service with a sync running or queued
@@ -912,11 +913,12 @@ class MemoriesNotifyScheduler:
     ) -> str | None:
         """Build one recap occasion. Returns the reason it is still owed
         (nothing recorded, asked again on a later tick), else ``None``:
-        ``no_recap_yet`` when its year is not on the shelf, and
-        ``not_prepared_yet`` when it is but the background preparation has not
-        prepared it (:func:`recap_prepared`, read only after every other
-        check). A :class:`~notify_content.RecapYearsIncomplete` from the years
-        scan propagates before ``recap_prepared`` is read."""
+        ``no_recap_yet`` when a whole years scan does not list its year, and
+        ``not_prepared_yet`` when it lists it but the background preparation
+        has not prepared it (:func:`recap_prepared`, read only after every
+        other check). A :class:`~notify_content.RecapYearsIncomplete` from a
+        years scan that was not whole, listed year or not, propagates before
+        ``recap_prepared`` is read."""
         got = await nc.recap_plan(ctx, service, sd.sdir, occ)
         if got is None:
             return "no_recap_yet"
