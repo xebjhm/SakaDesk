@@ -9,7 +9,6 @@ Member names and folders are made up; time is frozen through ``_now``.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import gc
 import warnings
 from datetime import date, datetime, timezone
@@ -1801,56 +1800,31 @@ async def test_the_pass_lists_the_rooms_once_for_all_its_members(listing, monkey
 
 
 @pytest.mark.asyncio
-async def test_a_member_resolved_while_a_folder_fails_to_list_is_not_built(
+async def test_a_pass_whose_own_listing_is_not_whole_builds_no_member(
     listing, monkeypatch
 ):
-    """M-2: a listing that misses one of a two-room member's rooms during the
-    member step must not give a stored row under a one-room key that the pass
-    counts as built while the page (a whole listing) misses it."""
-    from backend.tests import test_memories_recap as tr
+    """M-2 (R-4): the years shelf and the poster list the rooms whole; only
+    the pass's own listing, the one the overview is built over and every
+    member is resolved from, is not. The overview is then not whole, no
+    member step runs, and the answer is false."""
+    from types import ModuleType
 
-    second = ("35 空野 ひかり", "59 空野 ひかり")
-    tr.write_room(listing, second, [tr.m(1, "2026-03-01 20:00", "また明日🌷")])
-    tr.write_subs(listing, {"34": "2024-07-24", "35": "2024-07-24", "40": "2024-07-24"})
-    state = {"resolving": False}
-    real_list = mi.list_members_checked
-    real_resolve = people.resolve_person
+    real = mi.list_members_checked
 
-    async def flaky_list(sdir):
-        summaries, whole = await real_list(sdir)
-        if not state["resolving"]:
-            return summaries, whole
-        # her second group folder fails to list: she is there with one room
-        cut = [
-            dataclasses.replace(
-                s, member_dirs=s.member_dirs[:1], member_ids=s.member_ids[:1]
-            )
-            if len(s.member_dirs) > 1
-            else s
-            for s in summaries
-        ]
-        return cut, False
+    async def not_whole(sdir):
+        summaries, _ = await real(sdir)
+        return summaries, False
 
-    async def resolve(*a, **kw):
-        state["resolving"] = True  # a listing made to resolve one member
-        try:
-            return await real_resolve(*a, **kw)
-        finally:
-            state["resolving"] = False
-
-    monkeypatch.setattr(mi, "list_members_checked", flaky_list)
-    monkeypatch.setattr(people, "resolve_person", resolve)
+    own = ModuleType(mi.__name__)
+    own.__dict__.update(vars(mi))
+    own.list_members_checked = not_whole
+    monkeypatch.setattr(recap_prep, "mi", own)  # the pass's own reference only
     logs: list = []
     await contained_pass(logs)
-    if recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc)):
-        # then the page, over a whole listing, reads the row the pass stored
-        with capture_logs() as page:
-            await tr.build(listing, "空野ひかり", WHEN)
-        assert [e["outcome"] for e in events(page, "recap.cache")] == ["hit"]
-    else:
-        assert not [
-            e for e in events(logs, "prep.member_built") if e["member_id"] == "58"
-        ]
+    assert ended_as(logs) == [("prep.skip", "overview_incomplete")]
+    assert not events(logs, "recap.prep_build")  # no member was built
+    assert not [e for e in logs if str(e["event"]).startswith("prep.member_")]
+    assert not recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc))
 
 
 # --- final review M-3: owed passes run one at a time -----------------------------
