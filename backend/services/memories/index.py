@@ -38,7 +38,7 @@ from typing import Any, Optional
 import structlog
 
 from backend.services.chat_kind import GROUP_CHAT_IDS, is_group_chat
-from backend.services.memories import lexicon, request_timing
+from backend.services.memories import held_log, lexicon, request_timing
 from backend.services.memories import selection as sel
 from backend.services.memories.member_profiles import load_birthdays
 from backend.services.memories.names import normalize_member_name
@@ -1280,7 +1280,8 @@ def _get_sync(
         cached = _cache_get(service_dir, base.member_dir, base.data_hash)
         if cached is not None:
             _note_reached(key)
-            logger.info("memory_index_hit", member_id=base.member_id)
+            # held inside the recap preparation's member step (``held_log``)
+            held_log.info(logger, "memory_index_hit", member_id=base.member_id)
             return cached, False
         if allow_stale and is_sync_writing(service_data_dir):
             stale = _cache_get(service_dir, base.member_dir, None)
