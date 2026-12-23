@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Year recap notifications arrive once the recap is ready.** The December
   one is no longer lost when the PC was off on December 1: it arrives once,
   on the first day in December that the recap is ready, and not at all if
-  you have already opened that year's recap. The January one waits for the
-  completed year to be ready in the same way.
+  you have opened that year's recap since this update. The January one waits
+  for the completed year to be ready in the same way.
 
 ### Fixed
 - **Memories no longer looks empty while your archive folder is out of
