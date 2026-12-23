@@ -68,6 +68,12 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    same way, unbuilt and unrecorded (``reason=sync_running``, debug,
    ``count`` per service), so the toast never says a recap is ready while
    its messages are still downloading; every other kind is not held. A
+   recap year on the shelf that the background preparation has not
+   prepared yet (:func:`recap_prepared`, ``recap_prep.prepared``) is owed
+   and unrecorded the same way (``reason=not_prepared_yet``, debug,
+   ``count`` per service); it is read last, after the sync hold, the years
+   scan and its holds, so a scan that is not whole keeps its own reason
+   even while an earlier answer still says prepared. A
    finished sync wakes the loop (:meth:`request_card_check`), so a held or
    newly possible recap is delivered on the woken tick or, if that tick
    still sees the job, on the card-check tick :data:`CARD_CHECK_DELAY_S`
@@ -165,7 +171,7 @@ from backend.services.memories import binder, people
 from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import notify_content as nc
-from backend.services.memories import subscriptions
+from backend.services.memories import recap_prep, subscriptions
 from backend.services.memories.cards import parse_birthday
 from backend.services.memories.notify_rules import (
     SETTING_FOR_KIND,
@@ -213,6 +219,7 @@ LoadSettingsFn = Callable[[], Awaitable[Mapping[str, Any]]]
 SendFn = Callable[[MemoryToastPlan], Awaitable[bool]]
 SelectedFn = Callable[[], Awaitable[Optional[frozenset[str]]]]
 SyncInProgressFn = Callable[[str], bool]
+RecapPreparedFn = Callable[[str, int, datetime], bool]
 
 _active: Optional["MemoriesNotifyScheduler"] = None
 
@@ -249,6 +256,13 @@ def sync_in_progress(service: str) -> bool:
     from backend.services.sync_coordinator import get_coordinator
 
     return get_coordinator().sync_in_progress(service)
+
+
+def recap_prepared(service: str, year: int, now: datetime) -> bool:
+    """Whether the background preparation has prepared ``year`` of
+    ``service`` on the JST day of ``now`` (``recap_prep.prepared``), read at
+    the moment a recap notice is decided, never cached."""
+    return recap_prep.prepared(service, year, now=now)
 
 
 async def read_selected_services() -> Optional[frozenset[str]]:
@@ -352,6 +366,7 @@ class MemoriesNotifyScheduler:
         in_memories: Callable[[], bool] = ui_state.memories_in_view,
         selected_services: SelectedFn = read_selected_services,
         sync_in_progress: SyncInProgressFn = sync_in_progress,
+        recap_prepared: RecapPreparedFn = recap_prepared,
     ) -> None:
         self._services = list(services)
         self._clock = clock
@@ -361,6 +376,7 @@ class MemoriesNotifyScheduler:
         self._in_memories = in_memories
         self._selected_services = selected_services
         self._sync_in_progress = sync_in_progress
+        self._recap_prepared = recap_prepared
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
         self._stopping = False
@@ -754,17 +770,21 @@ class MemoriesNotifyScheduler:
                     self._failed("build", "anniversary", service, exc)
             recaps = by_kind.get(("recap", service), [])
             if recaps and not self._recap_held(service, len(recaps)):
-                owed = incomplete = 0
+                owed: dict[str, int] = {}
+                incomplete = 0
                 for occ in recaps:
                     self._check()
                     try:
-                        owed += await self._build_recap(ctx, service, sd, occ, counts)
+                        reason = await self._build_recap(ctx, service, sd, occ, counts)
                     except nc.RecapYearsIncomplete:
                         incomplete += 1
                     except Exception as exc:
                         self._failed("build", "recap", service, exc)
-                if owed:
-                    _quiet_skip("recap", service, "no_recap_yet", owed)
+                    else:
+                        if reason is not None:
+                            owed[reason] = owed.get(reason, 0) + 1
+                for reason, count in owed.items():
+                    _quiet_skip("recap", service, reason, count)
                 if incomplete:
                     self._years_incomplete(service, incomplete)
 
@@ -864,17 +884,24 @@ class MemoriesNotifyScheduler:
         sd: _ServiceData,
         occ: Occasion,
         counts: _Counts,
-    ) -> int:
-        """Build one recap occasion; 1 when its year has no recap yet (still
-        owed, nothing recorded), else 0."""
+    ) -> str | None:
+        """Build one recap occasion. Returns the reason it is still owed
+        (nothing recorded, asked again on a later tick), else ``None``:
+        ``no_recap_yet`` when its year is not on the shelf, and
+        ``not_prepared_yet`` when it is but the background preparation has not
+        prepared it (:func:`recap_prepared`, read only after every other
+        check). A :class:`~notify_content.RecapYearsIncomplete` from the years
+        scan propagates before ``recap_prepared`` is read."""
         got = await nc.recap_plan(ctx, service, sd.sdir, occ)
         if got is None:
-            return 1
+            return "no_recap_yet"
         if isinstance(got, nc.Skipped):
             await self._record_skipped([got])
-        else:
-            counts.units.append(_Unit(got, [_key(occ)]))
-        return 0
+            return None
+        if occ.number is None or not self._recap_prepared(service, occ.number, ctx.now):
+            return "not_prepared_yet"
+        counts.units.append(_Unit(got, [_key(occ)]))
+        return None
 
     async def _check_cards(
         self,
