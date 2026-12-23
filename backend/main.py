@@ -443,7 +443,9 @@ async def lifespan(app: FastAPI):
         await memories_notifier.stop()
 
     # The recap preparation builds through the face worker and the recap
-    # cache (memories_index.db), so its passes end before the write barrier.
+    # cache (memories_index.db), so its tasks end before the write barrier.
+    # A step a pass already runs in a worker thread (a cache write, for one)
+    # is not stopped and may end after it; SQLite completes that write itself.
     if recap_prep_started:
         await recap_prep.stop()
 

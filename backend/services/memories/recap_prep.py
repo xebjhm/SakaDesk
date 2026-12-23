@@ -125,13 +125,20 @@ still has jobs of that service folder (``FaceWorker.pending_for``); with
 none left she counts as built with what there is, and :func:`prepared`
 turns true with no :func:`on_prepared` call (a stretch that stored no face
 row is no wake). A pass that stopped for a busy app leaves the day's
-earlier answer as it was, unless new data dropped it: a request from a
+earlier answer as it was, unless something dropped it. A request from a
 wake that follows new data (:data:`FRESH_DATA_SOURCES`: ``sync``, new
-messages; ``faces_drained``, new face rows, which move the faces token)
-a pass that raised and a pass that finds no archive folder drop every
-answer of that service (``prep.forget``, ``service``, ``reason`` the
-source, ``pass_failed`` or ``no_archive``, ``answers``), so
-it is false until a pass that read the new data ends prepared. A pass in
+messages; ``faces_drained``, new face rows of that service, which move
+the faces token), a pass that raised and a pass that finds no archive
+folder each drop every answer of that service (``prep.forget``,
+``service``, ``reason`` the source, ``pass_failed`` or ``no_archive``,
+``answers``), so it is false until a pass that read the new data ends
+prepared. A known limit: the faces token every stored member row is keyed
+on is one counter for the whole face store, and a drained wake is for the
+one service whose folder ran dry. So a face row stored for another
+service, or by a page request at the user's priority (which gives no
+drained wake), moves the token this service's rows are keyed on, its
+answer stays true, and those rows are built again when first opened,
+without a face wait. A pass in
 flight when that happens records no answer when it ends (``prep.skip``
 ``reason=data_changed``; its ``prep.done`` says ``prepared=False``): it
 read the older data. The wakes ``startup``, ``midnight`` and ``owed``
@@ -366,6 +373,21 @@ def prepared(service: str, year: int, *, now: datetime | None = None) -> bool:
     ``now`` (aware) defaults to the clock. Always false while a sync writes
     the service or its Memories refresh is pending
     (``index.refresh_pending``). See the module docstring.
+
+    It can answer true over member rows that are no longer current at two
+    known moments:
+
+    - an answer with members left waiting turns true as soon as the face
+      worker has removed the last job of that service folder. When that
+      stretch stored a face row, the worker then tells its drained listener,
+      which hands the wake from the face thread to the event loop, and the
+      wake drops the answer there. A read in between (that hop) sees true a
+      moment before it turns false;
+    - the faces token every stored row is keyed on is one counter for the
+      whole face store: a face row stored for another service, or by a page
+      request at the user's priority, moves it and drops no answer of this
+      service. The answer stays true, and those rows are built again when
+      first opened, without a face wait.
     """
     today = (now if now is not None else _now()).astimezone(JST).date()
     ended = _ended.get((service, year, today))
@@ -960,10 +982,14 @@ def start(services: Sequence[str], *, startup_delay_s: float = STARTUP_DELAY_S) 
 async def stop() -> None:
     """Refuse later requests, clear the drained listener, cancel the wakes,
     the owed passes' timer, the task that runs them and the passes in
-    flight and wait for them.
+    flight, and wait for those tasks.
 
     A cancelled pass records nothing: only a pass that ran to its end
-    changes :func:`prepared`.
+    changes :func:`prepared`. The cancel stops tasks, not threads: a step
+    a pass had already handed to a worker thread (``asyncio.to_thread``: a
+    cache write to the index database, for one) runs to its end on its own,
+    possibly after this returns; SQLite commits or rolls back that write
+    itself.
     """
     global _loop, _wake_task, _retry_task, _owed_task
     _loop = None
