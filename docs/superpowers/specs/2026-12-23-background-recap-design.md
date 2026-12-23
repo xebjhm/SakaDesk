@@ -172,8 +172,8 @@ As designed, plus:
   a completed sync once its Memories refresh has ended, whatever the refresh's outcome; a
   sync that ended any other way (cancelled, a session that expired, any error) as its
   writing mark closes. A Verify & Fix run that reached a repair step ends the same way;
-  one that reached no repair step drops nothing. During shutdown nothing is asked for:
-  the answer ends with the process.
+  one that reached no repair step drops nothing. A sync that did not complete and a
+  repair ask for nothing during shutdown: the answer ends with the process.
 - **A face result voids every group's answer.** Every stored member recap is keyed on one
   counter for the whole face store, and the identity rule reads the faces of every group,
   so a face row stored for any group, at any priority (a page's request too), leaves the
@@ -183,7 +183,10 @@ As designed, plus:
   that stored a row, the answers of every group in season are dropped (`prep.forget
   reason=faces_drained`) and one pass per group runs, one at a time, in one task; if that
   task cannot start, the groups become owed. A stretch that stored nothing wakes nothing,
-  so a job that keeps failing never loops.
+  so a job that keeps failing never loops. Because the key of every stored member recap
+  moved, those passes build every member of every group again: on the verify data (build
+  rc36) 13 members took 6.8 s and the three smaller groups under a second each. The time
+  and the log volume on a full archive were not measured.
 - The wake sources in the log are `startup`, `midnight`, `sync`, `faces_drained`, `owed`
   and `retry`.
 - **One room listing serves the overview and every member.** A pass over members whose
@@ -214,6 +217,13 @@ drained queue have ended prepared.
 Two writes by the fan move a member's key and drop no answer: a favourite added or
 removed, and a poster choice stored or cleared. The answer stays as it was, and that
 member's recap is built again when first opened.
+
+Two more known limits. A face worker that turns unavailable (a failed load, a crash)
+changes every member's key too, and tells of it only when its stretch had stored a row;
+when it had stored none, the answers stay true and each recap is built again, without
+faces, when first opened, until the next sync or JST day. And a Verify & Fix repair has
+no writing mark: the answer given before it stays true while it runs, and is dropped
+when the run ends.
 
 ### The notices
 

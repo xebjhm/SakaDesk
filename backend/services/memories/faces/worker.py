@@ -89,10 +89,13 @@
   (``faces.unavailable``) in a stretch that stored a row calls it once
   too, since no job of that stretch will end. A stretch that stored
   nothing (every job ``skipped``, ``failed``, ``failed_before``,
-  ``missing``, ``store_failed`` or ``cancelled``: the faces token did not
-  move, so a recap built again would be the same, and a job that keeps
+  ``missing``, ``store_failed`` or ``cancelled``: no row moved the faces
+  token, so a recap built again would be the same, and a job that keeps
   failing never wakes anyone in a loop), and jobs dropped by a stop, tell
-  nothing.
+  nothing. A worker that turns unavailable in a stretch that stored
+  nothing tells nothing either, although that turn itself changes what
+  the recap builds (without faces from then on): see the known limit in
+  ``recap_prep``'s module docstring.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``False`` at once when
   the worker is unavailable, stopped or stopping (``stop()`` begun or the
   app's shutdown flag set). Otherwise it waits while any of the given jobs

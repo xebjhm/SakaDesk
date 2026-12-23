@@ -88,13 +88,16 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    waiting, wakes nothing. The wake only ends the
    wait, and every tick reads the answer again, because it can turn true
    without a wake. A
-   finished sync wakes the loop (:meth:`request_card_check`, after its
-   Memories refresh), so a held or newly possible recap is looked at again
-   on the woken tick or, if that tick still sees the job, on the card-check
-   tick :data:`CARD_CHECK_DELAY_S` later. Every sync that opened its
-   writing mark also asked the preparation for a pass and so dropped its
-   answer, so such a tick delivers the recap only once that pass has ended
-   prepared; until then it holds it at ``not_prepared_yet``, and the pass's
+   finished sync wakes the loop (:meth:`request_card_check`, set once its
+   Memories refresh is scheduled, before the refresh has run; not at all
+   when the refresh cannot be scheduled), so a held or newly possible
+   recap is looked at again on the woken tick or, if that tick still sees
+   the job, on the card-check tick :data:`CARD_CHECK_DELAY_S` later. For
+   such a sync the preparation's answer is false first through the
+   refresh's pending mark and then, once the refresh has ended, through
+   the drop that comes with the sync's request for a pass, so such a tick
+   delivers the recap only once that pass has ended prepared; until then
+   it holds it at ``not_prepared_yet``, and the pass's
    ``recap_was_prepared`` call ends the wait. A failed sync wakes nothing:
    when it opened its mark, its recap waits for that pass in the same way;
    when it stopped before the mark, nothing changed, and the next tick, at
