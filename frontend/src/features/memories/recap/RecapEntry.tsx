@@ -15,6 +15,7 @@ import { fetchPersonal, type RecapPersonal } from './personal/api';
 import { PersonalPosterPage, type PersonalSurface } from './personal/PersonalPosterPage';
 import { personalTitle, type Part } from './personal/personalCopy';
 import { yearHeadingKey } from './slopeGroups';
+import { readWithQuietReread } from './quietReread';
 import { safeMemberId } from './safeMemberId';
 import { PageHeader } from '../shared/PageHeader';
 import { PaperGround } from '../shared/PaperGround';
@@ -293,10 +294,12 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * opening is skipped and the poster opens as soon as it is offered (the loading state meanwhile,
  * never the list); Back from it (the generic Back label) returns to the home. When it is not
  * offered, the list shows and `recap_personal` `skip` (`surface` `home`, `not_offered`) records
- * the dropped intent; when its load fails, the recap's quiet failed state shows with Retry (Back
- * returns to the home) and `recap_personal` `load_failed` (`surface` `home`, the outcome as
- * `reason`) records it. A personal answer for another year logs `recap_load` `year_mismatch`,
- * never `ok`.
+ * the dropped intent. Its load (and its Retry) reads by the home offer's rule: a first fast
+ * failure that can heal by itself is read once more, quietly, after the calm wait, the wait still
+ * shown; when it fails (twice, or once for an answer below 500 that is not accepted or a
+ * timeout), the recap's quiet failed state shows with Retry (Back returns to the home) and
+ * `recap_personal` `load_failed` (`surface` `home`, the outcome as `reason`) records it. Each personal answer logs `recap_load` with its
+ * `attempt`; one for another year logs `year_mismatch`, never `ok`.
  * The member list, a member's wait, failed load and quiet card, and the "My year" wait share one
  * paper page (`EntryPage`): the page header's title is the page's `h1` (the heading that takes
  * focus), the list puts the year chevrons at its right and the partial-year line as its subtitle
@@ -397,8 +400,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [service, year, attempt, listReread, held]);
 
     useEffect(() => {
-        if (held) return;
-        const controller = new AbortController();
+        if (held) return undefined;
         // The home's "My year" finds the poster not offered (the list shows instead): one breadcrumb, codes only.
         const dropHomeIntent = () => {
             if (!personalFromHome.current) return;
@@ -408,29 +410,39 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         };
         setPersonal({ status: 'loading' });
         setPersonalOpen(null);
-        void fetchPersonal(service, year, controller.signal).then((res) => {
-            // An answer that ends after the page moved on (a year step, leaving) sets and logs nothing.
-            if (controller.signal.aborted) return;
-            const outcome = outcomeOf(res);
-            if (outcome === null) return;
-            if (res.status === 'ok') {
-                // An answer for another year offers nothing: its own outcome, never `ok`.
-                if (res.data.year !== year) logRecapLoad('personal', 'year_mismatch');
-                else logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
-                if (!(res.data.year === year && res.data.offered)) dropHomeIntent();
-                setPersonal({ status: 'ok', data: res.data });
-            } else {
-                logRecapLoad('personal', outcome, failureLog(res));
+        // The home's "My year" (and its Retry) shows a failure, so it reads by the home offer's rule
+        // (`readWithQuietReread`): a first fast failure that can heal by itself is read once more,
+        // quietly, after the calm wait, its wait still on screen. The list's own read shows nothing
+        // for a failure (the card is left out), so it reads once.
+        // An answer that ends after the page moved on (a year step, leaving) sets and logs nothing.
+        return readWithQuietReread(
+            (signal) => fetchPersonal(service, year, signal),
+            (res, readAttempt, again) => {
+                if (res.status === 'ok') {
+                    // An answer for another year offers nothing: its own outcome, never `ok`.
+                    if (res.data.year !== year) logRecapLoad('personal', 'year_mismatch', { attempt: readAttempt });
+                    else logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length, attempt: readAttempt });
+                    if (!(res.data.year === year && res.data.offered)) dropHomeIntent();
+                    setPersonal({ status: 'ok', data: res.data });
+                    return;
+                }
+                // Narrowing only: an `ok` answer returned above, and the helper never passes an aborted one on.
+                const outcome = outcomeOf(res);
+                if (outcome === null || outcome === 'ok' || outcome === 'aborted') return;
+                logRecapLoad('personal', outcome, { ...failureLog(res), attempt: readAttempt });
+                // The quiet re-read follows: the wait stays (nothing shown, nothing stored yet).
+                if (again) return;
                 const failure = failureOf(res, outcome);
                 // The home's "My year": its failed load is shown (Retry asks again), with its reason code.
-                if (personalFromHome.current && outcome !== 'ok' && outcome !== 'aborted') {
+                if (personalFromHome.current) {
                     logRecapPersonal('load_failed', { surface: 'home', reason: outcome });
                     setPersonalFailed(failure);
                 }
                 setPersonal({ status: 'error', failure });
-            }
-        });
-        return () => controller.abort();
+            },
+            () => logRecapLoad('personal', 'aborted', { reason: 'wait_cancelled', attempt: 1 }),
+            personalFromHome.current,
+        );
     }, [service, year, attempt, personalAttempt, held]);
 
     const offered = personal.status === 'ok' && personal.data.year === year && personal.data.offered ? personal.data : null;

@@ -13,6 +13,7 @@ import json
 import re
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -26,7 +27,12 @@ from backend.services.memories import notify_content as nc
 from backend.services.memories import notify_scheduler as ns
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people, recap
-from backend.tests.memories_archive import msg, write_room, write_side_inputs
+from backend.tests.memories_archive import (
+    msg,
+    unplug,
+    write_room,
+    write_side_inputs,
+)
 
 HINATA = "hinatazaka46"
 HINATA_NAME = "日向坂46"
@@ -237,13 +243,29 @@ async def test_no_moment_today_records_empty(h, safe_logs):
     assert skips(safe_logs, "empty")
 
 
+def _unreachable(monkeypatch, folder):
+    """Listing ``folder`` or anything below it raises ``PermissionError`` (a
+    share or drive that cannot be reached); returns the put-back callable."""
+    real = mi.os.scandir
+
+    def scandir(path):
+        p = Path(path)
+        if p == folder or folder in p.parents:
+            raise PermissionError(path)
+        return real(path)
+
+    monkeypatch.setattr(mi.os, "scandir", scandir)
+    return lambda: monkeypatch.setattr(mi.os, "scandir", real)
+
+
 @pytest.mark.asyncio
-async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_logs):
+async def test_on_this_day_while_the_archive_is_away_stays_owed(
+    h, out, svc, safe_logs, monkeypatch
+):
     """A listing that was not whole cannot say there is no moment today: the
-    day is not recorded, and the toast goes out once the folder is back."""
-    await mi.build_all(svc)  # her room was indexed, then the folder is away
-    away = svc / "messages.away"
-    (svc / "messages").rename(away)
+    day is not recorded, and the toast goes out once the archive is back."""
+    await mi.build_all(svc)  # her room was indexed, then the archive is away
+    plug_in = unplug(out, monkeypatch)
     s = h.make()
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 12, 5))
@@ -252,13 +274,25 @@ async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_log
     assert not skips(safe_logs, "empty")
     owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
     assert [e["count"] for e in owed] == [1]
-    away.rename(svc / "messages")
+    plug_in()
     h.clock.move(jst(2026, 11, 10, 12, 10))
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 12, 15))
     await s.tick()
     assert kinds(h.sent) == ["on_this_day"]
     assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_messages_is_gone_records_empty(h, svc, safe_logs):
+    """The storage can be listed and her ``messages`` folder is not there: a
+    whole, empty listing, so the day is empty (not owed for good)."""
+    await mi.build_all(svc)
+    (svc / "messages").rename(svc / "messages.old")
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "empty"}
+    assert not skips(safe_logs, "rooms_unlisted")
 
 
 async def _owed_then_sent_once(h, safe_logs, put_back) -> None:
@@ -283,31 +317,28 @@ async def _owed_then_sent_once(h, safe_logs, put_back) -> None:
 
 @pytest.mark.asyncio
 async def test_on_this_day_while_the_service_folder_is_away_stays_owed(
-    h, svc, safe_logs
+    h, svc, safe_logs, monkeypatch
 ):
     await mi.build_all(svc)  # her room was indexed, then the folder is away
-    away = svc.with_name("away")
-    svc.rename(away)
-    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(svc))
+    put_back = _unreachable(monkeypatch, svc)
+    await _owed_then_sent_once(h, safe_logs, put_back)
 
 
 @pytest.mark.asyncio
 async def test_on_this_day_while_the_output_folder_is_away_stays_owed(
-    h, out, svc, safe_logs
+    h, out, svc, safe_logs, monkeypatch
 ):
     await mi.build_all(svc)  # an unplugged drive takes the output folder
-    away = out.with_name("out.away")
-    out.rename(away)
-    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(out))
+    await _owed_then_sent_once(h, safe_logs, unplug(out, monkeypatch))
 
 
 @pytest.mark.asyncio
 async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
-    h, svc, safe_logs
+    h, out, svc, safe_logs, monkeypatch
 ):
     """Still owed when the JST day ends: no row, nothing sent, one line."""
     await mi.build_all(svc)
-    svc.rename(svc.with_name("away"))
+    unplug(out, monkeypatch)
     s = h.make()
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 23, 59))
@@ -323,16 +354,17 @@ async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
 
 
 @pytest.mark.asyncio
-async def test_a_card_check_waits_for_a_whole_listing(h, svc, safe_logs):
+async def test_a_card_check_waits_for_a_whole_listing(
+    h, out, svc, safe_logs, monkeypatch
+):
     """No card check from a listing that is not whole; the first-tick check
-    stays due and runs once the folder is back."""
+    stays due and runs once the archive is back."""
     await mi.build_all(svc)
-    away = svc.with_name("away")
-    svc.rename(away)
+    plug_in = unplug(out, monkeypatch)
     s = h.make()
     await s.tick()
     assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
-    away.rename(svc)
+    plug_in()
     h.clock.move(jst(2026, 11, 10, 12, 5))
     await s.tick()
     checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
@@ -355,6 +387,31 @@ async def test_on_this_day_while_its_listing_raises_stays_owed(
     monkeypatch.setattr(mi, "list_members_checked", listing)
     await _owed_then_sent_once(h, safe_logs, lambda: broken.__setitem__(0, False))
     assert failures(safe_logs, "list") == [("*", HINATA)]  # throttled
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_her_room_is_out_of_reach_stays_owed(h, svc, safe_logs):
+    """The listing is whole, but the room holding the day's moment cannot be
+    read just now: the day may only look empty, so it stays owed, and the
+    toast goes out once her file is back the same day."""
+    await mi.build_all(svc)
+    path = svc / SORA / "messages.json"
+    path.rename(path.with_name("messages.json.tmp"))
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert not skips(safe_logs, "empty")
+    owed = [
+        e for e in skips(safe_logs, "room_out_of_reach") if e["kind"] == "on_this_day"
+    ]
+    assert [(e["count"], e["log_level"]) for e in owed] == [(1, "info")]  # throttled
+    path.with_name("messages.json.tmp").rename(path)
+    h.clock.move(jst(2026, 11, 10, 12, 10))
+    await s.tick()
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
 
 
 @pytest.mark.asyncio
@@ -464,6 +521,81 @@ async def test_graduated_birthday_is_recorded_skipped(out, clock, safe_logs):
     assert rows() == {("birthday", HINATA, "64", "2026-04-27"): "skipped"}
     await hh.make().tick()
     assert len(skips(safe_logs, "graduated")) == 1  # not re-logged every tick
+
+
+def _partial_scan(monkeypatch, without_group: str):
+    """A failed scan that lists every room but those of ``without_group``;
+    returns the put-back callable."""
+    real = mi._scan_rooms
+
+    def partial(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        kept = tuple(r for r in rooms if not r[0].name.startswith(f"{without_group} "))
+        return kept, "failed"
+
+    monkeypatch.setattr(mi, "_scan_rooms", partial)
+    return lambda: monkeypatch.setattr(mi, "_scan_rooms", real)
+
+
+@pytest.mark.asyncio
+async def test_a_birthday_from_a_failed_scan_stays_owed(
+    out, clock, safe_logs, monkeypatch
+):
+    """Her closed group's room is listed, her open group's is not: she would
+    read ``graduated`` and be recorded ``skipped`` for good. A listing that
+    is not whole records nothing; the birthday is sent once it is whole."""
+    sdir = out / HINATA_NAME
+    room(sdir, KUMO, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    room(
+        sdir, "messages/34 雲井 つばさ/66 雲井 つばさ", [msg(1, "2023-01-05T03:00:00Z")]
+    )
+    write_side_inputs(
+        sdir, birthdays={"雲井つばさ": "1999-04-27"}, closed_groups=["40"]
+    )
+    hh = Harness(clock, memories_notify_on_this_day=False)
+    hh.clock.move(jst(2026, 4, 27))
+    s = hh.make()
+    put_back = _partial_scan(monkeypatch, "34")
+    await s.tick()
+    hh.clock.move(jst(2026, 4, 27, 0, 5))
+    await s.tick()
+    assert hh.sent == [] and rows() == {}
+    assert not skips(safe_logs, "graduated")
+    held = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "birthday"]
+    assert [(e["service"], e["count"], e["log_level"]) for e in held] == [
+        (HINATA, 1, "info")  # once, not every tick
+    ]
+    put_back()
+    hh.clock.move(jst(2026, 4, 27, 0, 10))
+    await s.tick()
+    assert kinds(hh.sent) == ["birthday"]
+    assert list(rows().values()) == ["sent"]
+
+
+@pytest.mark.asyncio
+async def test_an_anniversary_from_a_listing_that_is_not_whole_stays_owed(
+    out, clock, safe_logs, monkeypatch
+):
+    """Her start may come from part of her rooms: nothing is recorded or
+    sent from such a listing; the anniversary goes out once it is whole."""
+    sdir = out / HINATA_NAME
+    room(sdir, SORA, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    room(sdir, KUMO, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, sub_starts={"34": "2025-11-10", "40": "2025-11-10"})
+    hh = Harness(clock, memories_notify_on_this_day=False)
+    s = hh.make()
+    put_back = _partial_scan(monkeypatch, "40")
+    await s.tick()
+    assert hh.sent == [] and rows() == {}
+    held = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "anniversary"]
+    assert [(e["service"], e["count"]) for e in held] == [(HINATA, 1)]
+    put_back()
+    hh.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert kinds(hh.sent) == ["anniversary"]
+    got = rows()
+    assert got[("anniversary", HINATA, "58", "y1@2026-11-10")] == "sent"
+    assert got[("anniversary", HINATA, "64", "y1@2026-11-10")] == "sent"
 
 
 @pytest.mark.asyncio
@@ -1831,6 +1963,158 @@ async def test_failed_card_check_keeps_its_mark_and_retries_after_the_delay(
     assert kinds(hh.sent) == ["card"] and s._card_pending == {}
 
 
+@pytest.mark.asyncio
+async def test_a_card_check_that_keeps_raising_backs_off_to_an_hour(
+    cards, monkeypatch, safe_logs
+):
+    """Not every 2 minutes for ever: each failure in a row doubles the wait
+    (120 s, 240 s, ... at most an hour), one line per change of the wait, and
+    one success brings it back to normal."""
+    hh, sdir = cards
+    s = hh.make()
+    await s.tick()  # seed
+    calls = []
+    broken = [True]
+    real = nc.card_plans
+
+    async def failing(*args):
+        calls.append(hh.clock.now())
+        if broken[0]:
+            raise RuntimeError("locked")
+        return await real(*args)
+
+    monkeypatch.setattr(nc, "card_plans", failing)
+    s.request_card_check(HINATA)
+    now = NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    waits = []
+    for _ in range(7):
+        hh.clock.move(now)
+        await s.tick()
+        (mark,) = s._card_pending.values()
+        wait = (mark - now).total_seconds() + ns.CARD_CHECK_DELAY_S
+        waits.append(wait)
+        hh.clock.move(now + timedelta(seconds=wait - 1))
+        await s.tick()  # not due yet: no check
+        now += timedelta(seconds=wait)
+    assert waits == [120.0, 240.0, 480.0, 960.0, 1920.0, 3600.0, 3600.0]
+    assert len(calls) == 7
+    lines = [e for e in safe_logs if e["event"] == "memories_card_check_backoff"]
+    assert [(e["service"], e["delay_s"], e["log_level"]) for e in lines] == [
+        (HINATA, 240.0, "info"),
+        (HINATA, 480.0, "info"),
+        (HINATA, 960.0, "info"),
+        (HINATA, 1920.0, "info"),
+        (HINATA, 3600.0, "info"),
+    ]
+    broken[0] = False
+    hh.clock.move(now)
+    await s.tick()  # one success
+    assert s._card_pending == {} and not s._card_failures
+    (back,) = [e for e in safe_logs if e["event"] == "memories_card_check_backoff"][5:]
+    assert (back["delay_s"], back["reason"]) == (ns.CARD_CHECK_DELAY_S, "recovered")
+    # normal again: a failure after it retries after the ordinary delay
+    broken[0] = True
+    s.request_card_check(HINATA)
+    later = now + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    hh.clock.move(later)
+    await s.tick()
+    assert s._card_pending == {HINATA: later}
+
+
+@pytest.mark.asyncio
+async def test_a_tick_without_the_service_does_not_end_the_backoff(
+    cards, monkeypatch, safe_logs
+):
+    """No check ran while the service folder was not there (the tick has no
+    data for it): no ``recovered`` line, the failures in a row are kept, and
+    the next failure goes on doubling the wait."""
+    hh, sdir = cards
+    s = hh.make()
+    await s.tick()  # seed
+    calls = []
+
+    async def failing(*args):
+        calls.append(hh.clock.now())
+        raise RuntimeError("locked")
+
+    monkeypatch.setattr(nc, "card_plans", failing)
+    s.request_card_check(HINATA)
+    now = NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    for _ in range(4):  # 120, 240, 480, 960: the next wait would be 1920
+        hh.clock.move(now)
+        await s.tick()
+        (mark,) = s._card_pending.values()
+        now = mark + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    assert s._card_failures == {HINATA: 4} and len(calls) == 4
+    away = sdir.with_name(sdir.name + ".old")
+    sdir.rename(away)  # gone: a whole, empty listing; the tick leaves it out
+    hh.clock.move(now)
+    await s.tick()
+    assert len(calls) == 4  # nothing ran
+    lines = [e for e in safe_logs if e["event"] == "memories_card_check_backoff"]
+    assert not [e for e in lines if e.get("reason") == "recovered"]
+    assert s._card_failures == {HINATA: 4}
+    away.rename(sdir)
+    s.request_card_check(HINATA)
+    now += timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    hh.clock.move(now)
+    await s.tick()
+    assert len(calls) == 5 and s._card_failures == {HINATA: 5}
+    (mark,) = s._card_pending.values()
+    assert (mark - now).total_seconds() + ns.CARD_CHECK_DELAY_S == 1920.0
+
+
+@pytest.mark.asyncio
+async def test_a_room_held_out_does_not_hold_the_card_toasts_of_the_others(
+    cards, monkeypatch, safe_logs
+):
+    """One room that cannot be read (held out of the lists) leaves the
+    listing whole: the other rooms' card checks run and toast."""
+    hh, sdir = cards
+    room(sdir, KUMO, SORA_DAYS)
+    s = hh.make()
+    await s.tick()  # seed both
+    monkeypatch.setattr(mi, "HOLD_OUT_READS", 1)
+    monkeypatch.setattr(mi, "HOLD_OUT_SPAN_S", 0.0)
+    real = mi._load_msgs
+
+    def kumo_unreadable(path):
+        if path.parent.name == "64 雲井 つばさ":
+            raise PermissionError(13, "denied")
+        return real(path)
+
+    monkeypatch.setattr(mi, "_load_msgs", kumo_unreadable)
+    room(sdir, KUMO, [*SORA_DAYS, msg(4, "2026-11-09T16:00:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    s.request_card_check(HINATA)
+    hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
+    await s.tick()
+    assert [(p.kind, p.subject) for p in hh.sent] == [("card", "58")]
+    assert not [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    assert [e for e in safe_logs if e.get("held_out")]  # she was held out
+
+
+@pytest.mark.asyncio
+async def test_a_gone_messages_folder_does_not_hold_the_card_check(cards, safe_logs):
+    """Gone is a whole, empty listing: the check runs (nobody to check) and
+    is not held."""
+    hh, sdir = cards
+    s = hh.make()
+    await s.tick()  # seed
+    (sdir / "messages").rename(sdir / "messages.old")
+    s.request_card_check(HINATA)
+    hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
+    await s.tick()
+    checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert [(e["service"], e["persons"]) for e in checks][-1] == (HINATA, 0)
+    assert not [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    assert s._card_pending == {} and not s._card_held
+
+
+def test_the_card_backoff_cap_is_an_hour():
+    assert ns.CARD_RETRY_MAX_S == 3600.0
+
+
 async def _new_midnight_card(hh, sdir, s):
     await s.tick()  # seed
     seeded, _ = app_state.get_card_baseline(HINATA, "58")
@@ -2135,20 +2419,20 @@ async def test_an_unreadable_history_warns_once_per_tick(h, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
-    two_groups, out, safe_logs
+    two_groups, out, safe_logs, monkeypatch
 ):
     """Only the verdict ``empty`` waits for whole listings: a moment from a
     service that did list is sent on the same tick, once for the day."""
     hh = two_groups
     sakura = out / SAKURA_NAME
     await mi.build_all(sakura)
-    away = sakura.with_name("sakura.away")
-    sakura.rename(away)
+    put_back = _unreachable(monkeypatch, sakura)
     s = hh.make(services=(HINATA, SAKURA))
     await s.tick()
     assert [(p.kind, p.service) for p in hh.sent] == [("on_this_day", HINATA)]
     assert rows()[("on_this_day", "*", "", "2026-11-10")] == "sent"
-    away.rename(sakura)
+    assert [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    put_back()
     hh.clock.move(jst(2026, 11, 10, 12, 15))
     await s.tick()
     assert [p.kind for p in hh.sent].count("on_this_day") == 1
@@ -2160,14 +2444,20 @@ async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
 def _not_whole(state, svc, monkeypatch):
     """Put the indexed service ``svc`` in one of the states whose listing is
     not whole; returns the callable that puts it back."""
-    if state == "messages_away":
-        away = svc / "messages.away"
-        (svc / "messages").rename(away)
-        return lambda: away.rename(svc / "messages")
+    if state == "messages_away":  # an unplugged drive takes the output root
+        return unplug(svc.parent, monkeypatch)
     if state == "service_away":
-        away = svc.with_name("away")
-        svc.rename(away)
-        return lambda: away.rename(svc)
+        return _unreachable(monkeypatch, svc)
+    if state == "raises":  # the listing itself raises (``stage=list``)
+        listing = mi.list_members_checked
+
+        async def raising(service_data_dir, *a, **kw):
+            if service_data_dir == svc:
+                raise RuntimeError("listing raised")
+            return await listing(service_data_dir, *a, **kw)
+
+        monkeypatch.setattr(mi, "list_members_checked", raising)
+        return lambda: monkeypatch.setattr(mi, "list_members_checked", listing)
     real = mi._scan_rooms  # a failed scan that still lists her
 
     def partial(service_data_dir, *, fresh=True):
@@ -2178,7 +2468,7 @@ def _not_whole(state, svc, monkeypatch):
     return lambda: monkeypatch.setattr(mi, "_scan_rooms", real)
 
 
-NOT_WHOLE = ("messages_away", "service_away", "partial_scan")
+NOT_WHOLE = ("messages_away", "service_away", "partial_scan", "raises")
 
 
 def _plain_wake(h):
@@ -2285,14 +2575,36 @@ async def test_a_card_check_from_a_partial_listing_is_held_and_moves_no_baseline
 
 
 @pytest.mark.asyncio
+async def test_a_held_service_the_tick_then_leaves_out_drops_its_hold(
+    h, svc, monkeypatch, safe_logs
+):
+    """Held while not whole, then its data dir is gone (a whole, empty
+    listing leaves the service out of the tick's data): the hold ends with
+    no check run, no baseline moved and no backoff line."""
+    await mi.build_all(svc)
+    put_back = _not_whole("service_away", svc, monkeypatch)
+    s = h.make()
+    await s.tick()
+    assert s._card_held == {HINATA}
+    put_back()
+    svc.rename(svc.with_name(svc.name + ".old"))
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert s._card_held == set() and s._card_pending == {}
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check_backoff"]
+    assert app_state.get_card_baseline(HINATA, "58") is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "setting", ["memories_notify_on_this_day", "notifications_enabled"]
 )
 async def test_no_lapse_line_for_a_day_switched_off_after_it_was_owed(
-    h, svc, safe_logs, setting
+    h, svc, safe_logs, setting, monkeypatch
 ):
     await mi.build_all(svc)
-    svc.rename(svc.with_name("away"))
+    unplug(svc.parent, monkeypatch)
     s = h.make()
     await s.tick()  # owed
     h.settings[setting] = False

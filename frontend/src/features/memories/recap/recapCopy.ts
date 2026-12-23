@@ -824,7 +824,7 @@ export const VOICE_NIGHT_TO = 4;
 /** What the call is doing: rings until answered, then plays, is paused by the reader, or is over. */
 export type VoiceCallState = 'ringing' | 'playing' | 'paused' | 'ended' | 'declined' | 'failed' | 'unavailable';
 
-/** "This year she called you {count} times" (her voice messages: this app calls them her calls). */
+/** "Over the year, she called you {count} times" (her voice messages: this app calls them her calls). */
 export function voiceTitleCopy(data: VoiceData): CopyLine {
     return { key: 'recap.voice.title', params: { count: data.count } };
 }

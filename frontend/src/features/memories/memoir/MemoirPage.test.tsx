@@ -21,6 +21,7 @@ import {
     fetchDay, fetchDay24, fetchMemoirCards, fetchMemoirHeader, fetchMemoirMembers, fetchNameMoments, fetchTimelineMonth, fetchTimelineMonths,
 } from '../api';
 import { MEMBER_PATH, memoryMessage } from '../__fixtures__/memories';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { dayPayload } from '../day/__fixtures__';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { NicknameProvider } from '../shared/useNickname';
@@ -260,5 +261,34 @@ describe('MemoirPage', () => {
             await userEvent.click(await screen.findByRole('button', { name: /海辺 しずく/ }));
             expect(go).toHaveBeenLastCalledWith({ page: 'memoir', memberPath: UMIBE_PATH });
         });
+    });
+});
+
+describe('MemoirPage while the archive is away (503 rooms_unlisted)', () => {
+    it('without a routed person shows the quiet could-not-load state in the pane, never a blank pane, and Retry reads the list again', async () => {
+        vi.mocked(fetchMemoirMembers).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(membersPayload());
+        renderPage();
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'memoir_members', outcome: 'error', error_code: 503 });
+        // Nobody is named and no count is claimed while the list could not be read.
+        expect(screen.queryByText(/人 ・/)).toBeNull();
+        expect(fetchMemoirHeader).not.toHaveBeenCalled();
+        await userEvent.click(retry);
+        expect(await screen.findByRole('button', { name: /空野 ひかり/ })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('with a routed person shows the rail\'s members line with Retry, and her pane its own could-not-load state', async () => {
+        vi.mocked(fetchMemoirMembers).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(membersPayload());
+        vi.mocked(fetchMemoirHeader).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(headerPayload());
+        renderPage({ page: 'memoir', memberPath: MEMBER_PATH });
+        const alerts = await screen.findAllByRole('alert');
+        expect(alerts.map((a) => a.textContent)).toEqual(expect.arrayContaining([
+            expect.stringContaining(i18n.t('memories.common.membersError')),
+            expect.stringContaining(i18n.t('memories.common.loadError')),
+        ]));
+        for (const alert of alerts) {
+            expect(within(alert).getByRole('button', { name: i18n.t('memories.common.retry') })).toBeInTheDocument();
+        }
     });
 });

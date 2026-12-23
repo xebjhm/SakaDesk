@@ -871,6 +871,7 @@
   "diagnostics": {
     "diskUsageComputedAt": "Calculated {{time}}",
     "diskUsageCalculating": "Calculating…",
+    "sessionRenewing": "Renewing the session",
     "diskUsageFailed": "Couldn't calculate"
   },
   "memories": {
@@ -1360,9 +1361,9 @@
     "opening": {
       "label": "Year recap opening",
       "starsTitle": "My {{year}}",
-      "starsNarration": "The ones in your sky this year.",
+      "starsNarration": "The ones in your sky over the year.",
       "firstChip": "First message of the year",
-      "starsLabel": "This year's stars",
+      "starsLabel": "The year's stars",
       "titlesTitle": "Each her own light",
       "titlesNarration": "Now, one by one."
     },
@@ -1409,7 +1410,7 @@
       "eyebrow": "PROLOGUE · THE FIRST LINE",
       "date": "{{date, datetime}}",
       "titleNewYear": "In {{year}},\nher first words to you.",
-      "title": "This year,\nher first words to reach you.",
+      "title": "Her first words of the year\nto reach you.",
       "sub": "From this one to {{end}},\nshe sent {{count, number}} message.",
       "sub_other": "From this one to {{end}},\nshe sent {{count, number}} messages.",
       "stamp": "{{date}} · {{time}}"
@@ -1419,14 +1420,14 @@
       "title": "{{hour}},\nwhen she wrote most often.",
       "range": "Her day usually began with a message at {{first}} and ended with one at {{last}}.",
       "around": "She usually appeared around {{first}}.",
-      "greetBoth": "This year she said “<ja>{{ohayo}}</ja>” to you on {{morning}} days and “<ja>{{oyasumi}}</ja>” on {{night}} days.",
-      "greetMorningOnly": "This year she said “<ja>{{ohayo}}</ja>” to you on {{count}} day.",
-      "greetMorningOnly_other": "This year she said “<ja>{{ohayo}}</ja>” to you on {{count}} days.",
-      "greetNightOnly": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} day.",
-      "greetNightOnly_other": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} days.",
+      "greetBoth": "Over the year she said “<ja>{{ohayo}}</ja>” to you on {{morning}} days and “<ja>{{oyasumi}}</ja>” on {{night}} days.",
+      "greetMorningOnly": "Over the year she said “<ja>{{ohayo}}</ja>” to you on {{count}} day.",
+      "greetMorningOnly_other": "Over the year she said “<ja>{{ohayo}}</ja>” to you on {{count}} days.",
+      "greetNightOnly": "Over the year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} day.",
+      "greetNightOnly_other": "Over the year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} days.",
       "mataAshita": "On {{count}} evening, she said “<ja>{{phrase}}</ja>”.",
       "mataAshita_other": "On {{count}} evenings, she said “<ja>{{phrase}}</ja>”.",
-      "noPhrase": "This year she had no line she kept coming back to.",
+      "noPhrase": "Over the year she had no line she kept coming back to.",
       "phraseCount": "× {{count}} time",
       "phraseCount_other": "× {{count}} times"
     },
@@ -1482,16 +1483,16 @@
       "titleName": "She called you simply by your name {{count, number}} time.",
       "titleName_other": "She called you simply by your name {{count, number}} times.",
       "titleShift": "<c>At first she called you “<f1></f1>”.</c>\n<c>From {{month}} on,</c> <c>it was “<f2></f2>”.</c>",
-      "titleTwoNone": "<c>This year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>",
+      "titleTwoNone": "<c>Over the year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>",
       "titleTwoRare": "<c>She called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>\n<c>She used your nickname as well.</c>",
-      "titlePronounNone": "<c>This year,</c>\n<c>she called you “<f1></f1>”.</c>",
+      "titlePronounNone": "<c>Over the year,</c>\n<c>she called you “<f1></f1>”.</c>",
       "titlePronounRare": "<c>She called you “<f1></f1>”.</c>\n<c>She used your nickname as well.</c>",
       "shiftMonth": "{{date, datetime}}",
       "asks": "She asked about you <b>{{count, number}} time</b>.",
       "asks_other": "She asked about you <b>{{count, number}} times</b>.",
       "subNickname": "These are things she said to you.",
-      "subSentences": "This year she wrote {{count, number}} line to you.",
-      "subSentences_other": "This year she wrote {{count, number}} lines to you.",
+      "subSentences": "Over the year she wrote {{count, number}} line to you.",
+      "subSentences_other": "Over the year she wrote {{count, number}} lines to you.",
       "onlyName": "<b>{{count, number}} time</b>, her message was just your name.",
       "onlyName_other": "<b>{{count, number}} times</b>, her message was just your name.",
       "topic": {
@@ -1531,8 +1532,8 @@
       "eyebrow": "CHAPTER TWO · HER VOICE",
       "minutesUnit": "minute",
       "minutesUnit_other": "minutes",
-      "title": "<c>This year,</c> <c>she called you {{count, number}} time.</c>",
-      "title_other": "<c>This year,</c> <c>she called you {{count, number}} times.</c>",
+      "title": "<c>Over the year,</c> <c>she called you {{count, number}} time.</c>",
+      "title_other": "<c>Over the year,</c> <c>she called you {{count, number}} times.</c>",
       "night": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "night_other": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "nightAll": "Every one of them came between {{from}} p.m. and {{to}} a.m.",
@@ -1588,8 +1589,8 @@
     },
     "stars": {
       "eyebrow": "CHAPTER THREE · YOUR <star></star>",
-      "title": "This year, you kept\n{{count, number}} moment.",
-      "title_other": "This year, you kept\n{{count, number}} moments.",
+      "title": "Over the year, you kept\n{{count, number}} moment.",
+      "title_other": "Over the year, you kept\n{{count, number}} moments.",
       "kind": {
         "picture": "{{count, number}} photo",
         "picture_other": "{{count, number}} photos",
@@ -1604,9 +1605,9 @@
     },
     "sentence": {
       "date": "{{date, datetime}}",
-      "times": "She wrote this line {{count, number}} time this year",
-      "times_other": "She wrote this line {{count, number}} times this year",
-      "timesPlain": "A line she wrote again and again this year",
+      "times": "She wrote this line {{count, number}} time over the year",
+      "times_other": "She wrote this line {{count, number}} times over the year",
+      "timesPlain": "A line she wrote again and again over the year",
       "starred": "From a message in your favorites"
     },
     "poster": {
@@ -1676,6 +1677,7 @@
       "preparingSoft": "Softening the photo…",
       "softUnavailable": "This photo cannot be softened; it is shown as it is",
       "saveFailedRender": "The image could not be made. Try again",
+      "saveFailedChanged": "The poster changed while the image was being made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
       "saveFailedPhoto": "This photo can't be used right now. Please choose another one",
       "saveFailedPhotoFixed": "A photo can't be used right now. Please try another style",
@@ -1725,7 +1727,7 @@
         "letterMonth": "The month I wrote the most",
         "birthday": "A message came that day too"
       },
-      "foot": "This year ・ {{parts}}",
+      "foot": "Through the year ・ {{parts}}",
       "footSep": " ・ ",
       "footPeople": "with {{n, number}} people",
       "footLetters": "{{count, number}} letter written",

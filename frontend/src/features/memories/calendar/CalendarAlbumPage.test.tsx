@@ -18,6 +18,7 @@ import { fetchCalendarMonth, fetchCalendarMonths, fetchMemoirMembers } from '../
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { membersPayload, UMIBE_OLD_PATH, UMIBE_PATH } from '../memoir/__fixtures__';
 import { MEMBER_PATH } from '../__fixtures__/memories';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { CalendarAlbumPage } from './CalendarAlbumPage';
 import { calendarPhotoDays } from './calendarPhotoDays';
 import { calendarDay, cellPhoto, monthPayload, monthsPayload } from './__fixtures__';
@@ -260,5 +261,30 @@ describe('CalendarAlbumPage', () => {
         expect(screen.getByTestId('calendar-quiet-line')).toHaveTextContent('today 9.20');
         expect(screen.getByTestId('memories-page-header')).not.toContainElement(screen.getByTestId('calendar-quiet-line'));
         expect(cell('2024-09-20')).toHaveAttribute('aria-current', 'date');
+    });
+});
+
+describe('CalendarAlbumPage while the archive is away (503 rooms_unlisted)', () => {
+    it('the months list (no month routed) shows the quiet could-not-load state, never a month, and Retry reads it again', async () => {
+        vi.mocked(fetchCalendarMonths).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(monthsPayload());
+        renderPage({ page: 'calendar' });
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'calendar_months', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText('No memories from this month yet.')).toBeNull();
+        expect(fetchCalendarMonth).not.toHaveBeenCalled();
+        await userEvent.click(retry);
+        await waitFor(() => expect(fetchCalendarMonth).toHaveBeenCalled());
+        await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    });
+
+    it('a month shows the quiet could-not-load state, never the empty-month line, and Retry reads it again', async () => {
+        vi.mocked(fetchCalendarMonth).mockReset().mockRejectedValueOnce(archiveAway()).mockImplementation(async (_s, month) => monthPayload(month));
+        renderPage({ page: 'calendar', month: '2024-09' });
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'calendar', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText('No memories from this month yet.')).toBeNull();
+        expect(screen.queryByTestId('calendar-quiet-line')).toBeNull();
+        await userEvent.click(retry);
+        expect(await screen.findByRole('group', { name: /September 2024/ })).toBeInTheDocument();
     });
 });

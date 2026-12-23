@@ -29,7 +29,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -90,9 +90,21 @@ def set_db_path(path: Path) -> None:
     _db_path = path
 
 
+class IndexFolderUnavailable(OSError):
+    """The index database's folder (the app data folder at the default path)
+    could not be made. An ``OSError``, so every caller that takes one takes
+    it; :func:`_get_sync` tells it from a room file that cannot be reached."""
+
+
 def _path() -> Path:
-    """The database path; at the default path the data folder is created."""
-    return _db_path or (get_app_data_dir() / "memories_index.db")
+    """The database path; at the default path the data folder is created
+    (:class:`IndexFolderUnavailable` when that fails)."""
+    if _db_path is not None:
+        return _db_path
+    try:
+        return get_app_data_dir() / "memories_index.db"
+    except OSError as e:
+        raise IndexFolderUnavailable(e.errno, e.strerror) from e
 
 
 # ``platform.get_app_data_dir``'s override of the data folder.
@@ -108,7 +120,10 @@ def _known_path() -> Path | None:
 
     The path of :func:`set_db_path`, else the default path a schema pass
     resolved under the current value of the data-folder override; ``None``
-    before that pass.
+    before that pass. Only that override is read here: the default path's
+    other inputs (``LOCALAPPDATA`` on Windows, the home folder) are read by
+    :func:`_path` at a schema pass only, so a change of them alone is not
+    seen until the next pass.
     """
     return _db_path or _default_paths.get(os.environ.get(_DATA_DIR_ENV))
 
@@ -202,6 +217,52 @@ _BUSY_TIMEOUT_S = 5.0
 _schema_ready: dict[str, tuple[int, int]] = {}
 
 
+# Database files whose remembered schema pass was forgotten because a
+# statement on a bare connection found a table missing (see :func:`_connect`).
+_schema_lost: set[str] = set()
+
+
+def _forget_schema(path: str, e: sqlite3.Error) -> None:
+    """Forget the schema pass of ``path`` when ``e`` says a table is missing:
+    the file at the path has the identity of the one the pass ran on but not
+    its schema (a database written in place). Logs
+    ``memory_index_schema_lost`` (info) once per loss."""
+    if "no such table" not in str(e) or path not in _schema_ready:
+        return
+    _schema_ready.pop(path, None)
+    _schema_lost.add(path)
+    logger.info("memory_index_schema_lost", error_type=type(e).__name__)
+
+
+class _BareConnection(sqlite3.Connection):
+    """A bare connection (no schema pass) that forgets the file's schema
+    pass when one of its statements finds a table missing; the error is
+    raised as before."""
+
+    index_path: str = ""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        try:
+            return super().execute(sql, parameters)
+        except sqlite3.OperationalError as e:
+            _forget_schema(self.index_path, e)
+            raise
+
+    def executemany(self, sql: str, parameters: Any, /) -> sqlite3.Cursor:
+        try:
+            return super().executemany(sql, parameters)
+        except sqlite3.OperationalError as e:
+            _forget_schema(self.index_path, e)
+            raise
+
+    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+        try:
+            return super().executescript(sql_script)
+        except sqlite3.OperationalError as e:
+            _forget_schema(self.index_path, e)
+            raise
+
+
 def _file_identity(path: Path) -> tuple[int, int] | None:
     """``(device, inode)`` of the non-empty file at ``path``, else ``None``."""
     try:
@@ -235,7 +296,8 @@ def _connect() -> sqlite3.Connection:
     (info, ``reason``): ``first`` (no pass is remembered for the path
     :func:`_known_path` gives, or it gives none yet), ``file_changed`` (a
     pass is remembered and the file at the path is missing, empty or another
-    file) or ``bare_open_failed``. It is one line per pass, and a bare
+    file), ``schema_missing`` (the pass was forgotten, below) or
+    ``bare_open_failed``. It is one line per pass, and a bare
     connection logs nothing. Passes can coincide: threads that connect at
     the same moment, before a pass for the file is remembered (a first open,
     or the first opens after the file changed), each run a pass and each
@@ -245,10 +307,14 @@ def _connect() -> sqlite3.Connection:
     a database written at a path this process has connected to (deleted,
     then created again there) can get the numbers of the file it replaces
     and is then opened bare, without its schema pass. A database that
-    replaces the index must be moved into place (``os.replace``). A file
-    deleted between the identity check and the bare open is opened as a new,
-    empty database: the statement of that caller fails once (no such table),
-    and the next connection runs the schema pass.
+    replaces the index must be moved into place (``os.replace``). Such a
+    file heals in the process: the first statement on a bare connection
+    that fails with "no such table" forgets the file's pass
+    (``memory_index_schema_lost``, info; the error is raised as before), so
+    the next connection runs the schema pass again. A file deleted between
+    the identity check and the bare open is opened as a new, empty database
+    and heals the same way: the statement of that caller fails once (no
+    such table), and the next connection runs the schema pass.
 
     Each connection is reported to ``request_timing`` (``connects``,
     ``connect_ms``).
@@ -261,7 +327,11 @@ def _connect() -> sqlite3.Connection:
         known = _schema_ready.get(str(path))
         if known is not None and known == _file_identity(path):
             try:
-                conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_S)
+                bare = sqlite3.connect(
+                    path, timeout=_BUSY_TIMEOUT_S, factory=_BareConnection
+                )
+                bare.index_path = str(path)
+                conn = bare
             except sqlite3.Error as e:
                 logger.warning(
                     "memory_index_bare_open_failed", error_type=type(e).__name__
@@ -269,6 +339,8 @@ def _connect() -> sqlite3.Connection:
                 reason = "bare_open_failed"
         elif known is not None:
             reason = "file_changed"
+        elif str(path) in _schema_lost:
+            reason = "schema_missing"
     if conn is None:
         default = _db_path is None
         override = os.environ.get(_DATA_DIR_ENV)
@@ -276,6 +348,7 @@ def _connect() -> sqlite3.Connection:
         conn = _connect_with_schema(path)
         logger.info("memory_index_schema_pass", reason=reason)
         identity = _file_identity(path)
+        _schema_lost.discard(str(path))
         if identity is not None:
             _schema_ready[str(path)] = identity
             if default:
@@ -353,11 +426,20 @@ class MemberIndex:
     # then empty. False for an index that was read or built, and for a room
     # whose ``messages.json`` was read but could not be built.
     out_of_reach: bool = field(default=False, compare=False)
+    # Runtime only (not stored): out of reach because the index database's
+    # folder could not be made (:class:`IndexFolderUnavailable`), not the room.
+    index_folder_unavailable: bool = field(default=False, compare=False)
+    # Runtime only (not stored): out of reach, and so on at least
+    # ``HOLD_OUT_READS`` reads in a row spanning at least ``HOLD_OUT_SPAN_S``
+    # (:func:`_get_sync`): the room is held out of its group's lists.
+    held_out: bool = field(default=False, compare=False)
 
     def to_json(self) -> str:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d.pop("cache_stale")
         d.pop("out_of_reach")
+        d.pop("index_folder_unavailable")
+        d.pop("held_out")
         d["promo_ids"] = sorted(self.promo_ids)
         return json.dumps(d, ensure_ascii=False)
 
@@ -371,6 +453,8 @@ class MemberIndex:
         d["promo_ids"] = set(d["promo_ids"])
         d.pop("cache_stale", None)
         d.pop("out_of_reach", None)
+        d.pop("index_folder_unavailable", None)
+        d.pop("held_out", None)
         return cls(**d)
 
 
@@ -385,8 +469,11 @@ class _Inputs:
     room_sizes: dict[str, int] = field(default_factory=dict)  # gid -> members
     open_solo_names: frozenset[str] = frozenset()  # name_norm in open 1:1 rooms
     rooms: _Rooms = ()
-    scan_ok: bool = True
-    scan_missing: bool = False  # not ok because ``messages/`` is missing
+    scan: str = "ok"  # the status of :func:`_scan_rooms`
+
+    @property
+    def scan_ok(self) -> bool:
+        return self.scan == _SCAN_OK
 
 
 _Rooms = tuple[tuple[Path, tuple[Path, ...]], ...]
@@ -399,16 +486,85 @@ _rooms_cache: dict[str, tuple[float, _Rooms]] = {}
 
 
 _SCAN_OK = "ok"
-_SCAN_MISSING = "missing"  # ``messages/`` is not there
-_SCAN_FAILED = "failed"  # listing it raised another ``OSError``
+# ``messages/`` is not there and the nearest folder above it that exists can
+# be listed: the part below it (``messages/``, the service folder or the
+# output root itself) left the disk
+_SCAN_GONE = "gone"
+# ``messages/`` is not there and the storage cannot be reached: no folder
+# above it exists at all (an unplugged drive, a share that is not there) or
+# one on the way up raised an ``OSError`` other than "not found"
+_SCAN_AWAY = "away"
+_SCAN_FAILED = "failed"  # listing ``messages/`` or a folder in it raised
+
+
+def _listable(path: Path) -> bool | None:
+    """Whether ``path`` can be listed: True, False when it is not there
+    (``FileNotFoundError``), None for any other ``OSError``. One open of the
+    folder; no entry is read."""
+    try:
+        with os.scandir(path):
+            return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+
+
+def _missing_messages_scan(service_data_dir: Path) -> str:
+    """The scan status of a service whose ``messages/`` is not there.
+
+    Walks up from the service folder to the nearest folder that exists:
+    gone when it can be listed (whatever is missing below it: ``messages/``,
+    the service folder or the output root); away when one on the way raises
+    an ``OSError`` other than "not found", or when no folder above exists at
+    all (the anchor itself is not there: on Windows an unplugged drive's
+    ``D:\\`` or a share that cannot be found). One open of each folder up to
+    the nearest one that exists, no entry read; runs only on this abnormal
+    path.
+    """
+    path = service_data_dir
+    while True:
+        listable = _listable(path)
+        if listable is True:
+            return _SCAN_GONE
+        if listable is None:
+            return _SCAN_AWAY
+        if path.parent == path:  # no ancestor exists
+            return _SCAN_AWAY
+        path = path.parent
+
+
+def _stored_rooms(service_dir: str) -> set[str] | None:
+    """The ``member_dir`` of every stored row of the service (any hash);
+    None on a database error or an index folder that cannot be made
+    (``memory_index_stored_rooms_failed``)."""
+    try:
+        with contextlib.closing(_connect()) as c:
+            rows = c.execute(
+                "SELECT member_dir FROM member_index WHERE service_dir=?",
+                (service_dir,),
+            ).fetchall()
+    except (sqlite3.Error, OSError) as e:
+        logger.warning("memory_index_stored_rooms_failed", error_type=type(e).__name__)
+        return None
+    return {r[0] for r in rows}
 
 
 def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
     """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
-    scan's status: ``ok``, ``missing`` (``messages/`` itself is not there) or
-    ``failed`` (any other ``OSError``, also a ``FileNotFoundError`` below the
-    root, such as a group folder gone during the scan; the rooms read so far
-    are returned).
+    scan's status: ``ok``; ``gone`` or ``away`` when ``messages/`` itself is
+    not there (:func:`_missing_messages_scan`: gone while the nearest folder
+    above it that exists can be listed, away while the storage cannot be
+    reached); ``failed`` for any other ``OSError`` (also a
+    ``FileNotFoundError`` below ``messages/``, such as a group folder gone
+    during the scan; the rooms read so far are returned).
+
+    A room folder without a ``messages.json`` (or whose file cannot be
+    stat'ed) is listed when the index holds a stored row for it: a room that
+    cannot be read just now, not "not a room" (one read of the stored rows,
+    only when the scan found such a folder; a database error there makes the
+    scan ``failed``, ``memory_index_bare_rooms_unknown``). Without a stored
+    row it is left out (a folder a sync has not filled yet).
 
     When it is not ``ok`` the caller must not treat absent rooms as deleted.
     With ``fresh=False`` a successful scan younger than ``_ROOMS_TTL_SECONDS``
@@ -428,31 +584,62 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
             )
     except FileNotFoundError:
         # Not "ok": never prune the cache because the folder is missing (e.g.
-        # an unplugged output drive). Only the root's absence is "missing".
-        # debug: it reads the same for "never created" and "away"; the
-        # listing's verdict line after it carries the reason at its own level
+        # an unplugged output drive). Only the root's absence is gone / away.
+        # debug: the listing's verdict line after it carries the reason at
+        # its own level
         logger.debug("memory_index_no_messages_dir")
-        return (), _SCAN_MISSING
+        return (), _missing_messages_scan(service_data_dir)
     except OSError as e:
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
         return (), _SCAN_FAILED
+    bare: list[Path] = []  # room folders without a ``messages.json``
     try:
         for g in group_entries:
             with os.scandir(g.path) as entries:
                 names = sorted(e.name for e in entries if e.is_dir())
             group = root / g.name
-            members = tuple(
-                group / n for n in names if (group / n / "messages.json").is_file()
-            )
-            if members:
-                out.append((group, members))
+            members: list[Path] = []
+            for n in names:
+                members.append(group / n)
+                if not (group / n / "messages.json").is_file():
+                    bare.append(group / n)
+            out.append((group, tuple(members)))
     except OSError as e:
         # also a group folder gone during the scan: a failed scan, not "missing"
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
-        return tuple(out), _SCAN_FAILED
-    rooms = tuple(out)
+        rooms, _ = _without_bare(service_data_dir, out, bare, None)
+        return rooms, _SCAN_FAILED
+    stored = _stored_rooms(key) if bare else set()
+    rooms, kept = _without_bare(service_data_dir, out, bare, stored)
+    if stored is None:
+        logger.warning("memory_index_bare_rooms_unknown", rooms=len(bare))
+        return rooms, _SCAN_FAILED
+    if kept:
+        # debug: it lasts as long as the file is away, on every listing; each
+        # read of such a room logs ``memory_index_failed`` itself
+        logger.debug("memory_index_bare_rooms", rooms=kept)
     _rooms_cache[key] = (time.monotonic() + _ROOMS_TTL_SECONDS, rooms)
     return rooms, _SCAN_OK
+
+
+def _without_bare(
+    service_data_dir: Path,
+    out: Sequence[tuple[Path, tuple[Path, ...]]],
+    bare: Sequence[Path],
+    stored: set[str] | None,
+) -> tuple[_Rooms, int]:
+    """``out`` without the folders of ``bare`` that have no stored row in
+    ``stored`` (all of them when it is None), groups left empty dropped,
+    and how many bare folders were kept."""
+    drop = {
+        d for d in bare if stored is None or _rel(service_data_dir, d) not in stored
+    }
+    rooms = tuple(
+        (group, kept)
+        for group, members in out
+        if (kept := tuple(m for m in members if m not in drop))
+    )
+    return rooms, len(bare) - len(drop)
 
 
 def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
@@ -493,8 +680,7 @@ def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
         room_sizes=sizes,
         open_solo_names=frozenset(open_solo),
         rooms=rooms,
-        scan_ok=scan == _SCAN_OK,
-        scan_missing=scan == _SCAN_MISSING,
+        scan=scan,
     )
 
 
@@ -851,6 +1037,9 @@ def _cache_get(
 
     ``data_hash=None`` returns whatever row is stored (any hash): the stale
     read used while a sync is writing the service (see :func:`sync_writing`).
+    A database error or a payload that cannot be read as an index (any
+    error of :func:`_parse_payload`) logs ``memory_index_cache_read_failed``
+    and is a miss, so the room is built again.
     """
     try:
         with contextlib.closing(_connect()) as c:
@@ -859,11 +1048,24 @@ def _cache_get(
                 "WHERE service_dir=? AND member_dir=?",
                 (service_dir, member_dir),
             ).fetchone()
-        if row and (data_hash is None or row[0] == data_hash):
-            return MemberIndex.from_json(row[1])
-    except (sqlite3.Error, ValueError, KeyError, TypeError) as e:
+    except sqlite3.Error as e:
         logger.warning("memory_index_cache_read_failed", error_type=type(e).__name__)
+        return None
+    if row and (data_hash is None or row[0] == data_hash):
+        return _parse_payload(row[1])
     return None
+
+
+def _parse_payload(payload: str) -> MemberIndex | None:
+    """``MemberIndex.from_json(payload)``, or None (logged
+    ``memory_index_cache_read_failed``, ``error_type``) for any error: a
+    stored payload of another shape (an ``AttributeError`` as well as a
+    ``ValueError``) is one room's unreadable row, never a failed request."""
+    try:
+        return MemberIndex.from_json(payload)
+    except Exception as e:  # noqa: BLE001 - one room's row; it is built again
+        logger.warning("memory_index_cache_read_failed", error_type=type(e).__name__)
+        return None
 
 
 # Service dirs a sync is writing right now (a count per dir, so overlapping
@@ -998,6 +1200,42 @@ def _cache_put(service_dir: str, idx: MemberIndex, rows: list[tuple[Any, ...]]) 
     return True
 
 
+# A room that stays out of reach is held out of its group's lists after this
+# many reads out of reach in a row, spanning at least this long. Three reads
+# and half a minute: one request reads a room up to twice (its hash for the
+# key, then its facts), so the bound is never met inside one request or a
+# quick Retry, only when the room failed again on a later visit; a file a
+# sync is rewriting, or a drive waking, is back well within it.
+HOLD_OUT_READS = 3
+HOLD_OUT_SPAN_S = 30.0
+
+# The clock of the hold (monotonic seconds); tests replace it.
+_hold_clock: Callable[[], float] = time.monotonic
+
+# (service dir, member dir) -> (reads out of reach in a row, the first one's
+# time). In process only: a restart forgets every hold.
+_unreached: dict[tuple[str, str], tuple[int, float]] = {}
+_UNREACHED_LOCK = threading.Lock()
+
+
+def _note_unreached(key: tuple[str, str]) -> bool:
+    """Count one read of the room ``key`` out of reach; whether the room is
+    held out now (:data:`HOLD_OUT_READS`, :data:`HOLD_OUT_SPAN_S`)."""
+    now = _hold_clock()
+    with _UNREACHED_LOCK:
+        count, first = _unreached.get(key, (0, now))
+        count += 1
+        _unreached[key] = (count, first)
+    return count >= HOLD_OUT_READS and now - first >= HOLD_OUT_SPAN_S
+
+
+def _note_reached(key: tuple[str, str]) -> None:
+    """One read of the room ``key`` reached its file: any hold ends at once."""
+    if key in _unreached:
+        with _UNREACHED_LOCK:
+            _unreached.pop(key, None)
+
+
 def _get_sync(
     service_data_dir: Path,
     member_dir: Path,
@@ -1014,23 +1252,40 @@ def _get_sync(
     Any failure gives an empty index without a hash (not cached) and logs
     ``memory_index_failed`` (``error_type``, ``reason``): ``out_of_reach``
     for an ``OSError`` (``MemberIndex.out_of_reach`` set: a file could not
-    be reached, which may heal), else ``unbuildable`` (the file was read and
-    could not be built). A ``sqlite3.Error`` never gets here: the store's
-    reads and writes take it themselves (``_cache_get``, ``_cache_put``).
+    be reached, which may heal), ``index_folder_unavailable`` for the one
+    that is not the room's (:class:`IndexFolderUnavailable`: the index
+    database's folder could not be made; ``out_of_reach`` and
+    ``MemberIndex.index_folder_unavailable`` set, so the effect is the same),
+    else ``unbuildable`` (the file was read and could not be built). A
+    ``sqlite3.Error`` never gets here: the store's reads and writes take it
+    themselves (``_cache_get``, ``_cache_put``).
+
+    Each read of the room's own files out of reach is counted for the room,
+    in process (an index folder that cannot be made is not); once it has
+    been out of reach on :data:`HOLD_OUT_READS` reads in a row spanning
+    :data:`HOLD_OUT_SPAN_S` or more, ``MemberIndex.held_out`` is set too (the
+    room is held out of its group's lists, see ``facts.ROOM_HELD_OUT``). Any
+    other answer for the room (a hit, a stored row served, a build, a file
+    read that could not be built) ends the count and the hold at once, as
+    does a current stored row found by :func:`_current_hashes`.
     """
     base = MemberIndex()
+    key = ("", "")
     try:
         base = _identity(service_data_dir, member_dir, inputs)
+        service_dir = str(service_data_dir)
+        key = (service_dir, base.member_dir)
         messages_path = member_dir / "messages.json"
         base.data_hash = _data_hash(messages_path, base)
-        service_dir = str(service_data_dir)
         cached = _cache_get(service_dir, base.member_dir, base.data_hash)
         if cached is not None:
+            _note_reached(key)
             logger.info("memory_index_hit", member_id=base.member_id)
             return cached, False
         if allow_stale and is_sync_writing(service_data_dir):
             stale = _cache_get(service_dir, base.member_dir, None)
             if stale is not None:
+                _note_reached(key)
                 logger.info(
                     "memory_index_stale_served",
                     member_id=base.member_id,
@@ -1039,6 +1294,7 @@ def _get_sync(
                 return stale, False
         start = time.perf_counter()
         idx, rows = _build(messages_path, base)
+        _note_reached(key)
         idx.cache_stale = not _cache_put(service_dir, idx, rows)
         logger.info(
             "memory_index_built",
@@ -1049,11 +1305,23 @@ def _get_sync(
         return idx, True
     except Exception as e:  # noqa: BLE001 - the index must never raise
         out_of_reach = isinstance(e, OSError)
+        index_folder = isinstance(e, IndexFolderUnavailable)
+        held_out = False
+        if index_folder:
+            reason = "index_folder_unavailable"
+        elif out_of_reach:
+            reason = "out_of_reach"
+            held_out = bool(key[1]) and _note_unreached(key)
+        else:
+            reason = "unbuildable"
+            if key[1]:
+                _note_reached(key)
         logger.warning(
             "memory_index_failed",
             member_id=base.member_id,
             error_type=type(e).__name__,
-            reason="out_of_reach" if out_of_reach else "unbuildable",
+            reason=reason,
+            **({"held_out": True} if held_out else {}),
         )
         empty = MemberIndex(
             member_dir=base.member_dir,
@@ -1065,6 +1333,8 @@ def _get_sync(
             subscription_start=base.subscription_start,
             graduated=base.graduated,
             out_of_reach=out_of_reach,
+            index_folder_unavailable=index_folder,
+            held_out=held_out,
         )
         return empty, False
 
@@ -1188,6 +1458,8 @@ def _current_hashes(
             out.append(None)
             continue
         match = stored.get(base.member_dir) == current
+        if match:
+            _note_reached((str(service_data_dir), base.member_dir))
         out.append((base.member_dir, current) if match else None)
     return out
 
@@ -1199,22 +1471,25 @@ def current_indexes(
 
     The cache hit of :func:`_get_sync` for several rooms over the caller's
     connection ``c``: one side-input load, two stats per room
-    (:func:`_data_hash`: ``messages.json`` and the profile-image index) and one
-    ``SELECT`` of the service's stored rows. A room is current when its
-    stored hash is the one its files give (:func:`_current_hashes`) and its
-    stored payload can be read. Nothing is built and no older row is served:
-    every other room gives ``None``, and the caller reads it through
+    (:func:`_data_hash`: ``messages.json`` and the profile-image index), one
+    ``SELECT`` of the service's stored hashes and, when a room asked is
+    current, one ``SELECT`` of the payloads of the current rooms asked only.
+    A room is current when its stored hash is the one its files give
+    (:func:`_current_hashes`) and its stored payload, still under that hash
+    at the second ``SELECT``, can be read. Nothing is built and no older row
+    is served: every other room gives ``None`` (also one whose row a sync
+    replaced between the two statements), and the caller reads it through
     :func:`get_member_index`. A database error logs
     ``memory_index_hashes_failed`` (``scope=db``) and gives ``None`` for
-    every room; a payload that cannot be read logs
-    ``memory_index_cache_read_failed`` and gives ``None`` for its room.
+    every room; a payload that cannot be read (any error,
+    :func:`_parse_payload`) logs ``memory_index_cache_read_failed`` and
+    gives ``None`` for its room.
     """
     if not member_dirs:
         return []
     try:
         rows = c.execute(
-            "SELECT member_dir, data_hash, payload FROM member_index "
-            "WHERE service_dir=?",
+            "SELECT member_dir, data_hash FROM member_index WHERE service_dir=?",
             (str(service_data_dir),),
         ).fetchall()
     except sqlite3.Error as e:
@@ -1222,19 +1497,32 @@ def current_indexes(
             "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
         )
         return [None] * len(member_dirs)
-    payloads = {row[0]: row[2] for row in rows}
     stored = {row[0]: row[1] for row in rows}
+    matches = _current_hashes(service_data_dir, member_dirs, stored)
+    asked = [m for m in matches if m is not None]
+    if not asked:
+        return [None] * len(member_dirs)
+    try:
+        # the payloads of the current rooms asked only, each under the hash
+        # it matched (a row a sync replaced since then is not served)
+        marks = ",".join("?" * len(asked))
+        payloads = {
+            (row[0], row[1]): row[2]
+            for row in c.execute(
+                "SELECT member_dir, data_hash, payload FROM member_index "
+                f"WHERE service_dir=? AND member_dir IN ({marks})",
+                (str(service_data_dir), *(m[0] for m in asked)),
+            ).fetchall()
+        }
+    except sqlite3.Error as e:
+        logger.warning(
+            "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
+        )
+        return [None] * len(member_dirs)
     out: list[MemberIndex | None] = []
-    for match in _current_hashes(service_data_dir, member_dirs, stored):
-        idx: MemberIndex | None = None
-        if match is not None:
-            try:
-                idx = MemberIndex.from_json(payloads[match[0]])
-            except (ValueError, KeyError, TypeError) as e:
-                logger.warning(
-                    "memory_index_cache_read_failed", error_type=type(e).__name__
-                )
-        out.append(idx)
+    for match in matches:
+        payload = payloads.get(match) if match is not None else None
+        out.append(_parse_payload(payload) if payload is not None else None)
     return out
 
 
@@ -1303,8 +1591,11 @@ def _remember_settle_tried(key: tuple[str, str, str, str]) -> None:
 
 
 def _reset_for_tests() -> None:
-    """Forget the rooms the listing tried to settle."""
+    """Forget the rooms the listing tried to settle, the gone services and
+    the rooms out of reach."""
     _settle_tried.clear()
+    _gone_listed.clear()
+    _unreached.clear()
 
 
 @dataclass(frozen=True)
@@ -1321,18 +1612,23 @@ def _list_members_with_gaps(
     """The listing, the rooms worth building before it is used, and whether
     the room listing it was made from was whole. Blocking.
 
-    Whole when :func:`_scan_rooms` was ``ok``, and when ``messages/`` is
-    missing while the index holds no stored row for the service (nothing
+    Whole when :func:`_scan_rooms` was ``ok``. A ``messages/`` that is not
+    there gives a whole, empty listing when it is gone (the nearest folder
+    above it that exists can be listed: ``messages/``, the service folder or
+    the output root left the disk) and when it is away (the storage cannot be
+    reached) while the index holds no stored row for the service (nothing
     archived there: a new install before its first room, a group with
     nothing in it; a fresh or lost index while the folder is away reads the
-    same, see :func:`list_members_checked`), a whole, empty listing. Not
-    whole when ``messages/`` is
-    missing while rows are stored, or the rows could not be read (the folder
-    is away), or the listing raised another ``OSError``.
-    ``memory_members_listed`` carries ``whole`` and, for those three states,
-    ``reason`` ``no_archive`` / ``messages_away`` / ``scan_failed``; it is
-    info, except ``no_archive`` (an unused service, the steady state) at
-    debug, as is ``memory_index_no_messages_dir``.
+    same, see :func:`list_members_checked`). Not whole when it is away while
+    rows are stored or the rows could not be read, or when the listing
+    raised another ``OSError``. ``memory_members_listed`` carries ``whole``
+    and, when the scan was not ``ok``, ``reason``: ``no_archive`` (gone or
+    away, no stored row), ``messages_gone`` (gone, rows stored or not
+    readable), ``messages_away`` or ``scan_failed``. It is info, except
+    ``no_archive`` (an unused service, the steady state) at debug, as is
+    ``memory_index_no_messages_dir``, and ``messages_gone``, which can last
+    for good: info on the first listing of the service in that state, then
+    debug until a listing of it ends in another state (in process).
 
     A room is a gap when no room of her person has a cached welcome date, the
     room has **no stored index row at all** (a fresh index), no sync is
@@ -1358,7 +1654,7 @@ def _list_members_with_gaps(
             by_name.setdefault(ident.name_norm, []).append((ident, raw, m))
     stored = _stored_welcome_dates(str(service_data_dir))
     welcomes, indexed = stored if stored is not None else ({}, None)
-    whole, unlisted = _listing_whole(inputs, indexed)
+    whole, unlisted = _listing_whole(inputs.scan, indexed)
     writing = is_sync_writing(service_data_dir)
     persons: list[tuple[str, list[tuple[MemberIndex, str, Path]], list[_Gap]]] = []
     tried: list[str] = []
@@ -1405,8 +1701,10 @@ def _list_members_with_gaps(
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
     merged = sum(1 for s in out if len(s.member_dirs) > 1)
     # ``no_archive`` (a whole, empty listing of an unused service) is the
-    # healthy steady state, listed on every notify tick: debug
-    log = logger.debug if unlisted == "no_archive" else logger.info
+    # healthy steady state, listed on every notify tick: debug; so is a
+    # ``messages_gone`` listed again after its first line
+    gone_again = _gone_again(service_data_dir, unlisted)
+    log = logger.debug if unlisted == "no_archive" or gone_again else logger.info
     log(
         "memory_members_listed",
         members=len(out),
@@ -1417,19 +1715,72 @@ def _list_members_with_gaps(
     return out, gaps, whole
 
 
-def _listing_whole(
-    inputs: _Inputs, indexed: set[str] | None
-) -> tuple[bool, str | None]:
-    """Whether a listing from ``inputs`` is whole, and the reason code when
-    its scan was not ``ok`` (see :func:`_list_members_with_gaps`).
-    ``indexed`` is the service's rooms with a stored row (None: unreadable)."""
-    if inputs.scan_ok:
+def _listing_whole(scan: str, indexed: set[str] | None) -> tuple[bool, str | None]:
+    """Whether a listing from a scan with status ``scan`` is whole, and the
+    reason code when the scan was not ``ok`` (see
+    :func:`_list_members_with_gaps`). ``indexed`` is the service's rooms with
+    a stored row (None: unreadable)."""
+    if scan == _SCAN_OK:
         return True, None
-    if inputs.scan_missing:
+    if scan in (_SCAN_GONE, _SCAN_AWAY):
         if indexed is not None and not indexed:
             return True, "no_archive"
+        if scan == _SCAN_GONE:
+            return True, "messages_gone"
         return False, "messages_away"
     return False, "scan_failed"
+
+
+def _archive_unlisted_sync(service_data_dir: Path) -> str | None:
+    """:func:`archive_unlisted`. Blocking."""
+    listable = _listable(service_data_dir / "messages")
+    if listable is True:
+        return None
+    if listable is None:
+        return "scan_failed"
+    scan = _missing_messages_scan(service_data_dir)
+    if scan == _SCAN_GONE:
+        return None
+    try:
+        stored = _stored_welcome_dates(str(service_data_dir))
+    except OSError:  # the index folder cannot be made: the rows are unknown
+        stored = None
+    whole, reason = _listing_whole(scan, stored[1] if stored is not None else None)
+    return None if whole else reason
+
+
+async def archive_unlisted(service_data_dir: Path) -> str | None:
+    """Why a listing of the service cannot be whole just now because its
+    ``messages`` folder cannot be listed at all, else None.
+
+    The cheap form of the verdict of :func:`list_members_checked` for a
+    service-wide page: one open of ``messages/`` when it is there (no room
+    is listed); when it is not, the gone-or-away check of
+    :func:`_scan_rooms`, and while it is away one read of the stored rows.
+    ``messages_away`` (away while rooms of the service were indexed, or the
+    rows could not be read) or ``scan_failed`` (``messages/`` raised another
+    ``OSError``); None when it can be listed, is gone, or is away with
+    nothing indexed. A group folder that fails to list is not seen here: the
+    listing serves the rooms it read. Runs in a worker thread.
+    """
+    return await asyncio.to_thread(_archive_unlisted_sync, service_data_dir)
+
+
+# Service dirs whose last listing was ``messages_gone`` (its info line written).
+_gone_listed: set[str] = set()
+
+
+def _gone_again(service_data_dir: Path, unlisted: str | None) -> bool:
+    """Whether a listing with reason ``unlisted`` is a ``messages_gone`` of a
+    service whose last listing was one too; remembers the state."""
+    key = str(service_data_dir)
+    if unlisted != "messages_gone":
+        _gone_listed.discard(key)
+        return False
+    if key in _gone_listed:
+        return True
+    _gone_listed.add(key)
+    return False
 
 
 def _gaps_of(
@@ -1439,21 +1790,37 @@ def _gaps_of(
 ) -> tuple[list[_Gap], list[str]]:
     """The rooms of one person without a welcome date that are worth a build,
     and those of her rooms without a stored row (in ``indexed``) that a
-    listing has tried for the same data already (``member_dir``)."""
+    listing has tried for the same data already (``member_dir``).
+
+    A room whose file cannot be stat'ed is neither (the build would fail the
+    same way): ``memory_members_gap_skipped`` (debug, ``reason``
+    ``file_unreadable``, ``rooms``, ``error_type`` of the last such room),
+    one line per person with such rooms; debug, as it lasts on every
+    listing while the file cannot be read and each read of the room logs
+    ``memory_index_failed`` itself."""
     out: list[_Gap] = []
     tried: list[str] = []
+    unreadable: list[str] = []
     for ident, _, path in rooms:
         if ident.member_dir in indexed:
             continue
         try:
             data = _data_hash(path / "messages.json", ident)
-        except OSError:
+        except OSError as e:
+            unreadable.append(type(e).__name__)
             continue  # the build would fail the same way
         key = (str(_path()), str(service_data_dir), ident.member_dir, data)
         if key in _settle_tried:
             tried.append(ident.member_dir)
         else:
             out.append(_Gap(path, key))
+    if unreadable:
+        logger.debug(
+            "memory_members_gap_skipped",
+            reason="file_unreadable",
+            rooms=len(unreadable),
+            error_type=unreadable[-1],
+        )
     return out, tried
 
 
@@ -1518,17 +1885,24 @@ async def list_members_checked(
     """Person-level view keyed by ``name_norm`` over 1:1 rooms only, and
     whether the room listing it was made from was whole.
 
-    Not whole when the service's ``messages`` folder is missing although
-    rooms of it were indexed (a drive away for a moment), or listing it
-    failed (:func:`_list_members_with_gaps`): a person absent from such a
-    listing may still be there, so a caller must not read her absence as
-    "not found". A missing folder of a service with no stored row (nothing
-    archived yet) is a whole, empty listing. The index is the only record
-    that rooms were there: with no stored row (a fresh index, or one that
-    was lost) a folder that is away reads as nothing archived as well. What
-    is stored from such a listing is keyed by the empty listing it was built
-    from, and the first listing after the folder is back is whole and full.
-    When the listing is read once more (below), both listings must be whole.
+    Not whole when the service's ``messages`` folder cannot be reached
+    although rooms of it were indexed (no folder above it exists, or one on
+    the way up cannot be listed: a drive away, for as long as it is away),
+    or listing it failed (:func:`_list_members_with_gaps`): a person absent
+    from such a listing may still be there, so a caller must not read her
+    absence as "not found". A ``messages`` folder that is gone (the nearest
+    folder above it that exists can be listed: ``messages/``, the service
+    folder or the output root itself was deleted or moved) is a whole, empty
+    listing, whatever
+    the index holds: the stored rows stay, and the first listing after the
+    folder is back is whole and full. A missing folder of a service with no
+    stored row (nothing archived yet) is a whole, empty listing too. The
+    index is the only record that rooms were there: with no stored row (a
+    fresh index, or one that was lost) a folder that is away reads as
+    nothing archived as well. What is stored from such a listing is keyed by
+    the empty listing it was built from, and the first listing after the
+    folder is back is whole and full. When the listing is read once more
+    (below), both listings must be whole.
 
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
@@ -1593,8 +1967,29 @@ async def _try_for_listing(service_data_dir: Path, gap: _Gap) -> None:
             _remember_settle_tried(gap.key)
 
 
+def _left_disk(service_dir: str, member_dir: str) -> bool:
+    """Whether the room folder ``member_dir`` is not there now (its stat
+    raises ``FileNotFoundError``); False when it is there or the stat raises
+    another ``OSError`` (it may be there)."""
+    try:
+        (Path(service_dir) / member_dir).stat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _prune(service_dir: str, present: set[str]) -> int:
-    """Delete cache rows of rooms no longer on disk; returns rooms removed."""
+    """Delete cache rows of rooms no longer on disk; returns rooms removed.
+
+    A stored room the pass's listing (``present``) did not have is checked
+    again first, one stat of its folder: a room on disk again by now (its
+    folder back during the pass, or made by a later sync) keeps its rows,
+    and so does one whose stat raised another ``OSError``
+    (``memory_index_prune_kept``, info, ``rooms``). A pass that prunes
+    nothing makes no stat.
+    """
     try:
         with contextlib.closing(_connect()) as c, c:
             stored = {
@@ -1604,7 +1999,10 @@ def _prune(service_dir: str, present: set[str]) -> int:
                     (service_dir,),
                 )
             }
-            gone = sorted(stored - present)
+            missed = sorted(stored - present)
+            gone = [d for d in missed if _left_disk(service_dir, d)]
+            if len(gone) < len(missed):
+                logger.info("memory_index_prune_kept", rooms=len(missed) - len(gone))
             for member_dir in gone:
                 for table in ("member_index", "message_facts"):
                     c.execute(
@@ -1621,8 +2019,12 @@ async def build_all(service_data_dir: Path) -> int:
     """Rebuild every stale member index; returns how many were rebuilt.
 
     Members are built one by one (each under its single-flight lock), and the
-    loop stops early once app shutdown begins. After a complete pass, cache
-    rows of rooms no longer on disk are pruned.
+    loop stops early once app shutdown begins. After a complete pass whose
+    scan was ``ok``, cache rows of rooms no longer on disk are pruned (each
+    room its listing missed is checked again first, :func:`_prune`); a pass
+    whose ``messages/`` was not there (gone or away) or whose scan failed
+    prunes nothing (``memory_index_prune_skipped``, ``reason``
+    ``no_messages_dir`` / ``scan_failed``).
     """
     inputs = await asyncio.to_thread(_load_inputs, service_data_dir)
     dirs = [m for _, members in inputs.rooms for m in members]
@@ -1652,10 +2054,13 @@ async def build_all(service_data_dir: Path) -> int:
         pruned = await asyncio.to_thread(_prune, service_dir, present)
     else:
         # the scan's own state: ``scan_failed`` means another error than a
-        # missing ``messages`` folder on every line that carries it
+        # missing ``messages`` folder on every line that carries it; a gone
+        # archive keeps its rows too (they cost nothing, and the pages need no
+        # rebuild when the folder comes back)
+        missing = inputs.scan in (_SCAN_GONE, _SCAN_AWAY)
         logger.info(
             "memory_index_prune_skipped",
-            reason="no_messages_dir" if inputs.scan_missing else "scan_failed",
+            reason="no_messages_dir" if missing else "scan_failed",
         )
     solo = {
         _name_norm(d)

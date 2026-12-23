@@ -1,0 +1,49 @@
+---
+/**
+ * One capture of the app: `<img>` with the 1x and 2x files as width candidates (the 2x file is
+ * twice as wide) and the `sizes` its placement gives, the real size from shots.json (so
+ * nothing shifts) and the localised alt text. The capture's locale is the page's when the
+ * shot lists it, else Japanese.
+ */
+import shots from '../data/shots.json';
+import { htmlLang, type Lang } from '../i18n/translations';
+import { plain } from '../i18n/utils';
+
+interface Props {
+  name: string;
+  lang: Lang;
+  /** Alt text; defaults to the `shot.<name>.alt` string. */
+  alt?: string;
+  /** The slot width the image is drawn at, per layout breakpoint (the `sizes` attribute). */
+  sizes: string;
+  loading?: 'lazy' | 'eager';
+  fetchpriority?: 'high' | 'auto';
+  class?: string;
+  [attr: `data-${string}`]: string | undefined;
+}
+
+type ShotEntry = { w: number; h: number; locales?: string[] };
+const table = (shots as { shots: Record<string, ShotEntry> }).shots;
+
+const { name, lang, alt, sizes, loading = 'lazy', fetchpriority, class: className, ...rest } = Astro.props;
+const shot = table[name];
+if (!shot) throw new Error(`shots.json has no capture named "${name}"`);
+const wanted = htmlLang[lang];
+const captureLocale = shot.locales?.includes(wanted) ? wanted : 'ja';
+const base = `/screenshots/${captureLocale}/${name}`;
+---
+
+<img
+  src={`${base}@1x.webp`}
+  srcset={`${base}@1x.webp ${shot.w}w, ${base}.webp ${shot.w * 2}w`}
+  sizes={sizes}
+  width={shot.w}
+  height={shot.h}
+  style={`aspect-ratio: ${shot.w} / ${shot.h}`}
+  alt={alt ?? plain(lang, `shot.${name}.alt`)}
+  loading={loading}
+  decoding="async"
+  fetchpriority={fetchpriority}
+  class:list={['shot', className]}
+  {...rest}
+/>

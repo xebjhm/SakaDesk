@@ -36,6 +36,7 @@ import {
     deleteAlbumCover, fetchAlbumColors, fetchAlbumMembers, fetchAlbumMonth, fetchAlbumMonths, MemoriesFetchError, MemoriesTimeoutError, putAlbumCover,
 } from '../api';
 import { NicknameProvider } from '../shared/useNickname';
+import { archiveAway, cannotRead } from '../__fixtures__/archiveAway';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { AlbumPage, OPEN_DEFER_MAX_MS } from './AlbumPage';
 import { resetAlbumPrefetch } from './albumPrefetch';
@@ -1299,5 +1300,69 @@ describe('AlbumPage: members landing after the first grid paint re-render no til
         await step(10);
         expect(screen.getByText('空野 ひかり')).toBeInTheDocument(); // the pane got its rows
         expect(tileRenders.count).toBe(0);
+    });
+});
+
+describe('AlbumPage while the archive is away (503 rooms_unlisted)', () => {
+    /** Small steps, each its own act, so React commits as it would live. */
+    const advance = async (ms: number) => {
+        for (let t = 0; t < ms; t += 10) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(10, ms - t)); });
+    };
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-11-10T03:00:00Z'));
+    });
+
+    it('the months list shows the quiet could-not-load state, never the empty album, and Retry reads it again', async () => {
+        vi.mocked(fetchAlbumMonths).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(monthsPayload());
+        renderAlbum();
+        await advance(500);
+        const retry = cannotRead();
+        expect(screen.queryByText('There are no photos to lay out here yet.')).toBeNull();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'album', outcome: 'error', error_code: 503 });
+        fireEvent.click(retry);
+        await advance(500);
+        expect(screen.getByTestId('album-month-2026-10')).toBeInTheDocument();
+        expect(screen.queryByText("Couldn't load this.")).toBeNull();
+    });
+
+    it('a month band shows its own could-not-load line with Retry inside the band', async () => {
+        vi.mocked(fetchAlbumMonths).mockResolvedValue(monthsPayload([monthSummary('2026-10')]));
+        vi.mocked(fetchAlbumMonth).mockReset().mockRejectedValueOnce(archiveAway()).mockImplementation(async (_s, month) => monthPayload(month));
+        renderAlbum();
+        await advance(30);
+        const retry = cannotRead(section('2026-10'));
+        fireEvent.click(retry);
+        await advance(30);
+        expect(within(section('2026-10')).getByTestId('album-grid')).toBeInTheDocument();
+    });
+
+    it('the members rail shows its members line with Retry, and failed colours leave the grid as it is', async () => {
+        vi.mocked(fetchAlbumMembers).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(membersPayload());
+        vi.mocked(fetchAlbumColors).mockReset().mockRejectedValue(archiveAway());
+        renderAlbum();
+        await advance(500);
+        const line = screen.getByText("Couldn't load the members").closest('[role="alert"]') as HTMLElement;
+        expect(within(line).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+        // The ribbon only lacks its colours: no empty copy, no error over the photos.
+        expect(within(section('2026-10')).getByTestId('album-grid')).toBeInTheDocument();
+        expect(screen.queryByText('There are no photos to lay out here yet.')).toBeNull();
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        fireEvent.click(within(line).getByRole('button', { name: 'Try again' }));
+        await advance(500);
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toBeInTheDocument();
+    });
+
+    it('a cover change shows the soft cover toast and reads the months again', async () => {
+        vi.mocked(putAlbumCover).mockRejectedValue(archiveAway());
+        renderAlbum();
+        await advance(500);
+        fireEvent.contextMenu(within(section('2026-10')).getByTestId('album-tile-1'), { clientX: 40, clientY: 50 });
+        vi.mocked(clientLog).mockClear();
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Make this the month cover' }));
+        await advance(30);
+        expect(screen.getByText("Couldn't change the cover")).toHaveAttribute('role', 'status');
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'album_cover', outcome: 'off', reason: 'request_failed', error_code: 503 });
+        expect(fetchAlbumMonths).toHaveBeenCalledTimes(2);
     });
 });

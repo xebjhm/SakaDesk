@@ -315,7 +315,10 @@ class SyncService:
         return keep
 
     async def load_config(self):
-        """Load config: the stored session through ``session_store`` (WCM on Windows)."""
+        """Load config: the stored session through ``session_store`` (WCM on Windows).
+
+        ``{}`` when there is none or the read fails (``Config load error``,
+        ``error_type`` only)."""
         # Test mode uses fixtures
         if is_test_mode():
             from backend.fixtures.test_data import TEST_AUTH_CONFIG
@@ -329,7 +332,8 @@ class SyncService:
             if token_data:
                 return token_data
         except Exception as e:
-            logger.error("Config load error", error=str(e))
+            # the type only: a credential-store error's text can hold secrets
+            logger.error("Config load error", error_type=type(e).__name__)
         return {}
 
     async def load_app_settings(self):
@@ -521,8 +525,10 @@ class SyncService:
                             "Refreshed tokens saved successfully to TokenManager"
                         )
                 except Exception as e:
+                    # the type only (no text, no traceback): the error comes
+                    # from the credential store
                     logger.error(
-                        "Failed to save refreshed tokens", error=str(e), exc_info=True
+                        "Failed to save refreshed tokens", error_type=type(e).__name__
                     )
             else:
                 logger.debug("Token unchanged after refresh check, no save needed")

@@ -24,6 +24,7 @@ import { MemoriesHome } from './MemoriesHome';
 import type { RecapCardState } from './home/RecapHubCard';
 import type { MemoriesRoute } from './MemoriesFeature';
 import { hubMoment, hubPayload } from './home/__fixtures__';
+import { archiveAway, findCannotRead } from './__fixtures__/archiveAway';
 import { REFRESH_WHILE_MAX, REFRESH_WHILE_MS } from './shared/useMemoriesQuery';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
@@ -228,6 +229,25 @@ describe('MemoriesHome (hub board)', () => {
         await userEvent.click(retry);
         expect(await screen.findByTestId('memories-hub-otd')).toBeInTheDocument();
         expect(vi.mocked(fetchHub)).toHaveBeenCalledTimes(2);
+    });
+
+    it('while the archive is away (503 rooms_unlisted) shows the quiet could-not-load state in the moment\'s place, never an empty board', async () => {
+        vi.mocked(fetchHub).mockRejectedValueOnce(archiveAway()).mockResolvedValue(hubPayload());
+        // The recap card is the router's (its own year list), so it is kept out of the figures here.
+        renderHome({ kind: 'closed' });
+        const retry = await findCannotRead(screen.getByTestId('memories-hub-moment'));
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'hub', outcome: 'error', error_code: 503 });
+        // No figure, no zero line and no countdown claim what an unread archive holds; the cards still open.
+        expect(screen.queryByTestId('memories-hub-otd')).toBeNull();
+        expect(screen.queryByTestId('memories-hub-countdown')).toBeNull();
+        for (const name of [/Album/, /Member memories/, /Favorites/, /Voice radio/, /Calendar/]) {
+            expect(screen.getByRole('button', { name }).textContent).not.toMatch(/\d/);
+        }
+        expect(screen.getByRole('button', { name: /Album/ })).toBeEnabled();
+        // The folder is back: Retry reads the board again.
+        await userEvent.click(retry);
+        expect(await screen.findByTestId('memories-hub-otd')).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('scrolls the whole board (moment and every card) inside the pane, so a short window reaches every card', async () => {

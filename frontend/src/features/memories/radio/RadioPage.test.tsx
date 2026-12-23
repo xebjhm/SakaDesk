@@ -14,6 +14,7 @@ vi.mock('../shared/voicePlayback', async (importOriginal) => {
 });
 import { clientLog } from '../../../utils/clientLog';
 import { fetchRadioMembers, fetchRadioProgram } from '../api';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { stopMemoriesVoices } from '../shared/voicePlayback';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { RadioPage } from './RadioPage';
@@ -93,5 +94,18 @@ describe('RadioPage', () => {
         renderPage();
         expect(await screen.findByTestId('memories-page-header')).toHaveClass('bg-memories-night-top');
         expect(screen.getByTestId('memories-page-radio')).toHaveAttribute('data-memories-paper');
+    });
+});
+
+describe('RadioPage while the archive is away (503 rooms_unlisted)', () => {
+    it('the member list shows the quiet could-not-load state, never the empty station, and Retry reads it again', async () => {
+        vi.mocked(fetchRadioMembers).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(radioMembersPayload());
+        renderPage();
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'radio_members', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText(i18n.t('memories.radio.empty'))).toBeNull();
+        expect(fetchRadioProgram).not.toHaveBeenCalled();
+        await userEvent.click(retry);
+        await waitFor(() => expect(fetchRadioProgram).toHaveBeenCalled());
     });
 });

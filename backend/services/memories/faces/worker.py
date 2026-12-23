@@ -50,8 +50,9 @@
   cleared). A predicate that
   raises counts as not busy (``faces.busy_check_failed``).
 - **Per job** (each outcome is a :meth:`FaceWorker.snapshot` count):
-  ``missing`` (no file before the analysis, or gone during it and nothing
-  stored; ``faces.item_missing``, ``stage`` = ``before`` / ``during``);
+  ``missing`` (no file before the analysis, or gone during an analysis that
+  found nothing, and nothing stored; ``faces.item_missing``, ``stage`` =
+  ``before`` / ``during``);
   ``failed_before`` (the same unchanged file's analysis already raised since
   the last idle unload; ``faces.item_failed_before``); ``skipped`` (a fresh
   store row: ``faces.item`` ``reason="fresh_row"``); ``done`` or
@@ -61,8 +62,9 @@
   ``error_type``; nothing stored, and remembered as above);
   ``store_failed`` (the store raised, e.g. a locked database;
   ``faces.item_failed``, ``stage="store"``; or the file's ``stat`` raised
-  anything but "not found", e.g. a locked file, before or after the
-  analysis: ``stage="stat"``, nothing stored; not remembered, so a later
+  anything but "not found", e.g. a locked file, before the analysis or
+  after an analysis that found nothing: ``stage="stat"``, nothing stored;
+  not remembered, so a later
   job tries again); ``cancelled`` (the worker is stopping: no database read,
   analysis or write starts, and a result that arrives is dropped;
   ``faces.item_cancelled``). These breadcrumbs are info or warning level;
