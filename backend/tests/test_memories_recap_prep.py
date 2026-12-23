@@ -1664,11 +1664,10 @@ async def test_a_retried_pass_that_yields_again_is_retried_one_bound_later(retry
 
 
 @pytest.mark.asyncio
-async def test_a_retry_that_cannot_schedule_one_service_keeps_the_rest(
-    retry, monkeypatch
-):
-    """M-9: one failed request is contained; the other owed service still gets
-    its pass and the timer lives on for the failed one."""
+async def test_a_retry_whose_owed_run_cannot_start_lives_on(retry, monkeypatch):
+    """M-9 (3b), after M-3: the timer starts one task for all owed passes; one
+    that cannot be started is contained, the services stay owed and the
+    timer's next look starts it."""
     w = retry.world
     w.busy_at = {0: "sync", 1: "sync", 2: "sync"}
     recap_prep.request_safely(SERVICE, source="sync")
@@ -1677,31 +1676,35 @@ async def test_a_retry_that_cannot_schedule_one_service_keeps_the_rest(
     await settle()
     assert recap_prep._owed == {SERVICE, OTHER_SERVICE}
     timer = recap_prep._retry_task
-    real = recap_prep._schedule
+    real = recap_prep.track_background_task
 
-    def flaky(service, source):
-        if service == SERVICE:
+    def flaky(coro, *, name):
+        if name == "recap_prep_owed":
+            coro.close()
             raise RuntimeError("no loop")
-        real(service, source)
+        return real(coro, name=name)
 
-    monkeypatch.setattr(recap_prep, "_schedule", flaky)
+    monkeypatch.setattr(recap_prep, "track_background_task", flaky)
     with capture_logs() as logs:
         assert await until(lambda: len(retry.sleep.waits) == 1)
         retry.sleep.release()
-        assert await until(lambda: recap_prep.prepared(OTHER_SERVICE, 2026))
         assert await until(lambda: len(retry.sleep.waits) == 2)
     assert {
         "event": "prep.failed",
         "stage": "retry",
-        "service": SERVICE,
+        "service": None,
         "error_type": "RuntimeError",
         "log_level": "warning",
     } in logs
     assert recap_prep._retry_task is timer and not timer.done()
-    assert SERVICE in recap_prep._owed and SERVICE not in recap_prep._running
-    monkeypatch.setattr(recap_prep, "_schedule", real)
-    retry.sleep.release()  # the next look requests it again
-    assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+    assert recap_prep._owed == {SERVICE, OTHER_SERVICE}
+    assert not recap_prep._running
+    monkeypatch.setattr(recap_prep, "track_background_task", real)
+    retry.sleep.release()  # the next look starts the owed passes
+    assert await until(
+        lambda: recap_prep.prepared(SERVICE, 2026)
+        and recap_prep.prepared(OTHER_SERVICE, 2026)
+    )
 
 
 # --- final review I-3 / M-2: a pass over unchanged data is cheap and quiet ------
@@ -1839,3 +1842,65 @@ async def test_a_member_resolved_while_a_folder_fails_to_list_is_not_built(
         assert not [
             e for e in events(logs, "prep.member_built") if e["member_id"] == "58"
         ]
+
+
+# --- final review M-3: owed passes run one at a time -----------------------------
+
+THIRD_SERVICE = "nogizaka46"
+
+
+def _overlap_probe(world, monkeypatch, services):
+    """Record, at each member build, which of ``services`` are being built."""
+    real = recap.prep_member_recap
+    active: set[str] = set()
+    seen: list[set[str]] = []
+
+    async def build(service, *a, **kw):
+        active.add(service)
+        seen.append(active & set(services))
+        try:
+            for _ in range(3):
+                await asyncio.sleep(0)  # give another pass room to run beside it
+            return await real(service, *a, **kw)
+        finally:
+            active.discard(service)
+
+    monkeypatch.setattr(recap, "prep_member_recap", build)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_owed_passes_of_a_wake_run_one_after_another(started, monkeypatch):
+    w = started
+    (w.tmp_path / THIRD_SERVICE).mkdir()
+    seen = _overlap_probe(w, monkeypatch, {SERVICE, OTHER_SERVICE})
+    recap_prep._owed.update({SERVICE, OTHER_SERVICE})
+    with capture_logs() as logs:
+        recap_prep.request_safely(THIRD_SERVICE, source="sync")
+        assert await until(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+    assert seen and max(len(s) for s in seen) == 1
+    owed = [e["service"] for e in events(logs, "prep.wake") if e["source"] == "owed"]
+    assert owed == [SERVICE, OTHER_SERVICE]
+
+
+@pytest.mark.asyncio
+async def test_owed_passes_of_a_retry_run_one_after_another(retry, monkeypatch):
+    w = retry.world
+    seen = _overlap_probe(w, monkeypatch, {SERVICE, OTHER_SERVICE})
+    recap_prep._owed.update({SERVICE, OTHER_SERVICE})
+    recap_prep._arm_retry()
+    with capture_logs() as logs:
+        assert await until(lambda: len(retry.sleep.waits) == 1)
+        retry.sleep.release()
+        assert await until(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+    assert seen and max(len(s) for s in seen) == 1
+    retried = [
+        e["service"] for e in events(logs, "prep.wake") if e["source"] == "retry"
+    ]
+    assert retried == [SERVICE, OTHER_SERVICE]
