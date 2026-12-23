@@ -223,9 +223,11 @@ joined), ``recap.build_retry`` (``origin``, ``reason`` ``owner_cancelled`` /
 ``recap.prep_build_cancelled`` (``elapsed_ms``),
 ``recap.quiet_days`` (``outcome``
 ``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
-``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``;
-for the slow-request line of ``request_timing`` the overview names its
-phases ``list``, ``inputs``, ``key`` and ``view``),
+``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``,
+``listing`` ``own`` / ``caller``: the room listing it made or the one its
+caller passed, as the personal poster does; for the slow-request line
+of ``request_timing`` the overview names its phases ``list``, ``inputs``,
+``key`` and ``view``),
 ``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
 ``without_days``, ``top_days_shared``, ``decided_by``, ``withheld``; see
 :func:`first_decision`), ``recap.years`` (``outcome`` ``hit`` /
@@ -1705,6 +1707,7 @@ async def members_overview_checked(
     now: datetime,
     states: subscription_state.ServerStates | None = None,
     subs: ri.Subscriptions | None = None,
+    listing: tuple[list[mi.MemberSummary], bool] | None = None,
 ) -> tuple[dict, bool]:
     """The multi-member opening payload: tiers, oshi, distinct role titles.
 
@@ -1714,10 +1717,15 @@ async def members_overview_checked(
     header's recipe counted up to the year's last day (:func:`first_metric`,
     :func:`_member_stats`; the earlier subscription start breaks a tie of
     N); the star order's subscription-age tie-break reads the subscription
-    start. The server states (``states`` when the caller
+    start. The room listing (``listing``, the pair
+    ``index.list_members_checked`` returns, when the caller has made it, as
+    the personal poster does, so both are built over one listing; else one
+    made here), the server states (``states`` when the caller
     has read them, as the personal poster does) and ``subscriptions.json``
     (``subs`` when the caller has loaded it, as the personal poster does)
-    are read once per build, and the cache key folds in the stat of
+    are read once per build. The cache key is made from that listing,
+    whoever made it, so equal listings share one stored overview; it folds
+    in the stat of
     ``subscriptions.json`` (``subs.stat``, taken before the caller's load,
     else one taken before the load on a miss) and each person's standing
     (:func:`_standing_token`).
@@ -1736,7 +1744,10 @@ async def members_overview_checked(
     """
     phase = phase_flags(year, now)
     request_timing.phase("list")
-    summaries, listed = await mi.list_members_checked(service_data_dir)
+    source = "own" if listing is None else "caller"
+    if listing is None:
+        listing = await mi.list_members_checked(service_data_dir)
+    summaries, listed = listing
     request_timing.phase("inputs")
     oshi = await oshi_mod.oshi_names(service)
     # once for the key and the build, as the memoir header does
@@ -1770,7 +1781,7 @@ async def members_overview_checked(
     request_timing.phase("view")
     hit = _scan_get(key)
     if hit is not None:
-        logger.info("recap.overview_cache", outcome="hit", year=year)
+        logger.info("recap.overview_cache", outcome="hit", year=year, listing=source)
         return copy.deepcopy(hit), True
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
     health = _listing_health(listed)
@@ -1793,6 +1804,7 @@ async def members_overview_checked(
         "recap.overview_cache",
         outcome="miss" if key and health.whole else "uncacheable",
         year=year,
+        listing=source,
     )
     return out, health.whole
 
