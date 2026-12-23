@@ -76,9 +76,12 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    scan and its holds, so a scan that is not whole keeps its own reason
    even while an earlier answer still says prepared. A preparation pass
    that ends prepared wakes the loop (:func:`recap_was_prepared`, the
-   ``recap_prep.on_prepared`` listener ``main.py`` sets); the wake only
-   ends the wait, and every tick reads the answer again, because it can
-   turn true without a wake. A
+   ``recap_prep.on_prepared`` listener ``main.py`` sets) only when the last
+   tick that built the recaps left that service and year at
+   ``not_prepared_yet``; a call before the first tick, or with nothing of
+   that service and year waiting, wakes nothing. The wake only ends the
+   wait, and every tick reads the answer again, because it can turn true
+   without a wake. A
    finished sync wakes the loop (:meth:`request_card_check`), so a held or
    newly possible recap is delivered on the woken tick or, if that tick
    still sees the job, on the card-check tick :data:`CARD_CHECK_DELAY_S`
@@ -141,7 +144,9 @@ brings it back (``memories_card_check_backoff``, info, per change of the
 wait: ``service``, ``delay_s``, ``failures``, ``reason=recovered`` on the
 way back).
 
-The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
+The loop waits :data:`STARTUP_DELAY_S` (any wake that happens ends that
+wait early: a settings change or a card-check request; a prepared wake
+cannot, as none comes before the first tick), prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
 midnight / due card check, at most :data:`MAX_SLEEP_S`, or until woken
 (:func:`memories_notify_settings_changed`, :func:`request_card_check`,
@@ -323,6 +328,8 @@ class _Counts:
     sent: int = 0
     suppressed: int = 0
     units: list[_Unit] = field(default_factory=list)
+    # (service, year) of the recap notices this tick left at not_prepared_yet
+    awaiting: set[tuple[str, int]] = field(default_factory=set)
 
 
 class _Halted(BaseException):
@@ -410,6 +417,11 @@ class MemoriesNotifyScheduler:
         self._person_held_log: dict[tuple[str, str], datetime] = {}
         # the JST day whose On This Day this instance last left owed
         self._otd_owed: date | None = None
+        # (service, year) of the recap notices the last tick that built the
+        # recaps left owed with not_prepared_yet: the only ones a prepared
+        # wake is for (the tick's own decision, set and cleared by the tick;
+        # replaced as a whole, so another thread reads one tick's set)
+        self._awaiting_prepared: frozenset[tuple[str, int]] = frozenset()
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -443,11 +455,25 @@ class MemoriesNotifyScheduler:
         """End the current wait early (settings changed). Event-loop thread only."""
         self._wake.set()
 
+    def waiting_for_prepared(self, service: str, year: int) -> bool:
+        """Whether the last tick that built the recaps left the recap notice
+        of (``service``, ``year``) owed with ``not_prepared_yet``. False
+        before the first tick. Safe from any thread (one tick's set)."""
+        return (service, year) in self._awaiting_prepared
+
     def wake_from_anywhere(self) -> None:
-        """:meth:`wake` from any thread: on the loop that started the task it
-        sets the event at once, from any other thread it is handed to that
-        loop (``call_soon_threadsafe``). Before :meth:`start` it is
-        :meth:`wake`. A loop that is closed raises ``RuntimeError``."""
+        """:meth:`wake` from any thread. The cases:
+
+        - on the loop that started the task: the event is set at once;
+        - on any other thread (or another loop): the set is handed to that
+          loop with ``call_soon_threadsafe``;
+        - before :meth:`start` (no loop yet): the event is set at once.
+
+        The only caller, :func:`recap_was_prepared`, reaches it only while
+        this scheduler is the active one, which ends in :meth:`stop` before
+        the loop can close; were the loop closed anyway,
+        ``call_soon_threadsafe`` would raise ``RuntimeError``, which that
+        caller catches."""
         loop = self._loop
         try:
             running: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
@@ -570,6 +596,7 @@ class MemoriesNotifyScheduler:
             ctx = await nc.load_context(settings, now)
             if not notify_on:
                 self._otd_owed = None  # not asked any more: nothing lapses
+                self._awaiting_prepared = frozenset()  # no recap is asked
                 if occasions:
                     _quiet_skip("*", "*", "notifications_off", len(occasions))
                 await self._check_cards(ctx, data, set(), now, counts)
@@ -580,6 +607,7 @@ class MemoriesNotifyScheduler:
             occasions = await self._drop_done(occasions)
             counts.due = len(occasions)
             await self._build(ctx, shown, base, occasions, counts)
+            self._awaiting_prepared = frozenset(counts.awaiting)
             await self._check_cards(
                 ctx, data, set(shown) if cards_on else set(), now, counts
             )
@@ -809,6 +837,8 @@ class MemoriesNotifyScheduler:
                     else:
                         if reason is not None:
                             owed[reason] = owed.get(reason, 0) + 1
+                        if reason == "not_prepared_yet" and occ.number is not None:
+                            counts.awaiting.add((service, occ.number))
                 for reason, count in owed.items():
                     _quiet_skip("recap", service, reason, count)
                 if incomplete:
@@ -925,7 +955,12 @@ class MemoriesNotifyScheduler:
         if isinstance(got, nc.Skipped):
             await self._record_skipped([got])
             return None
-        if occ.number is None or not self._recap_prepared(service, occ.number, ctx.now):
+        year = occ.number
+        if year is None:
+            # recap_plan gives Skipped(no_recap) for an occasion without a
+            # year, so a plan always has one; never a false reason here
+            raise ValueError("recap plan without a year")
+        if not self._recap_prepared(service, year, ctx.now):
             return "not_prepared_yet"
         counts.units.append(_Unit(got, [_key(occ)]))
         return None
@@ -1131,16 +1166,21 @@ def memories_notify_settings_changed() -> bool:
 
 def recap_was_prepared(service: str, year: int) -> None:
     """The ``recap_prep.on_prepared`` listener: a preparation pass ended
-    prepared, so wake the running scheduler, whose next tick reads
-    :func:`recap_prepared` again and sends what is owed (the ledger keeps it
-    to once; the call itself sends nothing).
+    prepared. It wakes the running scheduler only when that scheduler's last
+    recap build left the notice of (``service``, ``year``) owed with
+    ``not_prepared_yet`` (:meth:`MemoriesNotifyScheduler.waiting_for_prepared`);
+    the woken tick reads :func:`recap_prepared` and the ledger itself and
+    sends what is owed (the call itself sends nothing). Otherwise (no
+    scheduler, a call before the first tick, nothing of that service and
+    year waiting, the notice already sent or recorded) it wakes nothing.
 
     Safe from any thread or task (:meth:`MemoriesNotifyScheduler.wake_from_anywhere`)
     and never raises: a failed wake is ``memories_notify_failed``
     (``stage=prepared_wake``, ``error_type``), and the loop's own ticks read
     the answer anyway. Logs ``memories_notify_wake_requested``
-    (``source=recap_prepared``, ``service``, ``year``, ``woken``), at debug
-    without a scheduler.
+    (``source=recap_prepared``, ``service``, ``year``, ``woken``): info for
+    a wake, debug otherwise (with ``reason=nothing_waiting`` when a
+    scheduler runs).
     """
     try:
         scheduler = _active
@@ -1151,6 +1191,16 @@ def recap_was_prepared(service: str, year: int) -> None:
                 service=service,
                 year=year,
                 woken=False,
+            )
+            return
+        if not scheduler.waiting_for_prepared(service, year):
+            logger.debug(
+                "memories_notify_wake_requested",
+                source="recap_prepared",
+                service=service,
+                year=year,
+                woken=False,
+                reason="nothing_waiting",
             )
             return
         scheduler.wake_from_anywhere()
