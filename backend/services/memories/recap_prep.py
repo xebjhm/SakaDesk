@@ -34,10 +34,13 @@ asks ``media_pregen.default_is_busy`` and stops when it names a reason
 (``prep.yield``, ``reason``, ``step``), except ``budget_full`` (the
 thumbnail cache's own limit, which the face worker ignores too); a check
 that raises counts as not busy (``prep.busy_check_failed``,
-``error_type``), as in the face worker. A stopped pass is **owed**: the
-next wake of any service also requests it (``prep.wake``
-``source=owed``), and it is asked for again on its own: a pass that stops
-for any reason but ``shutdown`` starts the one timer for owed passes
+``error_type``), as in the face worker. A stopped pass is **owed** (one
+that stopped for ``shutdown`` too): the next request of any service
+through :func:`request_safely` (the ``sync`` and ``faces_drained`` wakes;
+the start-up and midnight wakes run a pass of every service anyway) also
+asks for the owed passes (``prep.wake`` ``source=owed``), and they are
+asked for again on their own: a pass that stops for any reason but
+``shutdown`` starts the one timer for owed passes
 (``recap_prep_retry``, a tracked task; at most one is alive, none is
 started while nothing is owed, none before :func:`start` or after
 :func:`stop`; it ends at its first look that finds nothing owed, so it can
@@ -45,13 +48,19 @@ outlive the owed set by one :data:`RETRY_AFTER_S` sleep). Every
 :data:`RETRY_AFTER_S` it asks the busy check again; while the app is still
 busy the services stay owed and it logs only ``prep.retry_wait`` at debug
 (``reason``, ``owed``), since that can last for hours while the app is in
-use. Once the check names no reason (or only ``budget_full``) it requests
-every owed service (``prep.wake`` ``source=retry``; out of season one is
-no longer owed instead); a retry brings no new data, so it drops no
-answer. A request that cannot be scheduled there is contained per
-service (``prep.failed`` ``stage=retry``, ``service``): it stays owed and
-the timer goes on with the others (the same stage, with no service, when
-the timer itself cannot be started). A pass is no longer owed from its
+use. Once the check names no reason (or only ``budget_full``) it asks for
+every owed pass (``prep.wake`` ``source=retry``; out of season one is no
+longer owed instead); a retry brings no new data, so it drops no answer.
+**The owed passes run one at a time**, whoever asks for them (the
+``owed`` wake or the timer): one tracked task (``recap_prep_owed``) runs
+them one after another, sorted, each service once per run, as the
+start-up and midnight wakes run theirs; while it runs, another ask only
+returns, and it takes every service owed when it gets to it (but the
+service whose request started it, which runs its own pass beside it).
+When that task cannot be started the services stay owed: a request
+contains it as any (``stage=request``), the timer logs ``prep.failed``
+``stage=retry`` (no service, as when the timer itself cannot be started)
+and its next look starts it. A pass is no longer owed from its
 start, so one that returns before its first check (out of season, an
 unknown service, the archive away) is not retried; its next real wake
 runs it. A pass that stops again stays owed for the next look, never
@@ -60,10 +69,13 @@ after a look, when the check answers ``shutdown`` (never retried), and at
 :func:`stop`. After ``begin_shutdown`` the check answers ``shutdown``, so
 a pass stops at its next checkpoint.
 
-**One pass per service.** :func:`request_safely` (any wake) schedules a
-pass of one service as a tracked task; a request while one runs marks one
-more pass, which starts when the running one ends (``prep.wake``
-``outcome=coalesced``), the face feed's pattern. Requests are refused
+**One pass per service.** :func:`request_safely` (the ``sync`` and
+``faces_drained`` wakes) schedules a pass of its service as a tracked task
+(``recap_prep``); the start-up and midnight wakes run theirs inside the
+wake task and the owed passes inside theirs (see above). Whoever asks, a
+request while a pass of that service runs marks one more pass, which
+starts when the running one ends (``prep.wake`` ``outcome=coalesced``),
+the face feed's pattern. Requests are refused
 before :func:`start` and after :func:`stop` (``prep.skip``
 ``reason=not_started``), and out of season, when no wake runs a pass at
 all (``prep.skip`` ``reason=out_of_season``, at info the first time per
@@ -171,8 +183,8 @@ to the loop and requests the service whose data folder it is (``prep.skip``
 ``reason=unknown_service_dir`` for none; ``prep.failed``
 ``stage=drained`` when that lookup raises); and the owed passes' timer
 (``source=retry``, see **Background priority**). :func:`stop` clears the
-listener, cancels the wakes, the timer and the passes in flight and waits
-for them. A service
+listener, cancels the wakes, the timer, the owed passes' task and the
+passes in flight and waits for them. A service
 without its archive folder (deleted, or away with its drive) is skipped
 (``prep.skip`` ``reason=no_archive``) and its answers are dropped
 (``prep.forget`` ``reason=no_archive``): nothing of it could be checked.
@@ -253,6 +265,7 @@ _tasks: set[asyncio.Task[None]] = set()
 _services: list[str] = []
 _wake_task: asyncio.Task[None] | None = None
 _retry_task: asyncio.Task[None] | None = None  # the one timer for owed passes
+_owed_task: asyncio.Task[None] | None = None  # runs the owed passes, one at a time
 _loop: asyncio.AbstractEventLoop | None = None
 _sleep = asyncio.sleep
 _retry_sleep = asyncio.sleep  # the owed passes' timer (tests step it)
@@ -260,7 +273,7 @@ _clock = time.perf_counter
 
 
 def _reset_for_tests() -> None:
-    global _wake_task, _retry_task, _loop
+    global _wake_task, _retry_task, _owed_task, _loop
     _ended.clear()
     _running.clear()
     _again.clear()
@@ -272,6 +285,7 @@ def _reset_for_tests() -> None:
     _services.clear()
     _wake_task = None
     _retry_task = None
+    _owed_task = None
     _loop = None
 
 
@@ -419,9 +433,10 @@ def _arm_retry() -> None:
 
 async def _retry_owed() -> None:
     """Every :data:`RETRY_AFTER_S` while a service is owed: ask the busy check,
-    and once it names no reason request every owed service (``source=retry``;
-    one out of season is no longer owed). Ends when nothing is owed after a
-    look, on ``shutdown`` and when the service is stopped."""
+    and once it names no reason run the owed passes, one after another
+    (:func:`_run_owed_soon`, ``source=retry``; one out of season is no longer
+    owed). Ends when nothing is owed after a look, on ``shutdown`` and when
+    the service is stopped."""
     global _retry_task
     try:
         while True:
@@ -437,21 +452,63 @@ async def _retry_owed() -> None:
             for service in sorted(_owed):
                 if not _in_season(service):
                     _owed.discard(service)  # no pass runs out of season
-                    continue
-                try:
-                    _schedule(service, "retry")
-                except Exception as exc:  # noqa: BLE001 - still owed: next look
-                    logger.warning(
-                        "prep.failed",
-                        stage="retry",
-                        service=service,
-                        error_type=type(exc).__name__,
-                    )
+            try:
+                _run_owed_soon("retry")
+            except Exception as exc:  # noqa: BLE001 - still owed: next look
+                logger.warning(
+                    "prep.failed",
+                    stage="retry",
+                    service=None,
+                    error_type=type(exc).__name__,
+                )
             if not _owed:
                 return
     finally:
         if _retry_task is asyncio.current_task():
             _retry_task = None
+
+
+def _run_owed_soon(source: str, exclude: frozenset[str] = frozenset()) -> None:
+    """Run every owed service but ``exclude`` one after another, in one
+    tracked task (``recap_prep_owed``). While that task runs it takes every
+    service owed when it gets to it (but its own ``exclude``), so a second
+    call only returns. Raises when the task cannot be created."""
+    global _owed_task
+    if _owed_task is not None and not _owed_task.done():
+        return
+    if not _owed - exclude:
+        return
+    coro = _run_owed(source, exclude)
+    try:
+        task = track_background_task(coro, name="recap_prep_owed")
+    except BaseException:
+        coro.close()
+        raise
+    _owed_task = task
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+async def _run_owed(source: str, exclude: frozenset[str]) -> None:
+    """The owed passes, sorted, one at a time; each service once per run (a
+    pass that stops again stays owed for the timer's next look)."""
+    global _owed_task
+    tried: set[str] = set()
+    try:
+        while _loop is not None:
+            todo = sorted(_owed - exclude - tried)
+            if not todo:
+                return
+            service = todo[0]
+            tried.add(service)
+            if not _in_season(service):
+                _owed.discard(service)  # no pass runs out of season
+                continue
+            if _claim(service, source):
+                await _guarded(service)
+    finally:
+        if _owed_task is asyncio.current_task():
+            _owed_task = None
 
 
 def _skip(service: str | None, reason: str) -> None:
@@ -709,8 +766,9 @@ def request_safely(service: str, *, source: str) -> None:
     ``source`` is the wake's code (``sync``, ``faces_drained``, ...). A
     source in :data:`FRESH_DATA_SOURCES` first drops the service's answers
     (:func:`prepared` is false until a pass that read the new data ends
-    prepared). The services owed a pass that stopped are requested with it.
-    See the module docstring for the guard and the refusals.
+    prepared). The passes owed by passes that stopped are asked for with it
+    (one task runs them one after another, see the module docstring, as
+    for the guard and the refusals).
     """
     try:
         if _loop is None:
@@ -721,8 +779,7 @@ def request_safely(service: str, *, source: str) -> None:
         if source in FRESH_DATA_SOURCES:
             _forget(service, source)
         _schedule(service, source)
-        for owed in sorted(_owed - {service}):
-            _schedule(owed, "owed")
+        _run_owed_soon("owed", frozenset({service}))
     except Exception as exc:  # noqa: BLE001 - a wake never fails its caller
         logger.warning(
             "prep.failed",
@@ -860,17 +917,19 @@ def start(services: Sequence[str], *, startup_delay_s: float = STARTUP_DELAY_S) 
 
 async def stop() -> None:
     """Refuse later requests, clear the drained listener, cancel the wakes,
-    the owed passes' timer and the passes in flight and wait for them.
+    the owed passes' timer, the task that runs them and the passes in
+    flight and wait for them.
 
     A cancelled pass records nothing: only a pass that ran to its end
     changes :func:`prepared`.
     """
-    global _loop, _wake_task, _retry_task
+    global _loop, _wake_task, _retry_task, _owed_task
     _loop = None
     _set_drained_listener(None)
     tasks = [t for t in (_wake_task, _retry_task, *_tasks) if t is not None]
     _wake_task = None
     _retry_task = None
+    _owed_task = None  # one of ``_tasks``
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
