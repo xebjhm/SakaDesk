@@ -28,8 +28,21 @@ thumbnail cache's own limit, which the face worker ignores too); a check
 that raises counts as not busy (``prep.busy_check_failed``,
 ``error_type``), as in the face worker. A stopped pass is **owed**: the
 next wake of any service also requests it (``prep.wake``
-``source=owed``). After ``begin_shutdown`` the check answers
-``shutdown``, so a pass stops at its next checkpoint.
+``source=owed``), and it is asked for again on its own: a pass that stops
+for any reason but ``shutdown`` starts the one timer for owed passes
+(``recap_prep_retry``, a tracked task; at most one is alive, none while
+nothing is owed, none before :func:`start` or after :func:`stop`). Every
+:data:`RETRY_AFTER_S` it asks the busy check again; while the app is still
+busy the services stay owed and it logs only ``prep.retry_wait`` at debug
+(``reason``, ``owed``), since that can last for hours while the app is in
+use. Once the check names no reason (or only ``budget_full``) it requests
+every owed service (``prep.wake`` ``source=retry``; out of season one is
+no longer owed instead); a retry brings no new data, so it drops no
+answer. A pass that stops again stays owed for the next look, never
+sooner than :data:`RETRY_AFTER_S`. The timer ends when nothing is owed
+after a look, when the check answers ``shutdown`` (never retried), and at
+:func:`stop`. After ``begin_shutdown`` the check answers ``shutdown``, so
+a pass stops at its next checkpoint.
 
 **One pass per service.** :func:`request_safely` (any wake) schedules a
 pass of one service as a tracked task; a request while one runs marks one
@@ -120,8 +133,10 @@ listener (``prep.failed`` ``stage=drained_hook`` when the face modules
 cannot be imported: no such wake then), which hops from the face thread
 to the loop and requests the service whose data folder it is (``prep.skip``
 ``reason=unknown_service_dir`` for none; ``prep.failed``
-``stage=drained`` when that lookup raises); :func:`stop` clears it,
-cancels the wakes and the passes in flight and waits for them. A service
+``stage=drained`` when that lookup raises); and the owed passes' timer
+(``source=retry``, see **Background priority**). :func:`stop` clears the
+listener, cancels the wakes, the timer and the passes in flight and waits
+for them. A service
 without its archive folder (deleted, or away with its drive) is skipped
 (``prep.skip`` ``reason=no_archive``) and its answers are dropped
 (``prep.forget`` ``reason=no_archive``): nothing of it could be checked.
@@ -134,10 +149,12 @@ Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``member_id``, ``reason``, ``elapsed_ms``), ``prep.done`` (``service``,
 ``year``, ``members``, ``built``, ``waiting``, ``failed``, ``elapsed_ms``,
 ``prepared``), ``prep.forget`` (``service``, ``reason``, ``answers``),
-``prep.failed`` (``stage`` ``pass`` / ``request`` /
-``feed`` / ``drained`` / ``drained_hook``, and ``sync_hook`` from the sync
-service; ``service``, ``error_type``), ``prep.busy_check_failed`` and
-``prep.listener_failed``.
+``prep.retry_wait`` (debug: ``reason``, ``owed``), ``prep.failed``
+(``stage`` ``pass`` / ``request`` / ``retry`` / ``feed`` / ``drained`` /
+``drained_hook``, and ``sync_hook`` from the sync service; ``service``,
+``error_type``), ``prep.busy_check_failed`` and ``prep.listener_failed``.
+``prep.wake`` sources: ``startup``, ``midnight``, ``sync``,
+``faces_drained``, ``owed`` and ``retry``.
 """
 
 from __future__ import annotations
@@ -162,6 +179,10 @@ logger = structlog.get_logger(__name__)
 
 STARTUP_DELAY_S = 90.0  # after the face feed's own 60 s start-up delay
 MAX_SLEEP_S = 900.0  # the longest wait between two looks at the JST date
+# How long an owed pass waits before the app is asked again whether it is
+# still busy: a blog backup after a sync lasts seconds, a foreground request
+# holds the app 3 s; 30 s keeps the retry rare while the app is in use.
+RETRY_AFTER_S = 30.0
 _NOT_BUSY = (None, "budget_full")  # the face worker ignores the thumbnail budget too
 _BUILT_UNSTORED = ("faces_failed",)  # served_unstored reasons that count as built
 # Wake sources that follow new data: every answer of the service is dropped.
@@ -195,13 +216,15 @@ _listeners: list[PreparedListener] = []
 _tasks: set[asyncio.Task[None]] = set()
 _services: list[str] = []
 _wake_task: asyncio.Task[None] | None = None
+_retry_task: asyncio.Task[None] | None = None  # the one timer for owed passes
 _loop: asyncio.AbstractEventLoop | None = None
 _sleep = asyncio.sleep
+_retry_sleep = asyncio.sleep  # the owed passes' timer (tests step it)
 _clock = time.perf_counter
 
 
 def _reset_for_tests() -> None:
-    global _wake_task, _loop
+    global _wake_task, _retry_task, _loop
     _ended.clear()
     _running.clear()
     _again.clear()
@@ -212,6 +235,7 @@ def _reset_for_tests() -> None:
     _tasks.clear()
     _services.clear()
     _wake_task = None
+    _retry_task = None
     _loop = None
 
 
@@ -320,7 +344,8 @@ class _Tally:
 
 
 def _stopped(service: str, step: str, tally: _Tally) -> bool:
-    """Check the busy state before ``step``; ``True`` (and owed) when the pass must stop."""
+    """Check the busy state before ``step``; ``True`` (and owed, with the
+    retry timer armed unless the reason is ``shutdown``) when the pass must stop."""
     reason = _busy()
     if reason is None:
         return False
@@ -334,7 +359,54 @@ def _stopped(service: str, step: str, tally: _Tally) -> bool:
         waiting=tally.waiting,
         failed=tally.failed,
     )
+    if reason != "shutdown":
+        _arm_retry()
     return True
+
+
+def _arm_retry() -> None:
+    """Start the one timer for the owed passes, unless it runs or the service
+    is not started; never raises."""
+    global _retry_task
+    if _loop is None or (_retry_task is not None and not _retry_task.done()):
+        return
+    coro = _retry_owed()
+    try:
+        _retry_task = track_background_task(coro, name="recap_prep_retry")
+    except Exception as exc:  # noqa: BLE001 - the next wake still asks for them
+        coro.close()
+        logger.warning(
+            "prep.failed", stage="retry", service=None, error_type=type(exc).__name__
+        )
+
+
+async def _retry_owed() -> None:
+    """Every :data:`RETRY_AFTER_S` while a service is owed: ask the busy check,
+    and once it names no reason request every owed service (``source=retry``;
+    one out of season is no longer owed). Ends when nothing is owed after a
+    look, on ``shutdown`` and when the service is stopped."""
+    global _retry_task
+    try:
+        while True:
+            await _retry_sleep(RETRY_AFTER_S)
+            if _loop is None or not _owed:
+                return
+            reason = _busy()
+            if reason == "shutdown":
+                return
+            if reason is not None:
+                logger.debug("prep.retry_wait", reason=reason, owed=len(_owed))
+                continue
+            for service in sorted(_owed):
+                if not _in_season(service):
+                    _owed.discard(service)  # no pass runs out of season
+                    continue
+                _schedule(service, "retry")
+            if not _owed:
+                return
+    finally:
+        if _retry_task is asyncio.current_task():
+            _retry_task = None
 
 
 def _skip(service: str | None, reason: str) -> None:
@@ -712,17 +784,18 @@ def start(services: Sequence[str], *, startup_delay_s: float = STARTUP_DELAY_S) 
 
 
 async def stop() -> None:
-    """Refuse later requests, clear the drained listener, cancel the wakes and
-    the passes in flight and wait for them.
+    """Refuse later requests, clear the drained listener, cancel the wakes,
+    the owed passes' timer and the passes in flight and wait for them.
 
     A cancelled pass records nothing: only a pass that ran to its end
     changes :func:`prepared`.
     """
-    global _loop, _wake_task
+    global _loop, _wake_task, _retry_task
     _loop = None
     _set_drained_listener(None)
-    tasks = [t for t in (_wake_task, *_tasks) if t is not None]
+    tasks = [t for t in (_wake_task, _retry_task, *_tasks) if t is not None]
     _wake_task = None
+    _retry_task = None
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
