@@ -1281,7 +1281,7 @@ async def test_a_member_the_index_does_not_know_or_a_repeated_one_is_skipped(
             "title_key": None,
         }
 
-    async def fake(service, sdir, year, *, now, states=None, subs=None):
+    async def fake(service, sdir, year, *, now, states=None, subs=None, listing=None):
         return _overview_with(
             [
                 row("58", "空野 ひかり"),
@@ -1354,7 +1354,7 @@ async def test_skipped_members_are_logged_once_per_reason_with_counts_only(
             "title_key": None,
         }
 
-    async def fake(service, sdir, year, *, now, states=None, subs=None):
+    async def fake(service, sdir, year, *, now, states=None, subs=None, listing=None):
         return _overview_with(
             [
                 row("58", "空野 ひかり"),
