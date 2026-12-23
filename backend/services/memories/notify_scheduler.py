@@ -76,10 +76,16 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    scan and its holds, so a scan that is not whole keeps its own reason
    even while an earlier answer still says prepared. A preparation pass
    that ends prepared wakes the loop (:func:`recap_was_prepared`, the
-   ``recap_prep.on_prepared`` listener ``main.py`` sets) only when the last
-   tick that built the recaps left that service and year at
-   ``not_prepared_yet``; a call before the first tick, or with nothing of
-   that service and year waiting, wakes nothing. The wake only ends the
+   ``recap_prep.on_prepared`` listener ``main.py`` sets) only when that
+   service and year is in the waiting set: a tick adds each (service, year)
+   to it at the moment it decides ``not_prepared_yet``, and replaces it, at
+   the end of its recap builds, with the ones that tick left waiting (so a
+   service whose recaps it held at ``sync_running``, a recap kind turned
+   off or a group no longer selected drops out); a tick with notifications
+   off empties it, and one that stops before the end of its builds
+   (shutdown, a failure) leaves it as it was, with what it added. A call
+   before the first tick, or with nothing of that service and year
+   waiting, wakes nothing. The wake only ends the
    wait, and every tick reads the answer again, because it can turn true
    without a wake. A
    finished sync wakes the loop (:meth:`request_card_check`), so a held or
@@ -417,10 +423,13 @@ class MemoriesNotifyScheduler:
         self._person_held_log: dict[tuple[str, str], datetime] = {}
         # the JST day whose On This Day this instance last left owed
         self._otd_owed: date | None = None
-        # (service, year) of the recap notices the last tick that built the
-        # recaps left owed with not_prepared_yet: the only ones a prepared
-        # wake is for (the tick's own decision, set and cleared by the tick;
-        # replaced as a whole, so another thread reads one tick's set)
+        # (service, year) of the recap notices left owed with
+        # not_prepared_yet: the only ones a prepared wake is for. Filled and
+        # cleared by the tick only: each one is added the moment the tick
+        # decides it, the set is replaced at the end of the tick's recap
+        # builds with the ones that tick left waiting, and emptied by a tick
+        # with notifications off (see the module docstring); always replaced
+        # as a whole frozenset, so another thread reads a consistent set
         self._awaiting_prepared: frozenset[tuple[str, int]] = frozenset()
 
     # --- lifecycle --------------------------------------------------------------
@@ -456,9 +465,11 @@ class MemoriesNotifyScheduler:
         self._wake.set()
 
     def waiting_for_prepared(self, service: str, year: int) -> bool:
-        """Whether the last tick that built the recaps left the recap notice
-        of (``service``, ``year``) owed with ``not_prepared_yet``. False
-        before the first tick. Safe from any thread (one tick's set)."""
+        """Whether the recap notice of (``service``, ``year``) is in the
+        waiting set: a tick decided ``not_prepared_yet`` for it, and no tick
+        since replaced the set without it or emptied it (see the module
+        docstring). False before the first tick. Safe from any thread (the
+        set is replaced as a whole)."""
         return (service, year) in self._awaiting_prepared
 
     def wake_from_anywhere(self) -> None:
@@ -839,6 +850,11 @@ class MemoriesNotifyScheduler:
                             owed[reason] = owed.get(reason, 0) + 1
                         if reason == "not_prepared_yet" and occ.number is not None:
                             counts.awaiting.add((service, occ.number))
+                            # published at once (no await since the read):
+                            # a pass that ends prepared from now on wakes
+                            self._awaiting_prepared = self._awaiting_prepared | {
+                                (service, occ.number)
+                            }
                 for reason, count in owed.items():
                     _quiet_skip("recap", service, reason, count)
                 if incomplete:
@@ -1166,9 +1182,10 @@ def memories_notify_settings_changed() -> bool:
 
 def recap_was_prepared(service: str, year: int) -> None:
     """The ``recap_prep.on_prepared`` listener: a preparation pass ended
-    prepared. It wakes the running scheduler only when that scheduler's last
-    recap build left the notice of (``service``, ``year``) owed with
-    ``not_prepared_yet`` (:meth:`MemoriesNotifyScheduler.waiting_for_prepared`);
+    prepared. It wakes the running scheduler only when the notice of
+    (``service``, ``year``) is in that scheduler's waiting set, owed with
+    ``not_prepared_yet`` (:meth:`MemoriesNotifyScheduler.waiting_for_prepared`;
+    a tick adds it the moment it decides so, even while that tick still runs);
     the woken tick reads :func:`recap_prepared` and the ledger itself and
     sends what is owed (the call itself sends nothing). Otherwise (no
     scheduler, a call before the first tick, nothing of that service and

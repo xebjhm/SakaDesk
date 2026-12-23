@@ -1477,6 +1477,30 @@ def test_the_prepared_wake_without_a_scheduler_is_a_quiet_no_op(safe_logs):
     assert (line["log_level"], line["woken"]) == ("debug", False)
 
 
+@pytest.mark.asyncio
+async def test_a_prepared_wake_during_the_deciding_tick_is_not_lost(h, monkeypatch):
+    """Carried item 7: a pass that ends prepared after the tick decided
+    ``not_prepared_yet`` but before the tick ended still wakes the next tick
+    (the decision is published at once, not at the end of the builds)."""
+    owed_until_prepared(h, monkeypatch)
+    s = h.make()
+    monkeypatch.setattr(ns, "_active", s)
+    real = ns._quiet_skip
+    heard: list[bool] = []
+
+    def skip(kind, service, reason, count):
+        real(kind, service, reason, count)
+        if reason == "not_prepared_yet":  # after the decision, inside the tick
+            heard.append(s.waiting_for_prepared(service, 2026))
+            ns.recap_was_prepared(service, 2026)  # the pass ends prepared now
+
+    monkeypatch.setattr(ns, "_quiet_skip", skip)
+    await s.tick()
+    assert heard == [True]
+    assert s._wake.is_set()  # the next tick runs at once
+    assert s.waiting_for_prepared(HINATA, 2026)
+
+
 # --- not for someone already there (background recap B3) -----------------------------
 
 
