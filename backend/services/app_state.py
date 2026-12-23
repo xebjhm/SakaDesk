@@ -492,17 +492,25 @@ def prune_memory_notifications(before: datetime) -> int:
 # ``recap_opened`` markers: one internal pref per (service, year), written the
 # first time the member-recap route served a recap of that year to the page.
 # The value is the UTC ISO time of that first write. Never pruned: one small
-# row per service and year.
+# row per service and year. ``service`` is always the canonical service id
+# (``get_service_enum(...).value``); the callers canonicalise it (the recap
+# route through ``backend.api.memories._canonical``, the notifier through the
+# service ids it is started with). These helpers do not: another spelling is
+# another marker.
 RECAP_OPENED_PREF_PREFIX = f"{INTERNAL_PREF_PREFIX}recap_opened:"
 
 
 def recap_opened_key(service: str, year: int) -> str:
-    """The internal prefs key of the ``recap_opened`` marker of (service, year)."""
+    """The internal prefs key of the ``recap_opened`` marker of (service, year);
+    ``service`` is the canonical service id (not canonicalised here)."""
     return f"{RECAP_OPENED_PREF_PREFIX}{service}:{int(year)}"
 
 
 def mark_recap_opened(service: str, year: int, *, at: datetime | None = None) -> bool:
     """Write the ``recap_opened`` marker of (service, year) unless it exists.
+
+    ``service`` must be the canonical service id; the caller canonicalises
+    it (see the comment above).
 
     Returns True when this call wrote it (the first time), False when it was
     already there (left as it was). One statement, so two concurrent marks
@@ -517,7 +525,8 @@ def mark_recap_opened(service: str, year: int, *, at: datetime | None = None) ->
 
 
 def recap_opened(service: str, year: int) -> bool:
-    """Whether the ``recap_opened`` marker of (service, year) exists."""
+    """Whether the ``recap_opened`` marker of (service, year) exists;
+    ``service`` is the canonical service id (not canonicalised here)."""
     with closing(_connect()) as c, c:
         row = c.execute(
             "SELECT 1 FROM prefs WHERE key=?", (recap_opened_key(service, year),)
