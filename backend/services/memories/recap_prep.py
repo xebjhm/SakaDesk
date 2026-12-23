@@ -22,9 +22,12 @@ the page then reads:
    priority, never awaited);
 4. the "My year" poster (``recap_personal.personal_poster_checked``).
 
-So a pass lists the rooms three times, whatever the number of members: the
-years shelf and the poster each list them themselves (neither takes a
-caller's listing), and the pass once for the overview and the members.
+So a pass over members whose stored rows are all current lists the rooms
+three times, whatever the number of members: the years shelf and the
+poster each list them themselves (neither takes a caller's listing), and
+the pass once for the overview and the members. Each member that is built
+(her row missing or no longer current) adds one listing: her build's
+quiet-days scan makes its own, in the pinned ``recap`` module.
 
 Nothing new is stored and no key changes: what each builder stores, and
 what it serves without storing, is its own rule.
@@ -63,8 +66,14 @@ contains it as any (``stage=request``), the timer logs ``prep.failed``
 and its next look starts it. A pass is no longer owed from its
 start, so one that returns before its first check (out of season, an
 unknown service, the archive away) is not retried; its next real wake
-runs it. A pass that stops again stays owed for the next look, never
-sooner than :data:`RETRY_AFTER_S`. The timer ends when nothing is owed
+runs it. A pass that stops again stays owed until the timer's next look
+or a run of owed passes that has not run it yet. The timer's looks are
+:data:`RETRY_AFTER_S` apart (each sleep starts when the previous look
+ends), so that bound holds between two looks, not from the moment a pass
+stopped: a pass that stops late in a sleep is looked at again seconds
+later, and a service that becomes owed while a run is going, and that
+the run has not run yet, is taken by that run when it gets to it.
+The timer ends when nothing is owed
 after a look, when the check answers ``shutdown`` (never retried), and at
 :func:`stop`. After ``begin_shutdown`` the check answers ``shutdown``, so
 a pass stops at its next checkpoint.
@@ -111,10 +120,13 @@ first caller's context):
 Each member's step runs inside ``held_log.hold``: the lines its reads
 write through ``held_log`` (``memories_person_resolved`` and each room's
 ``memory_index_hit``) are dropped for a current member and written, before
-her own line, for every other one; the page's own requests write them as
-before. The pinned ``recap`` module still writes ``recap.cache`` and
-``recap.prep_build`` for every member, so a pass over unchanged data costs
-those two lines per member and a few per pass.
+her own line, for every other one; they are written when her step ends and
+carry that time, so they follow lines written meanwhile outside the hold
+(the pinned module's own, for one) although they were made before them.
+The page's own requests write them as before. The pinned ``recap`` module
+still writes ``recap.cache`` and ``recap.prep_build`` for every member, so
+a pass over unchanged data costs those two lines per member and a few per
+pass.
 
 **Prepared** (:func:`prepared`): the last pass of the JST day that
 **ended** (not stopped by a busy app, not cancelled; a ``prep.skip`` for
@@ -724,7 +736,8 @@ async def _member(
     The lines the step's reads write through ``held_log`` (her person
     lookup, each room index hit) are held: dropped when her stored row was
     current (no line for her at all; ``prep.done`` counts her in
-    ``current``), else written before her own line.
+    ``current``), else written when her step ends, with that time, before
+    her own line.
     """
     started = _clock()
     with held_log.hold() as held:
