@@ -41,8 +41,10 @@ all (``prep.skip`` ``reason=out_of_season``, at info the first time per
 service, then at debug, as the face feed's quiet outcomes; a pass that
 starts out of season logs it at info). A pass that raises is contained
 (``prep.failed``, ``stage=pass``, ``error_type``) and drops the service's
-answers (see **Prepared**); so is a request that cannot be scheduled
-(``stage=request``). One member whose build raises never stops the others
+answers (see **Prepared**). A request that cannot be scheduled is
+contained too (``prep.failed``, ``stage=request``); it drops answers only
+as any request of its source does (a :data:`FRESH_DATA_SOURCES` request
+drops them before it is scheduled). One member whose build raises never stops the others
 (``prep.member_failed`` ``reason=build_error``, ``error_type``).
 
 **Members** (from ``recap.PrepOutcome``, never from a read health
@@ -160,7 +162,7 @@ STARTUP_DELAY_S = 90.0  # after the face feed's own 60 s start-up delay
 MAX_SLEEP_S = 900.0  # the longest wait between two looks at the JST date
 _NOT_BUSY = (None, "budget_full")  # the face worker ignores the thumbnail budget too
 _BUILT_UNSTORED = ("faces_failed",)  # served_unstored reasons that count as built
-# Wake sources that follow new data: today's answer of the service is dropped.
+# Wake sources that follow new data: every answer of the service is dropped.
 FRESH_DATA_SOURCES = ("sync", "faces_drained")
 
 PreparedListener = Callable[[str, int], None]
@@ -175,8 +177,9 @@ class _Ended:
     waiting: int  # members left with face jobs pending
 
 
-# Event-loop state: the answers of today, the per-service guard, the
-# listeners and the service's own tasks.
+# Event-loop state: the answers (today's, and at most the older days' a
+# pass has not dropped yet), the per-service guard, the data epochs, the
+# quiet skips, the listeners and the service's own tasks.
 _ended: dict[tuple[str, int, date], _Ended] = {}
 _running: set[str] = set()
 _again: set[str] = set()
