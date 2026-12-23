@@ -1029,7 +1029,7 @@ async def test_an_unreadable_sync_state_holds_the_recap(h, monkeypatch, safe_log
 
 def recap_skips(logs, reason):
     return [
-        (e["log_level"], e["service"], e["count"])
+        (e["log_level"], e["service"], e.get("count"))
         for e in skips(logs, reason)
         if e["kind"] == "recap"
     ]
@@ -1362,6 +1362,85 @@ def test_the_prepared_wake_without_a_scheduler_is_a_quiet_no_op(safe_logs):
     ns.recap_was_prepared(HINATA, 2026)
     (line,) = [e for e in safe_logs if e["event"] == "memories_notify_wake_requested"]
     assert (line["log_level"], line["woken"]) == ("debug", False)
+
+
+# --- not for someone already there (background recap B3) -----------------------------
+
+
+@pytest.mark.asyncio
+async def test_recap_open_of_a_year_already_opened_is_recorded_skipped(
+    h, monkeypatch, safe_logs
+):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    app_state.mark_recap_opened(HINATA, 2026)
+    h.clock.move(jst(2026, 12, 1, 12))
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("recap", HINATA, "open", "2026"): "skipped"}
+    assert recap_skips(safe_logs, "already_opened") == [("info", HINATA, None)]
+    h.clock.move(jst(2026, 12, 2, 12))  # a second day does not send either
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("recap", HINATA, "open", "2026"): "skipped"}
+
+
+@pytest.mark.asyncio
+async def test_recap_ready_is_sent_with_the_marker_present(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    app_state.mark_recap_opened(HINATA, 2026)
+    h.clock.move(jst(2027, 1, 3, 9))
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+
+
+@pytest.mark.asyncio
+async def test_an_opened_year_is_skipped_while_not_prepared(h, monkeypatch, safe_logs):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    app_state.mark_recap_opened(HINATA, 2026)
+    h.unprepared.add((HINATA, 2026))
+    h.clock.move(jst(2026, 12, 1, 12))
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("recap", HINATA, "open", "2026"): "skipped"}
+    assert recap_skips(safe_logs, "not_prepared_yet") == []
+    assert h.prepared_asked == []  # decided inside the plan, before prepared
+
+
+@pytest.mark.asyncio
+async def test_a_marker_with_a_scan_not_whole_stays_owed(h, monkeypatch, safe_logs):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026], whole=False)
+    app_state.mark_recap_opened(HINATA, 2026)
+    h.clock.move(jst(2026, 12, 1, 12))
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
+    assert recap_skips(safe_logs, "recap_years_incomplete") == [("info", HINATA, 1)]
+    assert recap_skips(safe_logs, "already_opened") == []
+
+
+@pytest.mark.asyncio
+async def test_a_marker_read_that_fails_leaves_the_recap_owed(
+    h, monkeypatch, safe_logs
+):
+    import sqlite3
+
+    async def boom(service, year):
+        raise sqlite3.OperationalError("database is locked")
+
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    app_state.mark_recap_opened(HINATA, 2026)
+    monkeypatch.setattr(app_state, "arecap_opened", boom)
+    h.clock.move(jst(2026, 12, 1, 12))
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
+    failed = [e for e in safe_logs if e["event"] == "memories_notify_failed"]
+    assert [(e["stage"], e["kind"], e["error_type"]) for e in failed] == [
+        ("build", "recap", "OperationalError")
+    ]
 
 
 def test_the_default_prepared_answer_is_the_preparations(monkeypatch):
