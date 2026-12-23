@@ -213,7 +213,7 @@ describe('Stars', () => {
     it('speaks the UI language while her words stay as written', async () => {
         await i18n.changeLanguage('en');
         const { unmount } = stars('shift_resubscribed');
-        expect(screen.getByRole('heading').textContent).toBe('This year, you kept\n6 moments.');
+        expect(screen.getByRole('heading').textContent).toBe('Over the year, you kept\n6 moments.');
         expect(screen.getAllByTestId('star-kind').map((k) => k.textContent)).toEqual(['2 photos', '1 voice message', '3 text messages']);
         expect(within(tiles()[2]).getByTestId('memory-text')).toHaveTextContent('新しいカフェで季節のケーキを食べたよ🍰');
         unmount();

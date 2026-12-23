@@ -1,0 +1,59 @@
+---
+import Shot from './Shot.astro';
+import StoryPlayer from './StoryPlayer.astro';
+import { posterSizes } from './sizes';
+import shots from '../data/shots.json';
+import type { Lang } from '../i18n/translations';
+import { t } from '../i18n/utils';
+import { RECAP_YEAR } from '../config';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+
+const table = (shots as { shots: Record<string, { w: number; h: number }> }).shots;
+const posters = ['poster-sentence', 'poster-title', 'poster-map', 'poster-months', 'poster-my-year'].map((name) => {
+  const size = table[name];
+  if (!size) throw new Error(`shots.json has no capture named "${name}"`);
+  return { name, ...size };
+});
+const rowWidth = posters.reduce((sum, p) => sum + p.w, 0);
+---
+
+<section id="recap" class="on-night bg-night text-night-ink" aria-labelledby="recap-title">
+  <div class="sheet py-24 lg:py-32">
+    <p class="eyebrow text-night-ink">{t(lang, 'recap.eyebrow')}</p>
+    <p class="mt-6 font-display text-figure font-semibold tabular-nums text-night-ink" aria-hidden="true">{RECAP_YEAR}</p>
+    <h2 id="recap-title" class="mt-4 font-display text-chapter font-semibold text-night-ink">
+      <span class="sr-only">{RECAP_YEAR} </span>{t(lang, 'recap.title')}
+    </h2>
+    <p class="mt-6 max-w-[40rem] text-body text-night-ink/90">{t(lang, 'recap.body')}</p>
+
+    <StoryPlayer lang={lang} class="mt-14" />
+
+    <p class="mt-12 max-w-[40rem] border-l-2 border-night-ink/40 pl-5 text-body text-night-ink">
+      {t(lang, 'recap.promise')}
+    </p>
+
+    <figure class="mt-20">
+      <div
+        class="posters -mx-5 overflow-x-auto px-5 pb-4 sm:mx-0 sm:px-0"
+        tabindex="0"
+        role="group"
+        aria-label={t(lang, 'recap.posters.label')}
+      >
+        <ul class="flex min-w-[56rem] items-end gap-4 lg:min-w-0 lg:gap-6">
+          {
+            posters.map((p) => (
+              <li style={`flex: ${p.w} 1 0; max-width: ${p.w}px`}>
+                <Shot name={p.name} lang={lang} sizes={posterSizes(p.w / rowWidth)} class="rounded-[6px] shadow-window" />
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <figcaption class="mt-4 max-w-[40rem] text-small text-night-ink/90">{t(lang, 'recap.posters')}</figcaption>
+    </figure>
+  </div>
+</section>

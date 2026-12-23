@@ -498,21 +498,34 @@ async def finish_off_loop(
     it) in a worker thread, for callers on the event loop.
 
     A store write cannot be taken back once started, so a cancellation of
-    the caller waits for ``fn`` to finish, then propagates. What ``fn`` raises
-    propagates. When the caller is cancelled while ``fn`` runs and ``fn`` then
-    raises, the cancellation propagates by default; with
-    ``error_survives_cancel`` the error of ``fn`` does (the renewal's save:
-    its caller logs a failed save rather than a cancel).
+    the caller waits for ``fn`` to finish, then propagates; a further
+    cancellation during that wait does not end it, so the caller never
+    returns while ``fn``'s future is pending. What ``fn`` raises propagates.
+    When the caller is cancelled and ``fn`` raises (before or after the
+    cancellation arrives), the cancellation propagates by default and the
+    error of ``fn`` is retrieved and logged, its type only
+    (``credential_off_loop_failed``, warning, ``error_type``,
+    ``reason=caller_cancelled``); with ``error_survives_cancel`` the error
+    of ``fn`` propagates instead (the renewal's save: its caller logs a
+    failed save rather than a cancel).
     """
     job = asyncio.ensure_future(asyncio.to_thread(fn, *args))
     try:
         return await asyncio.shield(job)
     except asyncio.CancelledError:
-        if error_survives_cancel:
-            await job
-        elif not job.done():
-            with contextlib.suppress(Exception):
-                await job
+        while not job.done():
+            # shielded: a second cancellation must not cancel the job itself
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await asyncio.shield(job)
+        error = None if job.cancelled() else job.exception()  # retrieved
+        if error is not None:
+            if error_survives_cancel:
+                raise error
+            logger.warning(
+                "credential_off_loop_failed",
+                error_type=type(error).__name__,
+                reason="caller_cancelled",
+            )
         raise
 
 

@@ -14,12 +14,13 @@ import type { RecapPersonal } from './recap/personal/api';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
-// The real client, wrapped so a test can make one poll come back `skipped`.
+// The real client, wrapped so a test can make one poll come back `skipped` (the years) or count
+// the recap pages mounted (each mounted entry reads its member list once).
 vi.mock('./recap/api', async (importOriginal) => {
     const real = await importOriginal<typeof import('./recap/api')>();
-    return { ...real, fetchRecapYears: vi.fn(real.fetchRecapYears) };
+    return { ...real, fetchRecapYears: vi.fn(real.fetchRecapYears), fetchRecapMembers: vi.fn(real.fetchRecapMembers) };
 });
-import { fetchRecapYears } from './recap/api';
+import { fetchRecapMembers, fetchRecapYears } from './recap/api';
 // The real entry, wrapped so a test can read the props the router gives it.
 vi.mock('./recap/RecapEntry', async (importOriginal) => {
     const real = await importOriginal<typeof import('./recap/RecapEntry')>();
@@ -433,6 +434,80 @@ describe('Memories feature', () => {
             expect(await screen.findByRole('button', { name: /Year recap/ })).toHaveTextContent('2025');
         });
 
+        // Retry pressed with the keyboard is replaced by what the read brings: focus goes on to the
+        // control that takes its place, never left on <body>.
+        describe('focus after a keyboard Retry on the recap card', () => {
+            const pressRetry = async () => {
+                const retry = await screen.findByRole('button', { name: 'Retry' });
+                retry.focus();
+                await userEvent.keyboard('{Enter}');
+            };
+
+            it('a read that succeeds: the card\'s own button', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                shelf = [2025];
+                await pressRetry();
+                const card = await screen.findByRole('button', { name: /Year recap/ });
+                await waitFor(() => expect(card).toHaveFocus());
+            });
+
+            it('a read that fails again: the new Retry', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                await pressRetry();
+                // The quiet re-read is 0 ms here; the card is loading, then failed again.
+                await waitFor(() => expect(vi.mocked(fetchRecapYears).mock.calls.length).toBeGreaterThanOrEqual(4));
+                await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus());
+            });
+
+            it('in the season, a read that succeeds: the hero\'s Start the recap, which replaces the card', async () => {
+                at('2026-12-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                shelf = [2026];
+                await pressRetry();
+                const start = await screen.findByRole('button', { name: i18n.t('memories.paper.recapStart') });
+                await waitFor(() => expect(start).toHaveFocus());
+            });
+
+            it('nothing open yet (no control on the card): the page heading', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                shelf = [];
+                await pressRetry();
+                await screen.findByTestId('memories-recap-closed');
+                await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: i18n.t('memories.home.title') })).toHaveFocus());
+            });
+
+            it('focus the fan moved elsewhere meanwhile stays there', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                let answer: (() => void) | null = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                server.use(http.get('/api/memories/:service/recap/years', async () => {
+                    await new Promise<void>((resolve) => { answer = resolve; });
+                    return HttpResponse.json({ years: [2025] });
+                }));
+                await pressRetry();
+                await waitFor(() => expect(answer).not.toBeNull());
+                const album = screen.getByRole('button', { name: /Album/ });
+                album.focus();
+                act(() => answer?.());
+                await screen.findByRole('button', { name: /Year recap/ });
+                await act(async () => {});
+                expect(album).toHaveFocus();
+            });
+        });
+
         it('when the shelf fails shows a retry, never an unconfirmed year', async () => {
             at('2026-11-10T12:00:00');
             shelf = null;
@@ -512,6 +587,28 @@ describe('Memories feature', () => {
                 expect(membersYears).not.toContain(2023);
                 expect(personalYears).not.toContain(2023);
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+            });
+
+            // A "My year" link is made only by the home's hero, for the year it offers, so one for a
+            // year the list does not offer is stale or hand-made. It lands on the list of the year
+            // the list opens (never that year's "My year": a poster of a year not asked for): one
+            // line, nothing asked of the year not offered, and focus on the list's heading.
+            it('a "My year" link for a year not offered lands on the open year\'s list: one line, focus on its heading', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                const personalYears = recordPersonal();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
+                await waitFor(() => expect(membersYears).toEqual([2025]));
+                // The list (2025 has no member with a recap here: its quiet card) of the landing's entry.
+                expect(await screen.findByText(i18n.t('recap.entry.emptyTitlePast'))).toBeInTheDocument();
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, openPersonal: false });
+                // Queried afresh: the held entry's heading was replaced by the landing's.
+                await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') })).toHaveFocus());
+                expect(screen.queryByTestId('personal-page')).toBeNull();
+                expect(personalYears).toEqual([2025]);
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+                expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_personal')).toEqual([]);
             });
 
             it('while the shelf is loading, a recap route waits on the recap\'s page: the entry held, nothing asked for', async () => {
@@ -616,6 +713,26 @@ describe('Memories feature', () => {
                     act(() => { link(); });
                     await waitFor(() => expect(skips()).toHaveLength(2));
                     await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                });
+
+                // The link is stored without a render-phase update, so React cannot drop it while the
+                // first landing's rewrite is queued: the recap page is mounted once for the first landing
+                // and once for the link, never a third time for the first landing's key coming back.
+                it.each(['now', 'microtask', 'after'] as const)('a link sent %s keeps its nonce: one recap page for each landing', async (when) => {
+                    vi.mocked(fetchRecapMembers).mockClear();
+                    if (when !== 'after') linkFromFirstLine(when);
+                    render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                    if (when === 'after') {
+                        await waitFor(() => expect(skips()).toHaveLength(1));
+                        await act(async () => {});
+                        act(() => { link(); });
+                    }
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025));
+                    await act(async () => {});
+                    expect(vi.mocked(fetchRecapMembers).mock.calls.map(([, year]) => year)).toEqual([2025, 2025]);
                     expect(skips()).toEqual([LINE, LINE]);
                 });
 

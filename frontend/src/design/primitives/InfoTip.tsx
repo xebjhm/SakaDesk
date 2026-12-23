@@ -4,7 +4,7 @@ import { Info } from 'lucide-react';
 import { cn } from '../../utils/classnames';
 import { Z_INDEX } from '../../constants/zIndex';
 import { useFeatureActive } from '../featureActive';
-import { clampToViewport } from './menuPosition';
+import { clampToViewport, type ViewSize } from './menuPosition';
 
 export interface InfoTipProps {
     /** Already translated: the button's accessible name. */
@@ -15,18 +15,63 @@ export interface InfoTipProps {
     'data-testid'?: string;
 }
 
-/** Where the open note sits: below the button, or above it when there is no room below. */
+/** Which side of the button the open note sits on (its 4 px gap is the layer's padding on that side). */
+type Side = 'below' | 'above' | 'right' | 'left';
+
+/** Where the open note sits. */
 interface Placement {
     left: number;
     top: number;
-    side: 'below' | 'above';
+    side: Side;
+}
+
+/** The layer's padding between the note and the button (`pt-1` and the like: 4 px). */
+const GAP = 4;
+/** The margin kept inside the view (`clampToViewport`'s `pad`). */
+const MARGIN = 8;
+const SIDE_PADDING: Record<Side, string> = { below: 'pt-1', above: 'pb-1', right: 'pl-1', left: 'pr-1' };
+
+/**
+ * Where the note (`width` × `height`, without its gap) goes for the button's box, in a view of
+ * `innerWidth` × `innerHeight` (the caller passes the window). The first side with room for the
+ * note, its gap and the margin: below, above, then beside the button (right, then left), centred
+ * on the button and clamped inside the view. When no side has room, below or above, wherever there
+ * is more room, clamped only along the button's edge: the note may run past the view's edge, but
+ * it never covers its button. Pure: it reads only its arguments.
+ */
+function placeNote(
+    button: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
+    note: { width: number; height: number },
+    view: ViewSize,
+): Placement {
+    const tall = { width: note.width, height: note.height + GAP };
+    const wide = { width: note.width + GAP, height: note.height };
+    const x = button.left + button.width / 2 - tall.width / 2;
+    const y = button.top + button.height / 2 - wide.height / 2;
+    if (button.bottom + tall.height + MARGIN <= view.innerHeight) {
+        return { ...clampToViewport(x, button.bottom, tall, MARGIN, view), side: 'below' };
+    }
+    if (button.top - tall.height >= MARGIN) {
+        return { ...clampToViewport(x, button.top - tall.height, tall, MARGIN, view), side: 'above' };
+    }
+    if (button.right + wide.width + MARGIN <= view.innerWidth) {
+        return { ...clampToViewport(button.right, y, wide, MARGIN, view), side: 'right' };
+    }
+    if (button.left - wide.width >= MARGIN) {
+        return { ...clampToViewport(button.left - wide.width, y, wide, MARGIN, view), side: 'left' };
+    }
+    const { left } = clampToViewport(x, 0, tall, MARGIN, view);
+    return view.innerHeight - button.bottom >= button.top
+        ? { left, top: button.bottom, side: 'below' }
+        : { left, top: button.top - tall.height, side: 'above' };
 }
 
 /**
  * A small neutral disclosure of one short note (DESIGN_SYSTEM "Tooltips and info tips"): a
  * 24 × 24 `<button>` with lucide's circled i (16 px, quiet `text-secondary`, `text-primary` on
  * hover and focus; the app-wide focus ring), and the note in the dark app tooltip (`bg-toast
- * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at `max-w-xs`, Japanese between
+ * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at its own `max-w-xs` (the layer around it is
+ * `w-max`, so the side's 4 px gap is added outside that width, never taken from it), Japanese between
  * phrases (`phrase-break`), never mid-word. In forced colours the note, like every `bg-toast`
  * surface, is opaque `Canvas` with `CanvasText` and a hairline edge (`index.css`).
  *
@@ -45,7 +90,8 @@ interface Placement {
  * The note is `role="tooltip"` and the button's `aria-describedby`; it stays in the DOM while
  * hidden (`invisible`), so the description is read when the button takes focus. It is portaled to
  * `document.body`, `position: fixed` on `Z_INDEX.POPOVER` (above any dialog, as a portaled menu), centred on the button and clamped
- * inside the window (`clampToViewport`), so no ancestor's `overflow` clips it; it is placed again
+ * inside the window (`clampToViewport`), so no ancestor's `overflow` clips it: below the button,
+ * above it, or beside it in a window too short for both, and never over it ({@link placeNote}); it is placed again
  * on scroll and resize while open, and it closes (a pin ends) once the button leaves the visible
  * area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button).
  */
@@ -72,12 +118,12 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
 
     const place = useCallback(() => {
         const button = buttonRef.current?.getBoundingClientRect();
-        const layer = layerRef.current?.getBoundingClientRect();
-        if (!button || !layer) return;
-        // Below needs the note plus the clamp's 8 px margin from the window's bottom edge.
-        const side = button.bottom + layer.height + 8 > window.innerHeight ? 'above' : 'below';
-        const y = side === 'below' ? button.bottom : button.top - layer.height;
-        const { left, top } = clampToViewport(button.left + button.width / 2 - layer.width / 2, y, layer);
+        // The note itself (without the layer's gap, whose side changes with the placement). Its width
+        // cap is its own (`max-w-xs` on the note, the layer only `w-max` around it), so the gap the
+        // side brings never narrows it: the size measured here is the size it keeps on every side.
+        const note = layerRef.current?.firstElementChild?.getBoundingClientRect();
+        if (!button || !note) return;
+        const { left, top, side } = placeNote(button, note, window);
         setPlacement((p) => (p.left === left && p.top === top && p.side === side ? p : { left, top, side }));
     }, []);
 
@@ -157,8 +203,8 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             className={cn(
                 // Visibility rides the opacity transition: visible at the start of the fade in, hidden only at
                 // the end of the fade out. Hit testing stops at once; reduced motion drops both fades.
-                'w-max max-w-xs transition-[opacity,visibility] duration-fast ease-standard motion-reduce:transition-none',
-                placement.side === 'below' ? 'pt-1' : 'pb-1',
+                'w-max transition-[opacity,visibility] duration-fast ease-standard motion-reduce:transition-none',
+                SIDE_PADDING[placement.side],
                 open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
             )}
         >

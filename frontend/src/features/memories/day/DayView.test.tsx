@@ -14,6 +14,7 @@ vi.mock('../api', async (importOriginal) => {
 import { clientLog } from '../../../utils/clientLog';
 import { openChat } from '../../../shell/openChat';
 import { fetchCapsule, fetchDay, fetchDayYears } from '../api';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { DayView } from './DayView';
 import { useAppStore } from '../../../store/appStore';
 import { NicknameProvider } from '../shared/useNickname';
@@ -283,5 +284,33 @@ describe('DayView never keeps an empty day', () => {
         );
         expect(screen.queryByText('No memories from this day here yet. Try opening another day.')).toBeNull();
         await waitFor(() => expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument());
+    });
+});
+
+describe('DayView while the archive is away (503 rooms_unlisted)', () => {
+    it.each([
+        ['everyone', undefined],
+        ['one person', SORANO.member_path],
+    ])('the day (%s) shows the quiet could-not-load state, never the empty day, and Retry reads it again', async (_name, memberPath) => {
+        vi.mocked(fetchDay).mockRejectedValueOnce(archiveAway());
+        renderDay({ memberPath });
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'day', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText(/No memories from this day here yet/)).toBeNull();
+        await userEvent.click(retry);
+        await waitFor(() => expect(screen.queryByText(i18n.t('memories.common.loadError'))).toBeNull());
+        expect(await screen.findByTestId('day-merged')).toBeInTheDocument();
+    });
+
+    it('歷年同一天 shows the quiet could-not-load state, never the empty line, and Retry reads it again', async () => {
+        vi.mocked(fetchDayYears).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(dayYearsPayload());
+        renderDay();
+        await userEvent.click(await screen.findByRole('button', { name: 'Same day, every year' }));
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'day_years', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText(/No memories from this day here yet/)).toBeNull();
+        await userEvent.click(retry);
+        await waitFor(() => expect(screen.queryByText(i18n.t('memories.common.loadError'))).toBeNull());
+        expect(fetchDayYears).toHaveBeenCalledTimes(2);
     });
 });

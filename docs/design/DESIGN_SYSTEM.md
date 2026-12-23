@@ -979,8 +979,11 @@ as that Tab can leave the page without a `focusin`), once focus lands outside th
 note, or on the next press outside. The pointer can
 move onto the note: its layer touches the button (the 4 px gap is the layer's own padding). No
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
-`Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
-clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
+`Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below; beside it,
+right then left, in a window too short for both) and clamped inside the window with
+`clampToViewport`, so no ancestor's `overflow` clips it. When no side has room it goes below or
+above, wherever there is more room, and may run past the window's edge: it never covers its
+button, so the button stays reachable. It is
 placed again on scroll and resize while open, and it closes (a pin ends) once the button leaves
 the visible area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button),
 so a note never stays clamped at the edge without its button. It fades in and out on `duration-fast`: opacity and

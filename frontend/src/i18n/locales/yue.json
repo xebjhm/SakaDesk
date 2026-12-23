@@ -866,6 +866,7 @@
   "diagnostics": {
     "diskUsageComputedAt": "計算於 {{time}}",
     "diskUsageCalculating": "計緊…",
+    "sessionRenewing": "Session 更新緊",
     "diskUsageFailed": "計唔到"
   },
   "memories": {
@@ -1587,6 +1588,7 @@
       "preparingSoft": "柔化緊張相…",
       "softUnavailable": "呢張相柔化唔到，照原樣顯示",
       "saveFailedRender": "整唔到張圖，請再試一次",
+      "saveFailedChanged": "整圖嗰陣張海報變咗，請再試一次",
       "saveFailedWrite": "儲存唔到張圖，請再試一次",
       "saveFailedPhoto": "呢張相而家用唔到，換過另一張試下",
       "saveFailedPhotoFixed": "有相而家用唔到，換個樣式試下",

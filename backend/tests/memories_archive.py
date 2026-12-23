@@ -9,14 +9,19 @@ Memories services read them exactly as they read a real archive:
 - ``msg`` -- one ``messages.json`` row (``timestamp`` is the archive's UTC
   ``YYYY-MM-DDTHH:MM:SSZ``);
 - ``write_side_inputs`` -- ``memories/member_profiles.json``,
-  ``memories/subscriptions.json`` (``earliest_start`` and/or ``streaks``) and ``sync_metadata.json`` ``server_groups``.
+  ``memories/subscriptions.json`` (``earliest_start`` and/or ``streaks``) and ``sync_metadata.json`` ``server_groups``;
+- ``unplug`` / ``unplugged`` -- an output folder away as on an unplugged drive.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
+from collections.abc import Callable, Iterator
 from typing import Any
+
+import pytest
 
 
 def msg(
@@ -127,3 +132,56 @@ def write_side_inputs(
             sdir / "sync_metadata.json",
             {"server_groups": {g: {"state": "closed"} for g in closed_groups}},
         )
+
+
+def _unplugged_listable(root: Path) -> tuple[Callable[..., Any], Path]:
+    """The fake ``index._listable`` of :func:`unplug` and where ``root`` goes."""
+    from backend.services.memories import index as mi
+
+    real = mi._listable
+    above = {root, *root.parents}
+
+    def listable(path: Path) -> bool | None:
+        return False if Path(path) in above else real(path)
+
+    return listable, root.with_name(root.name + ".unplugged")
+
+
+def unplug(root: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """Take ``root`` (an output folder) away as an unplugged drive does, and
+    return the callable that plugs it back in.
+
+    ``root`` is renamed, and the memory index's away / gone check
+    (``index._listable``) finds neither it nor any folder above it: on Windows
+    the drive itself (``D:\\``) is not there, so no ancestor exists. On Linux
+    ``/`` always exists, so that part is faked (through ``monkeypatch``, so it
+    ends with the test at the latest); every other folder is real.
+    """
+    from backend.services.memories import index as mi
+
+    real = mi._listable
+    listable, away = _unplugged_listable(root)
+    root.rename(away)
+    monkeypatch.setattr(mi, "_listable", listable)
+
+    def plug_in() -> None:
+        monkeypatch.setattr(mi, "_listable", real)
+        away.rename(root)
+
+    return plug_in
+
+
+@contextlib.contextmanager
+def unplugged(root: Path) -> Iterator[None]:
+    """:func:`unplug` for the block (no ``monkeypatch`` needed)."""
+    from unittest import mock
+
+    from backend.services.memories import index as mi
+
+    listable, away = _unplugged_listable(root)
+    root.rename(away)
+    try:
+        with mock.patch.object(mi, "_listable", listable):
+            yield
+    finally:
+        away.rename(root)

@@ -1,61 +1,34 @@
 ---
-import { getLangFromUrl, t } from '../i18n/utils';
-import { APP_VERSION, DOWNLOAD_URL } from '../config';
+import type { Lang } from '../i18n/translations';
+import { t } from '../i18n/utils';
+import { APP_VERSION, DOWNLOAD_URL, RELEASES_URL } from '../config';
 
-const lang = getLangFromUrl(Astro.url);
-// XREPO-06 / SD-AUX-07: link to the latest PUBLISHED release (never a
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+// XREPO-06 / SD-AUX-07: DOWNLOAD_URL is the latest PUBLISHED release (never a
 // pyproject-derived asset URL that can 404 before the release exists).
-const downloadUrl = DOWNLOAD_URL;
-const releaseNotes = 'https://github.com/xebjhm/SakaDesk/blob/main/CHANGELOG.md';
 ---
 
-<section id="download" class="px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
-  <div class="mx-auto max-w-2xl text-center">
-    <h2 class="text-3xl font-bold text-text-primary sm:text-4xl">
-      {t(lang, 'download.title')}
-    </h2>
-    <p class="mt-4 text-lg text-text-secondary">
-      {t(lang, 'download.subtitle')}
-    </p>
-
-    <div class="mt-10">
-      <a
-        href={downloadUrl}
-        data-track-download={APP_VERSION}
-        class="inline-flex items-center gap-3 rounded-2xl bg-primary px-10 py-5 text-lg font-semibold text-white shadow-lg shadow-primary/25 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-primary/30"
-      >
-        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-        </svg>
-        {t(lang, 'download.windows')}
-      </a>
-    </div>
-
-    <div class="mt-6 flex flex-col items-center gap-2">
-      <span class="rounded-full bg-primary/10 px-4 py-1 text-sm font-medium text-primary">
-        {t(lang, 'download.version')} v{APP_VERSION}
-      </span>
-      <a
-        href={releaseNotes}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="text-sm text-text-muted transition-colors hover:text-primary"
-      >
-        {t(lang, 'download.release_notes')} →
-      </a>
-      <p class="mt-2 text-sm text-text-muted">
-        {t(lang, 'download.other_platforms')}
-      </p>
+<section id="download" class="chapter" aria-labelledby="download-title">
+  <div class="sheet">
+    <div class="rounded-card bg-aurora px-6 py-14 text-center sm:px-12 lg:py-20">
+      <h2 id="download-title" class="chapter-title">{t(lang, 'download.title')}</h2>
+      <p class="mt-4 text-body text-ink-900">{t(lang, 'download.body')}</p>
+      <div class="mt-8 flex flex-col items-center gap-4 sm:flex-row sm:justify-center sm:gap-6">
+        <a href={DOWNLOAD_URL} data-track-download={APP_VERSION} class="btn-primary">
+          <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10" />
+          </svg>
+          {t(lang, 'hero.download')}
+        </a>
+        <span class="text-small tabular-nums text-ink-900">{t(lang, 'download.latest', { version: APP_VERSION })}</span>
+        <a href={RELEASES_URL} rel="noopener noreferrer" class="text-small text-ink-900 underline decoration-ink-700/40 underline-offset-4 hover:decoration-ink-900">
+          {t(lang, 'download.release_notes')}
+        </a>
+      </div>
+      <p class="mx-auto mt-8 max-w-[36rem] text-small text-ink-700">{t(lang, 'download.note')}</p>
     </div>
   </div>
 </section>
-
-<script>
-  import { track } from '@vercel/analytics';
-
-  document.querySelectorAll<HTMLAnchorElement>('[data-track-download]').forEach((el) => {
-    el.addEventListener('click', () => {
-      track('download', { version: el.dataset.trackDownload ?? '' });
-    });
-  });
-</script>

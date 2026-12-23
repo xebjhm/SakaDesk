@@ -220,7 +220,7 @@ describe('Voice: what it says', () => {
     it('narration follows the UI language; her name does not', async () => {
         await i18n.changeLanguage('en');
         voice('full_final');
-        expect(screen.getByRole('heading').textContent).toBe('This year, she called you 6 times.');
+        expect(screen.getByRole('heading').textContent).toBe('Over the year, she called you 6 times.');
         expect(screen.getByTestId('voice-minutes').textContent).toBe('7 minutes');
         expect(screen.getByTestId('voice-night').textContent).toBe('Every one of them came between 10 p.m. and 4 a.m.');
         expect(screen.getByTestId('voice-longest').textContent).toBe('The longest call: March 20, 1 minute 5 seconds.');

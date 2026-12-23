@@ -1,0 +1,297 @@
+---
+/**
+ * The year recap as the app plays it: the segmented bar over the slide, one slide after
+ * another, previous / pause / next. Auto-plays (6 s a slide) only while at least half in view
+ * and the tab is visible; pauses on hover, on focus within and on the pause button; with
+ * reduced motion it never advances by itself and the bar does not move. The caption is
+ * announced when the user steps, not on auto-advance.
+ */
+import Shot from './Shot.astro';
+import { SIZES } from './sizes';
+import shots from '../data/shots.json';
+import type { Lang } from '../i18n/translations';
+import { plain, t } from '../i18n/utils';
+
+interface Props {
+  lang: Lang;
+  class?: string;
+}
+const { lang, class: className } = Astro.props;
+
+const slides = [
+  'recap-opening',
+  'recap-cover',
+  'recap-first-words',
+  'recap-her-day',
+  'recap-year-map',
+  'recap-months',
+  'recap-you',
+  'recap-voice',
+  'recap-letter',
+  'recap-sentence',
+];
+const table = (shots as { shots: Record<string, { w: number; h: number }> }).shots;
+const first = table[slides[0]!];
+if (!first) throw new Error('shots.json has no recap slides');
+const total = slides.length;
+const progress = (n: number) => t(lang, 'player.progress', { current: n, total });
+---
+
+<div
+  class:list={['grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-10', className]}
+  data-player
+  data-progress-template={t(lang, 'player.progress', { total })}
+  data-label-pause={t(lang, 'player.pause')}
+  data-label-play={t(lang, 'player.play')}
+  role="region"
+  aria-roledescription={t(lang, 'player.carousel')}
+  aria-label={t(lang, 'player.label')}
+>
+  <div>
+    <div class="flex items-center gap-1" aria-hidden="true">
+      {
+        slides.map(() => (
+          <span class="seg relative h-0.5 flex-1 overflow-hidden rounded-full bg-night-ink/25" data-seg>
+            <span
+              class="absolute inset-0 origin-left bg-night-ink"
+              style="transform: scaleX(0)"
+              data-fill
+            />
+          </span>
+        ))
+      }
+    </div>
+    <div
+      class="stage relative mt-3 cursor-pointer overflow-hidden rounded-window bg-night-low shadow-window"
+      style={`aspect-ratio: ${first.w} / ${first.h}`}
+      tabindex="0"
+      aria-describedby="player-caption"
+      data-stage
+    >
+      {
+        slides.map((name, i) => (
+          <div
+            class="absolute inset-0"
+            role="group"
+            aria-roledescription={t(lang, 'player.slide')}
+            aria-label={progress(i + 1)}
+            hidden={i !== 0}
+            data-slide
+            data-caption={plain(lang, `slide.${name}`)}
+          >
+            <Shot
+              name={name}
+              lang={lang}
+              alt={plain(lang, `slide.${name}`)}
+              loading="lazy"
+              sizes={SIZES.stage}
+              class="h-full w-full object-contain"
+              data-slide-img=""
+            />
+          </div>
+        ))
+      }
+    </div>
+  </div>
+
+  <div class="flex flex-col gap-5 lg:justify-end lg:pb-1">
+    <p id="player-caption" class="phrase font-display text-[20px] font-semibold leading-snug text-night-ink" aria-live="polite" data-caption-line>
+      {plain(lang, `slide.${slides[0]}`)}
+    </p>
+    <p class="flex items-center gap-2 text-small tabular-nums text-night-ink/85">
+      <span class="h-1.5 w-1.5 rounded-full bg-on-air opacity-0" aria-hidden="true" data-lamp></span>
+      <span data-count>{progress(1)}</span>
+    </p>
+    <div class="flex items-center gap-2">
+      <button type="button" class="ctl" aria-label={t(lang, 'player.prev')} data-prev>
+        <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M12.5 4.5L7 10l5.5 5.5" />
+        </svg>
+      </button>
+      <button type="button" class="ctl" aria-label={t(lang, 'player.pause')} data-toggle>
+        <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M7.5 5v10M12.5 5v10" data-icon-pause />
+          <path d="M7 4.8v10.4L15.5 10z" class="hidden" data-icon-play />
+        </svg>
+      </button>
+      <button type="button" class="ctl" aria-label={t(lang, 'player.next')} data-next>
+        <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M7.5 4.5L13 10l-5.5 5.5" />
+        </svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .ctl {
+    display: inline-flex;
+    height: 2.5rem;
+    width: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    border: 1px solid theme('colors.night.ink / 35%');
+    color: theme('colors.night.ink');
+  }
+  .ctl:hover {
+    background-color: theme('colors.night.ink / 12%');
+  }
+  .seg.is-current {
+    height: 3px;
+  }
+</style>
+
+<script>
+  const DURATION = 6000;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  document.querySelectorAll<HTMLElement>('[data-player]').forEach((root) => {
+    const slides = Array.from(root.querySelectorAll<HTMLElement>('[data-slide]'));
+    const segs = Array.from(root.querySelectorAll<HTMLElement>('[data-seg]'));
+    const fills = Array.from(root.querySelectorAll<HTMLElement>('[data-fill]'));
+    const stage = root.querySelector<HTMLElement>('[data-stage]');
+    const caption = root.querySelector<HTMLElement>('[data-caption-line]');
+    const count = root.querySelector<HTMLElement>('[data-count]');
+    const lamp = root.querySelector<HTMLElement>('[data-lamp]');
+    const toggle = root.querySelector<HTMLButtonElement>('[data-toggle]');
+    const template = root.dataset.progressTemplate ?? '{current}';
+    const n = slides.length;
+    if (!n || !stage || !caption || !count || !toggle) return;
+
+    let index = 0;
+    let elapsed = 0;
+    let last: number | null = null;
+    let frame = 0;
+    let userPaused = false;
+    let hovered = false;
+    let focusedWithin = false;
+    let inView = false;
+
+    const running = () => !reduce.matches && !userPaused && !hovered && !focusedWithin && inView && !document.hidden;
+
+    function warm(k: number) {
+      const img = slides[((k % n) + n) % n]?.querySelector<HTMLImageElement>('img');
+      if (img && img.loading !== 'eager') img.loading = 'eager';
+    }
+
+    function paint() {
+      const still = reduce.matches;
+      fills.forEach((fill, k) => {
+        const amount = k < index ? 1 : k === index ? (still ? 1 : Math.min(elapsed / DURATION, 1)) : 0;
+        fill.style.transform = `scaleX(${amount})`;
+      });
+      segs.forEach((seg, k) => seg.classList.toggle('is-current', k === index));
+      lamp?.classList.toggle('opacity-0', !running());
+    }
+
+    function show(k: number, byHand: boolean) {
+      index = ((k % n) + n) % n;
+      elapsed = 0;
+      slides.forEach((slide, j) => {
+        slide.hidden = j !== index;
+      });
+      caption!.setAttribute('aria-live', byHand ? 'polite' : 'off');
+      caption!.textContent = slides[index]?.dataset.caption ?? '';
+      count!.textContent = template.replace('{current}', String(index + 1));
+      warm(index + 1);
+      paint();
+    }
+
+    function tick(now: number) {
+      frame = 0;
+      if (!running()) {
+        last = null;
+        paint();
+        return;
+      }
+      if (last !== null) elapsed += now - last;
+      last = now;
+      if (elapsed >= DURATION) show(index + 1, false);
+      else paint();
+      frame = requestAnimationFrame(tick);
+    }
+
+    function update() {
+      const playLabel = root.dataset.labelPlay ?? '';
+      const pauseLabel = root.dataset.labelPause ?? '';
+      toggle!.hidden = reduce.matches;
+      toggle!.setAttribute('aria-label', userPaused ? playLabel : pauseLabel);
+      toggle!.querySelector('[data-icon-pause]')?.classList.toggle('hidden', userPaused);
+      toggle!.querySelector('[data-icon-play]')?.classList.toggle('hidden', !userPaused);
+      if (running() && !frame) {
+        last = null;
+        frame = requestAnimationFrame(tick);
+      }
+      paint();
+    }
+
+    root.querySelector('[data-prev]')?.addEventListener('click', () => show(index - 1, true));
+    root.querySelector('[data-next]')?.addEventListener('click', () => show(index + 1, true));
+    toggle.addEventListener('click', () => {
+      userPaused = !userPaused;
+      update();
+    });
+
+    stage.addEventListener('click', (event) => {
+      const box = stage.getBoundingClientRect();
+      const x = (event.clientX - box.left) / box.width;
+      if (x < 1 / 3) show(index - 1, true);
+      else if (x > 2 / 3) show(index + 1, true);
+    });
+
+    root.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') show(index - 1, true);
+      else if (event.key === 'ArrowRight') show(index + 1, true);
+      else return;
+      event.preventDefault();
+    });
+
+    root.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') {
+        hovered = true;
+        update();
+      }
+    });
+    root.addEventListener('pointerleave', () => {
+      hovered = false;
+      update();
+    });
+    root.addEventListener('focusin', () => {
+      focusedWithin = true;
+      update();
+    });
+    root.addEventListener('focusout', (event) => {
+      if (!root.contains(event.relatedTarget as Node | null)) {
+        focusedWithin = false;
+        update();
+      }
+    });
+    document.addEventListener('visibilitychange', update);
+    reduce.addEventListener('change', update);
+
+    new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          inView = entry.intersectionRatio >= 0.5;
+          update();
+        }
+      },
+      { threshold: [0, 0.5, 1] },
+    ).observe(stage);
+
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          warm(index);
+          warm(index + 1);
+          near.disconnect();
+        }
+      },
+      { rootMargin: '800px 0px' },
+    );
+    near.observe(stage);
+
+    update();
+  });
+</script>
