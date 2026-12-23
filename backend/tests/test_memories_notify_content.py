@@ -22,7 +22,6 @@ from backend.services.memories import index as mi
 from backend.services.memories import notify_content as nc
 from backend.services.memories import notify_rules as nr
 from backend.services.memories import oshi as oshi_mod
-from backend.services.notification_planner import MemoryToastPlan
 from backend.tests.memories_archive import (
     msg,
     unplugged,
@@ -779,16 +778,16 @@ async def test_recap_open_only_when_the_year_has_a_recap(svc, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_recap_open_is_never_skipped_from_an_incomplete_scan(svc, monkeypatch):
+async def test_recap_open_waits_out_an_incomplete_scan(svc, monkeypatch):
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     stub_recap_years(monkeypatch, [2025], whole=False)
     # not a Skipped (the scheduler would record it for good): ask again
     with pytest.raises(nc.RecapYearsIncomplete):
         await nc.recap_plan(ctx(), HINATA, svc, occ)
-    # a listed year is sent even when another room could not be read
+    # a listed year waits too while another room could not be read
     stub_recap_years(monkeypatch, [2026], whole=False)
-    plan = await nc.recap_plan(ctx(), HINATA, svc, occ)
-    assert isinstance(plan, MemoryToastPlan) and plan.route["year"] == 2026
+    with pytest.raises(nc.RecapYearsIncomplete):
+        await nc.recap_plan(ctx(), HINATA, svc, occ)
 
 
 @pytest.mark.asyncio
