@@ -9,14 +9,22 @@ the page then reads:
 1. the years shelf (``recap.recap_years_checked``); a shelf that is not
    whole stops the pass (``prep.skip`` ``reason=years_incomplete``), and so
    does a season year that is not on it (``reason=year_not_on_shelf``);
-2. the group overview (``recap.members_overview_checked``); one that is not
-   whole stops the pass (``reason=overview_incomplete``);
+2. the group overview (``recap.members_overview_checked``), built over the
+   pass's one room listing (``index.list_members_checked``, passed as its
+   ``listing``); one that is not whole, the listing included, stops the
+   pass (``reason=overview_incomplete``);
 3. every member the overview lists with a ``full`` or ``standard`` tier,
-   one at a time, resolved as the route resolves her
-   (``people.resolve_person`` on her ``member_path``) and built through the
-   member build's background mode (``recap.prep_member_recap``: its face
-   jobs queued at background priority, never awaited);
+   one at a time, resolved from that same whole listing
+   (``people.person_in_listing`` on her ``member_path``, the route's own
+   path check), so a member counts only when the listing she was resolved
+   from was whole, and built through the member build's background mode
+   (``recap.prep_member_recap``: its face jobs queued at background
+   priority, never awaited);
 4. the "My year" poster (``recap_personal.personal_poster_checked``).
+
+So a pass lists the rooms three times, whatever the number of members: the
+years shelf and the poster each list them themselves (neither takes a
+caller's listing), and the pass once for the overview and the members.
 
 Nothing new is stored and no key changes: what each builder stores, and
 what it serves without storing, is its own rule.
@@ -72,17 +80,28 @@ drops them before it is scheduled). One member whose build raises never stops th
 collected around the call: a joined build's reads count only in its
 first caller's context):
 
-- ``stored`` and ``not_eligible``, and ``served_unstored`` with
+- ``stored`` with reason ``hit`` (her stored row was current): built and
+  **current**, with no line of her own (``prep.done`` counts her in
+  ``built`` and in ``current``);
+- any other ``stored``, ``not_eligible``, and ``served_unstored`` with
   ``faces_failed`` (the face step failed for good: her recap works without
   faces): built (``prep.member_built``, ``reason`` the outcome's reason);
 - ``faces_pending``: waiting (``prep.member_wait``
   ``reason=faces_pending``), left for a later pass;
 - ``failed_read``, any other ``served_unstored`` (``choice_unreadable``,
   ``uncacheable``, ``cache_write_failed``: the row is not stored, so the
-  page builds again), a member the listing misses (``rooms_unlisted``,
-  ``member_not_found``), one whose lookup raised (``resolve_error``,
+  page builds again), a member the whole listing does not hold
+  (``member_not_found``), one whose lookup raised (``resolve_error``,
   ``error_type``) and a build that raised: failed (``prep.member_failed``,
   ``reason``).
+
+Each member's step runs inside ``held_log.hold``: the lines its reads
+write through ``held_log`` (``memories_person_resolved`` and each room's
+``memory_index_hit``) are dropped for a current member and written, before
+her own line, for every other one; the page's own requests write them as
+before. The pinned ``recap`` module still writes ``recap.cache`` and
+``recap.prep_build`` for every member, so a pass over unchanged data costs
+those two lines per member and a few per pass.
 
 **Prepared** (:func:`prepared`): the last pass of the JST day that
 **ended** (not stopped by a busy app, not cancelled; a ``prep.skip`` for
@@ -164,8 +183,8 @@ Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``step``, ``built``, ``waiting``, ``failed``), ``prep.member_built`` /
 ``prep.member_wait`` / ``prep.member_failed`` (``service``,
 ``member_id``, ``reason``, ``elapsed_ms``), ``prep.done`` (``service``,
-``year``, ``members``, ``built``, ``waiting``, ``failed``, ``elapsed_ms``,
-``prepared``), ``prep.forget`` (``service``, ``reason``, ``answers``),
+``year``, ``members``, ``built``, ``current``, ``waiting``, ``failed``,
+``elapsed_ms``, ``prepared``), ``prep.forget`` (``service``, ``reason``, ``answers``),
 ``prep.retry_wait`` (debug: ``reason``, ``owed``), ``prep.failed``
 (``stage`` ``pass`` / ``request`` / ``retry`` / ``feed`` / ``drained`` /
 ``drained_hook``, and ``sync_hook`` from the sync service; ``service``,
@@ -187,8 +206,8 @@ from pathlib import Path
 import structlog
 
 from backend.services.background_tasks import track_background_task
+from backend.services.memories import held_log, people, recap, recap_personal
 from backend.services.memories import index as mi
-from backend.services.memories import people, recap, recap_personal
 from backend.services.memories.recap import RECAP_TIERS, PrepOutcome
 from backend.services.memories.selection import JST
 
@@ -355,7 +374,8 @@ def _tell(service: str, year: int) -> None:
 @dataclass
 class _Tally:
     members: int = 0
-    built: int = 0
+    built: int = 0  # current included
+    current: int = 0  # built: her stored row was current (a cache hit)
     waiting: int = 0
     failed: int = 0
 
@@ -509,7 +529,12 @@ async def run_pass(service: str) -> bool:
         return end(False)
     if _stopped(service, "overview", tally):
         return False
-    overview, whole = await recap.members_overview_checked(service, sdd, year, now=now)
+    # The pass's one room listing: the overview is built over it, and every
+    # member is resolved from it (whole, or the overview is not whole).
+    listing = await mi.list_members_checked(sdd)
+    overview, whole = await recap.members_overview_checked(
+        service, sdd, year, now=now, listing=listing
+    )
     if not whole:
         _skip(service, "overview_incomplete")
         return end(False)
@@ -519,7 +544,7 @@ async def run_pass(service: str) -> bool:
         if _stopped(service, "member", tally):
             return False
         tally.members += 1
-        await _member(service, sdd, row, year, now, tally)
+        await _member(service, sdd, listing[0], row, year, now, tally)
     if _stopped(service, "poster", tally):
         return False
     _, poster_whole = await recap_personal.personal_poster_checked(
@@ -532,6 +557,7 @@ async def run_pass(service: str) -> bool:
         year=year,
         members=tally.members,
         built=tally.built,
+        current=tally.current,
         waiting=tally.waiting,
         failed=tally.failed,
         elapsed_ms=_ms(started),
@@ -542,67 +568,88 @@ async def run_pass(service: str) -> bool:
     return ok
 
 
+_Outcome = tuple[str, str, dict[str, str]]  # kind, reason, extra fields
+
+
 async def _member(
     service: str,
     sdd: Path,
+    summaries: Sequence[mi.MemberSummary],
     row: dict,
     year: int,
     now: datetime,
     tally: _Tally,
 ) -> None:
-    """Build one listed member through the background mode and count her."""
+    """Build one listed member through the background mode and count her.
+
+    The lines the step's reads write through ``held_log`` (her person
+    lookup, each room index hit) are held: dropped when her stored row was
+    current (no line for her at all; ``prep.done`` counts her in
+    ``current``), else written before her own line.
+    """
     started = _clock()
-    member_id = row.get("member_id")
-
-    def failed(reason: str, **extra: str) -> None:
+    with held_log.hold() as held:
+        try:
+            kind, reason, extra = await _member_outcome(
+                service, sdd, summaries, row, year, now
+            )
+        except BaseException:
+            held_log.release(held)  # a cancelled step keeps its breadcrumbs
+            raise
+    if kind == "current":
+        tally.built += 1
+        tally.current += 1
+        return
+    held_log.release(held)
+    fields = {
+        "service": service,
+        "member_id": row.get("member_id"),
+        "reason": reason,
+        "elapsed_ms": _ms(started),
+        **extra,
+    }
+    if kind == "waiting":
+        tally.waiting += 1
+        logger.info("prep.member_wait", **fields)
+    elif kind == "built":
+        tally.built += 1
+        logger.info("prep.member_built", **fields)
+    else:
         tally.failed += 1
-        logger.info(
-            "prep.member_failed",
-            service=service,
-            member_id=member_id,
-            reason=reason,
-            elapsed_ms=_ms(started),
-            **extra,
-        )
+        logger.info("prep.member_failed", **fields)
 
+
+async def _member_outcome(
+    service: str,
+    sdd: Path,
+    summaries: Sequence[mi.MemberSummary],
+    row: dict,
+    year: int,
+    now: datetime,
+) -> _Outcome:
+    """What one member's step came to (see **Members**); logs nothing itself."""
     try:
-        summary = await people.resolve_person(sdd, str(row.get("member_path")))
-    except people.RoomsUnlisted:
-        return failed("rooms_unlisted")
+        summary = await asyncio.to_thread(
+            people.person_in_listing, sdd, str(row.get("member_path")), summaries
+        )
     except Exception as exc:  # noqa: BLE001 - one member never stops the others
-        return failed("resolve_error", error_type=type(exc).__name__)
+        return "failed", "resolve_error", {"error_type": type(exc).__name__}
     if summary is None:
-        return failed("member_not_found")
+        return "failed", "member_not_found", {}
     try:
         out: PrepOutcome = await recap.prep_member_recap(
             service, sdd, summary, year, now=now
         )
     except Exception as exc:  # noqa: BLE001 - one member never stops the others
-        return failed("build_error", error_type=type(exc).__name__)
+        return "failed", "build_error", {"error_type": type(exc).__name__}
     if out.code == "faces_pending":
-        tally.waiting += 1
-        logger.info(
-            "prep.member_wait",
-            service=service,
-            member_id=member_id,
-            reason="faces_pending",
-            elapsed_ms=_ms(started),
-        )
-        return None
+        return "waiting", "faces_pending", {}
+    if out.code == "stored" and out.reason == "hit":
+        return "current", "hit", {}
     built = out.code in ("stored", "not_eligible") or (
         out.code == "served_unstored" and out.reason in _BUILT_UNSTORED
     )
-    if not built:
-        return failed(out.reason)
-    tally.built += 1
-    logger.info(
-        "prep.member_built",
-        service=service,
-        member_id=member_id,
-        reason=out.reason,
-        elapsed_ms=_ms(started),
-    )
-    return None
+    return ("built" if built else "failed"), out.reason, {}
 
 
 # --- requests --------------------------------------------------------------------

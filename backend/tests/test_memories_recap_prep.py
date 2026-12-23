@@ -9,6 +9,7 @@ Member names and folders are made up; time is frozen through ``_now``.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import gc
 import warnings
 from datetime import date, datetime, timezone
@@ -90,11 +91,15 @@ def world(tmp_path, monkeypatch):
         w.calls.append("years")
         return list(w.years), w.years_whole
 
-    async def overview(service, sdd, year, *, now, states=None, subs=None):
+    async def listed(sdd):
+        w.calls.append("listing")
+        return [SimpleNamespace(member_ids=[r["member_id"]]) for r in w.members], True
+
+    async def overview(service, sdd, year, *, now, states=None, subs=None, listing):
         w.calls.append("overview")
         return {"year": year, "members": list(w.members)}, w.overview_whole
 
-    async def resolve(sdd, member_path):
+    def resolve(sdd, member_path, summaries):
         mid = member_path.split("/")[-1]
         return SimpleNamespace(member_ids=[mid], member_dirs=[mid], name_norm=mid)
 
@@ -130,7 +135,8 @@ def world(tmp_path, monkeypatch):
         lambda service_dir: w.worker_jobs.get(service_dir, 0),
     )
     monkeypatch.setattr(people, "service_data_dir", lambda s, base=None: tmp_path / s)
-    monkeypatch.setattr(people, "resolve_person", resolve)
+    monkeypatch.setattr(mi, "list_members_checked", listed)
+    monkeypatch.setattr(people, "person_in_listing", resolve)
     monkeypatch.setattr(recap, "recap_years_checked", years)
     monkeypatch.setattr(recap, "members_overview_checked", overview)
     monkeypatch.setattr(recap, "prep_member_recap", build)
@@ -213,6 +219,7 @@ async def test_the_pass_runs_shelf_overview_members_poster_in_order(world):
     # Only the recap tiers are built, one at a time, through the background mode.
     assert world.calls == [
         "years",
+        "listing",
         "overview",
         ("member", "A"),
         ("member", "B"),
@@ -227,6 +234,7 @@ async def test_the_pass_runs_shelf_overview_members_poster_in_order(world):
         "year": 2026,
         "members": 2,
         "built": 2,
+        "current": 0,
         "waiting": 0,
         "failed": 0,
         "prepared": True,
@@ -278,9 +286,9 @@ async def test_a_service_without_an_archive_is_skipped(world):
     [
         (0, []),
         (1, ["years"]),
-        (2, ["years", "overview"]),
-        (3, ["years", "overview", ("member", "A")]),
-        (4, ["years", "overview", ("member", "A"), ("member", "B")]),
+        (2, ["years", "listing", "overview"]),
+        (3, ["years", "listing", "overview", ("member", "A")]),
+        (4, ["years", "listing", "overview", ("member", "A"), ("member", "B")]),
     ],
 )
 async def test_busy_at_each_checkpoint_stops_and_the_next_pass_resumes(
@@ -298,12 +306,15 @@ async def test_busy_at_each_checkpoint_stops_and_the_next_pass_resumes(
     world.calls.clear()
     with capture_logs() as logs:
         assert await recap_prep.run_pass(SERVICE) is True
-    # Members stored by the stopped pass cost a cache hit, not a build.
+    # Members stored by the stopped pass cost a cache hit, not a build, and
+    # write no line of their own (counted in prep.done's ``current``).
     assert world.builds == built_before + [
         m for m in ("A", "B") if m not in built_before
     ]
     reasons = {e["member_id"]: e["reason"] for e in events(logs, "prep.member_built")}
-    assert reasons == {m: ("hit" if m in built_before else "miss") for m in "AB"}
+    assert reasons == {m: "miss" for m in "AB" if m not in built_before}
+    (done,) = events(logs, "prep.done")
+    assert (done["built"], done["current"]) == (2, len(built_before))
 
 
 @pytest.mark.asyncio
@@ -340,20 +351,23 @@ async def test_one_member_that_raises_never_stops_the_others(world):
 
 @pytest.mark.asyncio
 async def test_a_member_the_listing_misses_is_a_failed_member(world, monkeypatch):
-    async def resolve(sdd, member_path):
+    """Resolved from the pass's whole listing: a lookup that raises, and a
+    member the listing does not hold, are failed members."""
+    from backend.services.archive_urls import ArchiveReadError
+
+    def resolve(sdd, member_path, summaries):
         if member_path.endswith("A"):
-            raise people.RoomsUnlisted("rooms unlisted")
+            raise ArchiveReadError("outside")
         if member_path.endswith("B"):
             return None
         raise AssertionError(member_path)
 
-    monkeypatch.setattr(people, "resolve_person", resolve)
+    monkeypatch.setattr(people, "person_in_listing", resolve)
     with capture_logs() as logs:
         assert await recap_prep.run_pass(SERVICE) is False
-    assert [e["reason"] for e in events(logs, "prep.member_failed")] == [
-        "rooms_unlisted",
-        "member_not_found",
-    ]
+    failed = events(logs, "prep.member_failed")
+    assert [e["reason"] for e in failed] == ["resolve_error", "member_not_found"]
+    assert failed[0]["error_type"] == "ArchiveReadError"
 
 
 # --- "prepared" ----------------------------------------------------------------
@@ -419,7 +433,7 @@ async def test_an_overview_or_poster_not_whole_is_not_prepared(world):
     world.overview_whole = False
     with capture_logs() as logs:
         assert await recap_prep.run_pass(SERVICE) is False
-    assert world.calls == ["years", "overview"]
+    assert world.calls == ["years", "listing", "overview"]
     assert [e["reason"] for e in events(logs, "prep.skip")] == ["overview_incomplete"]
     world.overview_whole = True
     world.poster_whole = False
@@ -1688,3 +1702,140 @@ async def test_a_retry_that_cannot_schedule_one_service_keeps_the_rest(
     monkeypatch.setattr(recap_prep, "_schedule", real)
     retry.sleep.release()  # the next look requests it again
     assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+
+
+# --- final review I-3 / M-2: a pass over unchanged data is cheap and quiet ------
+
+# Lines a member costs in a pass, from the modules the pass may quieten.
+_MEMBER_LINES = (
+    "prep.member_built",
+    "memory_members_listed",
+    "memories_person_resolved",
+    "memory_index_hit",
+)
+
+
+def _count_listings(monkeypatch) -> list[int]:
+    real = mi.list_members_checked
+    calls: list[int] = []
+
+    async def counted(sdir):
+        calls.append(1)
+        return await real(sdir)
+
+    monkeypatch.setattr(mi, "list_members_checked", counted)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_a_pass_over_stored_rows_writes_no_line_per_member(listing):
+    """Two members, both rows current: only the pinned recap module's two
+    lines per member remain; the counts are in ``prep.done``."""
+    logs: list = []
+    await contained_pass(logs)  # builds and stores both rows
+    logs.clear()
+    await contained_pass(logs)  # over the stored rows
+    per_member = [e for e in logs if e["event"] in _MEMBER_LINES]
+    # per pass, none per member: the years shelf's own listing, the pass's
+    # one listing (its overview's too) and the poster's own listing
+    assert [e["event"] for e in per_member] == ["memory_members_listed"] * 3
+    assert [e["event"] for e in logs if e.get("member_id") is not None] == [
+        "recap.cache",
+        "recap.prep_build",
+    ] * 2
+    (done,) = events(logs, "prep.done")
+    assert (done["members"], done["built"], done["current"]) == (2, 2, 2)
+    assert done["prepared"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_member_that_is_built_keeps_her_lines(listing):
+    logs: list = []
+    await contained_pass(logs)  # nothing stored yet: both are built
+    built = events(logs, "prep.member_built")
+    assert [e["reason"] for e in built] == ["miss", "miss"]
+    resolved = events(logs, "memories_person_resolved")
+    assert [(e["found"], e["whole"], e["rooms"]) for e in resolved] == [
+        (True, True, 1)
+    ] * 2
+    (done,) = events(logs, "prep.done")
+    assert (done["built"], done["current"]) == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_the_page_keeps_its_own_lines_after_a_quiet_pass(listing):
+    from backend.tests import test_memories_recap as tr
+
+    logs: list = []
+    await contained_pass(logs)
+    await contained_pass(logs)
+    with capture_logs() as page:
+        await tr.build(listing, "空野ひかり", WHEN)
+    assert [e["outcome"] for e in events(page, "recap.cache")] == ["hit"]
+    assert events(page, "memory_index_hit")
+    assert events(page, "memory_members_listed")
+
+
+@pytest.mark.asyncio
+async def test_the_pass_lists_the_rooms_once_for_all_its_members(listing, monkeypatch):
+    logs: list = []
+    await contained_pass(logs)
+    calls = _count_listings(monkeypatch)
+    await contained_pass(logs)
+    # the years shelf's, the pass's (its overview's too) and the poster's own;
+    # none per member (the shelf and the poster cannot take the pass's listing
+    # without a change in the pinned recap modules)
+    assert len(calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_member_resolved_while_a_folder_fails_to_list_is_not_built(
+    listing, monkeypatch
+):
+    """M-2: a listing that misses one of a two-room member's rooms during the
+    member step must not give a stored row under a one-room key that the pass
+    counts as built while the page (a whole listing) misses it."""
+    from backend.tests import test_memories_recap as tr
+
+    second = ("35 空野 ひかり", "59 空野 ひかり")
+    tr.write_room(listing, second, [tr.m(1, "2026-03-01 20:00", "また明日🌷")])
+    tr.write_subs(listing, {"34": "2024-07-24", "35": "2024-07-24", "40": "2024-07-24"})
+    state = {"resolving": False}
+    real_list = mi.list_members_checked
+    real_resolve = people.resolve_person
+
+    async def flaky_list(sdir):
+        summaries, whole = await real_list(sdir)
+        if not state["resolving"]:
+            return summaries, whole
+        # her second group folder fails to list: she is there with one room
+        cut = [
+            dataclasses.replace(
+                s, member_dirs=s.member_dirs[:1], member_ids=s.member_ids[:1]
+            )
+            if len(s.member_dirs) > 1
+            else s
+            for s in summaries
+        ]
+        return cut, False
+
+    async def resolve(*a, **kw):
+        state["resolving"] = True  # a listing made to resolve one member
+        try:
+            return await real_resolve(*a, **kw)
+        finally:
+            state["resolving"] = False
+
+    monkeypatch.setattr(mi, "list_members_checked", flaky_list)
+    monkeypatch.setattr(people, "resolve_person", resolve)
+    logs: list = []
+    await contained_pass(logs)
+    if recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc)):
+        # then the page, over a whole listing, reads the row the pass stored
+        with capture_logs() as page:
+            await tr.build(listing, "空野ひかり", WHEN)
+        assert [e["outcome"] for e in events(page, "recap.cache")] == ["hit"]
+    else:
+        assert not [
+            e for e in events(logs, "prep.member_built") if e["member_id"] == "58"
+        ]

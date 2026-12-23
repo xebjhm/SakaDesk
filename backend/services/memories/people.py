@@ -78,6 +78,7 @@ from backend.services.archive_urls import (
 from backend.services.letters_local import LocalLetter, read_local_letters
 from backend.services.log_throttle import LogThrottle
 from backend.services.memories import facts as mf
+from backend.services.memories import held_log
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories.facts import (
@@ -180,24 +181,54 @@ async def resolve_person(
     her rooms is not the key her whole person reads, so the write would be
     stored where it is never found, or clear nothing.
     """
+    room = _room_of(sdir, member_path)
+    summaries, whole = await mi.list_members_checked(sdir)
+    found = next((s for s in summaries if room in s.member_dirs), None)
+    _log_resolved(found, whole)
+    if not whole and (found is None or for_write):
+        raise RoomsUnlisted("rooms unlisted", found=found is not None)
+    return found
+
+
+def person_in_listing(
+    sdir: Path, member_path: str, summaries: Sequence[mi.MemberSummary]
+) -> mi.MemberSummary | None:
+    """The person of ``summaries`` (a **whole** listing the caller made with
+    ``index.list_members_checked``) with a room at ``member_path``, else
+    ``None``. Blocking (it resolves the path): call it in a worker thread.
+
+    ``member_path`` is validated as :func:`resolve_person` validates it
+    (``ArchiveReadError``, :class:`ForeignServiceError`). For a caller that
+    resolves many members from one listing (the recap preparation): the
+    listing is the caller's, so a "not found" is one only when that listing
+    was whole, which the caller checks. Logs ``memories_person_resolved``
+    (``whole=True``) through ``held_log``.
+    """
+    room = _room_of(sdir, member_path)
+    found = next((s for s in summaries if room in s.member_dirs), None)
+    _log_resolved(found, True)
+    return found
+
+
+def _room_of(sdir: Path, member_path: str) -> str:
+    """The room (``messages/<group>/<member>``) of ``member_path``, validated."""
     root = sdir.parent
     resolved = resolve_within(root, root / member_path)
     try:
-        room = resolved.relative_to(sdir.resolve()).as_posix()
+        return resolved.relative_to(sdir.resolve()).as_posix()
     except ValueError:
         raise ForeignServiceError("other service") from None
-    summaries, whole = await mi.list_members_checked(sdir)
-    found = next((s for s in summaries if room in s.member_dirs), None)
-    logger.info(
+
+
+def _log_resolved(found: mi.MemberSummary | None, whole: bool) -> None:
+    held_log.info(
+        logger,
         "memories_person_resolved",
         found=found is not None,
         whole=whole,
         rooms=len(found.member_dirs) if found else 0,
         member_id=member_id(found) if found else None,
     )
-    if not whole and (found is None or for_write):
-        raise RoomsUnlisted("rooms unlisted", found=found is not None)
-    return found
 
 
 # --- oshi / ordering ------------------------------------------------------------------
