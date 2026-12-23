@@ -179,9 +179,12 @@ keeps failing never loops)
 (``source=faces_drained``): :func:`start` sets the worker's drained
 listener (``prep.failed`` ``stage=drained_hook`` when the face modules
 cannot be imported: no such wake then), which hops from the face thread
-to the loop and requests the service whose data folder it is (``prep.skip``
+to the loop and requests the service whose data folder it is (found in
+the face thread, since it reads the settings file; ``prep.skip``
 ``reason=unknown_service_dir`` for none; ``prep.failed``
-``stage=drained`` when that lookup raises); and the owed passes' timer
+``stage=drained`` when that lookup raises; ``prep.drained_dropped``,
+``reason`` ``not_started`` or ``loop_closed``, info the first time each and
+then debug, when the wake cannot reach the loop); and the owed passes' timer
 (``source=retry``, see **Background priority**). :func:`stop` clears the
 listener, cancels the wakes, the timer, the owed passes' task and the
 passes in flight and waits for them. A service
@@ -200,7 +203,10 @@ Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``prep.retry_wait`` (debug: ``reason``, ``owed``), ``prep.failed``
 (``stage`` ``pass`` / ``request`` / ``retry`` / ``feed`` / ``drained`` /
 ``drained_hook``, and ``sync_hook`` from the sync service; ``service``,
-``error_type``), ``prep.busy_check_failed`` and ``prep.listener_failed``.
+``error_type``), ``prep.busy_check_failed``, ``prep.listener_failed``,
+``prep.drained_dropped`` (``reason``) and ``prep.faces_unavailable``
+(``error_type``: the face modules cannot be imported, so no worker holds a
+job; info once, then debug, since the notifier asks on every tick).
 ``prep.wake`` sources: ``startup``, ``midnight``, ``sync``,
 ``faces_drained``, ``owed`` and ``retry``.
 """
@@ -326,11 +332,24 @@ def _busy() -> str | None:
     return None if reason in _NOT_BUSY else reason
 
 
+def _once(event: str, key: str, **fields: str) -> None:
+    """``event`` at info the first time per ``key``, then at debug (it may
+    repeat on every notifier tick or face stretch)."""
+    first = ("*", key) not in _told
+    _told.add(("*", key))
+    (logger.info if first else logger.debug)(event, **fields)
+
+
 def _worker_jobs(service_dir: str) -> int:
-    """Jobs the face worker still holds for ``service_dir``; 0 without a worker."""
+    """Jobs the face worker still holds for ``service_dir``; 0 without a worker
+    (``prep.faces_unavailable``, ``error_type``, once, when the face modules
+    cannot be imported)."""
     try:
         from backend.services.memories.faces import worker as face_worker
-    except Exception:  # noqa: BLE001 - the face modules cannot be imported: faces off
+    except Exception as exc:  # noqa: BLE001 - the face modules cannot be imported
+        _once(
+            "prep.faces_unavailable", "faces_unavailable", error_type=type(exc).__name__
+        )
         return 0
     w = face_worker.active()
     if w is None or not w.available():
@@ -555,7 +574,8 @@ async def run_pass(service: str) -> bool:
         _skip(service, "out_of_season")
         return False
     try:
-        sdd = people.service_data_dir(service)
+        # it reads the settings file: off the loop
+        sdd = await asyncio.to_thread(people.service_data_dir, service)
     except ValueError:
         _skip(service, "unknown_service")
         return False
@@ -855,28 +875,50 @@ async def _wakes(startup_delay_s: float) -> None:
 
 
 def _on_drained(service_dir: str) -> None:
-    """The face worker's drained listener (its thread): hop to the loop."""
+    """The face worker's drained listener, on its thread: find the service
+    whose data folder ``service_dir`` is here (the lookup reads the settings
+    file, so never on the loop), then hop to the loop. A wake that cannot
+    reach it is dropped (``prep.drained_dropped``, ``reason`` ``not_started``
+    or ``loop_closed``, info the first time each, then debug)."""
     loop = _loop
     if loop is None:
+        _once("prep.drained_dropped", "drained_not_started", reason="not_started")
         return
+    service, error_type = _service_of(service_dir)
     try:
-        loop.call_soon_threadsafe(_drained, service_dir)
+        loop.call_soon_threadsafe(_drained, service, error_type)
     except RuntimeError:  # the loop is closed: the app is going away
-        return
+        _once("prep.drained_dropped", "drained_loop_closed", reason="loop_closed")
 
 
-def _drained(service_dir: str) -> None:
-    """On the loop: request a pass of the service whose folder ran dry; never raises."""
+def _service_of(service_dir: str) -> tuple[str | None, str | None]:
+    """The service whose data folder is ``service_dir`` (``None`` for none),
+    and the error type when the lookup raised. Blocking."""
     try:
-        for service in _services:
+        for service in list(_services):
             try:
                 sdd = people.service_data_dir(service)
             except ValueError:
                 continue
             if str(sdd) == service_dir:
-                request_safely(service, source="faces_drained")
-                return
-        _skip(None, "unknown_service_dir")
+                return service, None
+        return None, None
+    except Exception as exc:  # noqa: BLE001 - logged on the loop by _drained
+        return None, type(exc).__name__
+
+
+def _drained(service: str | None, error_type: str | None = None) -> None:
+    """On the loop: request a pass of the service whose folder ran dry
+    (:func:`_service_of` found it in the face thread); never raises."""
+    try:
+        if error_type is not None:
+            logger.warning(
+                "prep.failed", stage="drained", service=None, error_type=error_type
+            )
+        elif service is None:
+            _skip(None, "unknown_service_dir")
+        else:
+            request_safely(service, source="faces_drained")
     except Exception as exc:  # noqa: BLE001 - a wake never fails the loop
         logger.warning(
             "prep.failed", stage="drained", service=None, error_type=type(exc).__name__
