@@ -81,7 +81,13 @@ flight when that happens records no answer when it ends (``prep.skip``
 ``reason=data_changed``; its ``prep.done`` says ``prepared=False``): it
 read the older data. The wakes ``startup``, ``midnight`` and ``owed``
 bring no new data and drop nothing (at start-up and at a new JST day
-there is no answer of that day yet). The answer lives in process, per
+there is no answer of that day yet). Whatever the answer, :func:`prepared`
+is false while a sync writes the service or its Memories refresh is
+pending (``index.refresh_pending`` on the service folder of the pass that
+gave it). The sync's own ``sync`` request is made after the refresh's
+mark ends, whatever the refresh's outcome, and drops the answer; an
+answer that no such request dropped holds again once both marks are
+off. The answer lives in process, per
 (service, year, JST date): after a restart, and from JST midnight, it is
 false until a pass ends; a pass drops only the answers of days before its
 own. Each pass that ends prepared calls every :func:`on_prepared`
@@ -143,6 +149,7 @@ from pathlib import Path
 import structlog
 
 from backend.services.background_tasks import track_background_task
+from backend.services.memories import index as mi
 from backend.services.memories import people, recap, recap_personal
 from backend.services.memories.recap import RECAP_TIERS, PrepOutcome
 from backend.services.memories.selection import JST
@@ -257,12 +264,16 @@ def _worker_jobs(service_dir: str) -> int:
 def prepared(service: str, year: int, *, now: datetime | None = None) -> bool:
     """Whether ``year`` of ``service`` is prepared on the JST day of ``now``.
 
-    ``now`` (aware) defaults to the clock. See the module docstring.
+    ``now`` (aware) defaults to the clock. Always false while a sync writes
+    the service or its Memories refresh is pending
+    (``index.refresh_pending``). See the module docstring.
     """
     today = (now if now is not None else _now()).astimezone(JST).date()
     ended = _ended.get((service, year, today))
     if ended is None or not ended.whole:
         return False
+    if mi.refresh_pending(Path(ended.service_dir)):
+        return False  # its data is being written: the answer may be stale
     return ended.waiting == 0 or _worker_jobs(ended.service_dir) == 0
 
 

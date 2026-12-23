@@ -1213,3 +1213,52 @@ async def test_out_of_season_midnight_wakes_are_quiet(wakes, monkeypatch):
     assert not events(logs, "prep.wake")
     assert [e["log_level"] for e in events(logs, "prep.skip")] == ["info", "debug"]
     assert wakes.asked == [SERVICE]  # the feed decides its own season
+
+
+# --- fix round 2: no answer while the service's data is being written -----------
+
+
+@pytest.fixture
+def no_refresh_marks():
+    """No refresh or sync-writing mark before or after the test."""
+    assert not mi.any_refresh_pending()
+    yield
+    mi._refreshers.clear()
+    mi._sync_writers.clear()
+
+
+@pytest.mark.asyncio
+async def test_prepared_is_false_while_a_refresh_is_pending(world, no_refresh_marks):
+    """I-2: from begin_refresh to end_refresh the answer is not given."""
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    svc_dir = Path(sdir(world))
+    mi.begin_refresh(svc_dir)
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert recap_prep.prepared(OTHER_SERVICE, 2026)  # its own service only
+    mi.end_refresh(svc_dir)
+    assert recap_prep.prepared(SERVICE, 2026)  # no sync request came
+
+
+@pytest.mark.asyncio
+async def test_prepared_is_false_while_a_sync_writes(world, no_refresh_marks):
+    assert await recap_prep.run_pass(SERVICE) is True
+    with mi.sync_writing(Path(sdir(world))):
+        assert not recap_prep.prepared(SERVICE, 2026)
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_a_sync_request_during_the_refresh_keeps_it_false_after(
+    started, no_refresh_marks
+):
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    svc_dir = Path(sdir(w))
+    mi.begin_refresh(svc_dir)
+    w.checks = 0
+    w.busy_at = {0: "refresh"}  # the sync's pass yields
+    recap_prep.request_safely(SERVICE, source="sync")
+    mi.end_refresh(svc_dir)
+    await settle()
+    assert not recap_prep.prepared(SERVICE, 2026)
