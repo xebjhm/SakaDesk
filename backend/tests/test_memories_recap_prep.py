@@ -1385,3 +1385,201 @@ async def test_an_index_folder_that_cannot_be_made_is_not_prepared(
     assert isinstance(failed["error_type"], str)
     assert ended_as(logs) == [("prep.failed", "pass"), ("prep.forget", "pass_failed")]
     assert not recap_prep.prepared(SERVICE, 2026)
+
+
+# --- fix round 3: an owed pass comes back on its own -----------------------------
+
+
+class RetrySleep:
+    """``recap_prep._retry_sleep``: records each wait and returns on ``release()``."""
+
+    def __init__(self):
+        self.waits: list[float] = []
+        self._go: asyncio.Queue[None] = asyncio.Queue()
+
+    async def __call__(self, seconds):
+        self.waits.append(seconds)
+        await self._go.get()
+
+    def release(self):
+        self._go.put_nowait(None)
+
+
+async def until(pred, rounds: int = 200) -> bool:
+    """Let the loop run (and the passes it scheduled end) until ``pred``."""
+    for _ in range(rounds):
+        if pred():
+            return True
+        await asyncio.sleep(0)
+        if recap_prep._tasks:
+            await asyncio.gather(*list(recap_prep._tasks), return_exceptions=True)
+    return bool(pred())
+
+
+@pytest_asyncio.fixture
+async def retry(started, monkeypatch):
+    sleeper = RetrySleep()
+    monkeypatch.setattr(recap_prep, "_retry_sleep", sleeper)
+    return SimpleNamespace(world=started, sleep=sleeper)
+
+
+@pytest.mark.asyncio
+async def test_a_pass_owed_to_a_blog_backup_runs_when_it_ends(retry):
+    """(a) The rc33 sequence: the sync's pass yields to the blog backup; with
+    no other wake, the pass runs within the bound once the backup ended."""
+    w = retry.world
+    assert await recap_prep.run_pass(SERVICE) is True
+    w.checks = 0
+    w.busy_at = {0: "blog_backup"}
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        await settle()
+        assert not recap_prep.prepared(SERVICE, 2026)
+        assert await until(lambda: retry.sleep.waits == [recap_prep.RETRY_AFTER_S])
+        retry.sleep.release()  # the backup has ended by now: the check is clear
+        assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+        await settle()
+    assert recap_prep.RETRY_AFTER_S == 30.0
+    assert {
+        "event": "prep.wake",
+        "service": SERVICE,
+        "source": "retry",
+        "outcome": "scheduled",
+        "log_level": "info",
+    } in logs
+    assert SERVICE not in recap_prep._owed
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_finds_the_app_busy_waits_quietly(retry):
+    """(b) Still busy: no pass, still owed, retried again, nothing at info."""
+    w = retry.world
+    w.busy_at = {0: "foreground", 1: "foreground", 2: "foreground"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    with capture_logs() as logs:
+        for n in (1, 2):
+            assert await until(lambda: len(retry.sleep.waits) == n)
+            retry.sleep.release()  # checks 1 and 2: still busy
+        assert await until(lambda: len(retry.sleep.waits) == 3)
+        assert w.calls == [] and SERVICE in recap_prep._owed
+        assert [e["log_level"] for e in logs] == ["debug", "debug"]
+        assert {e["event"] for e in logs} == {"prep.retry_wait"}
+        assert logs[0]["reason"] == "foreground" and logs[0]["owed"] == 1
+        retry.sleep.release()  # check 3: clear
+        assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+    # Never faster than the bound (a fourth wait: the timer looks once more).
+    assert len(retry.sleep.waits) >= 3
+    assert set(retry.sleep.waits) == {recap_prep.RETRY_AFTER_S}
+
+
+@pytest.mark.asyncio
+async def test_two_owed_services_share_one_retry_timer(retry):
+    """(c) Both owed passes run from one timer task."""
+    w = retry.world
+    # the other service's pass, then the owed first one it also requests
+    w.busy_at = {0: "sync", 1: "sync", 2: "sync"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    timer = recap_prep._retry_task
+    assert timer is not None
+    recap_prep.request_safely(OTHER_SERVICE, source="sync")
+    await settle()
+    assert recap_prep._retry_task is timer
+    assert recap_prep._owed == {SERVICE, OTHER_SERVICE}
+    assert await until(lambda: len(retry.sleep.waits) == 1)
+    retry.sleep.release()
+    assert await until(
+        lambda: recap_prep.prepared(SERVICE, 2026)
+        and recap_prep.prepared(OTHER_SERVICE, 2026)
+    )
+    await settle()
+    assert recap_prep._retry_task is timer  # one timer for both, all along
+    assert set(retry.sleep.waits) == {recap_prep.RETRY_AFTER_S}
+    # Nothing owed: the timer ends after its next look, and none is left alive.
+    assert await until(lambda: len(retry.sleep.waits) == 2)
+    retry.sleep.release()
+    assert await until(lambda: recap_prep._retry_task is None)
+    assert timer.done()
+
+
+@pytest.mark.asyncio
+async def test_stop_ends_the_retry_timer_and_nothing_runs_after(retry):
+    """(d) stop()."""
+    w = retry.world
+    w.busy_at = {0: "sync"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    assert await until(lambda: len(retry.sleep.waits) == 1)
+    timer = recap_prep._retry_task
+    await recap_prep.stop()
+    assert timer is not None and timer.done()
+    assert recap_prep._retry_task is None
+    retry.sleep.release()
+    await settle()
+    assert w.calls == []
+
+
+@pytest.mark.asyncio
+async def test_shutdown_is_never_retried(retry):
+    """(d) A pass that yields to shutdown arms no timer; a timer that finds
+    shutdown ends without a pass."""
+    w = retry.world
+    w.busy_at = {0: "shutdown"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    assert recap_prep._retry_task is None
+    w.checks = 0
+    # the other service's pass, the owed first one, then the timer's look
+    w.busy_at = {0: "sync", 1: "sync", 2: "shutdown"}
+    recap_prep.request_safely(OTHER_SERVICE, source="sync")
+    await settle()
+    timer = recap_prep._retry_task
+    assert timer is not None
+    assert await until(lambda: len(retry.sleep.waits) == 1)
+    retry.sleep.release()
+    assert await until(lambda: timer.done())
+    assert recap_prep._retry_task is None
+    assert w.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_retry_drops_no_answer_that_stands(retry):
+    """(e) A retry brings no new data: other years' and services' answers stay."""
+    w = retry.world
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    today = DEC.astimezone(JST).date()
+    recap_prep._ended[(SERVICE, 2025, today)] = recap_prep._Ended(sdir(w), True, 0)
+    w.checks = 0
+    w.busy_at = {0: "foreground"}
+    recap_prep.request_safely(SERVICE, source="owed")  # no new data either
+    await settle()
+    with capture_logs() as logs:
+        assert await until(lambda: len(retry.sleep.waits) == 1)
+        retry.sleep.release()
+        assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+        await settle()
+    assert not events(logs, "prep.forget")
+    assert "retry" not in recap_prep.FRESH_DATA_SOURCES
+    assert recap_prep.prepared(SERVICE, 2025)
+    assert recap_prep.prepared(OTHER_SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_out_of_season_an_owed_pass_is_not_retried(retry):
+    w = retry.world
+    w.busy_at = {0: "sync"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    assert await until(lambda: len(retry.sleep.waits) == 1)
+    w.now = jst(2027, 2, 1, 0, 0)  # the season ended meanwhile
+    retry.sleep.release()
+    assert await until(lambda: recap_prep._retry_task is None)
+    assert w.calls == [] and not recap_prep._owed
+
+
+def test_a_pass_run_before_the_start_arms_no_timer(world):
+    world.busy_at = {0: "sync"}
+    asyncio.run(recap_prep.run_pass(SERVICE))
+    assert SERVICE in recap_prep._owed
+    assert recap_prep._retry_task is None
