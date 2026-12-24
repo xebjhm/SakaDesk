@@ -402,7 +402,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                                                 ) : renewing ? (
                                                                     <span className="flex items-center gap-1 text-muted text-caption">
                                                                         <RefreshCw className="h-4 w-4" />
-                                                                        Renewing
+                                                                        {t('diagnostics.sessionRenewing')}
                                                                     </span>
                                                                 ) : disconnected ? (
                                                                     <span className="flex items-center gap-1 text-status-warning text-caption">

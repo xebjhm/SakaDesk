@@ -7,7 +7,8 @@ vi.mock('../api', async (importOriginal) => {
     const real = await importOriginal<typeof import('../api')>();
     return { ...real, fetchSameTime: vi.fn() };
 });
-import { fetchSameTime } from '../api';
+import { clientLog } from '../../../utils/clientLog';
+import { fetchSameTime, MemoriesFetchError, MemoriesTimeoutError } from '../api';
 import { memoryMessage, MEMBER_PATH } from '../__fixtures__/memories';
 import { NicknameProvider } from '../shared/useNickname';
 import type { SameTimeMoment } from '../types';
@@ -181,6 +182,77 @@ describe('SameTimeLine', () => {
         renderLine();
         await act(async () => { vi.advanceTimersByTime(30_500); });
         expect(screen.getByTestId('memories-same-time')).toHaveTextContent('いま 21:03');
+    });
+
+    describe('while the archive is away (503 rooms_unlisted)', () => {
+        const away = () => new MemoriesFetchError(503, 'rooms_unlisted');
+        const loads = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'memories_load');
+        const minute = async (n = 1) => {
+            for (let i = 0; i < n; i += 1) {
+                await act(async () => { vi.advanceTimersByTime(60_000); });
+                await flush();
+            }
+        };
+        beforeEach(() => { vi.mocked(clientLog).mockClear(); });
+
+        it('stays hidden through every poll, logs the failure once, and never re-renders a line', async () => {
+            vi.mocked(fetchSameTime).mockRejectedValue(away());
+            const { container } = renderLine();
+            await act(async () => { vi.advanceTimersByTime(30_500); });
+            await flush();
+            expect(container).toBeEmptyDOMElement();
+            await minute(5);
+            expect(fetchSameTime).toHaveBeenCalledTimes(6);
+            expect(container).toBeEmptyDOMElement();
+            expect(loads()).toEqual([['memories_load', { target: 'same_time', outcome: 'error', error_code: 503 }]]);
+            expect(vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'memories_skip')).toEqual([]);
+        });
+
+        it('comes back by itself when a later poll is answered, with one line for the change', async () => {
+            vi.mocked(fetchSameTime)
+                .mockRejectedValueOnce(away())
+                .mockRejectedValueOnce(away())
+                .mockResolvedValue(moment({ clock: '21:06', message: memoryMessage({ id: 8, text: 'おかえり' }) }));
+            const { container } = renderLine(null);
+            await act(async () => { vi.advanceTimersByTime(30_500); });
+            await flush();
+            await minute();
+            expect(container).toBeEmptyDOMElement();
+            await minute();
+            expect(screen.getByTestId('memory-text')).toHaveTextContent('おかえり');
+            await minute(2);
+            expect(loads()).toEqual([
+                ['memories_load', { target: 'same_time', outcome: 'error', error_code: 503 }],
+                ['memories_load', { target: 'same_time', outcome: 'ok', count: 1 }],
+            ]);
+        });
+
+        it('logs again only when the failure changes, or comes back after an answer', async () => {
+            vi.mocked(fetchSameTime)
+                .mockRejectedValueOnce(away())
+                .mockRejectedValueOnce(new MemoriesTimeoutError())
+                .mockRejectedValueOnce(new MemoriesTimeoutError())
+                .mockResolvedValueOnce(null)
+                .mockRejectedValue(away());
+            renderLine(null);
+            await act(async () => { vi.advanceTimersByTime(30_500); });
+            await flush();
+            await minute(5);
+            expect(loads()).toEqual([
+                ['memories_load', { target: 'same_time', outcome: 'error', error_code: 503 }],
+                ['memories_load', { target: 'same_time', outcome: 'timeout' }],
+                ['memories_load', { target: 'same_time', outcome: 'ok', count: 0 }],
+                ['memories_load', { target: 'same_time', outcome: 'error', error_code: 503 }],
+            ]);
+        });
+
+        it('logs nothing for answers while nothing failed', async () => {
+            renderLine();
+            await act(async () => { vi.advanceTimersByTime(30_500); });
+            await flush();
+            await minute(2);
+            expect(loads()).toEqual([]);
+        });
     });
 
     it('opens that day on click', () => {

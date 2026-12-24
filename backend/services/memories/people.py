@@ -20,10 +20,11 @@ API:
 - ``output_dir()``, ``service_data_dir(service, base=None)``,
   ``person_key(summary)``, ``chat_path(sdir, room)``, ``member_id(summary)``
   (the id logs use for a person).
-- ``async resolve_person(sdir, member_path)`` -- the person owning the room
-  at ``member_path`` (a chat path of any of her rooms), or ``None``;
-  :class:`RoomsUnlisted` when no listed person owns it and the room listing
-  was not whole.
+- ``async resolve_person(sdir, member_path, *, for_write=False)`` -- the
+  person owning the room at ``member_path`` (a chat path of any of her
+  rooms), or ``None``; :class:`RoomsUnlisted` when no listed person owns it
+  and the room listing was not whole, and with ``for_write`` also when she
+  was found in a listing that was not whole.
 - ``async oshi_rooms(service, summaries)``, ``sort_people(summaries, oshi)``.
 - ``media_url_of(service, media_file)``, ``media_url_for(service, fact)``,
   ``media_file_for(fact)``.
@@ -105,10 +106,17 @@ class ForeignServiceError(ArchiveReadError):
 
 
 class RoomsUnlisted(RuntimeError):
-    """No listed person owns the room, and the room listing was not whole
-    (``index.list_members_checked``): she may be there, so this is no
-    "not found". The state heals by itself (a drive back, a listing that
-    works again), so the caller answers "cannot be read just now"."""
+    """The room listing was not whole (``index.list_members_checked``) and
+    either no listed person owns the room (she may be there, so this is no
+    "not found"; ``found`` False) or a write was asked for a person found in
+    it (she may lack a room the listing missed, so a key made from her
+    rooms may be short; ``found`` True). The state heals by itself (a drive
+    back, a listing that works again), so the caller answers "cannot be
+    read just now"."""
+
+    def __init__(self, message: str, *, found: bool = False) -> None:
+        super().__init__(message)
+        self.found = found
 
 
 # --- service / paths --------------------------------------------------------------
@@ -150,7 +158,9 @@ def member_id(summary: mi.MemberSummary) -> str | None:
     return summary.member_ids[0] if summary.member_ids else None
 
 
-async def resolve_person(sdir: Path, member_path: str) -> mi.MemberSummary | None:
+async def resolve_person(
+    sdir: Path, member_path: str, *, for_write: bool = False
+) -> mi.MemberSummary | None:
     """The person with a room at ``member_path`` (``<service name>/<room>``).
 
     ``member_path`` is validated against the output dir (``sdir.parent``, the
@@ -160,11 +170,15 @@ async def resolve_person(sdir: Path, member_path: str) -> mi.MemberSummary | Non
     subclass). A valid room no person owns gives ``None`` when the listing she
     was looked up in was whole, and raises :class:`RoomsUnlisted` when it was
     not: a "not found" only ever comes from a whole listing. A person found
-    in a listing that was not whole is returned and served: she may lack a
-    room the failed listing missed (so a write naming that room is refused
-    as not hers), and a view built for her is keyed by the rooms it was
-    built from, so it never stands in for her whole person. One group folder
-    that keeps failing to list does not take every member page down.
+    in a listing that was not whole is returned and served for a read: she
+    may lack a room the failed listing missed, and a view built for her is
+    keyed by the rooms it was built from, so it never stands in for her
+    whole person. One group folder that keeps failing to list does not take
+    every member page down. With ``for_write`` (a route that stores or
+    clears something under her person key) she raises
+    :class:`RoomsUnlisted` (``found=True``) instead: a key made from part of
+    her rooms is not the key her whole person reads, so the write would be
+    stored where it is never found, or clear nothing.
     """
     root = sdir.parent
     resolved = resolve_within(root, root / member_path)
@@ -181,8 +195,8 @@ async def resolve_person(sdir: Path, member_path: str) -> mi.MemberSummary | Non
         rooms=len(found.member_dirs) if found else 0,
         member_id=member_id(found) if found else None,
     )
-    if found is None and not whole:
-        raise RoomsUnlisted("rooms unlisted")
+    if not whole and (found is None or for_write):
+        raise RoomsUnlisted("rooms unlisted", found=found is not None)
     return found
 
 

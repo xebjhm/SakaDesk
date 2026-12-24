@@ -95,11 +95,17 @@ def file_stat(service_data_dir: Path) -> str:
     """``size:mtime_ns`` of ``subscriptions.json``, ``-`` when it cannot be stat'ed.
 
     Blocking. Every cache hash over what this file holds folds it in (the
-    recap, the binder, the memoir header, the personal poster).
+    recap, the binder, the memoir header, the personal poster). A missing
+    file is the quiet ``-``; any other ``OSError`` gives ``-`` too and logs
+    ``recap.stat_failed`` (``error_type``), the line of the recap's own
+    cache-key stats (``recap._stat``), whichever cache asked.
     """
     try:
         st = _path(service_data_dir).stat()
-    except OSError:
+    except FileNotFoundError:
+        return "-"
+    except OSError as e:
+        logger.warning("recap.stat_failed", error_type=type(e).__name__)
         return "-"
     return f"{st.st_size}:{st.st_mtime_ns}"
 
