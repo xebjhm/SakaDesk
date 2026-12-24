@@ -779,16 +779,16 @@ async def test_recap_open_only_when_the_year_has_a_recap(svc, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_recap_open_is_never_skipped_from_an_incomplete_scan(svc, monkeypatch):
+async def test_recap_open_waits_out_an_incomplete_scan(svc, monkeypatch):
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     stub_recap_years(monkeypatch, [2025], whole=False)
     # not a Skipped (the scheduler would record it for good): ask again
     with pytest.raises(nc.RecapYearsIncomplete):
         await nc.recap_plan(ctx(), HINATA, svc, occ)
-    # a listed year is sent even when another room could not be read
+    # a listed year waits too while another room could not be read
     stub_recap_years(monkeypatch, [2026], whole=False)
-    plan = await nc.recap_plan(ctx(), HINATA, svc, occ)
-    assert isinstance(plan, MemoryToastPlan) and plan.route["year"] == 2026
+    with pytest.raises(nc.RecapYearsIncomplete):
+        await nc.recap_plan(ctx(), HINATA, svc, occ)
 
 
 @pytest.mark.asyncio
@@ -848,6 +848,78 @@ async def test_recap_ready(svc, monkeypatch):
     assert plan.title == "Your 2026 in Memories is complete"
     assert plan.body == "Every page is open now, to the last one"
     assert plan.occasion == "2026" and plan.route["year"] == 2026
+
+
+# --- already opened (background recap B3) ------------------------------------------------
+
+
+def skip_reasons(logs):
+    return [
+        (e["kind"], e["service"], e["reason"])
+        for e in logs
+        if e["event"] == "memories_notify_skip"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recap_open_of_a_year_already_opened_is_skipped(svc, monkeypatch):
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    stub_recap_years(monkeypatch, [2026])
+    app_state.mark_recap_opened(HINATA, 2026)
+    with capture_logs() as logs:
+        got = await nc.recap_plan(ctx(), HINATA, svc, occ)
+    assert got == nc.Skipped(occ, "already_opened")
+    assert skip_reasons(logs) == [("recap", HINATA, "already_opened")]
+
+
+@pytest.mark.asyncio
+async def test_a_marker_of_another_year_or_service_does_not_skip(svc, monkeypatch):
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    stub_recap_years(monkeypatch, [2025, 2026])
+    app_state.mark_recap_opened(HINATA, 2025)
+    app_state.mark_recap_opened("sakurazaka46", 2026)
+    assert isinstance(await nc.recap_plan(ctx(), HINATA, svc, occ), MemoryToastPlan)
+
+
+@pytest.mark.asyncio
+async def test_recap_ready_ignores_the_marker(svc, monkeypatch):
+    stub_recap_years(monkeypatch, [2026])
+    app_state.mark_recap_opened(HINATA, 2026)
+    (ready,) = nr.recap_occasions(HINATA, date(2027, 1, 5), SLOT)
+    got = await nc.recap_plan(
+        ctx(now=datetime(2027, 1, 5, tzinfo=timezone.utc)), HINATA, svc, ready
+    )
+    assert isinstance(got, MemoryToastPlan) and got.subject == "ready"
+
+
+@pytest.mark.asyncio
+async def test_a_marker_never_turns_a_year_not_listed_or_not_whole_into_a_skip(
+    svc, monkeypatch
+):
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    app_state.mark_recap_opened(HINATA, 2026)
+    stub_recap_years(monkeypatch, [2025])  # not listed: still owed
+    assert await nc.recap_plan(ctx(), HINATA, svc, occ) is None
+    stub_recap_years(monkeypatch, [], whole=False)  # the scan not whole: held
+    with pytest.raises(nc.RecapYearsIncomplete):
+        await nc.recap_plan(ctx(), HINATA, svc, occ)
+    # listed from a scan that is not whole: held as well, never a skip
+    stub_recap_years(monkeypatch, [2026], whole=False)
+    with pytest.raises(nc.RecapYearsIncomplete):
+        await nc.recap_plan(ctx(), HINATA, svc, occ)
+
+
+@pytest.mark.asyncio
+async def test_a_marker_read_that_fails_propagates(svc, monkeypatch):
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    stub_recap_years(monkeypatch, [2026])
+
+    async def boom(service, year):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(app_state, "arecap_opened", boom)
+    with pytest.raises(sqlite3.OperationalError):
+        await nc.recap_plan(ctx(), HINATA, svc, occ)
 
 
 # --- fix wave 1: recap gates on real archives -------------------------------------------
