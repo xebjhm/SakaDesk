@@ -8,7 +8,8 @@ interface Props {
 }
 const { lang } = Astro.props;
 // XREPO-06 / SD-AUX-07: DOWNLOAD_URL is the latest PUBLISHED release (never a
-// pyproject-derived asset URL that can 404 before the release exists).
+// pyproject-derived asset URL that can 404 before the release exists). On a
+// Windows PC the page's script points the button at that release's installer.
 ---
 
 <section id="download" class="chapter" aria-labelledby="download-title">

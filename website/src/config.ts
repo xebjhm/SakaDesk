@@ -5,6 +5,7 @@
 
 // Astro (via Vite) imports file contents as a string with the ?raw suffix
 import pyproject from '../../pyproject.toml?raw';
+import { GITHUB_REPO_URL } from './repo';
 
 const match = pyproject.match(/^version\s*=\s*"([^"]+)"/m);
 // APP_VERSION is display-only (version badges). It is intentionally NOT used to
@@ -20,8 +21,13 @@ export const APP_VERSION = match ? match[1] : '0.0.0';
  * 404s for the whole window (and forever if CI fails or the tag is never
  * pushed). GitHub's `releases/latest` permalink always resolves to the newest
  * PUBLISHED release regardless of what pyproject says, so it can never 404.
+ *
+ * DOWNLOAD_URL is what every download button links to in the HTML. On a Windows
+ * PC the page's script (installer.ts) then points the buttons at the installer
+ * file itself, with the address GitHub's listing of that same newest published
+ * release gives, so the rule above still holds.
  */
-export const GITHUB_REPO_URL = 'https://github.com/xebjhm/SakaDesk';
+export { GITHUB_REPO_URL };
 export const DOWNLOAD_URL = `${GITHUB_REPO_URL}/releases/latest`;
 
 /** The GitHub releases page, for the "Release notes" link beside the download button. */

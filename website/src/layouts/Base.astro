@@ -81,12 +81,16 @@ const locales = Object.keys(languages) as Lang[];
     </div>
     <script>
       import { track } from '@vercel/analytics';
+      import { wireInstallerLinks } from '../installer';
 
-      document.querySelectorAll<HTMLAnchorElement>('[data-track-download]').forEach((el) => {
+      const downloads = document.querySelectorAll<HTMLAnchorElement>('[data-track-download]');
+      downloads.forEach((el) => {
         el.addEventListener('click', () => {
           track('download', { version: el.dataset.trackDownload ?? '' });
         });
       });
+      // On a Windows PC a click downloads the installer itself (see installer.ts).
+      wireInstallerLinks(downloads);
     </script>
   </body>
 </html>
