@@ -16,7 +16,8 @@ const locales = Object.keys(languages) as Lang[];
       <img src="/logo-192.png" alt="" width="20" height="20" class="h-5 w-5" />
       SakaDesk <span class="text-small font-normal tabular-nums text-ink-700">v{APP_VERSION}</span>
     </div>
-    <p class="mt-4 max-w-[44rem] text-small text-ink-700">{t(lang, 'footer.notice')}</p>
+    <p class="mt-4 max-w-[44rem] text-small text-ink-900">{t(lang, 'footer.heart')}</p>
+    <p class="mt-2 max-w-[44rem] text-small text-ink-700">{t(lang, 'footer.notice')}</p>
     <div class="mt-6 flex flex-col gap-4 text-small sm:flex-row sm:items-center sm:justify-between">
       <p class="flex items-center gap-3 text-ink-700">
         <a href={GITHUB_REPO_URL} rel="noopener noreferrer" class="link-quiet">{t(lang, 'footer.github')}</a>
