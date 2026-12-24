@@ -54,11 +54,14 @@ caches the payload in the recap's in-process scan cache. The cache key is
 the overview's, plus the oshi set, ``cards.CARDS_VERSION``, a stat of every
 room's ``letters.json``, a stat of ``subscriptions.json`` and the server's
 stated groups, lapsed and active (``subscription_state.server_states``, read
-once per call and handed to the overview). A payload built from a room
-listing that was not whole (``index.list_members_checked``; no cached
-payload is read either), while a room read was not whole (in the
-overview, ``recap.members_overview_checked``, or a person's facts read with
-a ``facts.ReadHealth``) or while ``subscriptions.json`` could not be read is
+once per call and handed to the overview). The rooms are listed once per
+call: the key and the overview it builds on a miss use that one listing
+(handed to ``recap.members_overview_checked`` as ``listing``). A payload
+built from a room listing that was not whole
+(``index.list_members_checked``; no cached payload is read either), while
+a room read was not whole (in the overview,
+``recap.members_overview_checked``, or a person's facts read with a
+``facts.ReadHealth``) or while ``subscriptions.json`` could not be read is
 returned but not cached (``recap.read_incomplete`` ``scan=personal`` for the
 listing, the person reads and that file). Each call logs
 one ``recap.personal`` line with the outcome (``hit``, ``miss`` or
@@ -561,15 +564,25 @@ async def personal_poster_checked(
     message time comes from the same parser, and each member id enters
     ``members`` once (a repeated id in the overview is skipped).
 
+    The rooms are listed once per call (``index.list_members_checked``):
+    the scan key is made from that listing and, on a miss, the nested
+    overview is built from it too (its ``listing``), so a room that comes or
+    goes during the call cannot give a stored poster that holds other people
+    than its key's listing (a room that left is a failed read: the poster
+    comes back without her, not whole, and is not stored).
+
     Also returns whether every read was whole (the room listing, every room
     read, and the reads of ``subscriptions.json``, here and in the nested
     overview): when not, the
     poster may lack a person's cards or read her reach without the streaks,
-    and the poster is not stored. The nested overview is stored when its own
-    reads were whole (``recap.members_overview_checked``).
+    and the poster is not stored. The nested overview is stored under the
+    key of the poster's listing when its own reads were whole
+    (``recap.members_overview_checked``), the key the route's own call makes
+    from an equal listing.
     """
     started = time.perf_counter()
-    summaries, listed = await mi.list_members_checked(service_data_dir)
+    listing = await mi.list_members_checked(service_data_dir)
+    summaries, listed = listing
     oshi = await oshi_mod.oshi_names(service)
     token = await asyncio.to_thread(_letters_token, service_data_dir, summaries)
     subs_stat = await asyncio.to_thread(recap._subscriptions_stat, service_data_dir)
@@ -608,8 +621,14 @@ async def personal_poster_checked(
         return copy.deepcopy(hit), True
     # one load for the opening (on its miss) and the poster
     subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
-    overview, whole = await recap.members_overview_checked(
-        service, service_data_dir, year, now=now, states=states, subs=subs
+    overview, whole = await recap.members_overview_checked(  # over the key's listing
+        service,
+        service_data_dir,
+        year,
+        now=now,
+        states=states,
+        subs=subs,
+        listing=listing,
     )
     health = recap._listing_health(listed)
     by_id = {s.member_ids[0]: s for s in summaries if s.member_ids}

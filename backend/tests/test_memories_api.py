@@ -848,3 +848,107 @@ def test_an_unlisted_scan_never_answers_from_a_stored_whole_entry(out, monkeypat
     assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
     outcomes = [e["outcome"] for e in logs if e["event"] == "recap.years"]
     assert outcomes == ["uncacheable"]
+
+
+# --- the recap_opened marker (background recap B3) --------------------------------
+
+
+def opened_lines(logs, event):
+    return [(e["service"], e["year"]) for e in logs if e["event"] == event]
+
+
+def test_a_served_member_recap_marks_its_year_opened_once(out):
+    assert not app_state.recap_opened(SERVICE, 2026)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200
+    assert app_state.recap_opened(SERVICE, 2026)
+    # the first write only, by the service's code (never a name or a path)
+    assert opened_lines(logs, "recap.opened_marked") == [(SERVICE, 2026)]
+    first = app_state.get_prefs()[app_state.recap_opened_key(SERVICE, 2026)]
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200
+    assert opened_lines(logs, "recap.opened_marked") == []  # nothing new
+    assert app_state.get_prefs()[app_state.recap_opened_key(SERVICE, 2026)] == first
+
+
+def test_the_marker_is_per_service_and_per_year(out):
+    assert get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER).status_code == 200
+    assert app_state.recap_opened(SERVICE, 2026)
+    assert not app_state.recap_opened(SERVICE, 2025)
+    assert not app_state.recap_opened("sakurazaka46", 2026)
+
+
+def test_a_member_recap_route_spelled_in_capitals_marks_the_canonical_service(out):
+    r = get(f"/api/memories/{SERVICE.upper()}/recap/2026", member=MEMBER)
+    assert r.status_code == 200
+    assert app_state.recap_opened(SERVICE, 2026)
+    assert not app_state.recap_opened(SERVICE.upper(), 2026)
+
+
+def test_a_404_marks_nothing(out):
+    r = get(
+        f"/api/memories/{SERVICE}/recap/2026",
+        member=f"{SVC_NAME}/messages/99 誰か/1 誰か",
+    )
+    assert r.status_code == 404
+    assert not app_state.recap_opened(SERVICE, 2026)
+
+
+@pytest.mark.parametrize("failure", ["facts", "unlisted"])
+def test_a_503_marks_nothing(out, monkeypatch, failure):
+    with contextlib.ExitStack() as stack:
+        if failure == "facts":
+            fail_facts(monkeypatch)
+        else:
+            stack.enter_context(messages_away(out))
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 503
+    assert not app_state.recap_opened(SERVICE, 2026)
+
+
+def test_a_marker_write_that_fails_still_serves_the_recap(out, monkeypatch):
+    import sqlite3
+
+    async def boom(service, year, *, at=None):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(app_state, "amark_recap_opened", boom)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200 and r.json()["tier"] == "full"
+    failed = [e for e in logs if e["event"] == "recap.opened_mark_failed"]
+    assert [
+        (e["log_level"], e["service"], e["year"], e["error_type"]) for e in failed
+    ] == [("warning", SERVICE, 2026, "OperationalError")]
+    assert set(failed[0]) <= {
+        "event",
+        "log_level",
+        "service",
+        "year",
+        "error_type",
+        "logger",
+        "timestamp",
+        "thread_name",
+    }  # no message text, no path
+    assert opened_lines(logs, "recap.opened_marked") == []
+
+
+def test_the_preparation_of_a_member_does_not_mark(out):
+    import asyncio
+
+    from backend.services.memories import recap
+
+    svc = out / SVC_NAME
+
+    async def prepare():
+        summaries, whole = await mi.list_members_checked(svc)
+        assert whole and summaries
+        return await recap.prep_member_recap(
+            SERVICE, svc, summaries[0], 2026, now=FINAL
+        )
+
+    with time_machine.travel(FINAL, tick=False):
+        asyncio.run(prepare())
+    assert not app_state.recap_opened(SERVICE, 2026)

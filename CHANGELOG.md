@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The year recap is made ready in the background.** In December and
+  January, SakaDesk quietly prepares each group's year recap ahead of time,
+  so a member's recap opens without the wait for photos to be chosen once it
+  is ready. It steps aside while the app is syncing or busy and carries on
+  by itself afterwards, and the year's photos get a head start from late
+  November.
+
+### Changed
+- **Year recap notifications arrive once the recap is ready.** The December
+  one is no longer lost when the PC was off on December 1: it arrives once,
+  on the first day in December that the recap is ready, and not at all if
+  you have opened that year's recap since this update. The January one waits
+  for the completed year to be ready in the same way.
+
 ### Fixed
 - **Memories no longer looks empty while your archive folder is out of
   reach.** When the drive or folder that holds your archive cannot be
@@ -29,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot all be opened.** Before, such a notification could be set aside
   for good, or arrive in two halves; it now arrives once, as soon as
   everything can be read again that day.
+- **Year recap notifications wait while a member's messages cannot be
+  opened.** Before, the notification could arrive while one member's
+  messages were still unreadable. It now waits until everything can be read
+  again.
 - **The day's On This Day notification is no longer skipped when messages
   could not be opened.** If nothing could be found for the day because a
   member's messages could not be read at the usual time, the notification

@@ -3392,3 +3392,577 @@ async def test_an_unreadable_history_warns_once_per_feed_pass(
         events = [e["event"] for e in logs]
         assert events.count("subscription_starts_unreadable") == 1
         assert events.count("subscription_starts_unreadable_repeats") == 1
+
+
+# --- one build per member-year, and the background mode (B1) ---------------------
+
+
+async def call(svc, summary, origin="page", year=2026):
+    """One member-recap call as the page (``build_member_recap``) or the
+    background pass (``prep_member_recap``) makes it; the caller holds the clock."""
+    now = datetime.now(timezone.utc)
+    if origin == "page":
+        return await recap.build_member_recap(SERVICE, svc, summary, year, now=now)
+    return await recap.prep_member_recap(SERVICE, svc, summary, year, now=now)
+
+
+async def prep(svc, name_norm, when, year=2026):
+    with time_machine.travel(when, tick=False):
+        summary = await summary_of(svc, name_norm)
+        return await call(svc, summary, "prep", year)
+
+
+class Gate:
+    """Counts the inner builds; holds the ``hold``-th one (1-based) until released.
+
+    ``fail`` makes the held build raise it once released. ``joined`` is set
+    when a caller starts to await a build in flight (``recap._join``), so the
+    tests order the callers by events, not by sleeping.
+    """
+
+    def __init__(self, monkeypatch, hold=(1,), fail=None):
+        self.calls: list[tuple[str, str]] = []
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.joined = asyncio.Event()
+        real = recap._build_member
+        real_join = recap._join
+
+        async def gated(service, sdir, summary, year, **kw):
+            self.calls.append((summary.name_norm, kw["origin"]))
+            if len(self.calls) in hold:
+                self.entered.set()
+                await self.release.wait()
+                if fail is not None:
+                    raise fail
+            return await real(service, sdir, summary, year, **kw)
+
+        def join(flight):
+            self.joined.set()
+            return real_join(flight)
+
+        monkeypatch.setattr(recap, "_build_member", gated)
+        monkeypatch.setattr(recap, "_join", join)
+
+
+def joined(logs):
+    return [
+        {k: e[k] for k in ("year", "origin", "flight")}
+        for e in logs
+        if e["event"] == "recap.build_joined"
+    ]
+
+
+def prep_logs(logs):
+    return [e for e in logs if e["event"] == "recap.prep_build"]
+
+
+@pytest.mark.asyncio
+async def test_two_calls_for_one_member_year_build_once(svc, monkeypatch):
+    write_room(svc, HIKARI, full_rows())
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_room(svc, SHIZUKU, standard_rows(room=SHIZUKU))
+    write_subs(svc, {"34": "2024-07-24"})
+    gate = Gate(monkeypatch)
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        her = await summary_of(svc, "空野ひかり")
+        other = await summary_of(svc, "海辺しずく")
+        first = asyncio.create_task(call(svc, her))
+        await gate.entered.wait()
+        second = asyncio.create_task(call(svc, her))
+        await gate.joined.wait()
+        # another member is not held by her build in flight
+        mine = await asyncio.wait_for(call(svc, other), 10)
+        assert not first.done() and not second.done()
+        gate.release.set()
+        a, b = await asyncio.gather(first, second)
+    assert a is b and a["tier"] == "full"
+    assert mine["tier"] == "standard"
+    assert gate.calls == [("空野ひかり", "page"), ("海辺しずく", "page")]
+    assert joined(logs) == [{"year": 2026, "origin": "page", "flight": "page"}]
+    (crumb,) = [e for e in logs if e["event"] == "recap.build_joined"]
+    assert set(crumb) == {"event", "log_level", "member_id", "year", "origin", "flight"}
+    assert recap._FLIGHTS == {}
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_first_caller_leaves_the_waiter_to_build(full, monkeypatch):
+    gate = Gate(monkeypatch)
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        her = await summary_of(full, "空野ひかり")
+        first = asyncio.create_task(call(full, her))
+        await gate.entered.wait()
+        second = asyncio.create_task(call(full, her))
+        await gate.joined.wait()
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        p = await asyncio.wait_for(second, 10)
+        assert recap._FLIGHTS == {}
+        later = await call(full, her)  # the guard is free: a later call builds
+    assert p["tier"] == "full" and later == p
+    assert len(gate.calls) == 3
+    retries = [e for e in logs if e["event"] == "recap.build_retry"]
+    assert [(e["reason"], e["origin"]) for e in retries] == [
+        ("owner_cancelled", "page")
+    ]
+    assert cache_outcomes(logs) == ["miss", "hit"]
+
+
+@pytest.mark.asyncio
+async def test_a_build_that_raises_fails_every_caller_and_frees_the_guard(
+    full, monkeypatch
+):
+    gate = Gate(monkeypatch, fail=recap.RecapUnreadable(mf.FACTS_READ_FAILED))
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        her = await summary_of(full, "空野ひかり")
+        first = asyncio.create_task(call(full, her))
+        await gate.entered.wait()
+        second = asyncio.create_task(call(full, her))
+        await gate.joined.wait()
+        gate.release.set()
+        results = await asyncio.gather(first, second, return_exceptions=True)
+        assert recap._FLIGHTS == {}
+        again = await call(full, her)
+    a, b = results
+    assert isinstance(a, recap.RecapUnreadable) and a is b
+    assert a.reason == "facts_read_failed"
+    assert again["tier"] == "full" and len(gate.calls) == 2
+    assert cached_rows() == 1
+    assert joined(logs) == [{"year": 2026, "origin": "page", "flight": "page"}]
+
+
+def spy_faces(monkeypatch):
+    """Record each queue's priority and each wait's budget, then do the real thing."""
+    seen: dict[str, list] = {"priority": [], "wait": []}
+    real_enqueue = face_worker.FaceWorker.enqueue
+    real_wait = face_worker.FaceWorker.wait_for
+
+    def enqueue(self, jobs, priority):
+        seen["priority"].append(priority)
+        return real_enqueue(self, jobs, priority)
+
+    async def wait_for(self, jobs, timeout_s):
+        seen["wait"].append(timeout_s)
+        return await real_wait(self, jobs, timeout_s)
+
+    monkeypatch.setattr(face_worker.FaceWorker, "enqueue", enqueue)
+    monkeypatch.setattr(face_worker.FaceWorker, "wait_for", wait_for)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_the_background_mode_queues_at_background_priority_and_never_waits(
+    full, monkeypatch
+):
+    # a sync runs: background jobs yield, the recap's own jobs do not
+    start_faces(EngineFactory(faces_engine()), busy="sync")
+    seen = spy_faces(monkeypatch)
+    try:
+        with capture_logs() as logs:
+            out = await prep(full, "空野ひかり", FINAL)
+        assert out.code == "faces_pending" and out.reason == "faces_partial"
+        assert out.payload is not None and out.payload["faces"] == "partial"
+        assert seen == {"priority": [face_worker.P_BACKGROUND], "wait": []}
+        assert cached_rows() == 0
+        (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+        assert (wait["jobs"], wait["ready"], wait["waited_ms"]) == (10, False, 0)
+        (crumb,) = prep_logs(logs)
+        assert (
+            crumb["outcome"] == "faces_pending" and crumb["reason"] == "faces_partial"
+        )
+        assert isinstance(crumb["elapsed_ms"], int)
+        assert set(crumb) == {
+            "event",
+            "log_level",
+            "member_id",
+            "year",
+            "outcome",
+            "reason",
+            "elapsed_ms",
+        }
+        # the page keeps its own priority and its bounded wait
+        p = await build(full, "空野ひかり", FINAL)
+        assert p["faces"] == "ready"
+        assert seen["priority"] == [face_worker.P_BACKGROUND, face_worker.P_RECAP]
+        assert seen["wait"] == [pytest.approx(recap.FACE_WAIT_S, abs=2.0)]
+        assert cached_rows() == 1
+    finally:
+        await stop_faces()
+
+
+@pytest.mark.asyncio
+async def test_a_row_the_background_mode_stores_is_the_pages_cache_hit(full):
+    with capture_logs() as logs:
+        out = await prep(full, "空野ひかり", PARTIAL)
+        again = await prep(full, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("stored", "miss")
+    assert (again.code, again.reason) == ("stored", "hit")
+    assert [e["outcome"] for e in prep_logs(logs)] == ["stored", "stored"]
+    assert cached_rows() == 1
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", PARTIAL)
+    assert cache_outcomes(logs) == ["hit"] and p == out.payload
+
+
+@pytest.mark.asyncio
+async def test_a_background_build_with_faces_done_is_the_pages_cache_hit(
+    full, faces_on
+):
+    """Nothing pending: the background build stores ready faces under the
+    page's hash, and the page's next call is served that very row."""
+    await build(full, "空野ひかり", FINAL)
+    assert await until_drained(faces_on)
+    out = await prep(full, "空野ひかり", FINAL + timedelta(days=1))
+    assert (out.code, out.reason) == ("stored", "miss")
+    assert out.payload is not None and out.payload["faces"] == "ready"
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL + timedelta(days=1))
+    assert cache_outcomes(logs) == ["hit"] and p == out.payload
+
+
+@pytest.mark.asyncio
+async def test_a_member_without_a_recap_is_not_eligible(svc):
+    write_room(svc, HIKARI, SHORT_ROWS)
+    out = await prep(svc, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("not_eligible", "short")
+    assert out.payload is not None and out.payload["slides"] == []
+    with capture_logs() as logs:
+        again = await prep(svc, "空野ひかり", PARTIAL)
+    assert (again.code, again.reason) == ("not_eligible", "short")  # a hit too
+    assert cache_outcomes(logs) == ["hit"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_face_step_is_served_unstored(full, faces_on, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("invented failure")
+
+    monkeypatch.setattr(face_worker.FaceWorker, "enqueue", boom)
+    out = await prep(full, "空野ひかり", FINAL)
+    assert (out.code, out.reason) == ("served_unstored", "faces_failed")
+    assert out.payload is not None and out.payload["slides"]
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_choice_row_is_served_unstored(full, monkeypatch):
+    async def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(user_store, "arecap_choice", locked)
+    out = await prep(full, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("served_unstored", "choice_unreadable")
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_room_without_an_index_hash_is_served_unstored(full, monkeypatch):
+    real = mi.get_member_index
+
+    async def no_hash(service_data_dir, member_dir):
+        return dataclasses.replace(
+            await real(service_data_dir, member_dir), data_hash=""
+        )
+
+    monkeypatch.setattr(mi, "get_member_index", no_hash)
+    out = await prep(full, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("served_unstored", "uncacheable")
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_cache_write_is_never_called_stored(full):
+    with contextlib.closing(mi._connect()) as c, c:
+        c.execute(recap._CACHE_SCHEMA)
+        c.execute(
+            "CREATE TRIGGER no_cache BEFORE INSERT ON recap_cache "
+            "BEGIN SELECT RAISE(ABORT, 'read-only'); END"
+        )
+    with capture_logs() as logs:
+        out = await prep(full, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("served_unstored", "cache_write_failed")
+    assert any(e["event"] == "recap.cache_write_failed" for e in logs)
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["facts", "texts"])
+async def test_an_unreadable_member_is_a_failed_read(full, monkeypatch, how):
+    (fail_facts if how == "facts" else lock_texts)(monkeypatch)
+    with capture_logs() as logs:
+        out = await prep(full, "空野ひかり", PARTIAL)
+    reason = "facts_read_failed" if how == "facts" else "texts_unreadable"
+    assert (out.code, out.reason, out.payload) == ("failed_read", reason, None)
+    assert [(e["outcome"], e["reason"]) for e in prep_logs(logs)] == [
+        ("failed_read", reason)
+    ]
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_stale_index_is_a_failed_read(svc, monkeypatch):
+    rows = full_rows()
+    write_room(svc, HIKARI, rows[:-40])
+    write_subs(svc, {"34": "2024-07-24"})
+    await build(svc, "空野ひかり", PARTIAL)
+    write_room(svc, HIKARI, rows)
+    with contextlib.closing(mi._connect()) as c, c:
+        c.execute("DELETE FROM recap_cache")
+    monkeypatch.setattr(mi, "_cache_put", lambda *a, **k: False)
+    out = await prep(svc, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("failed_read", "index_stale")
+    assert out.payload is not None
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_quiet_scan_is_a_failed_read(svc, monkeypatch):
+    write_quiet_service(svc, (True, True, False))
+    fail_facts(monkeypatch, rooms=[TSUMUGI])
+    out = await prep(svc, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("failed_read", "quiet_days_incomplete")
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unlisted_room_folder_in_the_quiet_scan_is_a_failed_read(
+    svc, monkeypatch
+):
+    write_quiet_service(svc, (True, True, True))
+    real = mi.list_members_checked
+
+    async def unlisted(service_data_dir):
+        summaries, _ = await real(service_data_dir)
+        return summaries, False
+
+    monkeypatch.setattr(mi, "list_members_checked", unlisted)
+    with capture_logs() as logs:
+        out = await prep(svc, "空野ひかり", PARTIAL)
+    # her own reads were whole; the service-wide scan was not
+    assert (out.code, out.reason) == ("failed_read", "quiet_days_incomplete")
+    assert any(
+        e["event"] == "recap.read_incomplete" and e["reason"] == "rooms_unlisted"
+        for e in logs
+    )
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unsettled_start_is_a_failed_read(full, monkeypatch):
+    async def unsettled(*a, **k):
+        return True
+
+    monkeypatch.setattr(mf, "_start_unsettled", unsettled)
+    out = await prep(full, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("failed_read", "start_unsettled")
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_unreadable_letters_or_subscriptions_are_a_failed_read(full, monkeypatch):
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+    from backend.services.memories import subscriptions as subs_mod
+
+    write_room(full, HIKARI, full_rows(), letters=LETTERS)
+    real_letters = letters_local.read_archive_json
+
+    def locked_letters(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real_letters(output_dir, path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(letters_local, "read_archive_json", locked_letters)
+        out = await prep(full, "空野ひかり", PARTIAL)
+    assert (out.code, out.reason) == ("failed_read", "letters_unreadable")
+    real_subs = subs_mod._read_strict
+
+    def locked_subs(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real_subs(path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(subs_mod, "_read_strict", locked_subs)
+        out = await prep(full, "空野ひかり", FINAL)
+    assert (out.code, out.reason) == ("failed_read", "subscriptions_unreadable")
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_in_the_face_job_listing_is_a_failed_read(
+    full, faces_on, monkeypatch
+):
+    real_jobs = ri.face_jobs_for
+    real_loader = ri.room_loader
+    listing = {"on": False}
+
+    def jobs(*a, **k):
+        listing["on"] = True
+        try:
+            return real_jobs(*a, **k)
+        finally:
+            listing["on"] = False
+
+    def loader(sdir, health=None):
+        if not listing["on"]:
+            return real_loader(sdir, health)
+        return real_loader(sdir / "no-such-service", health)
+
+    monkeypatch.setattr(ri, "face_jobs_for", jobs)
+    monkeypatch.setattr(ri, "room_loader", loader)
+    out = await prep(full, "空野ひかり", FINAL)
+    # not faces_pending: waiting for faces would not heal a read that failed
+    assert (out.code, out.reason) == ("failed_read", "texts_unreadable")
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_page_call_joining_a_pending_background_build_builds_for_itself(
+    full, monkeypatch
+):
+    start_faces(EngineFactory(faces_engine()), busy="sync")
+    seen = spy_faces(monkeypatch)
+    gate = Gate(monkeypatch)
+    try:
+        with time_machine.travel(FINAL, tick=False), capture_logs() as logs:
+            her = await summary_of(full, "空野ひかり")
+            background = asyncio.create_task(call(full, her, "prep"))
+            await gate.entered.wait()
+            page = asyncio.create_task(call(full, her, "page"))
+            await gate.joined.wait()
+            gate.release.set()
+            out, p = await asyncio.gather(background, page)
+    finally:
+        await stop_faces()
+    assert out.code == "faces_pending"
+    assert p["faces"] == "ready" and p is not out.payload
+    assert gate.calls == [("空野ひかり", "prep"), ("空野ひかり", "page")]
+    assert seen["priority"] == [face_worker.P_BACKGROUND, face_worker.P_RECAP]
+    assert len(seen["wait"]) == 1
+    assert joined(logs) == [{"year": 2026, "origin": "page", "flight": "prep"}]
+    retries = [e for e in logs if e["event"] == "recap.build_retry"]
+    assert [(e["reason"], e["origin"]) for e in retries] == [("faces_pending", "page")]
+    assert cached_rows() == 1 and recap._FLIGHTS == {}
+
+
+@pytest.mark.asyncio
+async def test_a_background_call_joining_a_page_build_takes_its_result(
+    full, monkeypatch
+):
+    gate = Gate(monkeypatch)
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        her = await summary_of(full, "空野ひかり")
+        page = asyncio.create_task(call(full, her, "page"))
+        await gate.entered.wait()
+        background = asyncio.create_task(call(full, her, "prep"))
+        await gate.joined.wait()
+        gate.release.set()
+        p, out = await asyncio.gather(page, background)
+    assert gate.calls == [("空野ひかり", "page")]
+    assert (out.code, out.reason) == ("stored", "miss") and out.payload is p
+    assert joined(logs) == [{"year": 2026, "origin": "prep", "flight": "page"}]
+
+
+@pytest.mark.asyncio
+async def test_a_page_call_joining_a_background_failed_read_with_jobs_left_waits(
+    full, monkeypatch
+):
+    """The page builds for itself on what the background build skipped (its
+    face wait), not on its code: here ``failed_read`` (letters unreadable)."""
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+
+    write_room(full, HIKARI, full_rows(), letters=LETTERS)
+    real = letters_local.read_archive_json
+
+    def locked(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real(output_dir, path)
+
+    monkeypatch.setattr(letters_local, "read_archive_json", locked)
+    start_faces(EngineFactory(faces_engine()), busy="sync")
+    seen = spy_faces(monkeypatch)
+    gate = Gate(monkeypatch)
+    try:
+        with time_machine.travel(FINAL, tick=False), capture_logs() as logs:
+            her = await summary_of(full, "空野ひかり")
+            background = asyncio.create_task(call(full, her, "prep"))
+            await gate.entered.wait()
+            page = asyncio.create_task(call(full, her, "page"))
+            await gate.joined.wait()
+            gate.release.set()
+            out, p = await asyncio.gather(background, page)
+    finally:
+        await stop_faces()
+    assert (out.code, out.reason) == ("failed_read", "letters_unreadable")
+    assert out.payload is not None and out.payload["faces"] == "partial"
+    assert p["faces"] == "ready"
+    assert gate.calls == [("空野ひかり", "prep"), ("空野ひかり", "page")]
+    assert seen["priority"] == [face_worker.P_BACKGROUND, face_worker.P_RECAP]
+    assert len(seen["wait"]) == 1
+    retries = [e for e in logs if e["event"] == "recap.build_retry"]
+    assert [(e["reason"], e["origin"]) for e in retries] == [("faces_pending", "page")]
+    assert cached_rows() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_call_after_a_new_choice_never_joins_a_build_of_the_old_one(
+    full, monkeypatch
+):
+    pick = PHOTO_IDS[3]
+    gate = Gate(monkeypatch)
+    with time_machine.travel(FINAL, tick=False):
+        her = await summary_of(full, "空野ひかり")
+        first = asyncio.create_task(call(full, her))
+        await gate.entered.wait()
+        room = people.chat_path(full, f"messages/{HIKARI[0]}/{HIKARI[1]}")
+        user_store.set_recap_choice(
+            SERVICE,
+            people.person_key(her),
+            2026,
+            photo=(room, pick),
+            sentence=None,
+            now=datetime.now(timezone.utc),
+        )
+        second = asyncio.create_task(call(full, her))
+        joined_one = asyncio.create_task(gate.joined.wait())
+        done, _ = await asyncio.wait(
+            {second, joined_one}, return_when=asyncio.FIRST_COMPLETED
+        )
+        assert second in done and not gate.joined.is_set()
+        joined_one.cancel()
+        gate.release.set()
+        old = await first
+    new = second.result()
+    assert gate.calls == [("空野ひかり", "page"), ("空野ひかり", "page")]
+    assert old["poster"]["chosen"]["photo"] is False
+    assert new["poster"]["chosen"]["photo"] is True
+    assert slides_of(new)["sentence"]["photo"]["message_id"] == pick
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_build_and_background_call_leave_breadcrumbs(
+    full, monkeypatch
+):
+    gate = Gate(monkeypatch)
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        her = await summary_of(full, "空野ひかり")
+        task = asyncio.create_task(call(full, her, "prep"))
+        await gate.entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    (owner,) = [e for e in logs if e["event"] == "recap.build_cancelled"]
+    assert {k: owner[k] for k in ("member_id", "year", "origin", "error_type")} == {
+        "member_id": "58",
+        "year": 2026,
+        "origin": "prep",
+        "error_type": "CancelledError",
+    }
+    (crumb,) = [e for e in logs if e["event"] == "recap.prep_build_cancelled"]
+    assert set(crumb) == {"event", "log_level", "member_id", "year", "elapsed_ms"}
+    assert not prep_logs(logs) and recap._FLIGHTS == {}

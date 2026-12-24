@@ -30,19 +30,21 @@ Contract with the scheduler (``notify_scheduler``):
 - **Explicit skips.** :func:`birthday_plans`, :func:`anniversary_plans` and
   :func:`recap_plan` return a :class:`Skipped` (occasion + reason code) for
   every occasion they will never send: ``graduated``, ``subscription_ended``,
-  ``unavailable`` (her ``member_id`` is no longer listed) and ``no_recap``
-  (a recap occasion without a year). The scheduler records one ledger row
+  ``unavailable`` (her ``member_id`` is no longer listed), ``no_recap``
+  (a recap occasion without a year) and ``already_opened`` (the ``open``
+  occasion of a year whose recap the page was already served). The scheduler records one ledger row
   per skipped occasion (outcome ``skipped``), so the next tick neither
   rebuilds nor re-logs it.
 - **A recap year without a recap is still owed.** :func:`recap_plan`
-  returns ``None`` when the year is not in ``recap.recap_years_checked`` at
-  this tick (the first sync may not have brought the year's messages yet):
-  the scheduler records nothing and asks again on its next tick while the
-  window is open. A year that may only look empty (a room listing that was
-  not whole, or a failed or stale room read) raises
-  :class:`RecapYearsIncomplete` instead, which the scheduler
-  logs as its own quiet skip (``recap_years_incomplete``) and does not
-  record either.
+  returns ``None`` when a whole ``recap.recap_years_checked`` does not list
+  the year at this tick (the first sync may not have brought the year's
+  messages yet): the scheduler records nothing and asks again on its next
+  tick while the window is open. A scan that was not whole (a room listing
+  that was not whole, or a failed, stale or held-out room read) raises
+  :class:`RecapYearsIncomplete` instead, also when it lists the year from
+  the other rooms (the notice waits until the year can be read whole); the
+  scheduler logs it as its own quiet skip (``recap_years_incomplete``) and
+  does not record it either.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
   has a moment today: the scheduler records ``empty`` when every service's
   room listing was whole, and otherwise leaves the day owed.
@@ -61,8 +63,8 @@ Logs (ids, codes and counts only; never a name, a quote, a path or a raw card
 key): ``memories_notify_skip`` with ``kind``, ``service``, ``reason`` and
 ``member_id`` where relevant, once per build. Reasons emitted here:
 ``unavailable`` (unknown service, or a person no longer listed),
-``graduated``, ``subscription_ended``, ``no_recap``, ``no_facts``,
-``seeded``. The scheduler logs the rest (``empty``, ``already_done``,
+``graduated``, ``subscription_ended``, ``no_recap``, ``already_opened``,
+``no_facts``, ``seeded``. The scheduler logs the rest (``empty``, ``already_done``,
 ``no_recap_yet``, ...) and ``memories_card_check``
 from the counts :func:`card_plans` returns.
 """
@@ -109,8 +111,8 @@ PICTURE = "picture"
 
 
 class RecapYearsIncomplete(RuntimeError):
-    """The years shelf could not list or read every room: not now, ask again
-    next tick."""
+    """The years shelf could not list or read every room, whether or not it
+    lists the year: not now, ask again next tick."""
 
 
 @dataclass(frozen=True)
@@ -506,25 +508,41 @@ async def recap_plan(
 ) -> MemoryToastPlan | Skipped | None:
     """The recap toast (``open`` / ``ready``).
 
-    ``None`` when that year has no recap at this tick
-    (``recap.recap_years_checked``): the occasion stays owed, the scheduler
-    records nothing and asks again on a later tick inside the window (it
-    logs the quiet ``no_recap_yet`` skip; nothing is logged here).
-    :class:`RecapYearsIncomplete` instead when the year is not listed but the
-    scan's room listing or one of its room reads was not whole (the
-    scheduler records nothing for it either); a person's start that is not
-    settled yet, alone, is no such read (the list reads no start), so that
-    tick gives ``None``.
-    :class:`Skipped` (``no_recap``) only for an occasion without a year.
+    :class:`RecapYearsIncomplete` whenever the years scan
+    (``recap.recap_years_checked``) was not whole: its room listing or one
+    of its room reads was not (a room out of reach or held out, an archive
+    away), whether or not the year is listed from the other rooms; the
+    scheduler records nothing and asks again on a later tick. A person's
+    start that is not settled yet, alone, is no such read (the list reads no
+    start). ``None`` when the scan was whole and does not list the year: the
+    occasion stays owed, the scheduler records nothing and asks again on a
+    later tick inside the window (it logs the quiet ``no_recap_yet`` skip;
+    nothing is logged here). :class:`Skipped` (``no_recap``) for an occasion
+    without a year.
+
+    :class:`Skipped` (``already_opened``) for the ``open`` occasion of a year
+    whose ``recap_opened`` marker exists (``app_state.arecap_opened``, the
+    canonical service id), read only once the scan is whole and lists the
+    year, so a scan that is not whole is never a recorded skip; the
+    scheduler reads ``prepared`` only for a plan, so an opened year is
+    recorded ``skipped`` even while it is not prepared. The marker has no
+    season boundary: it means a recap of that year was served to the page,
+    and the app's pages offer the current year from December 1, so a marker
+    written before December of that year came from outside them and the
+    December notice is rightly not sent. ``ready`` never reads it. A marker
+    read that raises propagates (the scheduler's build failure: nothing
+    recorded, still owed).
     """
     year = occasion.number
     if year is None:
         return _skipped(service, occasion, "no_recap")
     years, whole = await recap.recap_years_checked(sdir, now=ctx.now)
+    if not whole:
+        raise RecapYearsIncomplete
     if year not in years:
-        if not whole:
-            raise RecapYearsIncomplete
         return None
+    if occasion.subject == "open" and await app_state.arecap_opened(service, year):
+        return _skipped(service, occasion, "already_opened")
     which = occasion.subject
     return MemoryToastPlan(
         kind="recap",

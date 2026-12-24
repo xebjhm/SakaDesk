@@ -41,6 +41,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from backend.api.content import get_output_dir
+from backend.services import app_state
 from backend.services.archive_urls import ArchiveReadError
 from backend.services.memories import (
     album,
@@ -376,7 +377,18 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     Retry builds again),
     and (``reason`` ``rooms_unlisted``) when no listed person owns the room
     while the room listing was not whole (``_person``). 404 when no person
-    owns the room and the listing was whole."""
+    owns the room and the listing was whole.
+
+    A recap served (200, whatever its tier: a "short" member is reached only
+    from inside that year's recap) writes the ``recap_opened`` marker of
+    (canonical service id, year) the first time
+    (``app_state.amark_recap_opened``, in a thread; ``recap.opened_marked``,
+    info, ``service`` code and ``year``, on that first write only), which
+    the December notice reads. A failed write is one
+    ``recap.opened_mark_failed`` warning (``service``, ``year``,
+    ``error_type``) and the recap is served all the same. A 404 or 503
+    writes nothing, and the background preparation, which does not come
+    through this route, never writes it."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
@@ -388,12 +400,27 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
         year=year,
     )
     try:
-        return await build_member_recap(
+        payload = await build_member_recap(
             service, service_data_dir, summary, year, now=now
         )
     except RecapUnreadable as e:
         logger.warning("memories.api.reject", reason=e.reason, op="recap")
         raise HTTPException(status_code=503, detail="recap_unreadable") from None
+    # The recap_opened marker the December notice reads: written the first
+    # time only, and a failed write never fails the request.
+    try:
+        first = await app_state.amark_recap_opened(service, year)
+    except Exception as exc:  # noqa: BLE001 - the recap is served regardless
+        logger.warning(
+            "recap.opened_mark_failed",
+            service=service,
+            year=year,
+            error_type=type(exc).__name__,
+        )
+    else:
+        if first:
+            logger.info("recap.opened_marked", service=service, year=year)
+    return payload
 
 
 CHOICE_BODY_MAX = 4096
