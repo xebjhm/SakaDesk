@@ -10,15 +10,12 @@ const FULL = '(min-width: 1184px) 1054px, (min-width: 640px) calc(100vw - 66px),
 export const SIZES = {
   /** The hero's window: the full content width. */
   hero: FULL,
-  /** An archive tab's window: the content less the 17 rem text column and 3 rem gap (lg). */
-  archive: `(min-width: 1184px) 734px, (min-width: 1024px) calc(100vw - 386px), ${FULL.split(', ').slice(1).join(', ')}`,
-  /** A wide Memories card: half the content less the 2 rem gap (lg). */
-  memoriesWide: `(min-width: 1184px) 510px, (min-width: 1024px) calc(50vw - 50px), ${FULL.split(', ').slice(1).join(', ')}`,
-  /** A small Memories card: a third of the content less two 2 rem gaps (lg). */
-  memoriesSmall: `(min-width: 1184px) 329px, (min-width: 1024px) calc(33.33vw - 45px), ${FULL.split(', ').slice(1).join(', ')}`,
-  /** The radio card's window: two thirds of the card's inside less the 2.5 rem gap (lg); the card pads 16 / 24 / 32 px. */
-  radio:
-    '(min-width: 1184px) 633px, (min-width: 1024px) calc(66.67vw - 114px), (min-width: 640px) calc(100vw - 114px), calc(100vw - 74px)',
+  /** One of two captures side by side: half the content less the 2 rem gap (lg). */
+  half: `(min-width: 1184px) 510px, (min-width: 1024px) calc(50vw - 50px), ${FULL.split(', ').slice(1).join(', ')}`,
+  /** One of three captures in a row: a third of the content less two 2 rem gaps (lg). */
+  third: `(min-width: 1184px) 329px, (min-width: 1024px) calc(33.33vw - 45px), ${FULL.split(', ').slice(1).join(', ')}`,
+  /** A capture beside its text: seven of twelve columns with 4 rem gaps (lg). */
+  feature: `(min-width: 1184px) 587px, (min-width: 1024px) calc(58.33vw - 66px), ${FULL.split(', ').slice(1).join(', ')}`,
   /** The story player's stage: the content less the 16 rem caption column and 2.5 rem gap (lg). */
   stage: '(min-width: 1184px) 760px, (min-width: 1024px) calc(100vw - 360px), (min-width: 640px) calc(100vw - 64px), calc(100vw - 40px)',
 };

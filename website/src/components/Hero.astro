@@ -31,9 +31,8 @@ const { lang } = Astro.props;
     </a>
   </div>
   <p class="mt-5 text-small tabular-nums text-ink-700">{t(lang, 'hero.meta', { version: APP_VERSION })}</p>
-  <p class="mt-1 text-small text-ink-700">{t(lang, 'hero.note')}</p>
 
   <AppWindow class="mt-14 lg:mt-20">
-    <Shot name="home" lang={lang} sizes={SIZES.hero} loading="eager" fetchpriority="high" />
+    <Shot name="messages" lang={lang} sizes={SIZES.hero} loading="eager" fetchpriority="high" />
   </AppWindow>
 </section>
