@@ -175,7 +175,7 @@ describe('Sentence: copy selection', () => {
         expect(columns().map((c) => c.textContent).join('')).toBe('ゆき、いつも見つけてくれてありがとう🌟');
         unmount();
         renderSentence(recapCase('phrase_fallback'));
-        expect(screen.getByTestId('sentence-count')).toHaveTextContent('She wrote this line 36 times this year');
+        expect(screen.getByTestId('sentence-count')).toHaveTextContent('She wrote this line 36 times over the year');
         await i18n.changeLanguage('ja');
         expect(screen.getByTestId('sentence-count')).toHaveTextContent('この一年で36回書かれたことば');
         expect(columns().map((c) => c.textContent).join('')).toBe('今日もおつかれさまでした🌙');

@@ -13,6 +13,7 @@ vi.mock('../api', async (importOriginal) => {
     return { ...real, fetchOnThisDay: vi.fn(), fetchDay: vi.fn(), fetchCapsule: vi.fn(), fetchCapsuleDue: vi.fn() };
 });
 import { fetchCapsule, fetchCapsuleDue, fetchDay, fetchOnThisDay } from '../api';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { resurfaceItem } from '../capsule/__fixtures__';
 import { OnThisDayPage, type OnThisDayRoute } from './OnThisDayPage';
 import type { MemoriesRoute } from '../MemoriesFeature';
@@ -286,5 +287,20 @@ describe('OnThisDayPage never keeps an empty day', () => {
         rerender(<OnThisDayPage service="hinatazaka46" route={{ page: 'onThisDay', monthDay: '06-05' }} go={go} />);
         expect(screen.queryByText('No memories from this day here yet. Try opening another day.')).toBeNull();
         await waitFor(() => expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument());
+    });
+});
+
+describe('OnThisDayPage while the archive is away (503 rooms_unlisted)', () => {
+    it.each([
+        ['the overview', { page: 'onThisDay', monthDay: '09-14' }],
+        ['a year\'s detail', { page: 'onThisDay', monthDay: '09-14', year: 2022 }],
+    ] as const)('%s shows the quiet could-not-load state, never the empty day, and Retry reads it again', async (_name, route) => {
+        vi.mocked(fetchOnThisDay).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(PAYLOAD);
+        renderPage(route);
+        const retry = await findCannotRead();
+        expect(screen.queryByText(/No memories from this day here yet/)).toBeNull();
+        await userEvent.click(retry);
+        await waitFor(() => expect(fetchOnThisDay).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(screen.queryByText(i18n.t('memories.common.loadError'))).toBeNull());
     });
 });

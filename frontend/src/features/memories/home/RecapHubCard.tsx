@@ -42,7 +42,8 @@ const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
  * shelf of yearbooks loads it is a neutral, non-interactive card with a labelled `Spinner` from the 200 ms reveal (also through
  * the router's one quiet re-read after a fast failure that can heal by itself); if the shelf could not be read
  * it offers a retry; before Dec 1 with no past year on the shelf it is a quiet card
- * saying when it opens.
+ * saying when it opens. Its one control (the open button, or Retry) is marked `data-recap-action`,
+ * where `MemoriesHome` hands focus after a Retry.
  */
 export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, onRetry }) => {
     const { t } = useTranslation();
@@ -54,6 +55,7 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
         body = (
             <button
                 type="button"
+                data-recap-action=""
                 onClick={() => onOpenRecap(recap.year)}
                 className={HUB_CARD_BUTTON}
             >
@@ -84,7 +86,7 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
                     sub={(
                         <span className="flex flex-col items-start gap-2">
                             <span>{t('recap.entry.loadFailed')}</span>
-                            <Button variant="secondary" size="sm" onClick={onRetry}>{t('common.retry')}</Button>
+                            <Button variant="secondary" size="sm" data-recap-action="" onClick={onRetry}>{t('common.retry')}</Button>
                         </span>
                     )}
                 />

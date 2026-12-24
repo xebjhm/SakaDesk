@@ -38,7 +38,8 @@
   cache read. A month outside her first..last month raises
   :class:`MonthOutOfRange` (the API answers 404); a month not found while
   her facts could not be read (``facts.facts_unread``: a fact query of hers
-  failed, or one of her rooms was out of reach) raises
+  failed, one of her rooms was out of reach, or the index database's folder
+  could not be made) raises
   :class:`MonthUnreadable` instead (``memories_skip`` ``reason`` that code;
   the API answers 503); a
   malformed month raises ``ValueError``.
@@ -95,7 +96,8 @@ class MonthUnreadable(RuntimeError):
     one outside her range; nothing was stored (the API answers 503).
 
     ``reason`` is the code ``facts.facts_unread`` gave
-    (``facts.FACTS_READ_FAILED`` or ``facts.ROOM_OUT_OF_REACH``).
+    (``facts.FACTS_READ_FAILED``, ``facts.ROOM_OUT_OF_REACH`` or
+    ``facts.INDEX_FOLDER_UNAVAILABLE``).
     """
 
     def __init__(self, month: str, reason: str) -> None:

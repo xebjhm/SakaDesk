@@ -1428,3 +1428,30 @@ def test_a_loaded_streak_row_is_what_its_type_says():
         )["start_observed"]
         is True
     )
+
+
+def test_a_failed_stat_of_the_file_is_logged_with_its_cause(tmp_path, monkeypatch):
+    """``file_stat`` folds into the cache keys: a missing file is the quiet
+    ``-``; any other ``OSError`` is ``-`` too and logs ``recap.stat_failed``
+    (``error_type``), the line of every other stat of a cache key."""
+    svc = tmp_path / "日向坂46"
+    (svc / "memories").mkdir(parents=True)
+    with capture_logs() as logs:
+        assert subs_mod.file_stat(svc) == "-"  # not there: quiet
+    assert not [e for e in logs if e["event"] == "recap.stat_failed"]
+    (svc / "memories" / "subscriptions.json").write_text("{}", encoding="utf-8")
+    real = Path.stat
+
+    def locked(self, *args, **kwargs):
+        if self.name == "subscriptions.json":
+            raise PermissionError("invented")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", locked)
+    with capture_logs() as logs:
+        assert subs_mod.file_stat(svc) == "-"
+    assert [
+        (e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "recap.stat_failed"
+    ] == [("PermissionError", "warning")]

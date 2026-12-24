@@ -11,6 +11,7 @@ vi.mock('../api', async (importOriginal) => {
 });
 import { clientLog } from '../../../utils/clientLog';
 import { fetchDay, fetchFavorites } from '../api';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { NicknameProvider } from '../shared/useNickname';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { dayMessage, dayPayload, SORANO } from '../day/__fixtures__';
@@ -143,5 +144,18 @@ describe('FavoritesPage', () => {
         expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
         expect(screen.getByTestId('memories-page-favorites')).toHaveAttribute('data-memories-paper');
         expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
+});
+
+describe('FavoritesPage while the archive is away (503 rooms_unlisted)', () => {
+    it('shows the quiet could-not-load state, never the empty cork board, and Retry reads it again', async () => {
+        vi.mocked(fetchFavorites).mockReset().mockRejectedValueOnce(archiveAway()).mockResolvedValue(favoritesPayload());
+        renderPage();
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'favorites', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText(i18n.t('memories.favorites.empty'))).toBeNull();
+        await userEvent.click(retry);
+        await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+        expect(fetchFavorites).toHaveBeenCalledTimes(2);
     });
 });

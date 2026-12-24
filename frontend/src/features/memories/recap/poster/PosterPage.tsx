@@ -65,7 +65,8 @@
  * ends: when the choice (sentence, photo, layout drawn) changed while the image was captured (a
  * write reverted or adopted meanwhile), Save's refusals run again (a photo not drawn ends it with
  * the photo line) and it is captured once more (`save_recapture`); changed again, the save ends
- * with the image failure line (`save_failed` `choice_changed`).
+ * with the line that says the poster changed while the image was made (`save_failed`
+ * `choice_changed`).
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -133,10 +134,11 @@ export interface PosterPageProps {
     onBack: () => void;
 }
 
-type PageError = 'render' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed' | 'photoUnshown';
+type PageError = 'render' | 'changed' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed' | 'photoUnshown';
 
 const ERROR_KEY: Record<PageError, string> = {
     render: 'recap.poster.saveFailedRender',
+    changed: 'recap.poster.saveFailedChanged',
     write: 'recap.poster.saveFailedWrite',
     photo: 'recap.poster.saveFailedPhoto',
     choice: 'recap.poster.choiceFailed',
@@ -476,7 +478,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             try {
                 // The choice may change while the image is captured (a write reverted or adopted):
                 // then the same refusals run again and it is captured once more; changed again, the
-                // save ends with its failure line.
+                // save ends with the line that names it (the poster changed), never the render line.
                 const before = shownChoiceRef.current;
                 let r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
                 if (ended()) return;
@@ -489,7 +491,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     if (ended()) return;
                     if (shownChoiceRef.current !== again) {
                         log('save_failed', { reason: 'choice_changed', ...variant });
-                        failed('render');
+                        failed('changed');
                         return;
                     }
                 }
