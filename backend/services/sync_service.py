@@ -61,7 +61,7 @@ from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
 from backend.services.ui_state import get_ui_state
 from backend.services.shutdown_state import is_shutting_down
-from backend.services.sync_coordinator import error_origin
+from backend.services.sync_coordinator import error_origin, failure_code
 from backend.services.service_utils import (
     get_service_enum,
     get_service_display_name,
@@ -168,6 +168,35 @@ def _rows_newer_than(
         1
         for m in messages
         if author_id(m) == member_id and (m.get("published_at") or "") > cursor
+    )
+
+
+def _has_unsaved_rows(
+    messages: list[dict[str, Any]], member_id: int, cursor: Optional[str]
+) -> bool:
+    """Whether ``messages``, as handed to ``sync_member``, hold a row it should store.
+
+    Tells its two meanings of 0 apart: "she has no row" and "her rows could not
+    be saved" (a failed write or folder rename; pysaka does not raise). Only
+    rows pysaka would take count: hers, at or after ``cursor`` (inclusive, so a
+    member with messages normally has one on every sync; None for no cursor or a
+    room scan), with a usable id, and not an empty system entry.
+    """
+    from pysaka.net_policy import as_int_id
+    from pysaka.roster import author_id
+    from pysaka.utils import CANCELED_STATES
+
+    return any(
+        author_id(m) == member_id
+        and (cursor is None or (m.get("published_at") or "") >= cursor)
+        and as_int_id(m.get("id")) is not None
+        and bool(
+            m.get("text")
+            or m.get("file")
+            or m.get("thumbnail")
+            or m.get("state") in CANCELED_STATES
+        )
+        for m in messages
     )
 
 
@@ -443,12 +472,13 @@ class SyncService:
         """Save what phase 1 learned (room state, unread counts, member entries)
         before the long phases, so a run that stops later does not lose it.
 
-        Not the mark of a finished sync: ``last_sync`` keeps the value of the
-        last completed one, and is left out (never written as ``None``) when
-        there is none. Skipped (``sync_metadata_early_save_skipped``) when the
-        stored file exists but could not be read: only a completed sync may
-        replace it. Never fails the sync (``sync_metadata_early_save_failed``);
-        the save at the end of the run writes everything again.
+        Not the mark of a finished sync: ``last_sync`` is the time of the last
+        sync that left nothing out. It keeps its value here, and the key is left
+        out (never written as ``None``) when there is none. Skipped
+        (``sync_metadata_early_save_skipped``) when the stored file exists but
+        could not be read: only a completed sync may replace it. Never fails
+        the sync (``sync_metadata_early_save_failed``); the save at the end of
+        the run writes everything again.
         """
         early = dict(metadata)
         try:
@@ -938,7 +968,8 @@ class SyncService:
           always keep full history, or the scan could never complete.
 
         Returns True only when the sync completed (``progress.complete()``,
-        including "no groups"), which proves the session works. Returns False
+        including "no groups" and a run that left some rooms or files for the
+        next sync), which proves the session works. Returns False
         when a sync was already running, configuration is incomplete, or a
         generic error was swallowed (reported through ``progress.error``).
         ``SessionExpiredError`` / ``RefreshFailedError`` / cancellation raise.
@@ -977,6 +1008,11 @@ class SyncService:
         # next sync (no cursor moves, no scan mark) instead of piling on.
         rate_limited = asyncio.Event()
         deferred_gids: list[int] = []
+        # Rooms this run could not read in full; the next sync tries them again.
+        # With the files that failed, they decide whether the end may be called
+        # complete and whether ``last_sync`` moves.
+        left_out_gids: set[int] = set()
+        left_out: dict[str, int] | None = None
         # C3: a popup call reserved by _notify_new_messages; dispatched after
         # its voice downloads, or abandoned if the run stops first.
         pending_call: PendingCall | None = None
@@ -1004,7 +1040,7 @@ class SyncService:
                     is_configured=app_settings.get("is_configured"),
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
-                progress.error("Output folder not configured")
+                progress.error("not_configured", code="not_configured")
                 return False
 
             self._resolve_service_paths(app_settings)
@@ -1109,6 +1145,8 @@ class SyncService:
                         "unread_count": int(g.get("unread_count", 0)),
                     }
 
+                members_error: Exception | None = None
+                rooms_read = 0
                 for g in groups:
                     # S2: the discovering bar moves once per group handled
                     # (closed, failed or read), so it reaches its total.
@@ -1132,7 +1170,10 @@ class SyncService:
                             error_type=type(e).__name__,
                             status_code=getattr(e, "status_code", None),
                         )
+                        left_out_gids.add(g["id"])
+                        members_error = members_error or e
                         continue
+                    rooms_read += 1
                     members = _int_id_rows(
                         members, kind="member", service=self._service
                     )
@@ -1180,6 +1221,13 @@ class SyncService:
                 )
 
                 await self._save_discovered_metadata(metadata)
+
+                # Not one open room answered: nothing can be synced, so this is
+                # a failure, never a sync that completed with nothing to do.
+                if members_error is not None and rooms_read == 0:
+                    raise RuntimeError(
+                        "No room's member list could be read"
+                    ) from members_error
 
                 # Global Media Queue
                 media_queue: list[dict[str, Any]] = []
@@ -1299,6 +1347,7 @@ class SyncService:
                     # Nothing fetched, so no cursor moves and no scan mark: the
                     # next sync retries the room (and its scan) from scratch.
                     deferred_gids.append(gid)
+                    left_out_gids.add(gid)
                     # Count its members as handled so the member bar completes.
                     progress.update(n_tasks)
                     logger.warning(
@@ -1669,6 +1718,7 @@ class SyncService:
                         if not scan:
                             raise
                         extra_members = []
+                        left_out_gids.add(gid)
                     extra_members = _int_id_rows(
                         extra_members, kind="member", service=self._service
                     )
@@ -1760,6 +1810,23 @@ class SyncService:
                                 prefetched_messages=member_prefetched,
                                 on_new_messages=collector.on_new_messages,
                             )
+                        # 0 is also what a failed write or folder rename returns:
+                        # with a row to store, her messages are not on disk.
+                        if (
+                            type(count) is int
+                            and count == 0
+                            and _has_unsaved_rows(
+                                member_prefetched,
+                                member_id,
+                                None if scan else member_ts,
+                            )
+                        ):
+                            left_out_gids.add(gid)
+                            logger.warning(
+                                "member_messages_not_saved",
+                                group_id=gid,
+                                member_id=member_id,
+                            )
                         # None (she did not run) must not raise here: the room
                         # fails below, after record_members_without_rows.
                         if type(count) is int and count > 0:
@@ -1814,6 +1881,7 @@ class SyncService:
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
+                            left_out_gids.add(gid)
                             logger.warning(
                                 "past_backfill_failed",
                                 member_id=member_id,
@@ -1833,6 +1901,7 @@ class SyncService:
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
+                            left_out_gids.add(gid)
                             logger.warning(
                                 "letters_sync_failed",
                                 member_id=member_id,
@@ -1862,6 +1931,7 @@ class SyncService:
                         else:
                             # pysaka logs which author is incomplete and why.
                             logger.warning("room_history_scan_incomplete", group_id=gid)
+                            left_out_gids.add(gid)
                         logger.info(
                             "room_history_scan_finished",
                             group_id=gid,
@@ -1968,6 +2038,7 @@ class SyncService:
                         continue
                     if isinstance(res, BaseException):
                         group_errors.append((gid, res))
+                        left_out_gids.add(gid)
                         logger.error(
                             "group_sync_failed",
                             group_id=gid,
@@ -1987,6 +2058,7 @@ class SyncService:
                         f"All {len(group_errors)} group(s) failed to sync; "
                         f"first error (group {first_gid}): {first_err}"
                     )
+                    run_error.__cause__ = first_err  # read by failure_code
 
                 # New-message totals come from the collector (messages that
                 # were not on disk before), never from sync_member's return
@@ -2092,7 +2164,7 @@ class SyncService:
                         failed[0] += 1
                         progress.add_failed()
                     done = downloaded[0] + failed[0]
-                    progress.set_completed(done, detail=f"{done:,} files")
+                    progress.set_completed(done)
 
                 if pending_call is not None:
                     # C3: download the diverted voice first, then ring. The
@@ -2179,7 +2251,25 @@ class SyncService:
                         origin=error_origin(e),
                     )
 
-                metadata["last_sync"] = datetime.now(timezone.utc).isoformat()
+                # "Last synced" is the last sync that left nothing out. A run
+                # that did keeps the older time and is noted apart
+                # (``last_partial_sync``, shown by the member list), so nothing
+                # can show it as a full success.
+                now_iso = datetime.now(timezone.utc).isoformat()
+                if left_out_gids or failed[0]:
+                    left_out = {"rooms": len(left_out_gids), "files": failed[0]}
+                    logger.warning(
+                        "sync_left_out",
+                        service=self._service,
+                        group_ids=sorted(left_out_gids),
+                        **left_out,
+                    )
+                    metadata["last_partial_sync"] = now_iso
+                    if metadata.get("last_sync") is None:
+                        metadata.pop("last_sync", None)  # never written as None
+                else:
+                    metadata.pop("last_partial_sync", None)
+                    metadata["last_sync"] = now_iso
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and
@@ -2249,7 +2339,10 @@ class SyncService:
                     error_type=type(e).__name__,
                 )
 
-            progress.complete()
+            if left_out is None:
+                progress.complete()
+            else:
+                progress.complete(left_out=left_out)
             completed = True
             self._schedule_memories_refresh()
             return True
@@ -2269,7 +2362,7 @@ class SyncService:
             # Surface the session-expiry sentinels so the api layer's
             # run_sync_task handler maps them to SESSION_EXPIRED/REFRESH_FAILED,
             # which the frontend keys on to open the re-login modal (SVC-I1).
-            # A generic progress.error(str(e)) here would make those detail
+            # A generic progress.error here would make those detail
             # strings unreachable, so re-raise instead.
             self._defer_scan_marks(scan_complete_gids, type(e).__name__)
             self._log_deferred_skip(
@@ -2287,7 +2380,8 @@ class SyncService:
                 error_type=type(e).__name__,
                 origin=error_origin(e),
             )
-            progress.error(str(e))
+            code = failure_code(e)
+            progress.error(code, code=code)
             return False
         finally:
             index_writer.close()
@@ -2885,7 +2979,7 @@ class SyncService:
                     is_configured=app_settings.get("is_configured"),
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
-                progress.error("Output folder not configured")
+                progress.error("not_configured", code="not_configured")
                 return totals
 
             self._resolve_service_paths(app_settings)
@@ -2952,7 +3046,7 @@ class SyncService:
                             totals["missing"] += len(missing)
                             gaps_by_group[gid].append((member_dir, missing))
                         await self._fill_media_metadata(member_dir, note_repair)
-                        progress.update(1, detail=f"{member_dir.name}")
+                        progress.update(1, detail=member_name)
 
                 # Phase 2: per-group fresh timeline fetch + reconcile.
                 if totals["missing"] == 0:
@@ -3003,15 +3097,13 @@ class SyncService:
                         for _, missing in members:
                             totals["still_missing"] += len(missing)
                             done += len(missing)
-                        progress.set_completed(done, detail=f"{done:,} files")
+                        progress.set_completed(done)
                         continue
                     for member_dir, missing in members:
                         base = done
 
                         async def _cb(c, t, _base=base):
-                            progress.set_completed(
-                                _base + c, detail=f"{_base + c:,} files"
-                            )
+                            progress.set_completed(_base + c)
 
                         repairing = True
                         report = await manager.reconcile_member_media(

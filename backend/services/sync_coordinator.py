@@ -31,6 +31,7 @@ and ``sync_sequence`` (action ``started`` / ``joined`` / ``finished`` /
 from __future__ import annotations
 
 import asyncio
+import errno
 import time
 import traceback
 import uuid
@@ -39,7 +40,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Coroutine, Iterable, Optional
 
+import aiohttp
 import structlog
+from pysaka import ApiError, RateLimitedError
 
 from backend.api.progress import ProgressManager, progress_manager
 from backend.services.background_tasks import track_background_task
@@ -64,6 +67,49 @@ def error_origin(exc: BaseException) -> str:
     if own and own[-1] is not frames[-1]:
         shown.append(own[-1])
     return " < ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in shown)
+
+
+_DISK_FULL = frozenset({errno.ENOSPC, errno.EDQUOT})
+
+
+def failure_code(exc: BaseException) -> str:
+    """The ``error_code`` that tells the UI why a job failed; never its text.
+
+    Each code has one text in the UI, so it is given only where that text is
+    true: ``rate_limited``; ``network`` (no answer: offline, timeout, connection
+    cut); ``server_error`` (the service answered, but not usably, e.g. a
+    maintenance page); ``storage`` (the disk is full, nothing else: any other
+    ``OSError`` may be a read, a lock or a file outside the output folder);
+    otherwise ``sync_failed``. Follows ``__cause__``, because pysaka wraps a
+    network error in a plain ``ApiError``.
+    """
+    code = "sync_failed"
+    current: Optional[BaseException] = exc
+    while current is not None:
+        if isinstance(current, RateLimitedError):
+            return "rate_limited"
+        if isinstance(current, aiohttp.ClientResponseError):
+            return "server_error"  # it answered: ContentTypeError, a bad status
+        # Before OSError, which some of these are subclasses of. A timeout with
+        # an errno came from the operating system (e.g. a network drive).
+        if isinstance(
+            current,
+            (
+                aiohttp.ClientConnectionError,
+                aiohttp.ClientPayloadError,
+                ConnectionError,
+            ),
+        ) or (
+            isinstance(current, asyncio.TimeoutError)
+            and getattr(current, "errno", None) is None
+        ):
+            return "network"
+        if isinstance(current, ApiError):
+            code = "server_error"  # unless its cause says "network"
+        elif isinstance(current, OSError):
+            return "storage" if current.errno in _DISK_FULL else "sync_failed"
+        current = current.__cause__
+    return code
 
 
 # Order of a sequence (user decision, 2026-11-10): 乃木坂46, 櫻坂46, 日向坂46, Yodel.
@@ -126,6 +172,10 @@ class SyncSequence:
     state: str = "running"
     completed: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    # Why each failed service failed (its progress ``error_code``), and what the
+    # completed ones left for the next sync: the dialog's end state needs both.
+    error_codes: dict[str, str] = field(default_factory=dict)
+    left_out: dict[str, int] = field(default_factory=lambda: {"rooms": 0, "files": 0})
     cancelled: bool = False
 
 
@@ -249,6 +299,8 @@ class SyncCoordinator:
                 "state": seq.state,
                 "completed": list(seq.completed),
                 "failed": list(seq.failed),
+                "error_codes": dict(seq.error_codes),
+                "left_out": dict(seq.left_out),
             }
         return {"running": running, "queued": queued, "sequence": sequence}
 
@@ -380,8 +432,11 @@ class SyncCoordinator:
         progress.set_job_kind(job.kind)
         progress.start_phase("starting", "Starting", 0, 0, "")
         if job.kind == KIND_VERIFY:
-            progress.set_detail("Scanning for missing media...")
+            progress.set_detail_code("scanning_media")
         else:
+            # The UI words the code; the text is not shown (a diagnostic that
+            # says whether this start is a resync).
+            progress.set_detail_code("initializing")
             progress.set_detail(
                 "Initializing..." + (" (Resyncing)" if job.force_resync else "")
             )
@@ -458,7 +513,15 @@ class SyncCoordinator:
         seq = self._sequence
         if seq is None or job.sequence_id != seq.id or seq.state != "running":
             return
-        (seq.completed if outcome == "complete" else seq.failed).append(job.service)
+        status = self._progress.get(job.service).get_status()
+        if outcome == "complete":
+            seq.completed.append(job.service)
+            for what, count in (status["left_out"] or {}).items():
+                seq.left_out[what] = seq.left_out.get(what, 0) + count
+        else:
+            seq.failed.append(job.service)
+            if outcome == "error":
+                seq.error_codes[job.service] = status["error_code"] or "sync_failed"
         if not self._sequence_has_jobs(seq):
             self._finish_sequence(seq)
 

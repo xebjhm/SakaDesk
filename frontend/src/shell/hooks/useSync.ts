@@ -40,6 +40,7 @@ import { useAppStore } from '../../store/appStore';
 import i18n from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
 import { pollJson, pollLogKey, useUnmountSignal } from '../../utils/pollJson';
+import { getSyncUnitLabel } from '../../utils/syncFormatters';
 import { setActiveProgress, setServiceProgress, useSyncProgressStore } from '../syncProgressStore';
 
 // Debug flag - set localStorage.setItem('DEBUG_SYNC', 'true') to enable
@@ -92,6 +93,8 @@ export interface SequentialSyncOutcome {
     failed: number;
     cancelled: boolean;
     lost?: boolean;
+    /** Every service ended, but some rooms or files were left for the next sync. */
+    incomplete?: boolean;
 }
 
 /** Info about an ongoing sequential (multi-service) sync */
@@ -126,6 +129,9 @@ export interface UseSyncReturn {
      * in the backend, also when the start-all has not answered yet.
      */
     cancelSync: (service?: string) => Promise<void>;
+    /** Start the last blocking sync or verify again (the dialog's "try again");
+     *  after a sequence, only the services that failed. */
+    retrySync: () => Promise<void>;
     /** Start sync for all connected services */
     startSyncAllServices: (blocking: boolean) => Promise<void>;
     /** Start a sequential sync (one backend sequence in the backend's fixed service order,
@@ -173,11 +179,63 @@ interface SyncProgressResponse {
     speed_unit?: string;
     detail?: string;
     detail_extra?: string;
-    /** Machine-readable detail ("scanning_history"), worded by `getSyncDetail`. */
+    /** Machine-readable detail: `initializing` / `scanning_media` are worded by `wordedDetail`,
+     *  `scanning_history` by `getSyncDetail`. */
     detail_code?: string | null;
     error_code?: string;
     result?: SyncProgress['result'];
+    left_out?: LeftOut | null;
 }
+
+/** What a completed sync could not read; the next one tries it again. */
+interface LeftOut {
+    rooms?: number;
+    files?: number;
+}
+
+const someLeftOut = (left: LeftOut | null | undefined): left is LeftOut =>
+    (left?.rooms ?? 0) > 0 || (left?.files ?? 0) > 0;
+
+/** The end state of a sync that left something out: `detail_code: 'incomplete'`, the rooms line in
+ *  `detail` and the files line in `detail_extra` (counts only, never a name). */
+const leftOutFields = (left: LeftOut): Pick<SyncProgress, 'detail' | 'detail_extra' | 'detail_code'> => ({
+    detail: left.rooms ? i18n.t('sync.leftOutRooms', { count: left.rooms }) : '',
+    detail_extra: left.files ? i18n.t('sync.leftOutFiles', { count: left.files }) : '',
+    detail_code: 'incomplete',
+});
+
+// End states the hook decides itself; the dialog words `detail_code`.
+const lostConnection = (): SyncProgress => ({ state: 'error', detail: i18n.t('sync.lostConnection'), detail_code: 'lost_connection' });
+const stopped = (): SyncProgress => ({ state: 'error', detail: i18n.t('sync.cancelled'), detail_code: 'cancelled' });
+const startFailed = (): SyncProgress => ({ state: 'error', detail: i18n.t('sync.failedToStart'), detail_code: 'start_failed' });
+
+const UNIT_KEYS: Record<string, string> = { members: 'sync.members', files: 'sync.files' };
+
+/** The backend's speed unit in the UI language ("" before the first counted phase). */
+const wordedUnit = (unit: string | undefined): string | undefined =>
+    unit ? i18n.t(UNIT_KEYS[unit] ?? 'sync.items') : unit;
+
+/** The running detail line: words for a code or a file count; else the backend's data (a room or member name). */
+function wordedDetail(data: SyncProgressResponse): string | undefined {
+    if (data.detail_code === 'initializing') return i18n.t('sync.initializing');
+    if (data.detail_code === 'scanning_media') return i18n.t('sync.scanningMedia');
+    if (data.phase === 'downloading' || data.phase === 'repairing') {
+        if (!data.completed) return undefined;
+        const unit = getSyncUnitLabel({ state: 'running', phase: data.phase, phase_number: data.phase_number }, (key) => i18n.t(key));
+        return `${data.completed.toLocaleString(i18n.language)} ${unit}`;
+    }
+    // SD-FE-GAP-B-08: never let an unknown machine sentinel reach the detail line verbatim.
+    return friendlySyncDetail(data.detail, i18n.t('sync.processing'));
+}
+
+/** A blocking request the dialog can start again. */
+type BlockingRequest =
+    | { kind: 'sync'; service: string; forceResync: boolean }
+    | { kind: 'verify'; service: string }
+    | { kind: 'sequence'; services: string[] };
+
+/** How long a finished or stopped sync stays on screen before the dialog closes by itself. */
+const RESULT_SHOWN_MS = 2000;
 
 /** The job ended because the service's session is gone (the user must log in again). */
 function isSessionError(data: SyncProgressResponse): boolean {
@@ -185,18 +243,24 @@ function isSessionError(data: SyncProgressResponse): boolean {
         || data.error_code === 'refresh_failed' || data.detail === 'REFRESH_FAILED';
 }
 
+interface SequenceSnapshot {
+    id: string;
+    services: string[];
+    current_index: number;
+    blocking: boolean;
+    state: 'running' | 'complete' | 'cancelled';
+    completed: string[];
+    failed: string[];
+    /** `error_code` of each service that ended in an error. */
+    error_codes?: Record<string, string>;
+    /** Sums over the completed services. */
+    left_out?: LeftOut | null;
+}
+
 /** `GET /api/sync/queue` body: the backend sync queue (spec 2026-11-10 S1). */
 interface SyncQueueSnapshot {
     running?: { service: string; kind: string } | null;
-    sequence?: {
-        id: string;
-        services: string[];
-        current_index: number;
-        blocking: boolean;
-        state: 'running' | 'complete' | 'cancelled';
-        completed: string[];
-        failed: string[];
-    } | null;
+    sequence?: SequenceSnapshot | null;
 }
 
 /** Spacing between reads of the backend sync queue while a sequence runs. */
@@ -235,6 +299,58 @@ export function useSync({
     // that subscribe, never App.
     const [showSyncModal, setShowSyncModal] = useState(false);
     const [syncVersion, setSyncVersion] = useState(0);
+    const activeServiceRef = useRef(activeService);
+
+    // Backend id of the sequence this window follows (start-all / resumed on mount).
+    const sequenceIdRef = useRef<string | null>(null);
+
+    // The dialog as the callbacks see it (state would be one render late).
+    const dialogOpenRef = useRef(false);
+    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    // The dialog shows an end result the user has to see (a failure, a stop, something left out, the
+    // findings of a verify): later ticks, e.g. of a background sync, update `byService` only, until
+    // the dialog closes or something is started from it.
+    const resultHeldRef = useRef(false);
+    const lastRequestRef = useRef<BlockingRequest | null>(null);
+
+    const showProgress = useCallback((progress: SyncProgress) => {
+        if (resultHeldRef.current) return;
+        // One service of a running sequence failed or left something out: the next one follows,
+        // and endSequence shows how the whole sequence ended.
+        if (sequenceIdRef.current !== null && (progress.state === 'error' || progress.detail_code === 'incomplete')) return;
+        setActiveProgress(progress);
+    }, []);
+    const holdResult = useCallback((progress: SyncProgress) => {
+        setActiveProgress(progress);
+        resultHeldRef.current = dialogOpenRef.current;
+    }, []);
+    /** The last progress of a request that ended here: held when the dialog was opened for it. */
+    const showEnd = useCallback((progress: SyncProgress, blocking: boolean) => {
+        if (blocking) holdResult(progress);
+        else showProgress(progress);
+    }, [holdResult, showProgress]);
+    const openDialog = useCallback(() => {
+        clearTimeout(closeTimerRef.current);
+        dialogOpenRef.current = true;
+        resultHeldRef.current = false;
+        setShowSyncModal(true);
+    }, []);
+    const closeDialogSoon = useCallback(() => {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = setTimeout(() => setShowSyncModal(false), RESULT_SHOWN_MS);
+    }, []);
+    useEffect(() => () => clearTimeout(closeTimerRef.current), []);
+    useEffect(() => {
+        dialogOpenRef.current = showSyncModal;
+        if (showSyncModal) return;
+        // Closed (by the timer or by Done): a pending close must not hit the next dialog.
+        clearTimeout(closeTimerRef.current);
+        if (!resultHeldRef.current) return;
+        resultHeldRef.current = false;
+        const shown = activeServiceRef.current;
+        const entry = shown ? useSyncProgressStore.getState().byService[shown] : undefined;
+        if (entry) setActiveProgress(entry);
+    }, [showSyncModal]);
 
     // Track which service triggered session expiry (for showing LoginModal)
     const [sessionExpiredService, setSessionExpiredService] = useState<string | null>(null);
@@ -256,8 +372,8 @@ export function useSync({
     const sequentialSyncServiceRef = useRef<string | null>(null);
     // Set by cancelSync during a sequential sync: the watcher ends the sequence at once.
     const sequenceCancelledRef = useRef(false);
-    // Backend id of the sequence this window follows (start-all / resumed on mount).
-    const sequenceIdRef = useRef<string | null>(null);
+    // The last read of a sequence that ran to its end: why it failed, what it left out.
+    const endedSequenceRef = useRef<SequenceSnapshot | null>(null);
     // The followed sequence's outcome promise: a second request (the startup effect
     // racing the setup wizard) joins it instead of posting another start-all.
     const activeSequenceRef = useRef<Promise<SequentialSyncOutcome> | null>(null);
@@ -288,7 +404,6 @@ export function useSync({
     // These allow callbacks and effects to read the latest values
     // without including them in dependency arrays, preventing the
     // cascading effect re-runs that cause rapid re-syncing.
-    const activeServiceRef = useRef(activeService);
     useEffect(() => { activeServiceRef.current = activeService; }, [activeService]);
 
     const markServiceDisconnectedRef = useRef(markServiceDisconnected);
@@ -310,23 +425,23 @@ export function useSync({
         const follow = (changed: string[]) => {
             const { byService } = useSyncProgressStore.getState();
             const { activeService: shown, sequentialService: running } = followRef.current;
-            if (shown && changed.includes(shown) && byService[shown]) setActiveProgress(byService[shown]);
-            if (running && changed.includes(running) && byService[running]) setActiveProgress(byService[running]);
+            if (shown && changed.includes(shown) && byService[shown]) showProgress(byService[shown]);
+            if (running && changed.includes(running) && byService[running]) showProgress(byService[running]);
         };
         return useSyncProgressStore.subscribe((st, prev) => {
             if (st.byService === prev.byService) return;
             const changed = Object.keys(st.byService).filter((id) => st.byService[id] !== prev.byService[id]);
             queueMicrotask(() => follow(changed));
         });
-    }, []);
+    }, [showProgress]);
     useEffect(() => {
         const entry = activeService ? useSyncProgressStore.getState().byService[activeService] : undefined;
-        if (entry) setActiveProgress(entry);
-    }, [activeService]);
+        if (entry) showProgress(entry);
+    }, [activeService, showProgress]);
     useEffect(() => {
         const entry = sequentialService ? useSyncProgressStore.getState().byService[sequentialService] : undefined;
-        if (entry) setActiveProgress(entry);
-    }, [sequentialService]);
+        if (entry) showProgress(entry);
+    }, [sequentialService, showProgress]);
 
     const refreshUserProfile = useCallback(async (service: string) => {
         if (!service) {
@@ -360,19 +475,11 @@ export function useSync({
 
         const declareLostConnection = () => {
             delete expectedKindRef.current[service];
-            const blocking = !!blockingRef.current[service];
-            setServiceProgress(prev => ({
-                ...prev,
-                [service]: { state: 'error', detail: i18n.t('sync.lostConnection') }
-            }));
-            const currentActiveService = activeServiceRef.current;
-            if (service === currentActiveService) {
-                setActiveProgress({ state: 'error', detail: i18n.t('sync.lostConnection') });
-            }
+            setServiceProgress(prev => ({ ...prev, [service]: lostConnection() }));
+            if (service === activeServiceRef.current) showEnd(lostConnection(), !!blockingRef.current[service]);
             isPollingRef.current[service] = false;
             blockingRef.current[service] = false;
             useAppStore.getState().removeInitialSyncService(service);
-            if (blocking && service === currentActiveService) setShowSyncModal(false);
         };
 
         const check = async () => {
@@ -424,7 +531,9 @@ export function useSync({
                 const updateProgress = (progress: SyncProgress) => {
                     setServiceProgress(prev => ({ ...prev, [service]: progress }));
                     if (service === currentActiveService || service === sequentialSyncServiceRef.current) {
-                        setActiveProgress(progress);
+                        // A plain "complete" is not held: the dialog closes by itself then.
+                        const mustBeSeen = progress.state === 'error' || !!progress.result || progress.detail_code === 'incomplete';
+                        showEnd(progress, mustBeSeen && blocking && service === currentActiveService);
                     }
                 };
 
@@ -450,6 +559,7 @@ export function useSync({
                     if (isPollingRef.current[service]) setTimeout(check, 1000);
                 } else if (data.state === 'complete') {
                     delete expectedKindRef.current[service];
+                    const leftOut = someLeftOut(data.left_out) ? data.left_out : null;
                     updateProgress({
                         state: 'complete',
                         phase: 'complete',
@@ -460,9 +570,10 @@ export function useSync({
                         elapsed_seconds: data.elapsed_seconds,
                         eta_seconds: 0,
                         speed: data.speed,
-                        speed_unit: data.speed_unit,
-                        detail: i18n.t('sync.syncComplete'),
-                        detail_extra: '',
+                        speed_unit: wordedUnit(data.speed_unit),
+                        ...(leftOut
+                            ? leftOutFields(leftOut)
+                            : { detail: i18n.t('sync.syncComplete'), detail_extra: '' }),
                         result: data.result ?? null
                     });
                     isPollingRef.current[service] = false;
@@ -472,15 +583,15 @@ export function useSync({
                     if (service === currentActiveService) refreshUserProfile(service);
                     // Auto-close only normal syncs. A verify/validation carries a
                     // `result` payload whose findings the user should be able to
-                    // read — keep it open until they dismiss it (Done button).
-                    if (blocking && service === currentActiveService && !data.result) {
-                        setTimeout(() => setShowSyncModal(false), 2000);
+                    // read — keep it open until they dismiss it (Done button). The
+                    // same goes for a sync that left something for the next one.
+                    if (blocking && service === currentActiveService && !data.result && !leftOut) {
+                        closeDialogSoon();
                     }
                 } else if (data.state === 'running') {
                     updateProgress({
                         state: 'running',
                         phase: data.phase,
-                        phase_name: data.phase_name,
                         phase_number: data.phase_number,
                         completed: data.completed,
                         total: data.total,
@@ -490,10 +601,8 @@ export function useSync({
                         eta_reason: data.eta_reason ?? null,
                         failed: data.failed ?? 0,
                         speed: data.speed,
-                        speed_unit: data.speed_unit,
-                        // SD-FE-GAP-B-08: never let an unknown machine sentinel
-                        // reach the running-state detail line verbatim.
-                        detail: friendlySyncDetail(data.detail, i18n.t('sync.processing')),
+                        speed_unit: wordedUnit(data.speed_unit),
+                        detail: wordedDetail(data),
                         detail_extra: data.detail_extra,
                         detail_code: data.detail_code ?? null,
                     });
@@ -526,7 +635,7 @@ export function useSync({
                                 setSessionExpiredService(service);
                             }
                         }
-                        updateProgress({ state: 'error', detail: i18n.t('sync.sessionExpired') });
+                        updateProgress({ state: 'error', detail: i18n.t('sync.sessionExpired'), detail_code: 'session_expired' });
                         useAppStore.getState().removeInitialSyncService(service);
                         hasStartedSyncRef.current = false;
                     } else if (data.error_code === 'refresh_failed' || data.detail === 'REFRESH_FAILED') {
@@ -537,31 +646,29 @@ export function useSync({
                                 setSessionExpiredService(service);
                             }
                         }
-                        updateProgress({ state: 'error', detail: i18n.t('sync.refreshFailed') });
+                        updateProgress({ state: 'error', detail: i18n.t('sync.refreshFailed'), detail_code: 'refresh_failed' });
                         useAppStore.getState().removeInitialSyncService(service);
                         hasStartedSyncRef.current = false;
                     } else if (data.error_code === 'cancelled' || data.detail === 'CANCELLED') {
-                        updateProgress({ state: 'error', detail: i18n.t('sync.cancelled') });
+                        updateProgress(stopped());
+                        if (blocking && service === currentActiveService) closeDialogSoon();
                     } else {
-                        // Prefer the structured error_code (SD-CONTRACT-07): any
-                        // present code is a machine sentinel, so show a friendly
-                        // generic rather than the raw text. Otherwise pass ordinary
-                        // progress text through (friendlySyncDetail still masks any
-                        // legacy underscore-sentinel in the detail field).
-                        const generic = i18n.t('sync.error');
-                        updateProgress({ state: 'error', detail: data.error_code ? generic : (friendlySyncDetail(data.detail, generic) || generic) });
+                        // The dialog words the code (SD-CONTRACT-07). The backend's
+                        // own text (maybe an exception's) stops here.
+                        updateProgress({ state: 'error', detail: i18n.t('sync.error'), detail_code: data.error_code ?? null });
                     }
                     isPollingRef.current[service] = false;
                     blockingRef.current[service] = false;
                     useAppStore.getState().removeInitialSyncService(service);
-                    if (blocking && service === currentActiveService) setShowSyncModal(false);
+                    // A failure stays on screen until the user closes it, except a lost
+                    // session: its sign-in dialog takes over now.
+                    if (blocking && service === currentActiveService && isSessionError(data) && !inCooldown) setShowSyncModal(false);
                 } else {
                     delete expectedKindRef.current[service];
-                    updateProgress({ state: 'error', detail: data.detail || i18n.t('sync.unknownError') });
+                    updateProgress({ state: 'error', detail: i18n.t('sync.unknownError') });
                     isPollingRef.current[service] = false;
                     blockingRef.current[service] = false;
                     useAppStore.getState().removeInitialSyncService(service);
-                    if (blocking && service === currentActiveService) setShowSyncModal(false);
                 }
             } catch {
                 const currentServiceProgress = useSyncProgressStore.getState().byService[service];
@@ -573,7 +680,7 @@ export function useSync({
             }
         };
         check();
-    }, [refreshUserProfile, unmountSignal]);
+    }, [refreshUserProfile, unmountSignal, showEnd, closeDialogSoon]);
 
     // startSync: reads activeService from a ref and progress from syncProgressStore
     // to avoid recreating on every progress update.
@@ -585,13 +692,20 @@ export function useSync({
             return;
         }
 
+        if (blocking) lastRequestRef.current = { kind: 'sync', service: targetService, forceResync: !!forceResync };
+
         // Skip if this service is already polling or its start POST is in flight: a second start
         // would hit the official API twice on a single-session token. A blocking caller still
         // gets the modal, and the live poller closes it (blockingRef is read at completion).
         if (isPollingRef.current[targetService] || startingRef.current[targetService]) {
             if (blocking) {
                 blockingRef.current[targetService] = true;
-                if (targetService === activeServiceRef.current) setShowSyncModal(true);
+                if (targetService === activeServiceRef.current) {
+                    openDialog();
+                    // Show the sync it joins now, not at that sync's next tick.
+                    const live = useSyncProgressStore.getState().byService[targetService];
+                    if (live) showProgress(live);
+                }
             }
             // A pending sequential callback is not settled here: the owner settles it. A live
             // poller resolves it on its terminal state, and an in-flight start resolves it on a
@@ -601,7 +715,7 @@ export function useSync({
             return;
         }
 
-        if (blocking && targetService === activeServiceRef.current) setShowSyncModal(true);
+        if (blocking && targetService === activeServiceRef.current) openDialog();
 
         const currentProgress = useSyncProgressStore.getState().byService[targetService];
         if (currentProgress?.state !== 'running') {
@@ -613,7 +727,7 @@ export function useSync({
             };
             setServiceProgress(prev => ({ ...prev, [targetService]: initialProgress }));
             if (targetService === activeServiceRef.current) {
-                setActiveProgress(initialProgress);
+                showProgress(initialProgress);
             }
         }
 
@@ -641,10 +755,10 @@ export function useSync({
                     // No poller owns this start: a modal request from a skipped start ends here.
                     blockingRef.current[targetService] = false;
                     if (currentProgress?.state !== 'running') {
-                        const errorProgress: SyncProgress = { state: 'error', detail: data.detail || i18n.t('sync.failedToStart') };
+                        const errorProgress: SyncProgress = { ...startFailed(), detail: data.detail || i18n.t('sync.failedToStart') };
                         setServiceProgress(prev => ({ ...prev, [targetService]: errorProgress }));
                         if (targetService === activeServiceRef.current) {
-                            setActiveProgress(errorProgress);
+                            showEnd(errorProgress, blocking);
                         }
                     }
                 }
@@ -652,16 +766,16 @@ export function useSync({
         } catch {
             blockingRef.current[targetService] = false;
             if (currentProgress?.state !== 'running') {
-                const errorProgress: SyncProgress = { state: 'error', detail: i18n.t('sync.failedToStart') };
+                const errorProgress: SyncProgress = startFailed();
                 setServiceProgress(prev => ({ ...prev, [targetService]: errorProgress }));
                 if (targetService === activeServiceRef.current) {
-                    setActiveProgress(errorProgress);
+                    showEnd(errorProgress, blocking);
                 }
             }
         } finally {
             startingRef.current[targetService] = false;
         }
-    }, [pollSyncProgress]);
+    }, [pollSyncProgress, openDialog, showProgress, showEnd]);
 
     // verifyAndFix: scans downloaded messages for missing media and re-downloads
     // any gaps. Reuses the same sync progress modal + poller as startSync.
@@ -671,7 +785,8 @@ export function useSync({
             console.error('verifyAndFix: No service specified and no active service');
             return;
         }
-        if (targetService === activeServiceRef.current) setShowSyncModal(true);
+        lastRequestRef.current = { kind: 'verify', service: targetService };
+        if (targetService === activeServiceRef.current) openDialog();
 
         const initialProgress: SyncProgress = {
             state: 'running',
@@ -680,7 +795,7 @@ export function useSync({
             detail: i18n.t('sync.initializing'),
         };
         setServiceProgress(prev => ({ ...prev, [targetService]: initialProgress }));
-        if (targetService === activeServiceRef.current) setActiveProgress(initialProgress);
+        if (targetService === activeServiceRef.current) showProgress(initialProgress);
 
         expectedKindRef.current[targetService] = 'verify';
         try {
@@ -699,18 +814,18 @@ export function useSync({
                     pollSyncProgress(targetService, true);
                 } else {
                     delete expectedKindRef.current[targetService];
-                    const errorProgress: SyncProgress = { state: 'error', detail: data.detail || i18n.t('sync.failedToStart') };
+                    const errorProgress: SyncProgress = { ...startFailed(), detail: data.detail || i18n.t('sync.failedToStart') };
                     setServiceProgress(prev => ({ ...prev, [targetService]: errorProgress }));
-                    if (targetService === activeServiceRef.current) setActiveProgress(errorProgress);
+                    if (targetService === activeServiceRef.current) showEnd(errorProgress, true);
                 }
             }
         } catch {
             delete expectedKindRef.current[targetService];
-            const errorProgress: SyncProgress = { state: 'error', detail: i18n.t('sync.failedToStart') };
+            const errorProgress: SyncProgress = startFailed();
             setServiceProgress(prev => ({ ...prev, [targetService]: errorProgress }));
-            if (targetService === activeServiceRef.current) setActiveProgress(errorProgress);
+            if (targetService === activeServiceRef.current) showEnd(errorProgress, true);
         }
-    }, [pollSyncProgress]);
+    }, [pollSyncProgress, openDialog, showProgress, showEnd]);
 
     // POST a cancel and leave a breadcrumb when it did not take effect (the
     // backend then keeps syncing although the dialog was dismissed).
@@ -751,11 +866,13 @@ export function useSync({
             delete expectedKindRef.current[targetService];
             useAppStore.getState().removeInitialSyncService(targetService);
 
-            // Optimistically mark the sync cancelled so the modal shows its dismiss
-            // button even if the cancel request fails or races the poller.
-            const cancelledProgress: SyncProgress = { state: 'error', detail: i18n.t('sync.cancelled') };
-            setServiceProgress(prev => ({ ...prev, [targetService]: cancelledProgress }));
-            if (targetService === activeServiceRef.current || targetService === sequenceService) setActiveProgress(cancelledProgress);
+            setServiceProgress(prev => ({ ...prev, [targetService]: stopped() }));
+        }
+        // Optimistically show the sync as stopped, even if the cancel request fails
+        // or races the poller; the dialog then closes by itself.
+        if (inSequence || (targetService && targetService === activeServiceRef.current)) {
+            holdResult(stopped());
+            closeDialogSoon();
         }
 
         if (inSequence) {
@@ -769,7 +886,7 @@ export function useSync({
         if (targetService) {
             await postCancel(`/api/sync/cancel?service=${encodeURIComponent(targetService)}`, 'service');
         }
-    }, [postCancel]);
+    }, [postCancel, holdResult, closeDialogSoon]);
 
     // Follow a backend sequence (start-all) until it ends: GET /api/sync/queue each
     // second drives sequentialSyncInfo (the backend is the single source of truth),
@@ -828,7 +945,7 @@ export function useSync({
                 if (current && current !== sequentialSyncServiceRef.current) {
                     sequentialSyncServiceRef.current = current;
                     const known = useSyncProgressStore.getState().byService[current];
-                    if (known) setActiveProgress(known);
+                    if (known) showProgress(known);
                     void pollSyncProgress(current, false);
                 }
                 if (current) {
@@ -840,10 +957,12 @@ export function useSync({
                     });
                 }
                 if (seq.state !== 'running') {
+                    endedSequenceRef.current = seq;
                     resolve({
                         completed: seq.completed.length,
                         failed: seq.failed.length,
                         cancelled: seq.state === 'cancelled',
+                        ...(seq.state === 'complete' && seq.failed.length === 0 && someLeftOut(seq.left_out) ? { incomplete: true } : {}),
                     });
                     return;
                 }
@@ -851,27 +970,62 @@ export function useSync({
             };
             void tick();
         });
-    }, [pollSyncProgress, unmountSignal]);
+    }, [pollSyncProgress, unmountSignal, showProgress]);
 
-    // End of a followed sequence: clear its state and close the dialog.
+    // End of a followed sequence: clear its state and show how it ended. Only a clean end or
+    // a stop closes the dialog by itself; anything else waits for the user.
     const endSequence = useCallback((outcome: SequentialSyncOutcome) => {
+        const stoppedHere = sequenceCancelledRef.current;
+        const seq = endedSequenceRef.current;
+        const leftOut = seq?.left_out;
+        endedSequenceRef.current = null;
         sequenceCancelledRef.current = false;
         sequenceIdRef.current = null;
         sequentialSyncServiceRef.current = null;
         setSequentialSyncInfo(null);
-        if (outcome.lost) setActiveProgress({ state: 'error', detail: i18n.t('sync.lostConnection') });
-        // The user asked to stop: leave the dialog now. Otherwise show the result briefly.
-        if (outcome.cancelled) setShowSyncModal(false);
-        else setTimeout(() => setShowSyncModal(false), 2000);
+        if (outcome.cancelled) {
+            // cancelSync already shows the stop and closes the dialog.
+            if (!stoppedHere) {
+                holdResult(stopped());
+                closeDialogSoon();
+            }
+        } else if (outcome.lost) {
+            holdResult(lostConnection());
+        } else if (outcome.failed > 0) {
+            // Without `seq` the start itself was refused: runSequentialSync shows that.
+            if (seq) {
+                lastRequestRef.current = { kind: 'sequence', services: seq.failed };
+                const codeOf = (service: string | null | undefined) => (service ? seq.error_codes?.[service] ?? null : null);
+                const codes = new Set(seq.failed.map(codeOf));
+                const activeCode = codeOf(activeServiceRef.current);
+                if (activeCode === 'session_expired' || activeCode === 'refresh_failed') {
+                    // Its sign-in dialog takes over.
+                    setShowSyncModal(false);
+                } else {
+                    holdResult(outcome.completed === 0
+                        // A reason is given only when it is every service's.
+                        ? { state: 'error', detail: i18n.t('sync.error'), detail_code: codes.size === 1 ? codeOf(seq.failed[0]) : null }
+                        : {
+                            // The counts are those of the services that finished ('' when they left nothing out).
+                            state: 'error', ...leftOutFields(leftOut ?? {}), detail_code: 'sequence_partial',
+                            failed: outcome.failed, total: outcome.failed + outcome.completed,
+                        });
+                }
+            }
+        } else if (someLeftOut(leftOut)) {
+            holdResult({ state: 'complete', phase: 'complete', ...leftOutFields(leftOut) });
+        } else {
+            closeDialogSoon();
+        }
         clientLog('sync_sequence', {
             outcome: outcome.cancelled
                 ? 'cancelled'
                 : outcome.lost
                     ? 'lost'
-                    : outcome.failed === 0 ? 'all_complete' : outcome.completed === 0 ? 'none' : 'partial',
+                    : outcome.failed === 0 ? (outcome.incomplete ? 'partial' : 'all_complete') : outcome.completed === 0 ? 'none' : 'partial',
             count: outcome.completed,
         });
-    }, []);
+    }, [holdResult, closeDialogSoon]);
 
     // POST /api/sync/start-all: the backend queues the services in its fixed order
     // (乃木坂46, 櫻坂46, 日向坂46, Yodel) and runs one at a time.
@@ -922,7 +1076,7 @@ export function useSync({
             if (sequenceId === null) {
                 // Say so per service (a manual Sync now retries; no automatic retry,
                 // which could loop while the backend keeps refusing).
-                const errorProgress: SyncProgress = { state: 'error', detail: i18n.t('sync.failedToStart') };
+                const errorProgress: SyncProgress = startFailed();
                 setServiceProgress(prev => {
                     const next = { ...prev };
                     fresh.forEach(s => { next[s] = errorProgress; });
@@ -942,7 +1096,8 @@ export function useSync({
         services.forEach(s => syncedServicesRef.current.add(s));
         hasStartedSyncRef.current = true;
 
-        setShowSyncModal(true);
+        lastRequestRef.current = { kind: 'sequence', services };
+        openDialog();
         sequenceCancelledRef.current = false;
         const initialProgress: SyncProgress = {
             state: 'running',
@@ -950,11 +1105,11 @@ export function useSync({
             phase_name: i18n.t('sync.starting'),
             detail: i18n.t('sync.initializing'),
         };
-        setActiveProgress(initialProgress);
+        showProgress(initialProgress);
 
         const sequenceId = await postStartAll(services, true);
         if (sequenceId === null) {
-            setActiveProgress({ state: 'error', detail: i18n.t('sync.failedToStart') });
+            if (!sequenceCancelledRef.current) holdResult(startFailed());
             const outcome = { completed: 0, failed: services.length, cancelled: false };
             endSequence(outcome);
             return outcome;
@@ -970,7 +1125,7 @@ export function useSync({
         const outcome = await watchSequence(sequenceId);
         endSequence(outcome);
         return outcome;
-    }, [postStartAll, postCancel, watchSequence, endSequence]);
+    }, [postStartAll, postCancel, watchSequence, endSequence, openDialog, showProgress, holdResult]);
 
     const startSequentialSync = useCallback((services: string[]): Promise<SequentialSyncOutcome> => {
         if (services.length === 0) return Promise.resolve({ completed: 0, failed: 0, cancelled: false });
@@ -991,6 +1146,21 @@ export function useSync({
         activeSequenceRef.current = run;
         return run;
     }, [runSequentialSync]);
+
+    const retrySync = useCallback(async () => {
+        const request = lastRequestRef.current;
+        if (!request) return;
+        if (request.kind === 'sequence') {
+            // The sequence is over, but a poller may still wait for its last read: end it, or its
+            // service would be skipped as "already polling" and the button would do nothing.
+            request.services.forEach(s => {
+                isPollingRef.current[s] = false;
+                pollGenRef.current[s] = (pollGenRef.current[s] ?? 0) + 1;
+            });
+            await startSequentialSync(request.services);
+        } else if (request.kind === 'verify') await verifyAndFix(request.service);
+        else await startSync(true, request.service, request.forceResync);
+    }, [startSequentialSync, verifyAndFix, startSync]);
 
     const startSyncAllServices = useCallback(async (blocking: boolean) => {
         if (connectedServices.length === 0) return;
@@ -1021,12 +1191,13 @@ export function useSync({
             seq.services.forEach(s => syncedServicesRef.current.add(s));
             hasStartedSyncRef.current = true;
             sequenceIdRef.current = seq.id;
-            setShowSyncModal(true);
+            lastRequestRef.current = { kind: 'sequence', services: seq.services };
+            openDialog();
             const run = watchSequence(seq.id).then((outcome) => { endSequence(outcome); return outcome; });
             activeSequenceRef.current = run.finally(() => { activeSequenceRef.current = null; });
         })();
         return () => { cancelled = true; };
-    }, [canResume, watchSequence, endSequence, unmountSignal]);
+    }, [canResume, watchSequence, endSequence, unmountSignal, openDialog]);
 
     // Stable refs for startSequentialSync / startAllInBackground so Effect 1 can call
     // them without depending on them (no re-run when they are recreated).
@@ -1094,6 +1265,7 @@ export function useSync({
         startSync,
         verifyAndFix,
         cancelSync,
+        retrySync,
         startSyncAllServices,
         startSequentialSync,
         sequentialSyncInfo,

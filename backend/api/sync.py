@@ -18,6 +18,7 @@ from backend.services.sync_coordinator import (
     RESULT_ALREADY_RUNNING,
     RESULT_SHUTTING_DOWN,
     error_origin,
+    failure_code,
     get_coordinator,
 )
 from backend.services.sync_launcher import launch
@@ -71,6 +72,7 @@ async def run_sync_task(service: str, include_inactive: bool, force_resync: bool
             origin=error_origin(e),
         )
         progress.error(str(e))
+        progress.set_error_code(failure_code(e))
     else:
         # Session bookkeeping after the sync: a failure here must never turn a
         # completed sync into an error (the progress already says complete).
@@ -120,6 +122,7 @@ async def run_verify_task(service: str):
             origin=error_origin(e),
         )
         progress.error(str(e))
+        progress.set_error_code(failure_code(e))
 
 
 def _enqueue_response(service: str, result, running_detail: str) -> dict:

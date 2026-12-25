@@ -76,12 +76,16 @@ def _make_message(msg_id: int, member_id: int, published_at: str) -> dict:
 def _mock_sync_manager() -> MagicMock:
     """A MagicMock SyncManager whose rooms are already history-scanned and have
     no extra room authors (pysaka 0.4.6 roster API), so start_sync takes the
-    plain incremental path these tests assert on."""
+    plain incremental path these tests assert on. The two per-member steps after
+    sync_member find nothing new: left unset they would raise (a MagicMock cannot be
+    awaited), and start_sync would count the room as left out."""
     manager = MagicMock()
     manager.history_scanned = MagicMock(return_value=True)
     manager.mark_history_scanned = MagicMock()
     manager.room_archive_complete = AsyncMock(return_value=True)
     manager.extra_room_members = AsyncMock(return_value=[])
+    manager.backfill_past_messages = AsyncMock(return_value=0)
+    manager.sync_letters = AsyncMock(return_value=0)
     return manager
 
 

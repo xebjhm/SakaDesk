@@ -65,11 +65,11 @@ function formatRelativeTime(isoTime: string, t: (key: string, opts?: Record<stri
 const LAST_SYNCED_TICK_MS = 60_000;
 
 /**
- * "Last synced … ago". It re-renders itself every `LAST_SYNCED_TICK_MS` (the member list is memoised
+ * "Last synced … ago"; `partial` when that sync left something for the next one. It re-renders itself every `LAST_SYNCED_TICK_MS` (the member list is memoised
  * and an unchanged server answer sets no state, so nothing else would advance it). It sits still
  * while its feature is hidden and reads afresh when shown again.
  */
-const LastSyncedLabel: React.FC<{ isoTime: string }> = ({ isoTime }) => {
+const LastSyncedLabel: React.FC<{ isoTime: string; partial?: boolean }> = ({ isoTime, partial = false }) => {
     const { t } = useTranslation();
     const active = useFeatureActive();
     const [, setTick] = useState(0);
@@ -79,7 +79,7 @@ const LastSyncedLabel: React.FC<{ isoTime: string }> = ({ isoTime }) => {
         const timer = setInterval(() => setTick((n) => n + 1), LAST_SYNCED_TICK_MS);
         return () => clearInterval(timer);
     }, [active]);
-    return <>{t('sync.lastSynced', { time: formatRelativeTime(isoTime, t) })}</>;
+    return <>{t(partial ? 'sync.lastSyncedPartial' : 'sync.lastSynced', { time: formatRelativeTime(isoTime, t) })}</>;
 };
 
 /** Drawn size of a member tile avatar (h-16 w-16), in CSS px. */
@@ -96,8 +96,13 @@ const SectionHeading: React.FC<{ children: React.ReactNode }> = ({ children }) =
     </div>
 );
 
-/** `/api/content/groups`: legacy array, or object with groups + last_sync. */
-type GroupsResponse = GroupInfo[] | { groups: GroupInfo[]; last_sync?: Record<string, string> };
+/**
+ * `/api/content/groups`: legacy array, or object with groups + last_sync (the last sync that left
+ * nothing out). `last_partial_sync` holds only the services whose latest sync left something out.
+ */
+type GroupsResponse = GroupInfo[] | {
+    groups: GroupInfo[]; last_sync?: Record<string, string>; last_partial_sync?: Record<string, string>;
+};
 
 const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused }) => {
     const { t } = useTranslation();
@@ -106,6 +111,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     const avatarPx = useAvatarWidth(AVATAR_CSS_PX);
     const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
     const [lastSyncMap, setLastSyncMap] = useState<Record<string, string>>({});
+    const [partialSyncMap, setPartialSyncMap] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(true);
     // The last groups load failed for real (rejected / failed) while no list was
     // shown: render the error state with Retry, not "No conversations".
@@ -113,8 +119,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     // MessagesFeature stays mounted across a group switch, so this component is
     // not remounted: on an activeService change drop the previous service's list
     // and badges during render (before anything paints) and show the spinner until
-    // the new service's load answers. lastSyncMap is keyed by service and holds
-    // every service's time, so it stays.
+    // the new service's load answers. lastSyncMap and partialSyncMap are keyed by
+    // service and hold every service's time, so they stay.
     const [shownService, setShownService] = useState(activeService);
     if (shownService !== activeService) {
         setShownService(activeService);
@@ -196,6 +202,10 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
             if (!Array.isArray(data) && data.last_sync) {
                 const lastSync = data.last_sync;
                 setLastSyncMap(prev => (shallowEqualRecord(prev, lastSync) ? prev : lastSync));
+            }
+            if (!Array.isArray(data)) {
+                const partialSync = data.last_partial_sync ?? {};
+                setPartialSyncMap(prev => (shallowEqualRecord(prev, partialSync) ? prev : partialSync));
             }
             checkUnread(groupList, replace);
         } else if (result.status === 'rejected' || result.status === 'failed') {
@@ -504,7 +514,9 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                     ) : (
                         <>
                             <span className={onSyncNow ? undefined : 'pr-2'}>
-                                {activeService && lastSyncMap[activeService]
+                                {activeService && partialSyncMap[activeService]
+                                    ? <LastSyncedLabel isoTime={partialSyncMap[activeService]} partial />
+                                    : activeService && lastSyncMap[activeService]
                                     ? <LastSyncedLabel isoTime={lastSyncMap[activeService]} />
                                     : t('sync.notSynced')}
                             </span>
