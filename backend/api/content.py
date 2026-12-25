@@ -24,6 +24,7 @@ from pathlib import Path
 import asyncio
 import hashlib
 import json
+import threading
 import structlog
 from typing import Optional, List, Dict, Any
 
@@ -160,9 +161,9 @@ def load_sync_metadata(
                             all_last_sync[service_id] = data["last_sync"]
             except Exception as e:
                 logger.warning(
-                    "Failed to load sync_metadata.json",
+                    "sync_metadata_unreadable",
                     service=service_dir.name,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
 
     return all_members, all_server_groups, all_last_sync
@@ -177,6 +178,21 @@ def parse_id_name(folder_name: str) -> tuple[Optional[str], str]:
     if match:
         return match.group(1), match.group(2)
     return None, folder_name
+
+
+def _room_log_ids(archive_path: str) -> Dict[str, Optional[str]]:
+    """Loggable ids of ``<service>/messages/<group>[/<member>]``.
+
+    The folder names hold member names, so a log line carries only these: the
+    service id and the numeric group and member ids, each None when absent.
+    """
+    parts = archive_path.replace("\\", "/").split("/")
+    ids = [parse_id_name(part)[0] for part in parts[2:4]] + [None, None]
+    return {
+        "service": get_service_identifier(parts[0]),
+        "group_id": ids[0],
+        "member_id": ids[1],
+    }
 
 
 def get_member_dirs(group_dir: Path) -> List[Path]:
@@ -202,15 +218,18 @@ async def get_groups(service: str | None = None):
 
         return TEST_GROUPS
 
-    output_dir = get_output_dir()
-    if not output_dir.exists():
-        logger.warning(f"Output directory does not exist: {output_dir}")
-        return []
+    def _scan() -> list | dict:
+        output_dir = get_output_dir()
+        if not output_dir.exists():
+            logger.warning("output_dir_missing", route="groups")
+            return []
+        return _collect_groups(output_dir, service)
 
     # SD-BE-API-01: the scan parses every member's messages.json (potentially
-    # many MB across a large library). Run it off the event loop in one thread
+    # many MB across a large library), and the settings read and folder check
+    # can wait on a sleeping drive. Run it all off the event loop in one thread
     # hop so it never freezes concurrent endpoints (media streaming, sync polls).
-    return await asyncio.to_thread(_collect_groups, output_dir, service)
+    return await asyncio.to_thread(_scan)
 
 
 @dataclass(frozen=True)
@@ -413,9 +432,11 @@ def _collect_groups(output_dir: Path, service_filter: str | None = None) -> dict
                             )
                 except Exception as e:
                     logger.warning(
-                        "Failed to read messages file",
-                        file_path=str(msg_file),
-                        error=str(e),
+                        "groups_member_unreadable",
+                        service=service_id,
+                        group_id=group_id,
+                        member_id=member_id,
+                        error_type=type(e).__name__,
                     )
 
             members_info.append(member_meta)
@@ -563,39 +584,54 @@ async def get_messages_by_path(
 
         return get_test_messages_response(path, last_read_id)
 
-    output_dir = get_output_dir()
-    safe_path = resolve_service_path_or_http(output_dir, path, route="messages_by_path")
-    logger.debug("Loading messages", path=path, limit=limit, last_read_id=last_read_id)
-
-    msg_file = safe_path / "messages.json"
-    if not msg_file.exists():
-        logger.debug("Messages file not found", file_path=str(msg_file))
-        raise HTTPException(status_code=404, detail="No messages found")
-
-    # offset is a response-shaping API parameter, so it is keyed even though
-    # the handler does not use it yet.
-    etag = _etag(
-        [msg_file, *profile_images_service.index_files(safe_path)],
-        "member",
-        path,
-        limit,
-        offset,
-        last_read_id,
-    )
-    if etag is not None and _etag_matches(if_none_match, etag):
-        return _not_modified(etag)
-
-    try:
-        data = await asyncio.to_thread(
-            _load_member_messages,
-            msg_file,
-            limit,
-            last_read_id,
-            output_dir,
+    def _read() -> tuple[Optional[str], Optional[dict]]:
+        """``(ETag, room)``; the room is None when the client's copy is current."""
+        output_dir = get_output_dir()
+        safe_path = resolve_service_path_or_http(
+            output_dir, path, route="messages_by_path"
         )
-    except Exception as e:
-        logger.error("Failed to load messages", path=path, error=str(e))
-        raise HTTPException(status_code=500, detail="An internal error occurred")
+        logger.debug(
+            "member_messages_load",
+            **_room_log_ids(path),
+            limit=limit,
+            last_read_id=last_read_id,
+        )
+
+        msg_file = safe_path / "messages.json"
+        if not msg_file.exists():
+            logger.debug("member_messages_missing", **_room_log_ids(path))
+            raise HTTPException(status_code=404, detail="No messages found")
+
+        # offset is a response-shaping API parameter, so it is keyed even though
+        # the handler does not use it yet.
+        etag = _etag(
+            [msg_file, *profile_images_service.index_files(safe_path)],
+            "member",
+            path,
+            limit,
+            offset,
+            last_read_id,
+        )
+        if _etag_matches(if_none_match, etag):
+            return etag, None
+
+        try:
+            return etag, _load_member_messages(
+                msg_file, limit, last_read_id, output_dir
+            )
+        except Exception as e:
+            logger.error(
+                "member_messages_unreadable",
+                **_room_log_ids(path),
+                error_type=type(e).__name__,
+            )
+            raise HTTPException(status_code=500, detail="An internal error occurred")
+
+    # One hop for the settings read, the path checks, the stats and the parse:
+    # each can wait on a slow or sleeping disk.
+    etag, data = await asyncio.to_thread(_read)
+    if data is None and etag is not None:
+        return _not_modified(etag)
 
     if etag is not None:
         response.headers["ETag"] = etag
@@ -621,11 +657,16 @@ def _load_group_messages(
     last_read_id: int,
     output_dir: Optional[Path] = None,
 ) -> dict:
-    """Blocking body of group_messages (unchanged logic) — run in a thread."""
+    """Blocking body of group_messages — run in a thread.
+
+    A member whose file cannot be read is left out; the result then also has
+    ``incomplete: True`` (the key is absent from a complete room).
+    """
     output_dir = output_dir or get_output_dir()  # once, not per member
     group_rel = profile_images_service.rel_path(output_dir, safe_path)
     all_messages = []
     members_map = {}
+    incomplete = False
 
     for member_dir in safe_path.iterdir():
         if not member_dir.is_dir():
@@ -664,10 +705,11 @@ def _load_group_messages(
                     msg["member_name"] = member_name
                     all_messages.append(msg)
         except Exception as e:
+            incomplete = True
             logger.warning(
-                "Failed to load member messages in group chat",
-                member_dir=str(member_dir),
-                error=str(e),
+                "group_member_unreadable",
+                **{**_room_log_ids(group_path), "member_id": member_id},
+                error_type=type(e).__name__,
             )
 
     all_messages.sort(key=lambda m: m.get("timestamp", ""))
@@ -694,7 +736,7 @@ def _load_group_messages(
     else:
         paginated = all_messages
 
-    return {
+    room = {
         "group_path": group_path,
         "total_messages": total,
         "unread_count": unread_count,
@@ -702,6 +744,9 @@ def _load_group_messages(
         "members": list(members_map.values()),
         "messages": paginated,
     }
+    if incomplete:
+        room["incomplete"] = True
+    return room
 
 
 @router.get("/group_messages/{group_path:path}")
@@ -723,20 +768,27 @@ async def get_group_messages(
     - last_read_id: For calculating unread count
 
     Sends an ETag with ``Cache-Control: no-cache``; a matching
-    ``If-None-Match`` gets ``304`` without the files being parsed.
+    ``If-None-Match`` gets ``304`` without the files being parsed. When a
+    member's file could not be read, the room comes without that member, with
+    ``incomplete: true``, ``Cache-Control: no-store`` and no ETag, so the next
+    request reads the files again.
     """
-    output_dir = get_output_dir()
-    safe_path = resolve_service_path_or_http(
-        output_dir, group_path, route="group_messages"
-    )
 
-    if not safe_path.is_dir():
-        raise HTTPException(status_code=404, detail="Group not found")
+    def _locate() -> tuple[Path, Path, Optional[str]]:
+        """``(output dir, group folder, ETag)``."""
+        output_dir = get_output_dir()
+        safe_path = resolve_service_path_or_http(
+            output_dir, group_path, route="group_messages"
+        )
+        if not safe_path.is_dir():
+            raise HTTPException(status_code=404, detail="Group not found")
+        files = _group_member_files(safe_path)
+        # offset is a response-shaping API parameter, so it is keyed even though
+        # the handler does not use it yet.
+        etag = _etag(files, "group", group_path, limit, offset, last_read_id)
+        return output_dir, safe_path, etag
 
-    files = await asyncio.to_thread(_group_member_files, safe_path)
-    # offset is a response-shaping API parameter, so it is keyed even though
-    # the handler does not use it yet.
-    etag = _etag(files, "group", group_path, limit, offset, last_read_id)
+    output_dir, safe_path, etag = await asyncio.to_thread(_locate)
     if etag is not None and _etag_matches(if_none_match, etag):
         return _not_modified(etag)
 
@@ -748,7 +800,11 @@ async def get_group_messages(
         last_read_id,
         output_dir,
     )
-    if etag is not None:
+    # The ETag covers the files' stats, not whether they could be read: on an
+    # incomplete room it would answer 304 until some file changed.
+    if "incomplete" in data:
+        response.headers["Cache-Control"] = "no-store"
+    elif etag is not None:
         response.headers["ETag"] = etag
         response.headers["Cache-Control"] = _NO_CACHE
     return data
@@ -758,13 +814,15 @@ async def get_group_messages(
 async def get_profile_images(path: str):
     """Archived list icon / chat icon / call-screen images of one member, newest
     first per kind; falls back to the remote URLs before pysaka archived them."""
-    output_dir = get_output_dir()
-    member_dir = resolve_service_path_or_http(output_dir, path, route="profile_images")
-    msg_file = member_dir / "messages.json"
-    if not msg_file.exists():
-        raise HTTPException(status_code=404, detail="No messages found")
 
     def _build() -> dict:
+        output_dir = get_output_dir()
+        member_dir = resolve_service_path_or_http(
+            output_dir, path, route="profile_images"
+        )
+        msg_file = member_dir / "messages.json"
+        if not msg_file.exists():
+            raise HTTPException(status_code=404, detail="No messages found")
         try:
             member_block = get_messages_summary(msg_file).require_member()
         except (OSError, ValueError, AttributeError):  # unreadable / malformed
@@ -805,14 +863,18 @@ async def get_unread_counts(read_states: Dict[str, Any]):
     Returns:
         Dictionary mapping path -> unread_count
     """
-    output_dir = get_output_dir()
-    if not output_dir.exists():
-        return {}
+
+    def _count() -> Dict[str, int]:
+        output_dir = get_output_dir()
+        if not output_dir.exists():
+            return {}
+        return _compute_unread_counts(output_dir, read_states)
 
     # SD-BE-API-01: this re-reads messages.json for every conversation in the
-    # request. Offload the whole scan to a thread so a large batch does not
-    # block the event loop.
-    return await asyncio.to_thread(_compute_unread_counts, output_dir, read_states)
+    # request. Offload the whole scan, with the settings read and folder check
+    # before it, to a thread so neither a large batch nor a sleeping drive
+    # blocks the event loop.
+    return await asyncio.to_thread(_count)
 
 
 def _compute_unread_counts(
@@ -862,15 +924,22 @@ def _compute_unread_counts(
                             ).unread_count(last_read_id, revealed_ids)
                         except Exception as e:
                             logger.warning(
-                                "Failed to calculate unread count for member",
-                                member_dir=str(member_dir),
-                                error=str(e),
+                                "unread_member_unreadable",
+                                **{
+                                    **_room_log_ids(path),
+                                    "member_id": parse_id_name(member_dir.name)[0],
+                                },
+                                error_type=type(e).__name__,
                             )
                 result[path] = total_unread
             else:
                 result[path] = 0
         except Exception as e:
-            logger.debug(f"Error calculating unread for {path}: {e}")
+            logger.debug(
+                "unread_count_failed",
+                **_room_log_ids(path),
+                error_type=type(e).__name__,
+            )
             result[path] = 0
 
     return result
@@ -919,6 +988,8 @@ def _resolve_media_path(file_path: str, *, route: str = "media") -> Path:
     (security audit 2026-11-13: the output dir is a folder the user picked, so
     only SakaDesk's own service folders in it are served), which raises 400,
     403 or 404 as described there; a missing file is a 404 too.
+
+    Blocking (settings read, path resolve, stat) — call it off the event loop.
     """
     safe_path = resolve_service_path_or_http(get_output_dir(), file_path, route=route)
     if not safe_path.exists():
@@ -947,7 +1018,7 @@ async def get_media(file_path: str):
     thumbnail pre-generation worker the UI is busy (``media_pregen.note_foreground``).
     """
     media_pregen.note_foreground()
-    safe_path = _resolve_media_path(file_path)
+    safe_path = await asyncio.to_thread(_resolve_media_path, file_path)
     return MediaFileResponse(safe_path)
 
 
@@ -965,7 +1036,7 @@ async def get_avatar(file_path: str, w: int = Query(...)):
     if w not in avatar_resize.ALLOWED_WIDTHS:
         logger.info("avatar_request_rejected", reason="width", width=w)
         raise HTTPException(status_code=400, detail="Unsupported width")
-    safe_path = _resolve_media_path(file_path, route="avatar")
+    safe_path = await asyncio.to_thread(_resolve_media_path, file_path, route="avatar")
     served = await asyncio.to_thread(avatar_resize.resized_avatar, safe_path, w)
     passive = passive_media(served.name, route="avatar")
     return FileResponse(served, media_type=passive.media_type, headers=passive.headers)
@@ -1214,11 +1285,11 @@ async def get_messages_param(
             return data
     except Exception as e:
         logger.error(
-            "Failed to load messages",
+            "messages_unreadable",
             service=service,
             talk_room_id=talk_room_id,
             member_id=member_id,
-            error=str(e),
+            error_type=type(e).__name__,
         )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
@@ -1271,7 +1342,13 @@ async def get_talk_room_messages_param(
                     msg["member_name"] = member_name
                     all_messages.append(msg)
         except Exception as e:
-            logger.warning(f"Failed to load messages: {e}")
+            logger.warning(
+                "talk_room_member_unreadable",
+                service=service,
+                talk_room_id=talk_room_id,
+                member_id=member_id,
+                error_type=type(e).__name__,
+            )
 
     all_messages.sort(key=lambda m: m.get("timestamp", ""))
     total = len(all_messages)
@@ -1311,7 +1388,9 @@ async def download_media(file_path: str, filename: Optional[str] = None):
                   ``passive_media.download_name`` (last path part, the served
                   file's extension).
     """
-    safe_path = _resolve_media_path(file_path, route="download")
+    safe_path = await asyncio.to_thread(
+        _resolve_media_path, file_path, route="download"
+    )
     return FileResponse(
         safe_path,
         filename=download_name(filename, safe_path.name),
@@ -1321,6 +1400,17 @@ async def download_media(file_path: str, filename: Optional[str] = None):
 
 class ClipboardRequest(BaseModel):
     media_url: str
+
+
+# One clipboard write at a time: the event loop used to serialise them, and a
+# second OpenClipboard while another thread holds the clipboard fails.
+_clipboard_lock = threading.Lock()
+
+
+def _copy_to_clipboard(safe_path: Path) -> None:
+    """``copy_file_to_clipboard`` under the write lock. Blocking — run in a thread."""
+    with _clipboard_lock:
+        copy_file_to_clipboard(safe_path)
 
 
 @router.post("/clipboard")
@@ -1347,7 +1437,9 @@ async def copy_to_clipboard(request: ClipboardRequest):
     from urllib.parse import unquote
 
     file_path_str = unquote(request.media_url[len(prefix) :])
-    safe_path = _resolve_media_path(file_path_str, route="clipboard")
+    safe_path = await asyncio.to_thread(
+        _resolve_media_path, file_path_str, route="clipboard"
+    )
     # Only pictures, videos and voice files: the clipboard hands the file to
     # other programs (security audit 2026-11-13).
     if safe_path.suffix.lower() not in INLINE_MEDIA_TYPES:
@@ -1355,11 +1447,11 @@ async def copy_to_clipboard(request: ClipboardRequest):
         raise HTTPException(status_code=400, detail="Not a media file")
 
     try:
-        copy_file_to_clipboard(safe_path)
+        await asyncio.to_thread(_copy_to_clipboard, safe_path)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="File not found")
     except RuntimeError as e:
-        logger.error("Clipboard operation failed", error=str(e))
+        logger.error("clipboard_copy_failed", error_type=type(e).__name__)
         raise HTTPException(status_code=500, detail="Clipboard operation failed")
 
     return {"ok": True}
