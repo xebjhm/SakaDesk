@@ -386,7 +386,8 @@ def _tail_lines(path: Path, max_lines: int, max_bytes: int = 1_000_000) -> list[
             read_size = min(size, max_bytes)
             f.seek(size - read_size)
             chunk = f.read(read_size)
-    except OSError:
+    except OSError as e:
+        logger.warning("diagnostics_log_tail_read_failed", error_type=type(e).__name__)
         return []
     text = chunk.decode("utf-8", errors="ignore")
     # If we truncated mid-file, drop the (likely partial) first line.
@@ -477,8 +478,8 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
                         auth_status.token_expiry_seconds = expiry_seconds
                         auth_status.token_expires_in = _format_duration(expiry_seconds)
         auth_status.groups_configured = groups_configured
-    except Exception:
-        pass  # TokenManager may fail on some systems
+    except Exception as e:  # TokenManager may fail on some systems
+        logger.warning("diagnostics_auth_read_failed", error_type=type(e).__name__)
 
     # Config State (Safe subset)
     # Use same defaults as the settings API (SettingsResponse) to avoid
@@ -555,7 +556,11 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
                                     service_info.last_sync = local_dt.strftime(
                                         "%Y-%m-%d %H:%M:%S"
                                     )
-                                except Exception:
+                                except Exception as e:
+                                    logger.warning(
+                                        "diagnostics_last_sync_parse_failed",
+                                        error_type=type(e).__name__,
+                                    )
                                     service_info.last_sync = utc_sync
 
                             if metadata.get("last_error"):
@@ -569,8 +574,11 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
                             for group_data in groups.values():
                                 total_messages += group_data.get("message_count", 0)
                             service_info.message_count = total_messages
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(
+                            "diagnostics_sync_metadata_read_failed",
+                            error_type=type(e).__name__,
+                        )
 
                 services_info.append(service_info)
 
@@ -579,8 +587,12 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
             sync_state.services = services_info
             sync_state.last_error = last_error
 
-    except Exception:
-        pass
+    except FileNotFoundError:  # normal before the first sync
+        logger.info("diagnostics_sync_state_skipped", reason="no_archive_folder")
+    except Exception as e:
+        logger.warning(
+            "diagnostics_sync_state_read_failed", error_type=type(e).__name__
+        )
 
     # L6: never walk here — the tracker answers at once (pending/ready/failed).
     disk_usage = _disk_usage_tracker.snapshot(output_dir, refresh=refresh_disk_usage)

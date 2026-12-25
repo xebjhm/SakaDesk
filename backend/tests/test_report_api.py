@@ -562,6 +562,7 @@ class TestReportTextAndContextRoom:
         data = response.json()
         assert data["diagnostics"]["report_text"]["what_doing"] == long_text
         assert "testuser" not in data["diagnostics"]["report_text"]["what_wrong"]
+        assert "testuser" not in data["github_url"]
         assert "report_text" not in data["github_url"]
 
     def test_text_is_withheld_when_nicknames_are_unreadable(self):

@@ -427,6 +427,7 @@ def test_report_endpoints_redact_overlaps_in_body_clipboard_and_diagnostics(
         client = TestClient(app)
         body = client.post(
             "/api/report",
+            params={"what_doing": line.strip(), "what_wrong": line.strip()},
             json={"category": "other", "error_message": line.strip()},
         ).json()
         preview = client.get("/api/report/diagnostics").json()
@@ -467,6 +468,10 @@ def test_reports_withhold_logs_when_the_nicknames_cannot_be_read(tmp_path, monke
         client = TestClient(app)
         body = client.post(
             "/api/report",
+            params={
+                "what_doing": "ひなたの🌻 です",
+                "what_wrong": "ひなたの🌻 broke it",
+            },
             json={"category": "other", "error_message": "ひなたの🌻 broke it"},
         ).json()
         preview = client.get("/api/report/diagnostics").json()

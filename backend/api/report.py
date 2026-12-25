@@ -4,6 +4,7 @@ Collects diagnostics with smart log filtering and redaction.
 """
 
 import asyncio
+import importlib.metadata
 import json
 import os
 import platform
@@ -35,13 +36,20 @@ from backend.version import APP_VERSION
 router = APIRouter(prefix="/api/report", tags=["report"])
 logger = structlog.get_logger(__name__)
 
-# Try to get pysaka version
-try:
-    import pysaka
 
-    PYSAKA_VERSION = getattr(pysaka, "__version__", "unknown")
-except Exception:
-    PYSAKA_VERSION = "unknown"
+def _get_pysaka_version() -> str:
+    """The installed SDK's version from its package metadata, else ``"unknown"``.
+
+    A packaged build has the metadata only if the build bundled it.
+    """
+    try:
+        return importlib.metadata.version("pysaka")
+    except Exception as e:
+        logger.warning("report_sdk_version_read_failed", error_type=type(e).__name__)
+        return "unknown"
+
+
+PYSAKA_VERSION = _get_pysaka_version()
 
 
 class ReportContext(BaseModel):
@@ -74,9 +82,10 @@ def _get_username() -> str:
 
 # Between path parts: a run of up to 8 backslashes (raw, repr()-escaped by
 # structlog's ConsoleRenderer, doubled again inside str(OSError), then JSON-escaped)
-# or a "/". The bound keeps every match attempt short, so a long run of
-# backslashes costs linear time instead of quadratic.
-_SEP = r"(?:\\{1,8}|/)"
+# or of yen signs (half or full width: what a Japanese keyboard types for a
+# backslash), or a run of up to 8 "/". The bound keeps every match attempt short,
+# so a long run of separators costs linear time instead of quadratic.
+_SEP = r"(?:[\\¥￥]{1,8}|/{1,8})"
 # A match ends where its last part ends: anywhere the next character cannot
 # continue a name (any punctuation, including CJK, a separator, whitespace or
 # the end of the text), so "hina" never cuts into "hinata" or "hina_2".
@@ -357,6 +366,7 @@ def _get_smart_logs(
             errors = errors[-(150 - len(recent)) :]
 
     except Exception as e:
+        logger.warning("report_logs_read_failed", error_type=type(e).__name__)
         return {"errors": [], "recent": [f"Error reading logs: {e}"]}
 
     return {"errors": errors, "recent": recent}
@@ -389,7 +399,8 @@ def _get_token_expiry() -> dict:
                     }
 
         return {"has_token": False, "token_expires_in": None, "groups_configured": []}
-    except Exception:
+    except Exception as e:
+        logger.warning("report_auth_read_failed", error_type=type(e).__name__)
         return {"has_token": False, "token_expires_in": None, "groups_configured": []}
 
 
@@ -406,6 +417,9 @@ def _get_sync_state() -> dict:
             latest_sync = None
             last_error = None
             output_path = Path(output_dir)
+            if not output_path.exists():  # normal before the first sync
+                logger.info("report_sync_state_skipped", reason="no_archive_folder")
+                return {"last_sync": None, "last_error": None}
 
             for service_dir in output_path.iterdir():
                 if not service_dir.is_dir():
@@ -421,15 +435,18 @@ def _get_sync_state() -> dict:
                                     latest_sync = utc_sync
                             if metadata.get("last_error"):
                                 last_error = metadata.get("last_error")
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(
+                            "report_sync_metadata_read_failed",
+                            error_type=type(e).__name__,
+                        )
 
             return {
                 "last_sync": latest_sync,
                 "last_error": last_error,
             }
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("report_sync_state_read_failed", error_type=type(e).__name__)
     return {"last_sync": None, "last_error": None}
 
 
@@ -562,6 +579,8 @@ def _build_github_url(
     """Build GitHub issue URL with pre-filled content, at most
     ``MAX_GITHUB_URL_LENGTH`` characters.
 
+    Redacts nothing: the URL is public, so every argument must already be redacted.
+
     Only includes compact system info in the URL to avoid GitHub's URL length limit.
     The ``logs`` and ``report_text`` diagnostics are excluded — they're too large
     for URL encoding. When the percent-encoded
@@ -688,9 +707,14 @@ def _generate_report(
     # body and a clipboard copy — member_path, sync errors, custom data paths.
     diagnostics = _redact_diagnostics(diagnostics, username, nickname or [], output_dir)
 
-    # Build GitHub URL from the already-redacted diagnostics
+    # Build the public GitHub URL from redacted values only, the user's text
+    # included (None when withheld: the URL then carries an empty text).
+    report_text = diagnostics["report_text"]
     github_url = _build_github_url(
-        context.category, what_doing, what_wrong, diagnostics
+        context.category,
+        report_text["what_doing"] or "",
+        report_text["what_wrong"] or "",
+        diagnostics,
     )
 
     return ReportResponse(diagnostics=diagnostics, github_url=github_url)
