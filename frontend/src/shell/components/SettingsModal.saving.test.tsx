@@ -154,6 +154,16 @@ describe('sync tab saving', () => {
         expect(onSaveSettings).toHaveBeenCalledWith({ sync_read_to_phone: true });
     });
 
+    it('the blog full backup switch goes back to the saved position when the save fails', async () => {
+        renderModal(base, {}, false);
+        openTab('Sync');
+        const toggle = screen.getByRole('switch', { name: 'Blog Full Backup' });
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
+        await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+        expect(screen.getByText(i18n.t('settings.saveFailed'))).toBeInTheDocument();
+    });
+
     it('verify now runs verify for the active service and closes', () => {
         const { onVerifyAndFix, onClose } = renderModal();
         openTab('Sync');

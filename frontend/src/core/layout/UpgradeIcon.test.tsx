@@ -1,19 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 import { UpgradeIcon } from './UpgradeIcon';
 import { resetUpgradeStoreForTests, useUpgradeStore } from '../upgrade/upgradeStore';
+import { appSettingsStore, useSettings } from '../../shell/hooks/useSettings';
+import { useAppStore } from '../../store/appStore';
+import type { AppSettings } from '../../features/messages/MessagesFeature';
 import i18n from '../../i18n';
+
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+
+const SETTINGS: AppSettings = {
+    output_dir: '/out', auto_sync_enabled: true, sync_interval_minutes: 10, is_configured: true, auto_download_updates: true,
+};
 
 // 0.4.1: the 0.3.4 → 0.4.0 upgrade broke because a click on the ring while
 // downloading cancelled, and auto-download then started a second download
 // into the same installer file.
 type Call = { url: string; method: string };
 
+/** A backend with 0.4.1 available and nothing downloaded until `/upgrade/start` is posted. */
 function mockBackend(calls: Call[]) {
     return vi.fn(async (url: string, init?: RequestInit) => {
         calls.push({ url, method: init?.method ?? 'GET' });
         const json = (body: unknown) => ({ ok: true, json: async () => body }) as Response;
-        if (url === '/api/settings') return json({ auto_download_updates: true });
         if (url === '/api/version') {
             return json({
                 current_version: '0.4.0', latest_version: '0.4.1', update_available: true,
@@ -21,7 +30,11 @@ function mockBackend(calls: Call[]) {
             });
         }
         if (url === '/api/version/upgrade/start') return json({ success: true, version: '0.4.1' });
-        if (url === '/api/version/upgrade/status') return json({ state: 'downloading', progress: 40, error: null, version: '0.4.1' });
+        if (url === '/api/version/upgrade/status') {
+            return json(calls.some((c) => c.url === '/api/version/upgrade/start')
+                ? { state: 'downloading', progress: 40, error: null, version: '0.4.1' }
+                : { state: 'idle', progress: 0, error: null, version: null });
+        }
         if (url === '/api/version/upgrade/cancel') return json({ success: true });
         return json({});
     });
@@ -32,9 +45,15 @@ describe('UpgradeIcon while downloading', () => {
     beforeEach(() => {
         calls = [];
         resetUpgradeStoreForTests();
+        appSettingsStore.setState({ appSettings: SETTINGS });
         vi.stubGlobal('fetch', mockBackend(calls));
     });
-    afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetUpgradeStoreForTests(); });
+    afterEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        resetUpgradeStoreForTests();
+        appSettingsStore.setState({ appSettings: null });
+    });
 
     const starts = () => calls.filter((c) => c.url === '/api/version/upgrade/start').length;
     const cancels = () => calls.filter((c) => c.url === '/api/version/upgrade/cancel').length;
@@ -93,5 +112,97 @@ describe('UpgradeIcon error tooltip (security Plan E)', () => {
         // Let the icon's own mount-time fetches settle inside act.
         await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
         expect(screen.getByTitle('This update could not be verified, so it was not installed. Try again later.')).toBeInTheDocument();
+    });
+});
+
+describe('UpgradeIcon follows the auto-download setting saved in Settings', () => {
+    let calls: Call[];
+    let saved: AppSettings;
+    let updateAvailable: boolean;
+    beforeEach(() => {
+        calls = [];
+        updateAvailable = false;
+        resetUpgradeStoreForTests();
+        useAppStore.setState({ selectedServices: [] });
+        const backend = mockBackend(calls);
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (url === '/api/settings') {
+                if (init?.method === 'POST') saved = { ...saved, ...JSON.parse(String(init.body)) };
+                return { ok: true, json: async () => saved } as Response;
+            }
+            const res = await backend(url, init);
+            if (url !== '/api/version') return res;
+            return { ok: true, json: async () => ({ ...(await res.json()), update_available: updateAvailable }) } as Response;
+        }));
+    });
+    afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetUpgradeStoreForTests(); });
+
+    const starts = () => calls.filter((c) => c.url === '/api/version/upgrade/start').length;
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+    it('turned off: a version found later is offered, not downloaded', async () => {
+        saved = SETTINGS;
+        const { result } = renderHook(() => useSettings(true));
+        render(<UpgradeIcon />);
+        await waitFor(() => expect(result.current.appSettings?.auto_download_updates).toBe(true));
+        await settle();
+        await act(async () => { await result.current.saveSettings({ auto_download_updates: false }); });
+        updateAvailable = true;
+        await act(async () => { await useUpgradeStore.getState().checkVersion(); });
+        await settle();
+        expect(screen.getByTitle(/0\.4\.1/)).toBeInTheDocument();
+        expect(starts()).toBe(0);
+    });
+
+    it('turned on: the version already offered is downloaded at once', async () => {
+        saved = { ...SETTINGS, auto_download_updates: false };
+        updateAvailable = true;
+        const { result } = renderHook(() => useSettings(true));
+        render(<UpgradeIcon />);
+        await screen.findByTitle(/0\.4\.1/);
+        await settle();
+        expect(starts()).toBe(0);
+        await act(async () => { await result.current.saveSettings({ auto_download_updates: true }); });
+        await waitFor(() => expect(starts()).toBe(1));
+    });
+});
+
+describe('UpgradeIcon after a page reload', () => {
+    let calls: Call[];
+    beforeEach(async () => {
+        calls = [];
+        await i18n.changeLanguage('en');
+        resetUpgradeStoreForTests();
+    });
+    afterEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        resetUpgradeStoreForTests();
+        appSettingsStore.setState({ appSettings: null });
+    });
+
+    async function reloadWith(status: Record<string, unknown>, autoDownload: boolean) {
+        appSettingsStore.setState({ appSettings: { ...SETTINGS, auto_download_updates: autoDownload } });
+        const backend = mockBackend(calls);
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) =>
+            url === '/api/version/upgrade/status'
+                ? { ok: true, json: async () => status } as Response
+                : backend(url, init)));
+        render(<UpgradeIcon />);
+        await waitFor(() => expect(calls.some((c) => c.url === '/api/version')).toBe(true));
+        await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    }
+    const starts = () => calls.filter((c) => c.url === '/api/version/upgrade/start').length;
+
+    it('shows a download that is still running, without a click', async () => {
+        await reloadWith({ state: 'downloading', progress: 40, error: null, version: '0.4.1' }, false);
+        expect(screen.getByRole('button', { name: 'Cancel download' })).toBeInTheDocument();
+        expect(starts()).toBe(0);
+    });
+
+    it('offers to install a finished download and does not fetch it again', async () => {
+        await reloadWith({ state: 'ready', progress: 100, error: null, version: '0.4.1' }, true);
+        expect(screen.getByTitle(i18n.t('update.readyToInstall', { version: '0.4.1' }))).toBeInTheDocument();
+        expect(starts()).toBe(0);
     });
 });

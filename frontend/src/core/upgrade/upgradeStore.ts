@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import { persisted } from '../persistence/persisted';
+import { clientLog, type ClientLogFields } from '../../utils/clientLog';
+import { breadcrumbCode } from '../../utils/breadcrumbCode';
 
 /**
  * The one in-app upgrade state, shared by the rail's UpgradeIcon and the Settings
  * "Updates" tab, so both always show the same stage and act on the same download.
- * The backend (`/api/version/upgrade/*`) owns the real state; this store mirrors it
- * and polls `/upgrade/status` while a download runs.
+ * The backend (`/api/version/upgrade/*`) owns the real state; this store mirrors it:
+ * reads it once at page start (`resumeStatus`) and polls `/upgrade/status` while a download runs.
  */
 
 export interface VersionInfo {
@@ -38,9 +40,11 @@ interface UpgradeState {
     status: UpgradeStatus | null;
     /** The user skipped this latest version (rail icon hidden; Settings still offers it). */
     dismissed: boolean;
-    /** Auto-download already ran (or the user cancelled) this app session. */
+    /** Auto-download already ran, the user cancelled, or an earlier download was taken over, this app session. */
     autoDownloadTriggered: boolean;
     checkVersion: (force?: boolean) => Promise<CheckResult>;
+    /** Page start: take over a download, finished installer or error the backend already has. Never rejects. */
+    resumeStatus: () => Promise<void>;
     startDownload: () => Promise<void>;
     install: () => Promise<void>;
     cancel: () => Promise<void>;
@@ -59,6 +63,13 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 /** After a failed check, look again once the backend's 5 min error cache has expired. */
 const FAILED_CHECK_RETRY_MS = 5 * 60 * 1000;
 let recheckTimer: ReturnType<typeof setTimeout> | null = null;
+
+type RequestKey = 'version_check' | 'upgrade_status' | 'upgrade_start' | 'upgrade_install' | 'upgrade_cancel';
+
+/** One `poll_failed` breadcrumb for a failed request. Codes only: never the backend's error text. */
+function logFailed(key: RequestKey, fields: ClientLogFields) {
+    clientLog('poll_failed', { key, ...fields });
+}
 
 function clearRecheck() {
     if (recheckTimer) clearTimeout(recheckTimer);
@@ -80,13 +91,47 @@ function setStatus(status: UpgradeStatus | null) {
     syncPolling(status);
 }
 
-async function pollStatus() {
+/** The last status read failed: a run of failed 500 ms polls leaves one breadcrumb, not one each. */
+let statusReadFailing = false;
+
+function statusReadFailed(fields: ClientLogFields) {
+    if (!statusReadFailing) logFailed('upgrade_status', fields);
+    statusReadFailing = true;
+}
+
+/** The backend's upgrade state, or null when it could not be read. */
+async function readStatus(): Promise<UpgradeStatus | null> {
     try {
         const res = await fetch('/api/version/upgrade/status');
-        if (res.ok) setStatus(await res.json());
+        if (!res.ok) {
+            statusReadFailed({ error_code: res.status });
+            return null;
+        }
+        const status: UpgradeStatus = await res.json();
+        statusReadFailing = false;
+        return status;
     } catch (err) {
-        console.warn('[upgrade] Status poll failed:', err);
+        statusReadFailed({ error_type: breadcrumbCode(err) });
+        return null;
     }
+}
+
+async function pollStatus() {
+    const status = await readStatus();
+    if (status) setStatus(status);
+}
+
+/** Ask the backend to drop the upgrade it holds; true when it did. Never rejects. */
+async function requestCancel(): Promise<boolean> {
+    try {
+        const res = await fetch('/api/version/upgrade/cancel', { method: 'POST' });
+        const data = res.ok ? await res.json() : null;
+        if (data?.success === true) return true;
+        logFailed('upgrade_cancel', { error_code: res.status });
+    } catch (err) {
+        logFailed('upgrade_cancel', { error_type: breadcrumbCode(err) });
+    }
+    return false;
 }
 
 function failed(error: string | null, progress = 0, errorCode: string | null = null): UpgradeStatus {
@@ -129,7 +174,10 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
         try {
             // force=true bypasses the backend's 1 h cache (manual checks only).
             const res = await fetch(force ? '/api/version?force=true' : '/api/version');
-            if (!res.ok) return null;
+            if (!res.ok) {
+                logFailed('version_check', { error_code: res.status });
+                return null;
+            }
             const data: VersionInfo = await res.json();
             clearRecheck();
             const skipped = persisted.getPref<string | null>('dismissed_update', null);
@@ -140,15 +188,25 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
             if (data.error) {
                 // The backend answers 200 for a check that failed (offline, timeout, rate
                 // limit). Keep the info, which may hold a known update, but report the failure.
-                console.warn('[upgrade] Version check failed: backend could not reach the release');
+                logFailed('version_check', { error_code: res.status, reason: 'release_check_failed' });
                 recheckTimer = setTimeout(() => { void get().checkVersion(); }, FAILED_CHECK_RETRY_MS);
                 return null;
             }
             return data;
         } catch (err) {
-            console.warn('[upgrade] Version check failed:', err);
+            logFailed('version_check', { error_type: breadcrumbCode(err) });
             return null;
         }
+    },
+
+    resumeStatus: async () => {
+        if (get().status) return;
+        const status = await readStatus();
+        // Idle means nothing to take over; a status set meanwhile (a click) is newer than this read.
+        if (!status || status.state === 'idle' || get().status) return;
+        // A download already ran: closing its error must not make auto-download start another one.
+        set({ autoDownloadTriggered: true });
+        setStatus(status);
     },
 
     startDownload: async () => {
@@ -165,10 +223,11 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
                 setStatus({ state: 'downloading', progress: get().status?.progress ?? 0, error: null, version });
                 await pollStatus();
             } else {
+                logFailed('upgrade_start', { error_code: res.status, reason: 'refused' });
                 setStatus(failed(data.error ?? null, 0, data.error_code ?? null));
             }
         } catch (err) {
-            console.warn('[upgrade] Start failed:', err);
+            logFailed('upgrade_start', { error_type: breadcrumbCode(err) });
             setStatus(failed(null));
         }
     },
@@ -184,24 +243,17 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
                 // The backend also exits after ~2 seconds as a fallback.
                 setTimeout(() => window.close(), 1500);
             } else {
+                logFailed('upgrade_install', { error_code: res.status, reason: 'refused' });
                 setStatus(failed(data.error ?? null, 100, data.error_code ?? null));
             }
         } catch (err) {
-            console.warn('[upgrade] Install failed:', err);
+            logFailed('upgrade_install', { error_type: breadcrumbCode(err) });
             setStatus(failed(null, 100));
         }
     },
 
     cancel: async () => {
-        let cancelled = false;
-        try {
-            const res = await fetch('/api/version/upgrade/cancel', { method: 'POST' });
-            const data = res.ok ? await res.json() : null;
-            cancelled = data?.success === true;
-            if (!cancelled) console.warn('[upgrade] Cancel refused:', res.status);
-        } catch (err) {
-            console.warn('[upgrade] Cancel request failed:', err);
-        }
+        const cancelled = await requestCancel();
         // A user cancel must not make auto-download start again this session.
         set({ autoDownloadTriggered: true });
         if (cancelled) {
@@ -214,9 +266,7 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
     },
 
     dismissError: () => {
-        fetch('/api/version/upgrade/cancel', { method: 'POST' }).catch((err) => {
-            console.warn('[upgrade] Cancel on dismiss failed:', err);
-        });
+        void requestCancel();
         setStatus(null);
     },
 
@@ -228,11 +278,7 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
     },
 
     retry: async () => {
-        try {
-            await fetch('/api/version/upgrade/cancel', { method: 'POST' });
-        } catch (err) {
-            console.warn('[upgrade] Cancel before retry failed:', err);
-        }
+        await requestCancel();
         setStatus(null);
         await get().startDownload();
     },
@@ -245,5 +291,6 @@ export function resetUpgradeStoreForTests() {
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = null;
     clearRecheck();
+    statusReadFailing = false;
     useUpgradeStore.setState({ versionInfo: null, status: null, dismissed: false, autoDownloadTriggered: false });
 }

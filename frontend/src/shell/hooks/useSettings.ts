@@ -27,12 +27,59 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createStore } from 'zustand';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { useAppStore } from '../../store/appStore';
 import { SERVICE_FEATURES } from '../../config/features';
 import { forgetListSnapshots } from '../../features/messages/listSnapshotStore';
 import { pickOutputFolder, saveErrorKey } from '../outputFolder';
-import { clientLog } from '../../utils/clientLog';
+import { clientLog, type ClientLogFields } from '../../utils/clientLog';
+import { breadcrumbCode } from '../../utils/breadcrumbCode';
+
+/**
+ * The one copy of the app settings the page holds. `useSettings` loads and saves it, and empties
+ * it on unmount, so only one component (App) may mount that hook. Components read it with
+ * `useAppSettings`.
+ */
+export const appSettingsStore = createStore<{ appSettings: AppSettings | null }>()(() => ({ appSettings: null }));
+
+/**
+ * The current app settings, for a component they are not passed to (the rail's UpgradeIcon).
+ *
+ * Follows the store through ordinary React state, not `useSyncExternalStore` (zustand's `useStore`):
+ * React renders an external store change before the code that awaits `saveSettings` goes on. The
+ * first-launch setup starts its sync there, and the startup sync effect must not run before that.
+ */
+export function useAppSettings(): AppSettings | null {
+    const [appSettings, setSnapshot] = useState(() => appSettingsStore.getState().appSettings);
+    useEffect(() => {
+        const follow = () => setSnapshot(appSettingsStore.getState().appSettings);
+        follow(); // a change between the first render and this effect
+        return appSettingsStore.subscribe(follow);
+    }, []);
+    return appSettings;
+}
+
+function setAppSettings(action: React.SetStateAction<AppSettings | null>): void {
+    appSettingsStore.setState((prev) => ({
+        appSettings: typeof action === 'function' ? action(prev.appSettings) : action,
+    }));
+}
+
+type RequestKey = 'settings_load' | 'settings_save' | 'service_settings_load' | 'service_settings_save'
+    | 'blog_backup_start' | 'blog_backup_stop';
+
+/** One `poll_failed` breadcrumb for a failed request. Codes only: never the error text. */
+function logFailed(key: RequestKey, fields: ClientLogFields): void {
+    clientLog('poll_failed', { key, ...fields });
+}
+
+/** Start or stop the blog backup without waiting for it; a refusal or a failure is logged. */
+function postBackup(key: 'blog_backup_start' | 'blog_backup_stop', url: string): void {
+    fetch(url, { method: 'POST' })
+        .then(res => { if (!res.ok) logFailed(key, { error_code: res.status }); })
+        .catch(e => logFailed(key, { error_type: breadcrumbCode(e) }));
+}
 
 /** Per-service settings for sync and blog backup. */
 export interface ServiceSettings {
@@ -85,7 +132,7 @@ export interface UseSettingsReturn {
 export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn {
     const selectedServices = useAppStore((s) => s.selectedServices);
 
-    const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
+    const appSettings = useAppSettings();
     const [allServiceSettings, setAllServiceSettings] = useState<Record<string, ServiceSettings>>({});
     const allServiceSettingsRef = useRef(allServiceSettings);
     allServiceSettingsRef.current = allServiceSettings;
@@ -108,9 +155,11 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
             if (res.ok) {
                 const data = await res.json();
                 setAllServiceSettings(prev => ({ ...prev, [service]: data }));
+            } else {
+                logFailed('service_settings_load', { error_code: res.status });
             }
         } catch (e) {
-            console.error('Failed to load service settings:', e);
+            logFailed('service_settings_load', { error_type: breadcrumbCode(e) });
         }
     }, []);
 
@@ -130,6 +179,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
                 body: JSON.stringify(updates)
             });
             if (!res.ok) {
+                logFailed('settings_save', { error_code: res.status });
                 // A refused output folder names its reason; anything else is the generic message.
                 const key = await saveErrorKey(res);
                 setSettingsErrorKey(key);
@@ -153,15 +203,15 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
                 const blogServices = services.filter(s => SERVICE_FEATURES[s]?.includes('blogs'));
                 if (updates.blogs_full_backup && blogServices.length > 0) {
                     const params = blogServices.map(s => `services=${encodeURIComponent(s)}`).join('&');
-                    fetch(`/api/blogs/backup/start?${params}`, { method: 'POST' }).catch(console.error);
+                    postBackup('blog_backup_start', `/api/blogs/backup/start?${params}`);
                 } else if (!updates.blogs_full_backup) {
-                    fetch('/api/blogs/backup/stop', { method: 'POST' }).catch(console.error);
+                    postBackup('blog_backup_stop', '/api/blogs/backup/stop');
                 }
             }
 
             return true;
         } catch (e) {
-            console.error('Failed to save settings:', e);
+            logFailed('settings_save', { error_type: breadcrumbCode(e) });
             setSettingsErrorKey('settings.saveFailed');
             return false;
         }
@@ -180,9 +230,11 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
             if (res.ok) {
                 const data = await res.json();
                 setAllServiceSettings(prev => ({ ...prev, [service]: data }));
+            } else {
+                logFailed('service_settings_save', { error_code: res.status });
             }
         } catch (e) {
-            console.error('Failed to save service settings:', e);
+            logFailed('service_settings_save', { error_type: breadcrumbCode(e) });
         }
     }, []);
 
@@ -212,16 +264,31 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
 
     // Load app-level settings on mount (not auth-gated — output dir, is_configured are app-level)
     useEffect(() => {
+        let unmounted = false;
+        let refused = false;
         fetch('/api/settings')
-            .then(res => res.json())
+            .then(res => {
+                refused = !res.ok;
+                if (refused) logFailed('settings_load', { error_code: res.status });
+                return res.json();
+            })
             .then(data => {
+                if (unmounted) return;
                 setAppSettings(data);
                 setOutputDirInput(data.output_dir);
                 if (!data.is_configured) {
                     setShowSetupWizard(true);
                 }
             })
-            .catch(console.error);
+            .catch(e => {
+                // A refusal is already logged: its body need not be JSON.
+                if (!unmounted && !refused) logFailed('settings_load', { error_type: breadcrumbCode(e) });
+            });
+        // The store outlives the hook: the next mount starts from "not loaded", not from old values.
+        return () => {
+            unmounted = true;
+            setAppSettings(null);
+        };
     }, []);
 
     // Load settings for all connected services

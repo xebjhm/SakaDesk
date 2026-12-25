@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
-import { useSettings } from './useSettings'
+import { appSettingsStore, useSettings } from './useSettings'
+import { clientLog } from '../../utils/clientLog'
 import { getListSnapshot, rememberListSnapshot } from '../../features/messages/listSnapshotStore'
+
+vi.mock('../../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../../utils/clientLog')>()), clientLog: vi.fn() }))
 
 // ── Hoisted mocks for appStore ──────────────────────────────────────────────
 // selectedServices is mutable so each test can configure it independently.
@@ -532,5 +535,87 @@ describe('useSettings – output folder picker (security audit 2026-11-13)', () 
         await act(async () => { await result.current.saveSettings({ output_dir: '/tmp/test' }) })
         await act(async () => { picker.release({ path: null, error: 'busy' }); await pending })
         expect(result.current.folderErrorKey).toBeNull()
+    })
+})
+
+describe('useSettings – failed requests leave a breadcrumb', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mockSelectedServices.value = ['hinatazaka46']
+    })
+
+    /** fetch that hands `method url-prefix` to `reply`, everything else to the normal mock. */
+    function failing(method: string, prefix: string, reply: () => Promise<unknown>) {
+        const { impl } = buildFetch({ settingsPostResponse: { output_dir: '/tmp/test', is_configured: true } })
+        vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) =>
+            (init?.method ?? 'GET').toUpperCase() === method && String(input).startsWith(prefix) ? reply() : impl(input, init)))
+    }
+    const refused = () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ detail: '内部エラー' }) })
+    const unreachable = () => Promise.reject(new TypeError('ネットワーク'))
+
+    it.each([
+        [true, '/api/blogs/backup/start', 'blog_backup_start'],
+        [false, '/api/blogs/backup/stop', 'blog_backup_stop'],
+    ])('a refused blog backup request (switch %s) logs its HTTP status', async (on, url, key) => {
+        failing('POST', url, refused)
+        const { result } = renderHook(() => useSettings(true))
+        await waitForMount(result)
+        await act(async () => { await result.current.saveSettings({ blogs_full_backup: on }) })
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key, error_code: 500 }))
+    })
+
+    it('a refused and an unreachable save log a code each, never the text', async () => {
+        failing('POST', '/api/settings', refused)
+        const { result } = renderHook(() => useSettings(true))
+        await waitForMount(result)
+        await act(async () => { await result.current.saveSettings({ auto_sync_enabled: true }) })
+        failing('POST', '/api/settings', unreachable)
+        await act(async () => { await result.current.saveSettings({ auto_sync_enabled: true }) })
+        expect(vi.mocked(clientLog).mock.calls).toEqual([
+            ['poll_failed', { key: 'settings_save', error_code: 500 }],
+            ['poll_failed', { key: 'settings_save', error_type: 'typeerror' }],
+        ])
+    })
+
+    it('a failed first load and a refused service load are logged', async () => {
+        failing('GET', '/api/settings', unreachable)
+        renderHook(() => useSettings(true))
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'settings_load', error_type: 'typeerror' }))
+        failing('GET', '/api/settings/service/', refused)
+        renderHook(() => useSettings(true))
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'service_settings_load', error_code: 500 }))
+    })
+
+    it('a refused first load without a JSON body leaves one line, the HTTP status', async () => {
+        mockSelectedServices.value = []
+        const json = vi.fn(() => Promise.reject(new SyntaxError('内部エラー')))
+        failing('GET', '/api/settings', () => Promise.resolve({ ok: false, status: 500, json }))
+        renderHook(() => useSettings(true))
+        await waitFor(() => expect(json).toHaveBeenCalled())
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+        expect(vi.mocked(clientLog).mock.calls).toEqual([['poll_failed', { key: 'settings_load', error_code: 500 }]])
+    })
+
+    it('a refused service save logs its HTTP status', async () => {
+        failing('POST', '/api/settings/service/', refused)
+        const { result } = renderHook(() => useSettings(true))
+        await waitFor(() => expect(result.current.allServiceSettings.hinatazaka46).toBeDefined())
+        await act(async () => { await result.current.saveServiceSettings('hinatazaka46', { sync_enabled: true }) })
+        expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'service_settings_save', error_code: 500 })
+    })
+})
+
+describe('useSettings – the shared settings store', () => {
+    it('holds what was loaded and saved, and is empty again after unmount', async () => {
+        mockSelectedServices.value = []
+        const { impl } = buildFetch({ settingsPostResponse: { output_dir: '/tmp/test', is_configured: true, auto_download_updates: true } })
+        vi.stubGlobal('fetch', vi.fn(impl))
+        const { result, unmount } = renderHook(() => useSettings(true))
+        await waitForMount(result)
+        expect(appSettingsStore.getState().appSettings).toBe(result.current.appSettings)
+        await act(async () => { await result.current.saveSettings({ auto_download_updates: true }) })
+        expect(appSettingsStore.getState().appSettings?.auto_download_updates).toBe(true)
+        unmount()
+        expect(appSettingsStore.getState().appSettings).toBeNull()
     })
 })

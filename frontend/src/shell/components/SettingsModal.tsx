@@ -164,7 +164,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // The last thumbnail-cache request that failed (shown on the row), or null.
     const [mediaError, setMediaError] = useState<'load' | 'clear' | null>(null);
     const mediaToastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Optimistic toggle: local override while the API call is in flight
+    // Optimistic toggle: local override while the API call is in flight (dropped when the save fails)
     const [blogTogglePending, setBlogTogglePending] = useState<boolean | null>(null);
     const blogBackupEnabled = blogTogglePending ?? appSettings.blogs_full_backup;
     // A loaded settings object without the field means the default: on.
@@ -754,7 +754,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         control={
                             <Switch
                                 checked={!!blogBackupEnabled}
-                                onCheckedChange={(v) => { setBlogTogglePending(v); save('blogFullBackup', { blogs_full_backup: v }); }}
+                                onCheckedChange={async (v) => {
+                                    setBlogTogglePending(v);
+                                    // Refused: show the saved position again, unless a newer toggle is pending.
+                                    if (!await save('blogFullBackup', { blogs_full_backup: v })) {
+                                        setBlogTogglePending(p => (p === v ? null : p));
+                                    }
+                                }}
                                 aria-label={t('settings.blogFullBackup')}
                             />
                         }

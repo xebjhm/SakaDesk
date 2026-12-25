@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import { Download, ArrowUpCircle, X, AlertCircle } from 'lucide-react';
 import { cn } from '../../utils/classnames';
 import { useTranslation } from '../../i18n';
 import { Spinner } from '../../design/primitives';
 import { useUpgradeStore, upgradeStage, upgradeErrorKey, openReleasePage } from '../upgrade/upgradeStore';
+import { useAppSettings } from '../../shell/hooks/useSettings';
 
 // SVG progress ring constants (hoisted to avoid recomputation on every render)
 const RING_RADIUS = 18;
@@ -17,7 +18,8 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
  * - Stage 2 (ready): Restart arrow + green dot — click to launch installer
  *
  * State lives in the shared upgrade store (also used by Settings → Updates).
- * When auto_download_updates is ON, Stage 1 is skipped (download starts silently).
+ * When auto_download_updates is ON, Stage 1 is skipped (download starts silently). The
+ * setting is read live from the app settings, so a change in Settings applies at once.
  * While downloading, clicking the ring does nothing; the hover × cancels, and a
  * cancelled download is not restarted automatically until the next app start.
  */
@@ -27,32 +29,21 @@ export function UpgradeIcon() {
     const upgradeStatus = useUpgradeStore((st) => st.status);
     const dismissed = useUpgradeStore((st) => st.dismissed);
     const autoDownloadTriggered = useUpgradeStore((st) => st.autoDownloadTriggered);
-    const { checkVersion, startDownload, install, cancel, dismissError, skipVersion, markAutoDownloadTriggered } =
+    const { checkVersion, resumeStatus, startDownload, install, cancel, dismissError, skipVersion, markAutoDownloadTriggered } =
         useUpgradeStore.getState();
-    const [autoDownload, setAutoDownload] = useState(false);
+    const autoDownload = useAppSettings()?.auto_download_updates ?? false;
 
     const stage = upgradeStage({ status: upgradeStatus, versionInfo, dismissed });
 
-    // Fetch auto_download setting on mount
+    // On mount, first take over what the backend already has (a page reload empties the store),
+    // then check the version: in this order auto-download cannot repeat a finished download.
+    // Check again hourly (the store is shared with Settings).
     useEffect(() => {
-        fetch('/api/settings')
-            .then(res => res.ok ? res.json() : null)
-            .then(data => {
-                if (data?.auto_download_updates !== undefined) {
-                    setAutoDownload(data.auto_download_updates);
-                }
-            })
-            .catch((err) => {
-                console.warn('[UpgradeIcon] Failed to fetch auto-download setting:', err);
-            });
-    }, []);
-
-    // Check version on mount and hourly (the store is shared with Settings).
-    useEffect(() => {
-        void checkVersion();
+        let unmounted = false;
+        void resumeStatus().then(() => { if (!unmounted) void checkVersion(); });
         const interval = setInterval(() => { void checkVersion(); }, 60 * 60 * 1000);
-        return () => clearInterval(interval);
-    }, [checkVersion]);
+        return () => { unmounted = true; clearInterval(interval); };
+    }, [resumeStatus, checkVersion]);
 
     // Auto-download when enabled and update is available (once per app session;
     // a user cancel also counts, so it is not restarted right away).

@@ -226,6 +226,11 @@ export const handlers = [
     })
   }),
 
+  // In-app upgrade (idle)
+  http.get('/api/version/upgrade/status', () => {
+    return HttpResponse.json({ state: 'idle', progress: 0, error: null, error_code: null, version: null })
+  }),
+
   // Focused-chat reporting (fire-and-forget)
   http.post('/api/ui-state', () => {
     return new HttpResponse(null, { status: 204 })
