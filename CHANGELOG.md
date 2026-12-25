@@ -259,6 +259,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The sign-in window says when Google Chrome is missing.** Signing in
   needs Google Chrome. Without it, the window now says so instead of showing
   technical text.
+- **A sign-in that worked is no longer shown as failed.** Right after a
+  sign-in, SakaDesk sent one more request that nothing needed, and when that
+  request did not get through, the window said the sign-in had failed. The
+  request is gone.
 - **Settings opens even when its values cannot be read.** It says so and
   offers to try again, shows the AI provider and key that are really stored,
   and "Reset to defaults" now applies fully or not at all.
