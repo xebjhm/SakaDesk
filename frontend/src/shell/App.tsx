@@ -32,6 +32,7 @@ import { LiveSyncModal, SetupWizard, SettingsModal, LoginModal, TosDialog, Entry
 import { BrandScope } from '../design/brandScope'
 import { setupFolderErrorKey } from './outputFolder'
 import { celebrateFirstSync } from './firstSyncCelebration'
+import { getLoginPhase } from './components/loginLock'
 import { SkipLink } from './components/SkipLink'
 
 function App() {
@@ -59,6 +60,7 @@ function App() {
         setAuthError,
         connectedServices,
         markServiceDisconnected,
+        isServiceConnected,
         isServiceDisconnected,
         checkAuth,
     } = useAuth();
@@ -152,17 +154,57 @@ function App() {
     // Initial sync tracking — services currently undergoing their first sync
     const initialSyncServices = useAppStore(s => s.initialSyncServices);
 
-    // Disconnected service login popup — shown when user switches to a paid feature on a disconnected service
+    // One "sign in again" dialog per lost login. Two places ask for it: the effect below (a paid
+    // feature is open on a service whose login is lost, whichever comes first) and a sync that
+    // ended with an expired session (sessionExpiredService). Both feed loginPromptService.
     const [disconnectedLoginService, setDisconnectedLoginService] = useState<string | null>(null);
+    // The service whose dialog the user closed. It is not asked for again until they leave the view
+    // and come back, start a sync themselves, or the login works and is lost again.
+    const [closedLoginPrompt, setClosedLoginPrompt] = useState<string | null>(null);
+    const loginPromptService = (sessionExpiredService !== closedLoginPrompt ? sessionExpiredService : null)
+        ?? disconnectedLoginService;
+    const clearLoginPrompt = useCallback((service: string, signedIn: boolean) => {
+        // Passing the reconnected service activates a cooldown: a sync started right after the
+        // login that still reads the old session does not ask again.
+        clearSessionExpired(signedIn ? service : undefined);
+        setDisconnectedLoginService(current => (current === service ? null : current));
+    }, [clearSessionExpired]);
+
+    const activeConnected = activeService !== null && isServiceConnected(activeService);
+    const activeDisconnected = activeService !== null && isServiceDisconnected(activeService);
+    const currentView = activeService ? `${activeService}|${currentFeature}` : null;
+    const lastViewRef = useRef<string | null>(null);
 
     useEffect(() => {
-        if (!activeService) return;
-        if (!isServiceDisconnected(activeService)) return;
+        const viewChanged = lastViewRef.current !== currentView;
+        lastViewRef.current = currentView;
+        if (viewChanged || activeConnected) setClosedLoginPrompt(null);
+        if (!activeService || !activeDisconnected) return;
         if (!currentFeature || !isFeaturePaid(currentFeature as FeatureId)) return;
+        if (!viewChanged && closedLoginPrompt === activeService) return;
         if (sessionExpiredService) return;
         if (disconnectedLoginService) return; // Already showing
         setDisconnectedLoginService(activeService);
-    }, [activeService, currentFeature]);
+    }, [currentView, activeConnected, activeDisconnected]);
+
+    // A sync that was still running when the user closed the dialog reports the same lost login.
+    useEffect(() => {
+        if (sessionExpiredService && sessionExpiredService === closedLoginPrompt) clearSessionExpired();
+    }, [sessionExpiredService, closedLoginPrompt, clearSessionExpired]);
+
+    // The login came back while its dialog was open (the backend renewed it, or another dialog
+    // signed in): close it. A dialog opened for a service that still reads connected (the desktop
+    // toast knows first) stays, and so does one with a login in the browser, which Cancel needs.
+    const promptedServiceConnected = loginPromptService !== null && isServiceConnected(loginPromptService);
+    const promptSeenLostRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!loginPromptService || !promptedServiceConnected) {
+            promptSeenLostRef.current = loginPromptService;
+            return;
+        }
+        if (promptSeenLostRef.current !== loginPromptService || getLoginPhase() === 'connecting') return;
+        clearLoginPrompt(loginPromptService, false);
+    }, [loginPromptService, promptedServiceConnected, clearLoginPrompt]);
 
     // ── First-Launch Login Carousel ──────────────────────────────────
     // On first launch, after LandingPage completes, we step through each
@@ -189,7 +231,11 @@ function App() {
     const [crashError, setCrashError] = useState<string | undefined>();
     const [showAboutModal, setShowAboutModal] = useState(false);
     const [showFirstSyncToast, setShowFirstSyncToast] = useState(false);
-    const syncNow = useCallback(() => startSync(false), [startSync]);
+    // A sync the user starts may ask to sign in again, also after they closed that dialog.
+    const syncNow = useCallback(() => {
+        setClosedLoginPrompt(null);
+        return startSync(false);
+    }, [startSync]);
     const hideFirstSyncToast = useCallback(() => setShowFirstSyncToast(false), []);
 
     // Search modal
@@ -213,8 +259,13 @@ function App() {
     }, [tokenGroup]);
 
     // Backend-backed prefs hydration — loads the app-state prefs cache before
-    // the gated UI renders. Swallows fetch errors internally (see persisted.ts),
-    // so this can never break startup even if the endpoint is unavailable; a
+    // the gated UI renders. Fetch errors never reject (see persisted.ts), so this
+    // can never break startup even if the endpoint is unavailable. When the prefs
+    // read fails, the first render proceeds with default state that is NOT the
+    // user's saved state: persisted.ts holds every prefs write, the store is not
+    // rehydrated (its persistence gate stays closed), nothing is migrated or
+    // mirrored, and the read is retried until it succeeds (persisted.retryPrefs,
+    // cancelled on unmount). A later success then applies the saved values. A
     // failing conversation-cache load retries with backoff first, delaying the
     // first render by at most the sum of CONV_HYDRATE_RETRY_DELAYS_MS plus the
     // request times. If every try fails, the first render proceeds with the cache
@@ -222,37 +273,73 @@ function App() {
     // (CONV_BACKGROUND_RETRY_DELAYS_MS, then every CONV_BACKGROUND_RETRY_MAX_MS),
     // notifying persisted.onConversationsReady listeners once it loads.
     const [prefsHydrated, setPrefsHydrated] = useState(false);
+    // True once the saved prefs were read and applied (prefsHydrated only opens the first render).
+    const [prefsLoaded, setPrefsLoaded] = useState(false);
     useEffect(() => {
-        persisted.hydratePrefs()
-            .then(() => persisted.hydrateConversations().catch(() => {/* defensive: never block startup */}))
-            .then(() => persisted.migrateOnce().catch(() => {/* defensive: never block startup */}))
-            .then(() => {
-                // Re-evaluate ToS acceptance now that the prefs cache is
-                // hydrated + migrated. The initial useState read (below) ran
-                // against an EMPTY cache at mount — an upgrading user who
-                // already accepted has their acceptance in the backend, not in
-                // the synchronous mount-time cache, so without this they would
-                // be bounced back to the ToS gate on every launch.
-                setTosAccepted(persisted.getPref('tos_accepted_at', null) !== null);
-            })
+        let cancelled = false;
+        let cancelRetry: (() => void) | null = null;
+        let conversations: Promise<void> = Promise.resolve();
+        // Set when a retry read the prefs; the first render waits for it if it is still pending.
+        let recovered: Promise<void> | null = null;
+
+        // Runs once the saved prefs are in the cache.
+        const applyPrefs = async () => {
+            await persisted.migrateOnce().catch(() => {/* defensive: never block startup */});
+            // Re-evaluate ToS acceptance now that the prefs cache is
+            // hydrated + migrated. The initial useState read (above) ran
+            // against an EMPTY cache at mount — an upgrading user who
+            // already accepted has their acceptance in the backend, not in
+            // the synchronous mount-time cache, so without this they would
+            // be bounced back to the ToS gate on every launch.
+            setTosAccepted(persisted.getPref('tos_accepted_at', null) !== null);
             // Apply language now that hydration + migration have run, so the first
             // gated render is in the right language (the single ordered decision lives
             // in language.ts).
-            .then(() => applyStartupLanguage())
-            .then(() =>
-                // Load the app-state bundle (selected services, favorites, etc.)
-                // from the backend now that the prefs cache is hydrated. Storage
-                // was skipped at import time (skipHydration: true) because the
-                // cache is empty until this point. Defensive: a rehydrate failure
-                // must not block startup (store just keeps its default state).
-                useAppStore.persist.rehydrate()?.catch(() => {/* defensive: never block startup */})
-            )
-            .finally(() => setPrefsHydrated(true));
+            await applyStartupLanguage();
+            // Load the app-state bundle (selected services, favorites, etc.)
+            // from the backend now that the prefs cache is hydrated. Storage
+            // was skipped at import time (skipHydration: true) because the
+            // cache is empty until this point. Defensive: a rehydrate failure
+            // must not block startup (store just keeps its default state).
+            await useAppStore.persist.rehydrate()?.catch(() => {/* defensive: never block startup */});
+            setPrefsLoaded(true);
+        };
+
+        // A new user can pick groups while the read fails, but the store's writes were gated then
+        // and the backend has no bundle to restore: write the current one now, once.
+        const saveNewUserChoices = () => {
+            const { name } = useAppStore.persist.getOptions();
+            if (!name || persisted.getPref(name, null) !== null) return;
+            if (useAppStore.getState().selectedServices.length > 0) useAppStore.setState({});
+        };
+
+        const start = async () => {
+            const loaded = await persisted.hydratePrefs();
+            if (!loaded && !cancelled) {
+                cancelRetry = persisted.retryPrefs(() => { recovered = conversations.then(applyPrefs).then(saveNewUserChoices); });
+            }
+            conversations = persisted.hydrateConversations().catch(() => {/* defensive: never block startup */});
+            await conversations;
+            if (loaded) await applyPrefs();
+            else {
+                if (!recovered) await applyStartupLanguage();
+                if (recovered) {
+                    // Recovered meanwhile: the saved language wins over a late settings answer.
+                    await recovered;
+                    await applyStartupLanguage();
+                }
+            }
+        };
+        start().finally(() => setPrefsHydrated(true));
+        return () => {
+            cancelled = true;
+            cancelRetry?.();
+        };
     }, []);
 
-    // Mirror the oshi list to backend settings, only once persisted state has
-    // hydrated (never overwrite the backend with the empty startup map).
-    useOshiMirror(prefsHydrated);
+    // Mirror the oshi list to backend settings, only once the saved state has
+    // loaded (never overwrite the backend with the empty startup map).
+    useOshiMirror(prefsLoaded);
 
     // SD-FE-STATE-03: flush any pending debounced prefs writes when the window
     // is being hidden/closed. pywebview tears down the JS context on close, so a
@@ -487,49 +574,38 @@ function App() {
                         onSaveSettings={saveSettings}
                         onClose={() => setShowSettingsModal(false)}
                         activeService={activeService ?? ''}
-                        onVerifyAndFix={verifyAndFix}
-                        onDeepResync={(service) => startSync(true, service, true)}
-                    />
-                )}
-
-                {/* Session Expired Login Modal - triggered by sync detecting SESSION_EXPIRED */}
-                {sessionExpiredService && !isOnboarding && (
-                    <LoginModal
-                        serviceId={sessionExpiredService}
-                        featureId="messages"
-                        onClose={clearSessionExpired}
-                        onSuccess={async () => {
-                            await checkAuth();
-                            // Pass reconnected service to activate cooldown —
-                            // prevents SESSION_EXPIRED from re-triggering the
-                            // modal if the sync started below races with auth.
-                            clearSessionExpired(sessionExpiredService);
-                            // Restart sync for this service
-                            startSync(false, sessionExpiredService);
+                        onVerifyAndFix={(service) => {
+                            setClosedLoginPrompt(null);
+                            verifyAndFix(service);
                         }}
-                        isDisconnected={true}
+                        onDeepResync={(service) => {
+                            setClosedLoginPrompt(null);
+                            startSync(true, service, true);
+                        }}
                     />
                 )}
 
-                {/* Disconnected Service Login Modal - triggered by switching to disconnected service */}
-                {disconnectedLoginService && !sessionExpiredService && !isOnboarding && (
+                {/* "Sign in again": one dialog, whether a sync or the sign-in status found the lost login */}
+                {loginPromptService && !isOnboarding && (
                     <LoginModal
-                        serviceId={disconnectedLoginService}
+                        serviceId={loginPromptService}
                         featureId="messages"
-                        onClose={() => setDisconnectedLoginService(null)}
+                        onClose={() => {
+                            setClosedLoginPrompt(loginPromptService);
+                            clearLoginPrompt(loginPromptService, false);
+                        }}
                         onSuccess={async () => {
                             await checkAuth();
-                            setDisconnectedLoginService(null);
-                            // Pass reconnected service to activate cooldown
-                            clearSessionExpired(disconnectedLoginService);
-                            startSync(false, disconnectedLoginService);
+                            clearLoginPrompt(loginPromptService, true);
+                            // Restart sync for this service
+                            startSync(false, loginPromptService);
                         }}
                         isDisconnected={true}
                     />
                 )}
 
                 {/* Fresh Service Login Prompt — gentle prompt after adding a new service (outside onboarding) */}
-                {freshlyAddedService && !sessionExpiredService && !disconnectedLoginService && !isOnboarding && (
+                {freshlyAddedService && !loginPromptService && !isOnboarding && (
                     <LoginModal
                         serviceId={freshlyAddedService}
                         featureId="messages"

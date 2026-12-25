@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as api from './appStateApi';
+import { clientLog } from '../../utils/clientLog';
+
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
 const res = (status: number, body: unknown = {}) => ({
     ok: status >= 200 && status < 300,
@@ -7,7 +10,7 @@ const res = (status: number, body: unknown = {}) => ({
     json: () => Promise.resolve(body),
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.mocked(clientLog).mockClear(); });
 
 describe('appStateApi non-2xx handling', () => {
     it('rejects a non-2xx read instead of returning the error body as data', async () => {
@@ -36,6 +39,21 @@ describe('appStateApi non-2xx handling', () => {
         vi.stubGlobal('fetch', fetchMock);
         await expect(api.patchConversation('k', { value: '1' })).rejects.toMatchObject({ status: 500 });
         await expect(api.patchConversation('k', { value: '1' })).resolves.toBeUndefined();
+    });
+
+    it('patchTranslations rejects a refused cache write and logs its status, never the text', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res(500)));
+        await expect(api.patchTranslations({ 'translation:message:hinatazaka46:1:en': 'おはよう🌸' }))
+            .rejects.toMatchObject({ status: 500 });
+        expect(vi.mocked(clientLog).mock.calls).toEqual([
+            ['translation_batch_failed', { count: 1, error_code: 500, caller: 'cache_write' }],
+        ]);
+    });
+
+    it('patchTranslations resolves on 2xx and logs nothing', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res(204)));
+        await expect(api.patchTranslations({ k: 'おはよう🌸' })).resolves.toBeUndefined();
+        expect(clientLog).not.toHaveBeenCalled();
     });
 
     it('the error message carries the status only, never the request path', async () => {
