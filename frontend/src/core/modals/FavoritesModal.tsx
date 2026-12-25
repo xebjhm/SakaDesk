@@ -4,6 +4,7 @@ import type { Message } from '../../types';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { VoicePlayer } from '../media/VoicePlayer';
 import { useMediaSource } from '../media/mediaElement';
+import { useHeldLoading } from '../media/grid/galleryStatus';
 import { DETAIL_FIT_BOX, FIT_WIDTH_CLASS, useFitToBox } from '../media/fitToBox';
 import { SafeImage } from '../common';
 import type { BaseModalProps } from '../../types/modal';
@@ -17,6 +18,10 @@ const NO_MESSAGES: Message[] = [];
 
 interface FavoritesModalProps extends BaseModalProps {
     messages: Message[];
+    /** Whether the room's messages are loading, failed or ready: only a ready list can be empty. */
+    listStatus?: 'loading' | 'error' | 'ready';
+    /** Loads the room's messages again; without it the error shows no Retry. */
+    onRetryList?: () => void;
     memberName: string;
     memberAvatar?: string;
     serviceId?: string;  // Service ID for building correct media URLs
@@ -151,12 +156,16 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     isOpen,
     onClose,
     messages,
+    listStatus = 'ready',
+    onRetryList,
     memberName,
     memberAvatar,
     serviceId,
 }) => {
     const { t } = useTranslation();
     const [selectedMedia, setSelectedMedia] = useState<Message | null>(null);
+    // The viewer is a sibling dialog: closing the list (a room change does) closes it too.
+    if (!isOpen && selectedMedia) setSelectedMedia(null);
     // The dialog body is the scroll container: it is the IntersectionObserver root for the video and voice cards.
     const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
 
@@ -174,6 +183,9 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     // every change of the room (UI health P-B3).
     const source = isOpen ? messages : NO_MESSAGES;
     const favoriteMessages = useMemo(() => sortNewestFirst(source.filter(m => m.is_favorite)), [source]);
+
+    const listLoading = useHeldLoading(isOpen && listStatus === 'loading');
+    const listReady = !listLoading && listStatus === 'ready';
 
     const getMediaUrl = (mediaFile: string) => {
         // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../picture/123.jpg")
@@ -237,15 +249,17 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                         <button
                             type="button"
                             onClick={() => setSelectedMedia(message)}
+                            aria-label={t('media.gallery.openPhoto', { date: formatDateTime(message.timestamp) })}
                             className="relative block max-w-sm overflow-hidden rounded-card shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
-                            <SafeImage src={mediaUrl} alt={t('favorites.title')} className="max-h-64 max-w-full object-contain" skeletonClassName="h-48 w-64 max-w-full" />
+                            <SafeImage src={mediaUrl} alt="" className="max-h-64 max-w-full object-contain" skeletonClassName="h-48 w-64 max-w-full" />
                         </button>
                     )}
                     {message.type === 'video' && mediaUrl && (
                         <button
                             type="button"
                             onClick={() => setSelectedMedia(message)}
+                            aria-label={t('media.gallery.openVideo', { date: formatDateTime(message.timestamp) })}
                             className="relative block max-w-sm overflow-hidden rounded-card shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                             <FavoriteVideoThumb key={mediaUrl} src={mediaUrl} root={bodyEl} />
@@ -276,9 +290,13 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                 bodyRef={setBodyEl}
                 className="h-[80vh] max-w-3xl"
                 bodyClassName="bg-sunken px-4 py-4"
-                footer={<p className="mr-auto text-small text-muted">{t('favorites.count', { count: favoriteMessages.length })}</p>}
+                footer={listReady ? <p className="mr-auto text-small text-muted">{t('favorites.count', { count: favoriteMessages.length })}</p> : undefined}
             >
-                {favoriteMessages.length === 0 ? (
+                {listLoading ? (
+                    <StatusBlock kind="loading" surface="dialog_favorites" />
+                ) : listStatus === 'error' ? (
+                    <StatusBlock kind="error" surface="dialog_favorites" onRetry={onRetryList} />
+                ) : favoriteMessages.length === 0 ? (
                     <StatusBlock kind="empty" surface="dialog_favorites" icon={<Star />} title={t('favorites.noFavorites')} hint={t('favorites.addHint')} />
                 ) : (
                     <div className="flex flex-col gap-3">{favoriteMessages.map(renderMessageCard)}</div>

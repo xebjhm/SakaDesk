@@ -69,6 +69,13 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
     const { t } = useTranslation();
     const [showMenu, setShowMenu] = useState(false);
     const [activeModal, setActiveModal] = useState<ModalType>(null);
+    // Not remounted on a room change: the menu and its dialogs belong to the room they were opened in.
+    const [menuRoom, setMenuRoom] = useState(conversationPath);
+    if (menuRoom !== conversationPath) {
+        setMenuRoom(conversationPath);
+        setShowMenu(false);
+        setActiveModal(null);
+    }
     // Resized variants matched to the screen: the gallery's voice rows draw the avatar at 48 CSS px,
     // the favourites cards at 40 CSS px.
     const galleryAvatarPx = useAvatarWidth(48);
@@ -195,6 +202,8 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
                 isOpen={activeModal === 'favorites'}
                 onClose={() => setActiveModal(null)}
                 messages={messages}
+                listStatus={messagesStatus}
+                onRetryList={onRetryMessages}
                 memberName={memberName}
                 memberAvatar={favoritesAvatar}
                 serviceId={activeService}

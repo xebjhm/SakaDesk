@@ -10,6 +10,7 @@ import i18n from '../../i18n';
 import { server } from '../../__tests__/mocks/server';
 import { resetDialogStack } from '../../design/dialog/dialogStack';
 import type { Message } from '../../types';
+import { formatDateTime } from '../../utils/classnames';
 import { MediaViewerModal } from './PhotoDetailModal';
 import { MediaGalleryModal } from './MediaGalleryModal';
 import { FavoritesModal } from '../modals/FavoritesModal';
@@ -94,8 +95,10 @@ describe('the favorites detail view', () => {
     });
 
     it('fits the photo to the window, beside the caption row', async () => {
-        render(<FavoritesModal isOpen onClose={vi.fn()} messages={[message(3, 'picture')]} memberName="春野 ひなた" serviceId="hinatazaka46" />);
-        await userEvent.click(within(screen.getByTestId('modal-body')).getByRole('button', { name: 'Favorites' }));
+        const picture = message(3, 'picture');
+        render(<FavoritesModal isOpen onClose={vi.fn()} messages={[picture]} memberName="春野 ひなた" serviceId="hinatazaka46" />);
+        const name = i18n.t('media.gallery.openPhoto', { date: formatDateTime(picture.timestamp) });
+        await userEvent.click(within(screen.getByTestId('modal-body')).getByRole('button', { name }));
         const viewer = screen.getByRole('dialog', { name: 'Media viewer' });
         const img = within(viewer).getByRole('img', { name: 'Favorites' }) as HTMLImageElement;
         loadImage(img, 768, 1024);

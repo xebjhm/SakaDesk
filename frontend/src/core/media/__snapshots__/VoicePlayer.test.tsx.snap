@@ -15,10 +15,11 @@ exports[`VoicePlayer component > Snapshots > should match snapshot for compact v
   >
     <div
       class="relative h-1 bg-control-off rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+      data-voice-progress=""
     >
       <div
-        class="absolute inset-y-0 left-0 rounded-full"
-        style="width: 0%; background-color: var(--ds-accent);"
+        class="absolute inset-y-0 left-0 rounded-full bg-current"
+        style="width: 0%; color: var(--ds-accent);"
       />
       <input
         aria-label="Playback position"
@@ -254,10 +255,11 @@ exports[`VoicePlayer component > Snapshots > should match snapshot for premium v
   >
     <div
       class="relative h-1 bg-sunken rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+      data-voice-progress=""
     >
       <div
-        class="absolute inset-y-0 left-0 rounded-full"
-        style="width: 0%; background-color: var(--ds-accent);"
+        class="absolute inset-y-0 left-0 rounded-full bg-current"
+        style="width: 0%; color: var(--ds-accent);"
       />
       <input
         aria-label="Playback position"
@@ -529,10 +531,11 @@ exports[`VoicePlayer component > Snapshots > should match snapshot for premium v
   >
     <div
       class="relative h-1 bg-sunken rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+      data-voice-progress=""
     >
       <div
-        class="absolute inset-y-0 left-0 rounded-full"
-        style="width: 0%; background-color: var(--ds-accent);"
+        class="absolute inset-y-0 left-0 rounded-full bg-current"
+        style="width: 0%; color: var(--ds-accent);"
       />
       <input
         aria-label="Playback position"

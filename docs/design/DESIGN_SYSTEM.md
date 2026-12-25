@@ -1830,7 +1830,8 @@ choice, as the UA draws a `Canvas` backplate behind every text run (ring the mar
   3-4 (and an unlevelled message day) `CanvasText`, a quiet day keeps its ring, a day not subscribed
   a 2 px dashed `GrayText` ring, the faint dot (`[data-year-map-dot]`) `GrayText`; pinned days and
   the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
-- Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
+- Playback progress (`[data-voice-progress]`: the progress bar of the chat, gallery and viewer
+  players, and the voice slide's call meter): a `GrayText` track and a `CanvasText` fill.
 - Memoir hero: the binder bar (`[data-memoir-progress]`) a `GrayText` track and a `CanvasText` fill.
 - The dark tooltip token (`.bg-toast`: the rail and calendar name tooltips, the `InfoTip` note,
   the chips over photos and the inline toasts): one rule on the utility, so every user is covered

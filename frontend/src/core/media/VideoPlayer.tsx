@@ -73,8 +73,8 @@ interface VideoPlayerProps {
     memberPath?: string;
     /** Called on each time update with current playback time in seconds */
     onTimeUpdate?: (time: number) => void;
-    /** Called externally to seek to a specific time */
-    seekTo?: number;
+    /** Seek request from the parent, in seconds. A new `seq` repeats a seek to the same time. */
+    seekTo?: { time: number; seq: number };
 }
 
 const formatTime = (seconds: number): string => {
@@ -164,7 +164,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
     const menuButtonRef = useRef<HTMLButtonElement>(null);
 
-    const { volume, setVolume, isMuted, toggleMute, connectElement, prepareForPlayback } = useAmplifiedVolume(VOLUME_STORAGE_KEY);
+    const { volume, setVolume, isMuted, toggleMute, startVolumeDrag, endVolumeDrag, connectElement, prepareForPlayback } = useAmplifiedVolume(VOLUME_STORAGE_KEY);
     const { status: playbackStatus, play, retry } = useMediaPlayback(videoRef, 'video', src);
 
     // Connect video to amplification pipeline
@@ -229,9 +229,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     // External seek request (parent-controlled position, e.g. subtitle sync)
     useEffect(() => {
-        if (seekTo != null && videoRef.current) {
-            videoRef.current.currentTime = seekTo;
-            setCurrentTime(seekTo);
+        if (seekTo && videoRef.current) {
+            videoRef.current.currentTime = seekTo.time;
+            setCurrentTime(seekTo.time);
         }
     }, [seekTo]);
 
@@ -565,11 +565,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             >
                 {/* Progress bar */}
                 <div className="relative h-1 mb-2 group/seek rounded-full ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
-                    <div className="absolute inset-0 bg-white/30 rounded-full" />
-                    <div
-                        className="absolute inset-y-0 left-0 bg-white rounded-full"
-                        style={{ width: `${progress}%` }}
-                    />
+                    {/* data-voice-progress: High Contrast redraws the track and its only child, the played part. */}
+                    <div data-voice-progress="" className="absolute inset-0 bg-white/30 rounded-full">
+                        <div
+                            className="absolute inset-y-0 left-0 bg-white rounded-full"
+                            style={{ width: `${progress}%` }}
+                        />
+                    </div>
                     <input
                         type="range"
                         min={0}
@@ -615,6 +617,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 step={0.01}
                                 value={volume}
                                 onChange={handleVolumeChange}
+                                onPointerDown={startVolumeDrag}
+                                onPointerUp={endVolumeDrag}
+                                onPointerCancel={endVolumeDrag}
                                 aria-label={t('media.volume')}
                                 aria-valuetext={t('media.volumeValue', { percent: Math.round(volume * 100) })}
                                 className="w-16 h-1 rounded-full appearance-none cursor-pointer"

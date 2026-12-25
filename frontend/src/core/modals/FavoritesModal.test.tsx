@@ -5,6 +5,7 @@ import { FavoritesModal } from './FavoritesModal';
 import { resetDialogStack } from '../../design/dialog/dialogStack';
 import type { Message } from '../../types';
 import { clientLog } from '../../utils/clientLog';
+import { formatDateTime } from '../../utils/classnames';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 beforeAll(async () => { await i18n.changeLanguage('en'); });
@@ -129,6 +130,16 @@ describe('FavoritesModal video cards', () => {
         vi.mocked(clientLog).mockClear();
         renderModal();
         expect(clientLog).not.toHaveBeenCalledWith('favorite_video_lazy_unsupported');
+    });
+});
+
+describe('FavoritesModal button names (FEMM-12)', () => {
+    it('names the picture and the video button by what they open and its date', () => {
+        const picture = { ...video, id: 8, type: 'picture', timestamp: '2026-11-02T04:00:00Z', media_file: 'messages/a/picture/8.jpg' } as unknown as Message;
+        render(<FavoritesModal isOpen onClose={vi.fn()} messages={[video, picture]} memberName="春野 ひなた" serviceId="hinatazaka46" />);
+        const name = (key: string, message: Message) => i18n.t(key, { date: formatDateTime(message.timestamp) });
+        expect(screen.getByRole('button', { name: name('media.gallery.openPhoto', picture) })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: name('media.gallery.openVideo', video) })).toBeInTheDocument();
     });
 });
 

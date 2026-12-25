@@ -197,8 +197,18 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
     const [selectedMedia, setSelectedMedia] = useState<Message | null>(null);
     // False while this gallery's feature is hidden (kept mounted): no key capture, no polling.
     const featureActive = useFeatureActive();
-    const [selectedVoice, setSelectedVoice] = useState<Message | null>(null);
+    // Id only: the voice is looked up in the current list, so another room's voice never plays here.
+    const [selectedVoiceId, setSelectedVoiceId] = useState<number | null>(null);
     const [showCalendar, setShowCalendar] = useState(false);
+    // Not remounted on a room change: what was chosen or opened in the previous room is dropped.
+    const roomKey = `${serviceId ?? ''}|${memberPath ?? ''}`;
+    const [shownRoom, setShownRoom] = useState(roomKey);
+    if (shownRoom !== roomKey) {
+        setShownRoom(roomKey);
+        setSelectedMedia(null);
+        setSelectedVoiceId(null);
+        setShowCalendar(false);
+    }
     // Closing detail/voice state must happen BEFORE bubbling up — the
     // photo/video viewer is a sibling of the gallery's main dialog
     // so it wouldn't auto-close on parent state change, and leaving
@@ -208,7 +218,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
         if (!onSourceJump) return undefined;
         return (messageId: number) => {
             setSelectedMedia(null);
-            setSelectedVoice(null);
+            setSelectedVoiceId(null);
             onSourceJump(messageId);
         };
     }, [onSourceJump]);
@@ -617,7 +627,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
 
         // Get all voice items for selecting current voice
         const allVoiceItems = groupedItems.flatMap(g => g.items);
-        const currentVoice = selectedVoice || allVoiceItems[0];
+        const currentVoice = allVoiceItems.find((v) => v.id === selectedVoiceId) ?? allVoiceItems[0];
         const currentVoiceUrl = currentVoice?.media_file ? getMediaUrl(currentVoice.media_file) : '';
 
         // Track which dates we've seen to register only first item per date
@@ -654,7 +664,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                             key={item.id}
                                             item={item}
                                             isSelected={isSelected}
-                                            onSelect={() => setSelectedVoice(item)}
+                                            onSelect={() => setSelectedVoiceId(item.id)}
                                             memberName={memberName}
                                             memberAvatar={memberAvatar}
                                             serviceId={serviceId}

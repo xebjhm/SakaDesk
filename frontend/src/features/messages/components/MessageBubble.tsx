@@ -350,7 +350,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
     // Playback time sync between player and transcript panel
     const [playerTime, setPlayerTime] = useState(0);
-    const [seekTarget, setSeekTarget] = useState<number | undefined>(undefined);
+    // `seq` grows with every click, so clicking the same transcript line again seeks again.
+    const [seekTarget, setSeekTarget] = useState<{ time: number; seq: number } | undefined>(undefined);
+    const handleTranscriptSeek = useCallback((time: number) => {
+        setSeekTarget(prev => ({ time, seq: (prev?.seq ?? 0) + 1 }));
+    }, []);
 
     // Auto-expand only on user-triggered completions (loading → done
     // transition). Prevents Virtuoso remounts from re-expanding cached
@@ -608,7 +612,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                                     segments={transcription.segments}
                                     noSpeech={transcription.no_speech}
                                     currentTime={playerTime}
-                                    onSeek={setSeekTarget}
+                                    onSeek={handleTranscriptSeek}
                                     onRerun={retriggerTranscription}
                                     variant="dark"
                                     defaultExpanded={transcriptionJustCompleted}
