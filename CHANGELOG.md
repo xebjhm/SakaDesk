@@ -192,6 +192,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quick switch, a slow answer for the previous group or member could appear
   under the new one. Retry in the member and timeline dialogs now really
   tries again, and a blog list that could not be loaded says so.
+- **Photos open in a blog post opened from search.** When a post was opened
+  from a search result while the group's blog list was still loading for the
+  first time, clicking its photos did nothing. They now open the viewer.
+- **A blog post no longer keeps another post's "Loading" or error line.**
+  Going back to a post you had just read while the next one was still
+  loading left "Loading post..." on screen, and after one post could not be
+  loaded its message stayed when you moved to another. Each post now shows
+  its own state.
+- **A blog post from search that cannot be loaded says so.** Choosing such a
+  result used to do nothing. The post now opens with a line saying it could
+  not be loaded, and Retry.
+- **A slow search result no longer replaces the blog post you are
+  reading.** When a post chosen in search took long to load and you opened
+  another one meanwhile, the late one took its place. The post you opened
+  last now stays.
+- **The blog list shows its posts when the update worked.** When the first
+  load of the list failed but the update beside it brought posts, the list
+  kept saying they could not be loaded until you pressed Retry.
+- **The count beside a blog post includes a post that just arrived.** After
+  an update brought a member's new post, the position shown in the reader
+  left it out.
 - **Blog photos can be opened with the keyboard.** In the blog reader, Tab
   reaches each photo and Enter or Space opens it; a photo inside a link keeps
   its link.
