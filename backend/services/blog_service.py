@@ -23,10 +23,20 @@ import threading
 import time
 from collections import OrderedDict
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, AsyncIterator, Coroutine, Dict, Iterator, List, Optional, cast
+from typing import (
+    Any,
+    AsyncIterator,
+    Callable,
+    Coroutine,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    cast,
+)
 from urllib.parse import urlsplit
 
 import aiofiles
@@ -45,6 +55,7 @@ from backend.services.background_tasks import track_background_task
 from backend.services.log_throttle import LogThrottle
 from backend.services.passive_media import INLINE_MEDIA_TYPES
 from backend.services.path_resolver import get_output_dir
+from backend.services.quarantine import set_aside
 from backend.services.remote_images import (
     RemoteImageRefused,
     fetch_official_image,
@@ -91,8 +102,34 @@ FAILURES_PER_RUN = 20
 REQUESTS_AT_ONCE = 10
 """Requests of one run on their way at the same time."""
 
-HISTORY_RETRY_PAUSES = (timedelta(hours=6), timedelta(hours=24))
+HISTORY_RETRY_PAUSES = (timedelta(hours=6), timedelta(days=7))
 """Wait before a member's whole list is read again: after the 1st failed read, then every time."""
+
+AUTO_CHECK_PAUSE = timedelta(minutes=30)
+"""Least time between two automatic blog checks of a service, however often messages sync."""
+
+GONE_RETRY_PAUSES = (timedelta(days=1), timedelta(days=7))
+"""Wait before a post whose page answered 404 or 410 is asked for again: 1st, 2nd time."""
+
+GONE_ANSWERS_TO_HIDE = 3
+"""Such answers in a row after which a post is hidden and backups leave it alone."""
+
+GONE_REVIEW_PAUSE = timedelta(days=30)
+"""Wait before a member whose posts are all hidden is looked at again; also how
+long a post stays hidden although her list still names it."""
+
+GONE_REVIEWS_PER_RUN = 5
+"""Members with only hidden posts one backup looks at (one request each)."""
+
+LIST_CHECK_PAUSE_S = 5.0
+"""Seconds before each further request of the one-time check of older posts."""
+
+LIST_CHECK_LOG_EVERY = 50
+"""List pages of that check between two progress lines in the log."""
+
+LIST_CHECK_HOLD = timedelta(days=1)
+"""Wait before that check goes on after the site asked it to slow down (429 or
+503), or after its progress could not be stored."""
 
 LIST_WALK_PAUSE = timedelta(hours=6)
 """Wait before a Nogizaka member's list is walked again for a post it did not give."""
@@ -507,63 +544,171 @@ def _thumbnail_ext(content_type: str, url: str) -> str:
     return ".jpg"
 
 
+LIST_CHECK_KEY = "list_check"
+"""Member key: the one-time look for older posts an earlier version never listed.
+
+``{"done": true}``, or ``page`` (the next list page to read) with ``first`` (the
+first id of the page before), and after a page that failed or gave nothing
+``failures``, ``tried_at`` and ``end`` (the page the list seemed to end at)."""
+
+LIST_CHECK_AFTER_KEY = "list_check_after"
+"""``index.json`` key: the one-time check sends nothing before this ISO time."""
+
+RESTORED_ID_PREFIX = "restored-"
+"""Starts the stand-in id of a member rebuilt from disk whose real id is not known."""
+
+
+# Two keys of a post's row, absent (as False) on most:
+# - ``date_only``: true while only the day is known, as Sakurazaka's list gives
+#   it. ``published_at`` is then 00:00 +09:00 of that day, so its first ten
+#   characters are the day in Japan.
+# - ``details_due``: true while the row has only what a list gave; the post's
+#   page, or its stored ``blog.json``, may add the time, title and photo.
+
+
+def _count(value: object) -> int:
+    """A stored counter: ``value`` when it is a positive ``int``, else 0."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return max(value, 0)
+    return 0
+
+
+def _merge_blog_row(existing: dict, incoming: dict) -> dict:
+    """One post known to both writers; incoming wins for shared keys.
+
+    What the site said about it (``removed``, ``gone_count``) is that of the
+    later answer (``gone_at``). Without such a time, a removal seen by either
+    writer sticks. A row that only a list gave (``details_due``) never replaces
+    the title, date or photo of a full one, whichever came first.
+    """
+    merged = {**existing, **incoming}
+    listed = existing.get("details_due") is True
+    if (
+        listed is not (incoming.get("details_due") is True)
+        and "published_at" in existing
+        and "published_at" in incoming
+    ):
+        full = incoming if listed else existing
+        merged.update({k: full[k] for k in ("title", "published_at") if k in full})
+        merged["thumbnail"] = full.get("thumbnail")
+        merged["date_only"] = full.get("date_only") is True
+        merged["details_due"] = False
+    if not merged.get("thumbnail"):
+        photo = existing.get("thumbnail") or incoming.get("thumbnail")
+        if photo:
+            merged["thumbnail"] = photo
+    old, new = existing.get("gone_at"), incoming.get("gone_at")
+    if old != new:
+        later = existing if _newer_stamp(old, new) == old else incoming
+        for key in ("removed", "gone_count", "gone_at"):
+            merged.pop(key, None)
+            if key in later:
+                merged[key] = later[key]
+    elif existing.get("removed") or incoming.get("removed"):
+        merged["removed"] = True
+    return merged
+
+
+def _merge_member(cur_m: dict, inc_m: dict) -> dict:
+    """One member's rows of two writers (see :func:`_merge_blog_index`)."""
+    # Prefer incoming's scalar fields (name etc.), fall back to current.
+    out_m: dict = {**cur_m, **inc_m}
+    cur_try, inc_try = cur_m.get("history_tried_at"), inc_m.get("history_tried_at")
+    if cur_try is not None and cur_try != inc_try:
+        if _newer_stamp(cur_try, inc_try) == cur_try:
+            out_m.update({k: v for k, v in cur_m.items() if k.startswith("history_")})
+
+    # Union blogs by id, incoming version winning for shared ids.
+    by_id: dict[str, dict] = {}
+    for blog in cur_m.get("blogs", []) or []:
+        by_id[blog["id"]] = blog
+    for blog in inc_m.get("blogs", []) or []:
+        existing = by_id.get(blog["id"])
+        by_id[blog["id"]] = (
+            blog if existing is None else _merge_blog_row(existing, blog)
+        )
+    out_m["blogs"] = list(by_id.values())
+
+    # A post that got its date (stored in either snapshot) stops waiting.
+    pending = out_m.get("pending_dates")
+    if isinstance(pending, list):
+        out_m["pending_dates"] = [
+            p for p in pending if not (isinstance(p, dict) and p.get("id") in by_id)
+        ]
+
+    # The later verdict on the whole member; without a time either one sticks.
+    cur_at, inc_at = cur_m.get("blogs_removed_at"), inc_m.get("blogs_removed_at")
+    if cur_at != inc_at:
+        later = cur_m if _newer_stamp(cur_at, inc_at) == cur_at else inc_m
+        out_m["blogs_removed"] = later.get("blogs_removed") is True
+        out_m["blogs_removed_at"] = later["blogs_removed_at"]
+    elif cur_m.get("blogs_removed") or inc_m.get("blogs_removed"):
+        out_m["blogs_removed"] = True
+
+    # The list check that got further: a long sync must not turn it back.
+    checks = [
+        c
+        for c in (inc_m.get(LIST_CHECK_KEY), cur_m.get(LIST_CHECK_KEY))
+        if isinstance(c, dict)
+    ]
+    if checks:
+        out_m[LIST_CHECK_KEY] = max(
+            checks,
+            key=lambda c: (
+                c.get("done") is True,
+                _count(c.get("page")),
+                _text(c.get("tried_at")),
+            ),
+        )
+    return out_m
+
+
+def _fold_restored(members: dict) -> None:
+    """Move rows under a stand-in id (``RESTORED_ID_PREFIX``) into the row of the
+    member of the same name, once she has one. Changes ``members``."""
+    stand_ins = [mid for mid in members if mid.startswith(RESTORED_ID_PREFIX)]
+    if not stand_ins:
+        return
+    own = {
+        member_folder_name(row.get("name")): mid
+        for mid, row in members.items()
+        if mid not in stand_ins
+    }
+    for mid in stand_ins:
+        target = own.get(member_folder_name(members[mid].get("name")))
+        if target is not None:
+            members[target] = _merge_member(members.pop(mid), members[target])
+
+
 def _merge_blog_index(current: dict, incoming: dict) -> dict:
     """Merge ``incoming`` (a writer's mutated snapshot) onto the latest on-disk
     ``current`` so a concurrent writer's changes are not lost.
 
     Union of members and of each member's blogs (keyed by id, incoming wins for
-    a shared id); ``removed`` / ``blogs_removed`` flags are OR-ed (a removal seen
-    by either writer sticks); ``last_sync`` / ``last_download`` take the later
-    stamp. The stand-down is the one on disk (only ``_store_stand_down`` writes
-    it) and a member's ``history_*`` values are those of the later try.
+    a shared id); ``removed`` / ``blogs_removed`` are those of the later answer
+    of the site, and without its time a removal seen by either writer sticks;
+    ``last_sync`` / ``last_download`` / ``last_auto_check`` /
+    ``list_check_after`` take the later stamp. The stand-down is the one on disk
+    (only ``_store_stand_down`` writes it), a member's ``history_*`` values are
+    those of the later try and her ``list_check`` is the one that got further.
     Add-only for members/blogs — a merge never deletes an entry the other
-    writer still has.
+    writer still has; a row under a stand-in id moves to its member's own row
+    (:func:`_fold_restored`).
     """
     merged: dict = {"members": {}}
     cur_members = current.get("members", {}) or {}
     inc_members = incoming.get("members", {}) or {}
 
     for member_id in set(cur_members) | set(inc_members):
-        cur_m = cur_members.get(member_id, {})
-        inc_m = inc_members.get(member_id, {})
-        # Prefer incoming's scalar fields (name etc.), fall back to current.
-        out_m: dict = {**cur_m, **inc_m}
-        cur_try, inc_try = cur_m.get("history_tried_at"), inc_m.get("history_tried_at")
-        if cur_try is not None and cur_try != inc_try:
-            if _newer_stamp(cur_try, inc_try) == cur_try:
-                out_m.update(
-                    {k: v for k, v in cur_m.items() if k.startswith("history_")}
-                )
+        merged["members"][member_id] = _merge_member(
+            cur_members.get(member_id, {}), inc_members.get(member_id, {})
+        )
+    _fold_restored(merged["members"])
 
-        # Union blogs by id, incoming version winning for shared ids.
-        by_id: dict[str, dict] = {}
-        for blog in cur_m.get("blogs", []) or []:
-            by_id[blog["id"]] = blog
-        for blog in inc_m.get("blogs", []) or []:
-            existing = by_id.get(blog["id"])
-            if existing is not None:
-                merged_blog = {**existing, **blog}
-                # A removal seen by either writer sticks.
-                if existing.get("removed") or blog.get("removed"):
-                    merged_blog["removed"] = True
-                by_id[blog["id"]] = merged_blog
-            else:
-                by_id[blog["id"]] = blog
-        out_m["blogs"] = list(by_id.values())
-
-        # A post that got its date (stored in either snapshot) stops waiting.
-        pending = out_m.get("pending_dates")
-        if isinstance(pending, list):
-            out_m["pending_dates"] = [
-                p for p in pending if not (isinstance(p, dict) and p.get("id") in by_id)
-            ]
-
-        # blogs_removed sticks if either writer set it.
-        if cur_m.get("blogs_removed") or inc_m.get("blogs_removed"):
-            out_m["blogs_removed"] = True
-
-        merged["members"][member_id] = out_m
-
+    for key in (AUTO_CHECK_KEY, LIST_CHECK_AFTER_KEY):
+        stamp = _newer_stamp(current.get(key), incoming.get(key))
+        if stamp is not None:
+            merged[key] = stamp
     merged["last_sync"] = _newer_stamp(
         current.get("last_sync"), incoming.get("last_sync")
     )
@@ -581,6 +726,13 @@ def _merge_blog_index(current: dict, incoming: dict) -> dict:
 # =============================================================================
 
 
+INDEX_KIND = "blog_index"
+"""The ``quarantine`` kind of a damaged index."""
+
+AUTO_CHECK_KEY = "last_auto_check"
+"""``index.json`` key: when the last automatic check of the service began (ISO time)."""
+
+
 def _index_stash_path(index_path: Path) -> Path:
     """Where ``clear_cache`` keeps the index while it deletes the blogs folder."""
     folder = index_path.parent
@@ -595,6 +747,27 @@ def _parse_index(path: Path) -> dict:
     return data
 
 
+def _empty_index() -> dict:
+    return {"members": {}, "last_sync": None, "last_download": None}
+
+
+def _parse_index_patiently(
+    path: Path, *, attempts: int = 5, base_delay: float = 0.1
+) -> dict:
+    """:func:`_parse_index`, tried again while another program holds the file.
+
+    Raises the ``OSError`` when that lasts longer than about a second. Blocking.
+    """
+    for attempt in range(attempts - 1):
+        try:
+            return _parse_index(path)
+        except (FileNotFoundError, NotADirectoryError):
+            raise
+        except OSError:
+            time.sleep(base_delay * (attempt + 1))
+    return _parse_index(path)
+
+
 def _read_index_files(index_path: Path) -> Optional[dict]:
     """The stored index, or ``None`` when there is none. Blocking.
 
@@ -604,19 +777,22 @@ def _read_index_files(index_path: Path) -> Optional[dict]:
     stash = _index_stash_path(index_path)
     for path in (index_path, stash, index_path):  # it may move back meanwhile
         try:
-            return _parse_index(path)
+            return _parse_index_patiently(path)
         except (FileNotFoundError, NotADirectoryError):
             continue
     return None
 
 
 def _write_index_file(index_path: Path, index: dict) -> None:
-    """Replace ``index.json`` atomically. Hold the write lock. Blocking."""
+    """Replace ``index.json`` atomically, flushed to disk before the rename so a
+    power cut cannot leave a damaged one. Hold the write lock. Blocking."""
     index_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=str(index_path.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(index, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
         _replace_with_retry(tmp_path, str(index_path))
     except BaseException:
         with contextlib.suppress(OSError):
@@ -629,7 +805,9 @@ def _restore_stranded_index(service: str, index_path: Path) -> None:
 
     Hold the write lock: a clear in progress holds it, so its copy is never
     taken for a stranded one. An index written since then is merged onto the
-    copy. A file that cannot be parsed gives way to the other one.
+    copy. A file that cannot be parsed is set aside (``quarantine``) and gives
+    way to the other one; without another one it is left to
+    :func:`_recover_index`.
     """
     stash = _index_stash_path(index_path)
     if not stash.exists():
@@ -637,14 +815,19 @@ def _restore_stranded_index(service: str, index_path: Path) -> None:
     try:
         old = _parse_index(stash)
     except ValueError:
-        if not index_path.exists():
-            return  # nothing better to put there
-        stash.unlink()
-        logger.warning("blog_index_copy_dropped", service=service, reason="damaged")
+        if index_path.exists():
+            set_aside(stash, kind=INDEX_KIND)
         return
     merged = False
-    with contextlib.suppress(FileNotFoundError, ValueError):
-        _write_index_file(index_path, _merge_blog_index(old, _parse_index(index_path)))
+    try:
+        since = _parse_index(index_path)
+    except FileNotFoundError:
+        pass
+    except ValueError:
+        if set_aside(index_path, kind=INDEX_KIND) is None:
+            return  # it must not be written over
+    else:
+        _write_index_file(index_path, _merge_blog_index(old, since))
         merged = True
     if merged:
         stash.unlink()
@@ -677,11 +860,234 @@ def _forget_index(index_path: Path) -> None:
         _index_memo.pop(str(index_path), None)
 
 
+# index path -> the index of this run, while an unreadable file that could not be
+# moved is in its place (or its successor could not be written)
+_memory_indexes: dict[str, dict] = {}
+
+
+def _post_from_disk(
+    base: Path, member_folder: str, folder: Path
+) -> Optional[tuple[str, dict]]:
+    """``(member name, index row)`` of one stored post, or ``None`` when its
+    ``blog.json`` does not say what the index needs. Blocking.
+
+    Raises ``FileNotFoundError`` / ``NotADirectoryError`` when it is not a post.
+    """
+    content = _read_blog_json(folder / "blog.json")
+    meta = content.get("meta")
+    if not isinstance(meta, dict):
+        return None
+    name, blog_id, date = (
+        meta.get("member_name"),
+        meta.get("id"),
+        meta.get("published_at"),
+    )
+    if not isinstance(name, str) or member_folder_name(name) != member_folder:
+        return None
+    if not isinstance(blog_id, str) or _parse_published(date) is None:
+        return None
+    try:
+        if _blog_folder(base, name, blog_id, blog_date(date)) != folder:
+            return None
+    except UnsafePath:
+        return None
+    first = next(iter(_image_slots(content)), None)
+    day_only = {"date_only": True} if meta.get("date_only") is True else {}
+    return name, {
+        **day_only,
+        "id": blog_id,
+        "title": _text(meta.get("title")),
+        "published_at": date,
+        "url": _text(meta.get("url")),
+        "thumbnail": _thumbnail(first.get("original_url"))
+        if isinstance(first, dict)
+        else None,
+    }
+
+
+def _index_from_disk(service: str, base: Path) -> dict:
+    """A new index of the posts stored under ``base``. Blocking.
+
+    A stored post names its member but not her id: that comes from the saved
+    member list. A member who is not in it (one who has left) gets a stand-in id
+    (``RESTORED_ID_PREFIX``). Every row is marked ``history_incomplete``, as posts
+    that were listed but not stored are missing; the next sync reads the list.
+    """
+    ids: dict[str, str] = {}
+    try:
+        saved = json.loads(
+            (base / "member_thumbnails" / "members_cache.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        for member in saved["members"]:
+            if is_safe_id(member["id"]):
+                ids[member_folder_name(member["name"])] = member["id"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        logger.info(
+            "blog_index_rebuild_without_ids",
+            service=service,
+            error_type=type(e).__name__,
+        )
+    members: dict[str, dict] = {}
+    posts = skipped = 0
+    try:
+        folders = sorted(p for p in base.iterdir() if p.is_dir())
+    except OSError:
+        folders = []
+    for member_folder in folders:
+        try:
+            entries = sorted(member_folder.iterdir())
+        except OSError:
+            skipped += 1
+            continue
+        for entry in entries:
+            try:
+                found = _post_from_disk(base, member_folder.name, entry)
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # a file, or a folder without a post
+            except (OSError, ValueError):
+                found = None
+            if found is None:
+                skipped += 1
+                continue
+            name, row = found
+            digest = hashlib.sha256(member_folder.name.encode("utf-8")).hexdigest()
+            member_id = ids.get(
+                member_folder.name, f"{RESTORED_ID_PREFIX}{digest[:16]}"
+            )
+            member = members.setdefault(
+                member_id, {"name": name, "blogs": [], "history_incomplete": True}
+            )
+            member["blogs"].append(row)
+            posts += 1
+    logger.warning(
+        "blog_index_rebuilt",
+        service=service,
+        members=len(members),
+        posts=posts,
+        skipped=skipped,
+    )
+    return {**_empty_index(), "members": members}
+
+
+def _recover_index(service: str, index_path: Path) -> dict:
+    """The index to go on with when the stored one cannot be parsed. Blocking.
+
+    Hold the write lock. The damaged file is set aside (``quarantine``), never
+    written over, and a new index is made from the posts on disk. The lost file
+    may have held a stand-down, so the service rests for ``FAILURE_STAND_DOWN``
+    unless its state is known. When the damaged file cannot be moved, the new
+    index lives in memory until the app ends.
+    """
+    with _index_memo_lock:
+        kept = _memory_indexes.get(str(index_path))
+    if kept is not None:
+        return kept  # another caller was first
+    stash = _index_stash_path(index_path)
+    index: Optional[dict] = None
+    moved = True
+    for path in (index_path, stash):
+        try:
+            index = _parse_index_patiently(path)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except ValueError:
+            if set_aside(path, kind=INDEX_KIND) is None:
+                moved = False
+            continue
+        if path == index_path:
+            return index  # another caller was first
+        break
+    if index is None:
+        index = _index_from_disk(service, index_path.parent)
+        rest = _state_unreadable(service, str(index_path), "ValueError")
+        index[STAND_DOWN_KEY] = rest.stored()
+    if moved:
+        try:
+            _write_index_file(index_path, index)
+        except OSError as e:
+            logger.warning(
+                "blog_index_rebuild_not_stored",
+                service=service,
+                error_type=type(e).__name__,
+            )
+            moved = False
+    if not moved:
+        with _index_memo_lock:
+            _memory_indexes[str(index_path)] = index
+        logger.warning("blog_index_kept_in_memory", service=service)
+    _forget_index(index_path)
+    return index
+
+
+def _current_index(service: str, index_path: Path) -> Optional[dict]:
+    """The index a writer builds on, or ``None`` when there is none. Blocking.
+
+    Hold the write lock. A damaged file is replaced first
+    (:func:`_recover_index`); one that cannot be opened raises its ``OSError``,
+    and the caller must not write.
+    """
+    with _index_memo_lock:
+        kept = _memory_indexes.get(str(index_path))
+    if kept is not None:
+        return kept
+    try:
+        return _parse_index_patiently(index_path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except ValueError:
+        return _recover_index(service, index_path)
+
+
+def _store_index(service: str, index_path: Path, index: dict) -> None:
+    """Write ``index``, or keep it in memory while an unreadable file that could
+    not be moved is in the way. Hold the write lock. Blocking."""
+    key = str(index_path)
+    with _index_memo_lock:
+        in_memory = key in _memory_indexes
+        if in_memory and index_path.exists():
+            _memory_indexes[key] = index
+            return
+    _write_index_file(index_path, index)
+    with _index_memo_lock:
+        _memory_indexes.pop(key, None)
+    _forget_index(index_path)
+
+
+def _set_index_value(
+    service: str, index_path: Path, name: str, value: Callable[[], Any]
+) -> None:
+    """Store one top-level value; ``value`` is called under the write lock. Blocking.
+
+    Raises ``OSError`` when the index cannot be read or written.
+    """
+    with _index_write_lock(service):
+        _try_restore_index(service, index_path)
+        index = _current_index(service, index_path) or _empty_index()
+        _store_index(service, index_path, {**index, name: value()})
+
+
 def _load_index_shared(service: str, index_path: Path) -> Optional[dict]:
     """The parsed index, parsed again only when the file changed. Blocking.
 
-    Every caller gets the same object: read it, never change it.
+    Every caller gets the same object: read it, never change it. A damaged file
+    is replaced by an index of the posts on disk (:func:`_recover_index`).
     """
+    with _index_memo_lock:
+        kept = _memory_indexes.get(str(index_path))
+    if kept is not None:
+        return kept
+    try:
+        return _load_stored_index(service, index_path)
+    except ValueError:
+        with _index_write_lock(service):
+            return _recover_index(service, index_path)
+
+
+def _load_stored_index(service: str, index_path: Path) -> Optional[dict]:
+    """:func:`_load_index_shared` without the repair: raises ``ValueError`` for a
+    damaged file. Blocking."""
     if _index_stash_path(index_path).exists():
         lock = _index_write_lock(service)
         if lock.acquire(blocking=False):  # held: a clear is running, not a crash
@@ -738,7 +1144,12 @@ def _find_blog(
 # in silence, and one place decides whether the next request may leave.
 
 STAND_DOWN_KEY = "stand_down"
-"""``index.json`` key: ``{"until": ISO time or null, "consecutive": int}``."""
+"""``index.json`` key: ``{"until": ISO time or null, "consecutive": int}``, and
+``"kind"`` (``_STAND_DOWN_KINDS``) while ``until`` is set."""
+
+_STAND_DOWN_KINDS = frozenset({"busy", "errors", "offline"})
+"""Why a service rests: 429 or 503, other failures (not always the site's: also a
+lost or locked index, or files that could not be stored), no server reached."""
 
 
 class _RequestsEnded(Exception):
@@ -751,10 +1162,12 @@ class _ListCut(Exception):
 
 @dataclass(frozen=True)
 class _StandDown:
-    """Until when a service gets no automatic request, and how many came in a row."""
+    """Until when a service gets no automatic request, how many came in a row, and
+    why (``_STAND_DOWN_KINDS``; ``None`` when an earlier version stored it)."""
 
     until: Optional[datetime] = None
     consecutive: int = 0
+    kind: Optional[str] = None
 
     def active(self) -> bool:
         return self.until is not None and self.until > datetime.now(timezone.utc)
@@ -765,12 +1178,24 @@ class _StandDown:
         longest = datetime.now(timezone.utc) + STAND_DOWN_STEPS[-1]
         if self.until is None or self.until <= longest:
             return self
-        return _StandDown(longest, self.consecutive)
+        return _StandDown(longest, self.consecutive, self.kind)
+
+    def stored(self) -> dict:
+        """Its form in ``index.json`` (``STAND_DOWN_KEY``)."""
+        row: dict[str, Any] = {
+            "until": self.until.isoformat() if self.until else None,
+            "consecutive": self.consecutive,
+        }
+        if self.until and self.kind:
+            row["kind"] = self.kind
+        return row
 
 
 # index path -> its service's stand-down, once read; what holds in this process
 _stand_downs: dict[str, _StandDown] = {}
 _stand_down_lock = threading.Lock()
+# The entries of ``_stand_downs`` assumed because the index could not be opened.
+_guessed_stand_downs: dict[str, _StandDown] = {}
 
 
 def _parse_stand_down(raw: object) -> _StandDown:
@@ -787,75 +1212,165 @@ def _parse_stand_down(raw: object) -> _StandDown:
     until = _parse_published(raw["until"])
     if until is None:
         raise ValueError("stand-down has no time")
-    return _StandDown(until, count)
+    kind = raw.get("kind")
+    known = isinstance(kind, str) and kind in _STAND_DOWN_KINDS
+    return _StandDown(until, count, kind if known else None)
+
+
+def _state_unreadable(service: str, key: str, error_type: str) -> _StandDown:
+    """Stand a service of unknown state down for ``FAILURE_STAND_DOWN``: its lost
+    state may have been a stand-down. A state known by now is kept."""
+    fresh = _StandDown(datetime.now(timezone.utc) + FAILURE_STAND_DOWN, 0, "errors")
+    with _stand_down_lock:
+        state = _stand_downs.setdefault(key, fresh)
+    if state is fresh:
+        logger.warning(
+            "blog_stand_down_started",
+            service=service,
+            reason="state_unreadable",
+            error_type=error_type,
+            hours=_hours(FAILURE_STAND_DOWN),
+            consecutive=0,
+        )
+    return state
 
 
 def _read_stand_down(service: str, index_path: Path) -> None:
     """Take a service's stored stand-down into ``_stand_downs``, once. Blocking.
 
-    An index that cannot be read stands the service down for
-    ``FAILURE_STAND_DOWN``: it may have held a stand-down. One that had to be
-    cut is stored again, or every start of the app would begin it anew.
+    An index that cannot be read, or whose damaged file is replaced here,
+    stands the service down (:func:`_state_unreadable`); one that could not be
+    opened is read again the next time, and what it holds then counts. One that
+    had to be cut is stored again, or every start of the app would begin it anew.
     """
     key = str(index_path)
     with _stand_down_lock:
-        if key in _stand_downs:
+        known = _stand_downs.get(key)
+        if known is not None and known is not _guessed_stand_downs.get(key):
             return
-    failed: Optional[str] = None
-    was_cut = False
     try:
         index = _load_index_shared(service, index_path) or {}
         stored = _parse_stand_down(index.get(STAND_DOWN_KEY))
-        state = stored.cut()
-        was_cut = state is not stored
     except Exception as e:
-        failed = type(e).__name__
-        state = _StandDown(datetime.now(timezone.utc) + FAILURE_STAND_DOWN)
+        guess = _state_unreadable(service, key, type(e).__name__)
+        if known is None and isinstance(e, OSError):
+            with _stand_down_lock:
+                _guessed_stand_downs[key] = guess
+        return
+    state = stored.cut()
     with _stand_down_lock:
-        if key in _stand_downs:
+        guessed = _guessed_stand_downs.pop(key, None)
+        if key in _stand_downs and _stand_downs[key] is not guessed:
             return
         _stand_downs[key] = state
-    if was_cut:
+    if state is not stored:
         logger.info("blog_stand_down_cut", service=service)
         _store_stand_down(service, index_path)
-    if failed is not None:
-        logger.warning(
-            "blog_stand_down_started",
-            service=service,
-            reason="state_unreadable",
-            error_type=failed,
-            hours=_hours(FAILURE_STAND_DOWN),
-            consecutive=0,
-        )
 
 
 def _store_stand_down(service: str, index_path: Path) -> None:
     """Write the service's present stand-down into ``index.json``. Blocking.
 
-    An index that cannot be read is left as it is; the stand-down then holds
-    until the app ends, and an unreadable index starts one again after that.
+    An index that cannot be opened or written is left as it is; the stand-down
+    then holds until the app ends.
     """
-    with _index_write_lock(service):
-        _try_restore_index(service, index_path)
+
+    def present() -> dict:
         with _stand_down_lock:
-            state = _stand_downs[str(index_path)]
-        try:
-            try:
-                index = _parse_index(index_path)
-            except (FileNotFoundError, NotADirectoryError):
-                index = {"members": {}, "last_sync": None, "last_download": None}
-            index[STAND_DOWN_KEY] = {
-                "until": state.until.isoformat() if state.until else None,
-                "consecutive": state.consecutive,
-            }
-            _write_index_file(index_path, index)
-        except (ValueError, OSError) as e:
-            logger.warning(
-                "blog_stand_down_not_stored",
-                service=service,
-                error_type=type(e).__name__,
-            )
-        _forget_index(index_path)
+            return _stand_downs[str(index_path)].stored()
+
+    try:
+        _set_index_value(service, index_path, STAND_DOWN_KEY, present)
+    except OSError as e:
+        logger.warning(
+            "blog_stand_down_not_stored", service=service, error_type=type(e).__name__
+        )
+
+
+async def resting_state(service: str) -> dict[str, Optional[str]]:
+    """Whether the service's blog site is left alone just now, for the blog page.
+
+    ``resting_until`` (UTC, ISO 8601) and ``resting_kind`` (``busy``, ``errors``
+    or ``offline``); both ``None`` when it is not. Asks no site for anything.
+    """
+    index_path = BlogService().get_blog_index_path(service)
+    await asyncio.to_thread(_read_stand_down, service, index_path)
+    with _stand_down_lock:
+        state = _stand_downs[str(index_path)].cut()
+    if state.until is None or not state.active():
+        return {"resting_until": None, "resting_kind": None}
+    return {
+        "resting_until": state.until.astimezone(timezone.utc).isoformat(),
+        "resting_kind": state.kind or "errors",
+    }
+
+
+# index path -> when the last automatic check began (ISO time), in this process
+_auto_checks: dict[str, str] = {}
+
+
+def _checked_recently(service: str, index_path: Path) -> bool:
+    """Whether an automatic check began less than ``AUTO_CHECK_PAUSE`` ago. Blocking."""
+    stamps: list[object] = [_auto_checks.get(str(index_path))]
+    try:
+        index = _load_index_shared(service, index_path) or {}
+        stamps.append(index.get(AUTO_CHECK_KEY))
+    except OSError as e:
+        logger.info(
+            "blog_check_time_unreadable", service=service, error_type=type(e).__name__
+        )
+    now = datetime.now(timezone.utc)
+    return any(_is_within(stamp, AUTO_CHECK_PAUSE, now) for stamp in stamps)
+
+
+def _note_auto_check(service: str, index_path: Path) -> bool:
+    """Remember that an automatic check begins now, also over a restart. Blocking.
+
+    ``False`` when the index cannot be written: what the check would read could
+    not be stored either.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    _auto_checks[str(index_path)] = now
+    try:
+        _set_index_value(service, index_path, AUTO_CHECK_KEY, lambda: now)
+    except OSError as e:
+        logger.warning(
+            "blog_check_time_not_stored", service=service, error_type=type(e).__name__
+        )
+        return False
+    return True
+
+
+# index path -> until when the one-time check sends nothing, in this process
+_list_check_holds: dict[str, datetime] = {}
+
+
+def _hold_list_check(service: str, index_path: Path, reason: str) -> None:
+    """Hold the one-time check back for ``LIST_CHECK_HOLD``, also over a restart
+    when the index can be written. Blocking."""
+    until = datetime.now(timezone.utc) + LIST_CHECK_HOLD
+    _list_check_holds[str(index_path)] = until
+    stored = True
+    try:
+        _set_index_value(
+            service, index_path, LIST_CHECK_AFTER_KEY, lambda: until.isoformat()
+        )
+    except OSError:
+        stored = False
+    logger.warning(
+        "blog_list_check_held",
+        service=service,
+        reason=reason,
+        hours=_hours(LIST_CHECK_HOLD),
+        stored=stored,
+    )
+
+
+def _is_ahead(until: Optional[datetime], span: timedelta) -> bool:
+    """Whether ``until`` is still to come; not when it is further off than
+    ``span``, which only a wrong clock can have set."""
+    now = datetime.now(timezone.utc)
+    return until is not None and now < until <= now + span
 
 
 def _step(steps: tuple[timedelta, ...], count: object) -> timedelta:
@@ -959,6 +1474,11 @@ class _BlogRun:
                 self._ended = "stand_down"
         return self._ended is not None
 
+    @property
+    def pushed_back(self) -> bool:
+        """Whether the site answered this very run with 429 or 503."""
+        return self._ended in ("http_429", "http_503")
+
     def session(self, client: aiohttp.ClientSession, *, photos: bool = False) -> Any:
         """``client`` behind the gate; ``photos`` for image files, else pages."""
         return _GatedSession(client, self, photos)
@@ -973,7 +1493,7 @@ class _BlogRun:
             return
         self._ended = f"http_{status}"
         if not self.by_user:
-            await self._stand_down(f"http_{status}", status=status)
+            await self._stand_down(f"http_{status}", kind="busy", status=status)
 
     async def note_failure(self, reason: str, *, reached: bool = True) -> None:
         """A request (or what it gave) failed in another way; ``reason`` is a code
@@ -991,12 +1511,15 @@ class _BlogRun:
             in_a_row = self._in_a_row >= FAILURES_IN_A_ROW
             seen = self._row_reached if in_a_row else self._run_reached
             span = FAILURE_STAND_DOWN if seen else OFFLINE_STAND_DOWN
-            await self._stand_down(f"failures_{reason}", span=span)
+            await self._stand_down(
+                f"failures_{reason}", kind="errors" if seen else "offline", span=span
+            )
 
     async def _stand_down(
         self,
         reason: str,
         *,
+        kind: str,
         status: Optional[int] = None,
         span: timedelta = FAILURE_STAND_DOWN,
     ) -> None:
@@ -1010,7 +1533,7 @@ class _BlogRun:
                 count += 1
                 span = _step(STAND_DOWN_STEPS, count)
             until = datetime.now(timezone.utc) + span
-            _stand_downs[self._key] = _StandDown(until, count)
+            _stand_downs[self._key] = _StandDown(until, count, kind)
         logger.warning(
             "blog_stand_down_started",
             service=self.service,
@@ -1357,14 +1880,151 @@ def _download_reason(
 
 def _is_post_on_hold(blog: dict, now: datetime) -> bool:
     """Whether backups leave a post alone for now: its download failed
-    (``POST_RETRY_PAUSES``) or its member's list did not give it."""
+    (``POST_RETRY_PAUSES``), its page was gone (``GONE_RETRY_PAUSES``) or its
+    member's list did not give it."""
     misses = blog.get("list_misses")
     if isinstance(misses, int) and misses >= POST_MAX_MISSES:
+        return True
+    gone = _count(blog.get("gone_count"))
+    if gone and _is_within(blog.get("gone_at"), _step(GONE_RETRY_PAUSES, gone), now):
         return True
     pause = _step(POST_RETRY_PAUSES, _post_failures(blog))
     return _is_within(blog.get("failed_at"), pause, now) or _is_within(
         blog.get("list_tried_at"), LIST_WALK_PAUSE, now
     )
+
+
+def _hidden_posts(rows: object) -> dict[str, dict]:
+    """A member's rows with ``removed`` set, by id."""
+    return {
+        row["id"]: row
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and row.get("removed")
+        and isinstance(row.get("id"), str)
+    }
+
+
+def _show_post(row: dict, now: datetime) -> None:
+    """The site has this post (again): no longer hidden, and no answer counted."""
+    row["removed"], row["gone_count"] = False, 0
+    row["gone_at"] = now.isoformat()  # the merge on save goes by it
+
+
+def _show_if_due(row: dict, now: datetime) -> bool:
+    """Show a hidden post its member's list names, unless its page was found gone
+    less than ``GONE_REVIEW_PAUSE`` ago. An earlier version hid a post after one
+    404 and stored no time."""
+    if _is_within(row.get("gone_at"), GONE_REVIEW_PAUSE, now):
+        return False
+    _show_post(row, now)
+    return True
+
+
+def _show_member_with_posts(member_id: str, row: dict) -> None:
+    """Take back ``blogs_removed`` from a member with a post that is not hidden."""
+    if not row.get("blogs_removed"):
+        return
+    if all(not isinstance(b, dict) or b.get("removed") for b in row.get("blogs", [])):
+        return
+    row["blogs_removed"] = False
+    row["blogs_removed_at"] = datetime.now(timezone.utc).isoformat()
+    logger.info("blog_member_shown_again", member_id=member_id)
+
+
+def _name_restored_members(service: str, rows: dict, members: dict[str, str]) -> None:
+    """Give rows rebuilt under a stand-in id to the listed members of the same name."""
+    waiting = {
+        member_folder_name(row.get("name"))
+        for mid, row in rows.items()
+        if mid.startswith(RESTORED_ID_PREFIX)
+    }
+    if not waiting:
+        return
+    before = len(rows)
+    for member_id, name in members.items():
+        if member_id not in rows and member_folder_name(name) in waiting:
+            rows[member_id] = {"name": name, "blogs": []}
+            before += 1
+    _fold_restored(rows)
+    logger.info(
+        "blog_restored_members_named", service=service, count=before - len(rows)
+    )
+
+
+def _stored_date(value: object) -> Optional[str]:
+    """A scraper's date in the form the index stores, or ``None`` when unknown."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value if isinstance(value, str) and _parse_published(value) else None
+
+
+def lists_to_check(index: dict) -> list[str]:
+    """Ids of the members whose list the one-time check may read now.
+
+    Not one it is done with, nor one whose whole read is owed anyway
+    (``history_incomplete``), nor one whose last page failed or gave nothing
+    ``HISTORY_RETRY_PAUSES`` ago or less; none at all while the check is held
+    back (``LIST_CHECK_AFTER_KEY``).
+    """
+    if _is_ahead(_parse_published(index.get(LIST_CHECK_AFTER_KEY)), LIST_CHECK_HOLD):
+        return []
+    now = datetime.now(timezone.utc)
+    due = []
+    for member_id, row in index.get("members", {}).items():
+        check = row.get(LIST_CHECK_KEY)
+        if not isinstance(check, dict) or check.get("done") is True:
+            continue
+        if row.get("history_incomplete") is True:
+            continue
+        failures = _count(check.get("failures"))
+        if failures and _is_within(
+            check.get("tried_at"), _step(HISTORY_RETRY_PAUSES, failures), now
+        ):
+            continue
+        due.append(member_id)
+    return due
+
+
+class _SlowSession:
+    """A gated session for the one-time check: ``LIST_CHECK_PAUSE_S`` before every
+    request but the first, and lists read from ``first_page`` on.
+
+    pysaka's list readers always begin at page 0, so the page they ask for is
+    moved here. ``stopped`` is read after each pause: then nothing leaves any
+    more. Belongs to one task, which asks for one thing at a time.
+    """
+
+    def __init__(self, session: Any, stopped: Callable[[], bool]):
+        self._session = session
+        self._stopped = stopped
+        self._asked = False
+        self.first_page = 0
+
+    @contextlib.asynccontextmanager
+    async def get(
+        self, url: Any, *, params: Optional[dict] = None, **kwargs: Any
+    ) -> AsyncIterator[Any]:
+        if self._asked:
+            await asyncio.sleep(LIST_CHECK_PAUSE_S)
+            if self._stopped():
+                raise _RequestsEnded
+        self._asked = True
+        if self.first_page:
+            params = _from_page(params or {}, self.first_page)
+        async with self._session.get(url, params=params, **kwargs) as response:
+            yield response
+
+
+def _from_page(params: dict, first_page: int) -> dict:
+    """List parameters moved on by ``first_page`` pages (raises ``ValueError`` when
+    they name no page: page 0 must never be taken for a later one)."""
+    if "page" in params:
+        return {**params, "page": int(params["page"]) + first_page}
+    if "st" in params and "rw" in params:  # Nogizaka: offset and page size
+        moved = int(params["st"]) + first_page * int(params["rw"])
+        return {**params, "st": moved}
+    raise ValueError("no page in the list request")
 
 
 def _post_failures(blog: dict) -> int:
@@ -1373,6 +2033,221 @@ def _post_failures(blog: dict) -> int:
     if isinstance(failures, int) and failures > 0:
         return failures
     return 1 if blog.get("failed_at") else 0
+
+
+async def _finish_write(write: Callable[..., Any], *args: Any) -> Any:
+    """The result of ``write``, run in a worker thread. A cancelled caller still
+    waits for it, so nothing appears on disk after the caller has ended."""
+    # Not a task: the shutdown cancels every task of the backup loop, and a
+    # cancelled one would end while its thread still writes.
+    done = asyncio.get_running_loop().run_in_executor(None, write, *args)
+    try:
+        return await asyncio.shield(done)
+    except asyncio.CancelledError:
+        while not done.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait({done})
+        if not done.cancelled() and (error := done.exception()) is not None:
+            logger.warning(
+                "blog_write_failed_after_cancel", error_type=type(error).__name__
+            )
+        raise
+
+
+JAPAN = timezone(timedelta(hours=9))
+"""Japan has no summer time, so a fixed offset is exact."""
+
+
+def _is_midnight(date: object) -> bool:
+    """Whether a stored date has the time 00:00:00 in its own offset."""
+    parsed = _parse_published(date)
+    return parsed is not None and (parsed.hour, parsed.minute, parsed.second) == (
+        0,
+        0,
+        0,
+    )
+
+
+def _listed_marks(
+    service: str, published_at: object, thumbnail: object, *, asked: bool = False
+) -> dict[str, bool]:
+    """The ``date_only`` / ``details_due`` keys of a row whose date a list gave.
+
+    ``asked``: the post's page has answered, so a missing photo is no gap.
+    Nogizaka's list holds the whole post, so there midnight is a real time.
+    """
+    if get_service_enum(service) is Group.NOGIZAKA46:
+        return {}
+    marks: dict[str, bool] = {}
+    if _is_midnight(published_at):
+        marks["date_only"] = marks["details_due"] = True
+    elif not thumbnail and not asked:
+        marks["details_due"] = True
+    return marks
+
+
+def _found_details(
+    row: dict, published_at: object, title: object, thumbnail: object
+) -> dict[str, Any]:
+    """What a post's page (or stored copy) adds to its index row.
+
+    The day never changes: the post's folder is named after it.
+    """
+    found: dict[str, Any] = {}
+    if row.get("date_only") is True:
+        date = _stored_date(published_at)
+        if date is not None and blog_date(date) == blog_date(row["published_at"]):
+            found["published_at"], found["date_only"] = date, False
+    if row.get("details_due") is True:
+        if _text(title):
+            found["title"] = title
+        found["details_due"] = False
+    if not row.get("thumbnail") and _thumbnail(thumbnail):
+        found["thumbnail"] = thumbnail
+    return found
+
+
+def _stored_details(row: dict, content: dict) -> dict[str, Any]:
+    """:func:`_found_details` of a stored ``blog.json``."""
+    meta = content.get("meta")
+    if not isinstance(meta, dict):
+        return {}
+    date = meta.get("published_at")
+    # Midnight may be a day without a time, unless the file says otherwise.
+    exact = meta.get("date_only") is False or not _is_midnight(date)
+    first = next(iter(_image_slots(content)), None)
+    return _found_details(
+        row,
+        date if exact else None,
+        meta.get("title"),
+        first.get("original_url") if isinstance(first, dict) else None,
+    )
+
+
+def _complete_from_disk(base: Path, index: dict) -> int:
+    """Complete the rows of ``index`` that only a list gave from the posts already
+    stored; returns how many. Asks no site for anything. Blocking.
+
+    A backup that was stopped has stored posts, but not what they add to the rows.
+    """
+    count = 0
+    for member in index.get("members", {}).values():
+        stored: Optional[set[str]] = None
+        for row in member.get("blogs", []):
+            if not isinstance(row, dict) or row.get("details_due") is not True:
+                continue
+            try:
+                folder = _blog_folder(
+                    base,
+                    member.get("name", ""),
+                    row.get("id", ""),
+                    blog_date(row.get("published_at")),
+                )
+                if stored is None:  # one listing per member, not a look per post
+                    stored = set(os.listdir(folder.parent))
+            except UnsafePath:
+                continue
+            except OSError:
+                break  # nothing of hers is stored
+            if folder.name not in stored:
+                continue
+            try:
+                content = _read_blog_json(folder / "blog.json")
+            except (OSError, ValueError):
+                continue  # not stored whole: a backup fetches it
+            details = _stored_details(row, content)
+            row.update(details)
+            count += bool(details)
+    return count
+
+
+def _post_order(row: dict) -> tuple[datetime, int, str]:
+    """Sort key of a post: its date, then its id, as the sites count up. So posts
+    of one day without a time keep one order."""
+    blog_id = str(row["id"])
+    number = int(blog_id) if blog_id.isascii() and blog_id.isdigit() else 0
+    return _published_key(row["published_at"]), number, blog_id
+
+
+def _store_list_check(
+    service: str,
+    index_path: Path,
+    member_id: str,
+    name: str,
+    check: dict,
+    listed: list[dict],
+) -> tuple[int, int]:
+    """Add what the one-time check found to the index as it is now; returns how
+    many posts were added and how many hidden ones are shown again. Blocking.
+
+    ``listed`` holds the rows of a list page. Only posts the index lacks at this
+    moment are added: the check's own copy may be hours old, and what a sync or a
+    backup knows is better. Posts of the day of her newest stored one or later are
+    left to the sync, which reads down to that day and asks their pages. Posts
+    without a date wait among ``pending_dates``, as after a sync.
+
+    Raises ``OSError`` when the index cannot be read or written.
+    """
+    now = datetime.now(timezone.utc)
+    with _index_write_lock(service):
+        _try_restore_index(service, index_path)
+        current = _current_index(service, index_path) or _empty_index()
+        row = current.get("members", {}).get(member_id, {})
+        stored = row.get("blogs", [])
+        held = row.get("pending_dates")
+        waiting = list(held) if isinstance(held, list) else []
+        known = {b.get("id") for b in [*stored, *waiting] if isinstance(b, dict)}
+        hidden = _hidden_posts(stored)
+        newest, _ = _incremental_cursor(stored, now)
+
+        added: list[dict] = []
+        shown: list[dict] = []
+        undated: list[dict] = []
+        for post in listed:
+            if post["id"] in hidden:
+                again = dict(hidden[post["id"]])
+                if _show_if_due(again, now):
+                    keys = ("id", "removed", "gone_count", "gone_at")
+                    shown.append({k: again[k] for k in keys})
+            if post["id"] in known:
+                continue
+            known.add(post["id"])
+            date = _parse_published(post["published_at"])
+            if date is None:
+                undated.append(
+                    {
+                        "id": post["id"],
+                        "first_seen": now.isoformat(),
+                        "attempts": 0,
+                        "title": post["title"],
+                        "url": post["url"],
+                        "thumbnail": post["thumbnail"],
+                    }
+                )
+            elif (
+                newest is None
+                or date.astimezone(JAPAN).date() < newest.astimezone(JAPAN).date()
+            ):
+                added.append(post)
+
+        member: dict[str, Any] = {
+            "name": name,
+            "blogs": added + shown,
+            LIST_CHECK_KEY: check,
+        }
+        if undated:
+            waiting += undated
+            if len(waiting) > PENDING_DATES_MAX:
+                logger.warning(
+                    "blog_pending_dropped",
+                    service=service,
+                    reason="cap",
+                    count=len(waiting) - PENDING_DATES_MAX,
+                )
+            member["pending_dates"] = waiting[-PENDING_DATES_MAX:]
+        merged = _merge_blog_index(current, {"members": {member_id: member}})
+        _store_index(service, index_path, merged)
+    return len(added), len(shown)
 
 
 async def _no_pages() -> AsyncIterator[Any]:
@@ -1452,6 +2327,10 @@ class BlogDownloadItem:
     images_only: bool = False
     # Downloads that failed in a row; such a post waits until all others are done.
     failures: int = 0
+    # Its index row; read only.
+    row: dict = field(default_factory=dict)
+    # What its page adds to that row (``_found_details``), once it was fetched.
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 def _build_blog_content(
@@ -1522,11 +2401,14 @@ class BlogService:
     # =========================================================================
 
     async def load_blog_index(self, service: str) -> Dict[Any, Any]:
-        """The stored blog index; an empty one when it is missing or unreadable.
+        """The stored blog index; an empty one when there is none.
 
         Read and parsed in a worker thread, and only when the file changed
-        (:func:`_load_index_shared`). The object is shared between callers: a
-        caller that changes it works on its own copy.
+        (:func:`_load_index_shared`, which also replaces a damaged file by an
+        index of the posts on disk). The object is shared between callers: a
+        caller that changes it works on its own copy. One that cannot be opened
+        right now gives an empty index with ``unreadable`` set, which must not
+        be taken for the state of the archive.
         """
         index_path = self.get_blog_index_path(service)
         try:
@@ -1539,7 +2421,8 @@ class BlogService:
                 service=service,
                 error_type=type(e).__name__,
             )
-        return {"members": {}, "last_sync": None, "last_download": None}
+            return {**_empty_index(), "unreadable": True}
+        return _empty_index()
 
     async def save_blog_index(self, service: str, index: dict, *, merge: bool = True):
         """Save blog index to disk (atomic write via temp file + rename).
@@ -1550,27 +2433,20 @@ class BlogService:
         clobber the other's changes. The read-merge-write critical section runs in
         a worker thread, so it can't stall an event loop; ``clear_cache`` holds the
         same lock while it deletes, and a save waits for it. Pass ``merge=False``
-        for a full replace (e.g. clear-cache style overwrites).
+        for a full replace (e.g. clear-cache style overwrites). A damaged file is
+        set aside first and ``index`` merged onto one of the posts on disk; one
+        that cannot be opened is not written over: its ``OSError`` is raised.
         """
         index_path = self.get_blog_index_path(service)
 
         def _locked_write() -> None:
             with _index_write_lock(service):
-                to_write = index
                 _try_restore_index(service, index_path)
-                try:
-                    if merge and index_path.exists():
-                        to_write = _merge_blog_index(_parse_index(index_path), index)
-                except (ValueError, OSError) as e:
-                    # Corrupt/unreadable on-disk index: fall back to writing
-                    # our own snapshot rather than failing the whole run.
-                    logger.warning(
-                        "blog_index_merge_skipped_unreadable",
-                        service=service,
-                        error_type=type(e).__name__,
-                    )
-                _write_index_file(index_path, to_write)
-                _forget_index(index_path)
+                current = _current_index(service, index_path)
+                to_write = index
+                if merge and current is not None:
+                    to_write = _merge_blog_index(current, index)
+                _store_index(service, index_path, to_write)
 
         await asyncio.to_thread(_locked_write)
 
@@ -1582,22 +2458,7 @@ class BlogService:
         The whole write runs in a worker thread. A cancelled caller still
         waits for that thread, so no file appears after the caller has ended
         (an abandoned backup must not write into a tree being cleared)."""
-        # Not a task: the shutdown cancels every task of the backup loop, and a
-        # cancelled one would end while its thread still writes.
-        write = asyncio.get_running_loop().run_in_executor(
-            None, _write_file_atomic, path, data
-        )
-        try:
-            await asyncio.shield(write)
-        except asyncio.CancelledError:
-            while not write.done():
-                with contextlib.suppress(asyncio.CancelledError):
-                    await asyncio.wait({write})
-            if not write.cancelled() and (error := write.exception()) is not None:
-                logger.warning(
-                    "blog_write_failed_after_cancel", error_type=type(error).__name__
-                )
-            raise
+        await _finish_write(_write_file_atomic, path, data)
 
     @staticmethod
     def _is_blog_cached(cache_path: Path) -> bool:
@@ -1972,7 +2833,8 @@ class BlogService:
             Updated index dict with metadata for all members. ``sync_failed``
             is set, and ``last_sync`` not stamped, when every member failed,
             the site listed no member (then also ``sync_failed_reason``
-            ``no_members``) or the site is stood down (``stand_down``). What
+            ``no_members``), the site is stood down (``stand_down``) or the
+            stored index cannot be opened (``index_unreadable``). What
             was read until then is saved; when every member failed, only if
             a member with stored posts had her whole read cut short.
         """
@@ -2010,6 +2872,12 @@ class BlogService:
             index["sync_failed"] = True
             index["sync_failed_reason"] = "stand_down"
             return index
+        if index.get("unreadable"):
+            # Not an empty archive: reading every list again would be for nothing.
+            index["sync_failed"] = True
+            index["sync_failed_reason"] = "index_unreadable"
+            return index
+        await self._complete_rows(service, index)
 
         is_first_sync = not index.get("members")
 
@@ -2021,6 +2889,7 @@ class BlogService:
             except _RequestsEnded:  # another run was told to stand down just now
                 listed = {}
             members = _safe_blog_members(service, listed)
+            _name_restored_members(service, index.setdefault("members", {}), members)
             completed = 0
             total = len(members)
             # Blog entries whose id cannot name a folder (security audit 2026-11-13).
@@ -2030,6 +2899,9 @@ class BlogService:
             pending_dropped: dict[str, int] = {}
             # Members with stored posts whose whole read was cut short.
             cut_short = 0
+            # Members newly marked for the one-time check; hidden posts shown again.
+            checks_due = 0
+            shown_again = 0
 
             async def sync_member(member_id: str, member_name: str):
                 nonlocal completed
@@ -2051,6 +2923,7 @@ class BlogService:
 
             async def _sync_one(member_id: str, member_name: str):
                 nonlocal rejected_blogs, skipped_dates, pending_resolved, cut_short
+                nonlocal checks_due, shown_again
 
                 if member_id not in index["members"]:
                     index["members"][member_id] = {"name": member_name, "blogs": []}
@@ -2174,6 +3047,14 @@ class BlogService:
                 last_given: Optional[str] = None
                 reached: Optional[datetime] = None
                 oldest_id, oldest_date = _oldest_post(member_row["blogs"])
+                hidden = _hidden_posts(member_row["blogs"])
+                # Rows that only a list gave; those this read meets again.
+                due = {
+                    row["id"]: row
+                    for row in member_row["blogs"]
+                    if isinstance(row, dict) and row.get("details_due") is True
+                }
+                met: list[dict] = []
 
                 pages = (
                     # Nothing stored and her last read gave posts it could not
@@ -2198,6 +3079,10 @@ class BlogService:
                                 return  # a stopped sync never saves its index
                             given.add(entry.id)
                             last_given = entry.id
+                            if (row := hidden.pop(entry.id, None)) is not None:
+                                shown_again += _show_if_due(row, now)
+                            if (row := due.pop(entry.id, None)) is not None:
+                                met.append(row)
                             seen_at = entry.published_at
                             if isinstance(seen_at, str):
                                 seen_at = _parse_published(seen_at)
@@ -2251,6 +3136,37 @@ class BlogService:
                 finally:
                     await _close_pages(pages)
 
+                async def complete(row: dict) -> None:
+                    try:
+                        with _watch_requests() as asked:
+                            (
+                                thumb,
+                                date,
+                                title,
+                            ) = await scraper.get_blog_detail_metadata(row["id"])
+                    except Exception as e:
+                        logger.debug(
+                            "detail_metadata_failed",
+                            blog_id=row["id"],
+                            error_type=type(e).__name__,
+                        )
+                        thumb = date = title = None
+                    if asked.skipped or asked.unreached:
+                        return
+                    row["detail_tries"] = _count(row.get("detail_tries")) + 1
+                    if date is not None or thumb:
+                        row.update(_found_details(row, date, title, thumb))
+
+                again = [
+                    row
+                    for row in met
+                    if _count(row.get("detail_tries")) < PENDING_MAX_ATTEMPTS
+                    and not _is_stopped(cancel_event)
+                ]
+                await asyncio.gather(
+                    *[complete(row) for row in again[:PENDING_RETRIES_PER_SYNC]]
+                )
+
                 # Batch detail fetches for entries missing thumbnails
                 if needs_detail:
                     not_asked: set[int] = set()
@@ -2265,10 +3181,12 @@ class BlogService:
                                 ) = await scraper.get_blog_detail_metadata(blog["id"])
                             if asked.skipped:
                                 not_asked.add(idx)
+                            blog["asked"] = not asked.failed
                             if detail_thumb:
                                 blog["thumbnail"] = detail_thumb
                             if detail_date:
                                 blog["published_at"] = detail_date
+                                blog["dated"] = True
                             if detail_title:
                                 blog["title"] = detail_title
                         except Exception as e:
@@ -2322,6 +3240,16 @@ class BlogService:
                             "published_at": stored,
                             "url": _text(blog_data["url"]),
                             "thumbnail": _thumbnail(blog_data["thumbnail"]),
+                            **(
+                                {}
+                                if blog_data.get("dated")
+                                else _listed_marks(
+                                    service,
+                                    stored,
+                                    blog_data["thumbnail"],
+                                    asked=blog_data.get("asked") is True,
+                                )
+                            ),
                         }
                     )
 
@@ -2332,6 +3260,7 @@ class BlogService:
                     member_row["pending_dates"] = pending
                 for reason, count in dropped.items():
                     pending_dropped[reason] = pending_dropped.get(reason, 0) + count
+                _show_member_with_posts(member_id, member_row)
 
                 if read_all:
                     # Without an error the list may still have ended early (a
@@ -2351,6 +3280,7 @@ class BlogService:
                         )
                     )
                     if whole:
+                        member_row[LIST_CHECK_KEY] = {"done": True}
                         if "history_incomplete" in member_row:
                             # Stored as False, not removed: the merge on save
                             # would bring the old True back.
@@ -2381,6 +3311,11 @@ class BlogService:
                         )
                 if scan_error is not None:
                     raise scan_error
+                if stored_count and LIST_CHECK_KEY not in member_row:
+                    # Stored by a version that could stop after five list pages,
+                    # which left no trace: her list is read through once.
+                    member_row[LIST_CHECK_KEY] = {"done": False, "page": 0}
+                    checks_due += 1
 
             # Run all member syncs concurrently with semaphore limit
             # One member's failure must not abort the others or the index save.
@@ -2409,6 +3344,15 @@ class BlogService:
             for reason, count in pending_dropped.items():
                 logger.warning(
                     "blog_pending_dropped", service=service, reason=reason, count=count
+                )
+            if checks_due:
+                logger.info("blog_list_checks_due", service=service, count=checks_due)
+            if shown_again:
+                logger.info(
+                    "blog_posts_shown_again",
+                    service=service,
+                    count=shown_again,
+                    where="sync",
                 )
             if pending_resolved:
                 logger.info(
@@ -2554,6 +3498,7 @@ class BlogService:
                         service=service,
                         images_only=reason == "photos",
                         failures=_post_failures(blog),
+                        row=blog,
                     )
                 )
 
@@ -2640,6 +3585,22 @@ class BlogService:
             copy.deepcopy, await self.load_blog_index(service)
         )
 
+        nothing = {
+            "total": 0,
+            "downloaded": 0,
+            "skipped": 0,
+            "failed": 0,
+            "removed": 0,
+        }
+        if index.get("unreadable"):
+            logger.warning(
+                "blog_download_skipped", service=service, reason="index_unreadable"
+            )
+            return nothing
+
+        await self._complete_rows(service, index)
+        reviewed = await self._review_hidden_members(service, run, index, cancel_event)
+
         # Build download queue
         queue = await asyncio.to_thread(
             self.build_download_queue,
@@ -2650,24 +3611,14 @@ class BlogService:
         )
 
         if not queue:
+            if reviewed and not _is_stopped(cancel_event):
+                await self.save_blog_index(service, index)
             if progress_callback:
                 await progress_callback("All blogs already cached")
-            return {
-                "total": 0,
-                "downloaded": 0,
-                "skipped": 0,
-                "failed": 0,
-                "removed": 0,
-            }
+            return nothing
 
         if cancel_event and cancel_event.is_set():
-            return {
-                "total": 0,
-                "downloaded": 0,
-                "skipped": 0,
-                "failed": 0,
-                "removed": 0,
-            }
+            return nothing
 
         # Determine concurrency based on how many are already cached
         stats = {
@@ -2725,8 +3676,8 @@ class BlogService:
                 except _RequestsEnded:
                     stats["skipped"] += 1  # the gate has counted it
                 except BlogGoneError:
-                    # Blog permanently removed (404/410) - mark in index
-                    self._mark_blog_removed(index, item.member_id, item.blog_id)
+                    # 404/410: counted, asked again later, then hidden.
+                    self._note_post_result(index, item, "gone")
                     stats["removed"] += 1
                 except Exception as e:
                     logger.warning(
@@ -2819,10 +3770,7 @@ class BlogService:
         await self.save_blog_index(service, index)
 
         if stats["removed"] > 0:
-            logger.info(
-                "Marked removed blogs",
-                removed=stats["removed"],
-            )
+            logger.info("blog_posts_gone", service=service, count=stats["removed"])
 
         logger.info(
             "Blog content download complete",
@@ -2912,8 +3860,10 @@ class BlogService:
     ) -> None:
         """Record on a post's index row what ``_is_post_on_hold`` goes by.
 
-        ``result``: ``stored``, ``failed`` (its download), ``missed`` (its
-        member's list does not have it) or ``not_reached`` (the list was cut).
+        ``result``: ``stored``, ``failed`` (its download), ``gone`` (its page
+        answered 404 or 410; the last of ``GONE_ANSWERS_TO_HIDE`` such answers
+        hides it), ``missed`` (its member's list does not have it) or
+        ``not_reached`` (the list was cut).
         """
         rows = index.get("members", {}).get(item.member_id, {}).get("blogs", [])
         row = next((b for b in rows if b.get("id") == item.blog_id), None)
@@ -2921,11 +3871,26 @@ class BlogService:
             return
         now = datetime.now(timezone.utc).isoformat()
         if result == "stored":
+            row.update(item.details)
             # Kept as empty values: the merge on save would bring old ones back.
             if "failed_at" in row:
                 row["failed_at"], row["failures"] = None, 0
             if "list_tried_at" in row:
                 row["list_tried_at"], row["list_misses"] = None, 0
+            if "gone_count" in row:
+                _show_post(row, datetime.now(timezone.utc))
+        elif result == "gone":
+            row["gone_at"], row["gone_count"] = now, _count(row.get("gone_count")) + 1
+            hidden = row["gone_count"] >= GONE_ANSWERS_TO_HIDE
+            if hidden:
+                self._mark_blog_removed(index, item.member_id, item.blog_id)
+            logger.info(
+                "blog_post_gone",
+                service=item.service,
+                blog_id=item.blog_id,
+                answers=row["gone_count"],
+                hidden=hidden,
+            )
         elif result == "failed":
             row["failed_at"], row["failures"] = now, _post_failures(row) + 1
         else:
@@ -2934,6 +3899,91 @@ class BlogService:
             row["list_misses"] = (misses if isinstance(misses, int) else 0) + int(
                 result == "missed"
             )
+
+    async def _review_hidden_members(
+        self,
+        service: str,
+        run: _BlogRun,
+        index: dict,
+        cancel_event: Optional[threading.Event],
+    ) -> int:
+        """Look again at members with ``blogs_removed``; returns how many.
+
+        Each at most every ``GONE_REVIEW_PAUSE`` (at once when an earlier version
+        set the flag without a time) and ``GONE_REVIEWS_PER_RUN`` per run, with
+        one request: her newest post's page, or on Nogizaka, where no page tells,
+        the first page of her list. When the site has it, she and all her posts
+        are shown again. ``index`` is changed, not saved.
+        """
+        now = datetime.now(timezone.utc)
+        due = [
+            (member_id, posts)
+            for member_id, row in index.get("members", {}).items()
+            if row.get("blogs_removed")
+            and not _is_within(row.get("blogs_removed_at"), GONE_REVIEW_PAUSE, now)
+            and (posts := _readable_blogs(service, "review", row.get("blogs", [])))
+        ][:GONE_REVIEWS_PER_RUN]
+        if not due:
+            return 0
+        group = get_service_enum(service)
+        reviewed = shown = 0
+        async with aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(limit=1)
+        ) as session:
+            scraper = get_scraper(group, run.session(session))
+            for member_id, posts in due:
+                if run.ended or _is_stopped(cancel_event):
+                    break
+                row = index["members"][member_id]
+                newest = max(posts, key=lambda b: _published_key(b["published_at"]))
+                asked = _RequestLog()
+                there = False
+                try:
+                    with _watch_requests() as asked:
+                        if group is Group.NOGIZAKA46:
+                            known = {b["id"] for b in posts}
+                            pages = scraper.get_blogs_metadata(
+                                member_id, max_pages=1, member_name=row.get("name")
+                            )
+                            try:
+                                async for entry in pages:
+                                    if entry.id in known:
+                                        there = True
+                                        break
+                            finally:
+                                await _close_pages(pages)
+                        else:
+                            await scraper.get_blog_detail(
+                                newest["id"], member_id=member_id
+                            )
+                            there = True
+                except BlogGoneError:
+                    pass
+                except _RequestsEnded:
+                    break
+                except Exception as e:
+                    logger.info(
+                        "blog_member_review_failed",
+                        service=service,
+                        error_type=type(e).__name__,
+                    )
+                if asked.skipped or (asked.failed and not asked.gone):
+                    break  # it says nothing about her posts: a later backup asks
+                reviewed += 1
+                row["blogs_removed_at"] = now.isoformat()
+                if there:
+                    shown += 1
+                    row["blogs_removed"] = False
+                    for blog in row["blogs"]:
+                        if isinstance(blog, dict):
+                            _show_post(blog, now)
+        logger.info(
+            "blog_hidden_members_reviewed",
+            service=service,
+            count=reviewed,
+            shown=shown,
+        )
+        return reviewed
 
     def _mark_blog_removed(self, index: dict, member_id: str, blog_id: str):
         """Mark a blog as permanently removed in the index."""
@@ -2944,16 +3994,19 @@ class BlogService:
                 break
 
     def _promote_fully_removed_members(self, index: dict):
-        """Set member-level blogs_removed flag when all blogs are removed.
+        """Set member-level blogs_removed flag when all blogs are removed, and
+        take it back when one is not.
 
         This avoids iterating hundreds of individual blog entries on future syncs.
         """
         for member_id, member_data in index.get("members", {}).items():
             if member_data.get("blogs_removed"):
+                _show_member_with_posts(member_id, member_data)
                 continue  # Already promoted
             blogs = member_data.get("blogs", [])
             if blogs and all(b.get("removed") for b in blogs):
                 member_data["blogs_removed"] = True
+                member_data["blogs_removed_at"] = datetime.now(timezone.utc).isoformat()
                 logger.info(
                     "All blogs removed for member",
                     member_id=member_id,
@@ -3007,6 +4060,12 @@ class BlogService:
             )
         if _is_stopped(cancel_event):
             raise _DownloadStopped
+        item.details = _found_details(
+            item.row,
+            getattr(entry, "published_at", None),
+            getattr(entry, "title", None),
+            entry.images[0] if entry.images else None,
+        )
 
         # Download images if requested
         images_result = []
@@ -3029,12 +4088,14 @@ class BlogService:
         content = _build_blog_content(
             blog_id=item.blog_id,
             member_name=item.member_name,
-            title=item.title,
-            published_at=item.published_at,
+            title=item.details.get("title", item.title),
+            published_at=item.details.get("published_at", item.published_at),
             url=item.url,
             html=entry.content,
             images=images_result,
         )
+        if item.row.get("date_only") is True:
+            content["meta"]["date_only"] = "published_at" not in item.details
         if download_images:
             self._note_owed_images(item, content)
         await self._store_blog_json(item, content)
@@ -3301,10 +4362,16 @@ class BlogService:
         service: str,
         progress_callback=None,
         cancel_event: Optional[threading.Event] = None,
+        *,
+        automatic: bool = False,
     ):
         """
         Full backup mode: Stage 1 + Stage 2.
         Sync metadata then download all content + images.
+
+        ``automatic``: nobody asked for it (it follows a message sync or the
+        start of the app). Within ``AUTO_CHECK_PAUSE`` of the last such backup
+        of the service it does nothing and returns ``{"held": True}``.
 
         A failed stage 1 ends the backup, except when only the member list came
         back empty: the posts already in the index are then still backed up.
@@ -3315,8 +4382,19 @@ class BlogService:
             logger.info("Skipping full blog backup (not supported)", service=service)
             return {}
         t0 = time.monotonic()
+        index_path = self.get_blog_index_path(service)
+        if automatic and await asyncio.to_thread(
+            _checked_recently, service, index_path
+        ):
+            logger.info("blog_check_held", service=service)
+            return {"held": True}
         run = await self._begin_run(service)
         if run.ended:
+            await run.finish(completed=False)
+            return {"sync_failed": True}
+        if automatic and not await asyncio.to_thread(
+            _note_auto_check, service, index_path
+        ):
             await run.finish(completed=False)
             return {"sync_failed": True}
         # Stage 1: Metadata sync
@@ -3422,13 +4500,14 @@ class BlogService:
                         "published_at": blog["published_at"],
                         "url": _text(blog.get("url")),
                         "thumbnail": _thumbnail(blog.get("thumbnail")),
+                        "date_only": blog.get("date_only") is True,
                         "member_id": member_id,
                         "member_name": member_name,
                     }
                 )
 
         # Sort by date descending, take limit
-        all_posts.sort(key=lambda x: _published_key(x["published_at"]), reverse=True)
+        all_posts.sort(key=_post_order, reverse=True)
         return all_posts[:limit]
 
     async def get_blog_list(self, service: str, member_id: str) -> dict:
@@ -3459,6 +4538,7 @@ class BlogService:
                         "title": _text(blog.get("title")),
                         "url": _text(blog.get("url")),
                         "thumbnail": _thumbnail(blog.get("thumbnail")),
+                        "date_only": blog.get("date_only") is True,
                         "cached": cached,
                     }
                 )
@@ -3472,9 +4552,7 @@ class BlogService:
         return {
             "member_id": member_id,
             "member_name": member_data.get("name", ""),
-            "blogs": sorted(
-                listed, key=lambda b: _published_key(b["published_at"]), reverse=True
-            ),
+            "blogs": sorted(listed, key=_post_order, reverse=True),
         }
 
     def _rewrite_local_images(
@@ -3559,10 +4637,16 @@ class BlogService:
             url=_text(blog_meta.get("url")),
             cache_path=cache_path,
             service=service,
+            row=blog_meta,
         )
 
         cached = await asyncio.to_thread(_load_cached_blog, cache_path, service)
         if cached is not None:
+            if blog_meta.get("details_due") is True:
+                item.details = _stored_details(blog_meta, cached)
+                await self._save_details(item)
+            if {**blog_meta, **item.details}.get("date_only") is True:
+                cached.setdefault("meta", {})["date_only"] = True
             if _owed_images(cached):
                 self._queue_photo_repair(item)
             return self._rewrite_local_images(cached, cache_path, service, blog_id)
@@ -3579,12 +4663,44 @@ class BlogService:
                 download_images=True,
             )
         await run.finish()
+        await self._save_details(item)
         _queue_search_index(service)
 
         # Read back the cached content we just wrote
         async with aiofiles.open(cache_file, "r", encoding="utf-8") as f:
             content = cast(Dict[Any, Any], json.loads(await f.read()))
         return self._rewrite_local_images(content, cache_path, service, blog_id)
+
+    async def _save_details(self, item: BlogDownloadItem) -> None:
+        """Store what an opened post added to its index row (``item.details``)."""
+        if not item.details or item.service is None:
+            return
+        row = {"id": item.blog_id, **item.details}
+        member = {"name": item.member_name, "blogs": [row]}
+        try:
+            await self.save_blog_index(
+                item.service, {"members": {item.member_id: member}}
+            )
+        except OSError as e:  # the post itself is stored and opens
+            logger.warning(
+                "blog_details_not_stored",
+                service=item.service,
+                error_type=type(e).__name__,
+            )
+
+    async def _complete_rows(self, service: str, index: dict) -> None:
+        """:func:`_complete_from_disk`, stored at once: the run may be stopped."""
+        base = self.get_blogs_base_path(service)
+        count = await asyncio.to_thread(_complete_from_disk, base, index)
+        if not count:
+            return
+        logger.info("blog_rows_completed", service=service, count=count)
+        try:
+            await self.save_blog_index(service, index)
+        except OSError as e:  # the next run does it again
+            logger.warning(
+                "blog_details_not_stored", service=service, error_type=type(e).__name__
+            )
 
     # =========================================================================
     # Cache management
@@ -3692,6 +4808,214 @@ class BlogService:
             "last_download": index.get("last_download"),
         }
 
+    # =========================================================================
+    # One-time check for older posts
+    # =========================================================================
+
+    async def check_lists(
+        self, service: str, cancel_event: Optional[threading.Event] = None
+    ) -> None:
+        """Read each member's list once to its end and add the posts it lacks.
+
+        Earlier versions could stop after five list pages and leave no trace of
+        it. Members are taken from :func:`lists_to_check`, one request at a time
+        with ``LIST_CHECK_PAUSE_S`` between two, through the same gate as every
+        run. Nothing is removed, and a hidden post the list names is shown again
+        (:func:`_show_if_due`). Only list pages are read, never a post's page: a
+        post is stored with what the list says, and its page adds the rest when a
+        backup or the user fetches it (:func:`_found_details`).
+
+        Where it stands is stored under the member's ``LIST_CHECK_KEY`` after
+        every page, so a check that was cut off goes on at the next page and a
+        finished one never runs again. The index is written once before the first
+        request: when it cannot be, nothing is sent. When a later write fails, or
+        the site answers 429 or 503, the check waits ``LIST_CHECK_HOLD``.
+        """
+        if not _is_blog_supported(service):
+            return
+        index_path = self.get_blog_index_path(service)
+        if _is_ahead(_list_check_holds.get(str(index_path)), LIST_CHECK_HOLD):
+            return
+        index = await self.load_blog_index(service)
+        due = lists_to_check(index)
+        if not due:
+            return
+        run = await self._begin_run(service)
+        if run.ended:
+            return
+        try:
+            await self._check_due_lists(service, run, index, due, cancel_event)
+        except Exception as e:
+            logger.warning(
+                "blog_list_check_failed", service=service, error_type=type(e).__name__
+            )
+            await asyncio.to_thread(_hold_list_check, service, index_path, "failed")
+        else:
+            if run.pushed_back:
+                await asyncio.to_thread(
+                    _hold_list_check, service, index_path, "pushed_back"
+                )
+
+    async def _check_due_lists(
+        self,
+        service: str,
+        run: _BlogRun,
+        index: dict,
+        due: list[str],
+        cancel_event: Optional[threading.Event],
+    ) -> None:
+        """The requests of :meth:`check_lists`. Raises ``OSError`` when the index
+        cannot be written."""
+        begun = datetime.now(timezone.utc).isoformat()
+        await _finish_write(
+            _set_index_value,
+            service,
+            self.get_blog_index_path(service),
+            LIST_CHECK_AFTER_KEY,
+            lambda: begun,
+        )
+        counts = {"pages": 0, "added": 0, "shown_again": 0}
+        done = 0
+        logger.info("blog_list_check_started", service=service, members=len(due))
+        async with aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(limit=1)
+        ) as client:
+            slow = _SlowSession(run.session(client), lambda: _is_stopped(cancel_event))
+            scraper = get_scraper(get_service_enum(service), cast(Any, slow))
+            for member_id in due:
+                if run.ended or _is_stopped(cancel_event):
+                    break
+                done += await self._check_list(
+                    service,
+                    scraper,
+                    slow,
+                    run,
+                    member_id,
+                    index["members"][member_id],
+                    counts,
+                    cancel_event,
+                )
+        await run.finish(completed=False)
+        logger.info(
+            "blog_list_check_ended",
+            service=service,
+            members=done,
+            left=len(due) - done,
+            stopped=run.ended or _is_stopped(cancel_event),
+            **counts,
+        )
+
+    async def _check_list(
+        self,
+        service: str,
+        scraper: Any,
+        slow: _SlowSession,
+        run: _BlogRun,
+        member_id: str,
+        row: dict,
+        counts: dict[str, int],
+        cancel_event: Optional[threading.Event],
+    ) -> bool:
+        """:meth:`check_lists` for one member; whether her list is through.
+
+        The list ends at a page that is gone, is empty or repeats the page before
+        it. As a page that could not be parsed looks the same, that counts only
+        when the same page does so a second time; until then, as after a failed
+        page, the member waits ``HISTORY_RETRY_PAUSES``.
+        """
+        check: dict[str, Any] = dict(row[LIST_CHECK_KEY])
+        name = _text(row.get("name"))
+
+        async def save(listed: list[dict]) -> None:
+            added, shown = await _finish_write(
+                _store_list_check,
+                service,
+                self.get_blog_index_path(service),
+                member_id,
+                name,
+                check,
+                listed,
+            )
+            counts["added"] += added
+            counts["shown_again"] += shown
+
+        while not run.ended and not _is_stopped(cancel_event):
+            page = _count(check.get("page"))
+            if page >= MAX_PAGES_SAFETY_CAP:
+                logger.warning("blog_list_check_cap_reached", service=service)
+                check = {"done": True}
+                await save([])
+                return True
+            entries: list[Any] = []
+            failed = False
+            asked = _RequestLog()
+            slow.first_page = page
+            pages = scraper.get_blogs_metadata(member_id, max_pages=1, member_name=name)
+            try:
+                with _watch_requests() as asked:
+                    async for entry in pages:
+                        entries.append(entry)
+            except _RequestsEnded:
+                break
+            except Exception as e:
+                failed = True
+                logger.info(
+                    "blog_list_check_page_failed",
+                    service=service,
+                    page=page,
+                    error_type=type(e).__name__,
+                )
+            finally:
+                slow.first_page = 0
+                await _close_pages(pages)
+            if asked.skipped or asked.unreached or run.ended:
+                break  # it says nothing about the page: read it again later
+            counts["pages"] += 1
+
+            failed = (failed or asked.failed) and not asked.gone
+            ended = not failed and (not entries or entries[0].id == check.get("first"))
+            if ended and page and check.get("end") == page:
+                check = {"done": True}
+                await save([])
+                return True
+            if failed or ended:
+                check["failures"] = _count(check.get("failures")) + 1
+                check["tried_at"] = datetime.now(timezone.utc).isoformat()
+                if ended:
+                    check["end"] = page
+                logger.info(
+                    "blog_list_check_put_off",
+                    service=service,
+                    page=page,
+                    reason="page_failed" if failed else "list_ended",
+                    failures=check["failures"],
+                )
+                await save([])
+                return False
+
+            # No request and no wait between here and the save.
+            listed: list[dict] = []
+            for entry in entries:
+                if not is_safe_id(entry.id):
+                    continue
+                date = _stored_date(entry.published_at)
+                thumb = _thumbnail(entry.images[0]) if entry.images else None
+                listed.append(
+                    {
+                        "id": entry.id,
+                        "title": _text(entry.title),
+                        "published_at": date,
+                        "url": _text(entry.url),
+                        "thumbnail": thumb,
+                        **_listed_marks(service, date, thumb),
+                    }
+                )
+            check = {"done": False, "page": page + 1, "first": entries[0].id}
+            await save(listed)
+            if counts["pages"] % LIST_CHECK_LOG_EVERY == 0:
+                logger.info("blog_list_check_progress", service=service, **counts)
+        return False
+
     async def clear_cache(self, service: str):
         """Clear all cached blog content for a service, keeping index.json.
 
@@ -3706,9 +5030,11 @@ class BlogService:
         Instead: move index.json *out* of the tree first (atomic rename to a
         sibling), delete the tree, then move it back. Meanwhile ``load_blog_index``
         reads the copy, a save waits for the write lock held here, and a copy left
-        behind by a crash is put back by the next load, save or clear. Also refuse to clear while a backup
-        is actively writing under the tree; a stopped backup is given
-        ``CLEAR_WAIT_S`` to end first.
+        behind by a crash is put back by the next load, save or clear. A damaged
+        index is rebuilt from the posts first, and copies of damaged ones
+        (``quarantine``) are kept. Also refuse to clear while a backup is actively
+        writing under the tree; a stopped backup is given ``CLEAR_WAIT_S`` to end
+        first.
         """
         # Don't yank the tree out from under an in-flight backup writer.
         manager = get_blog_backup_manager()
@@ -3733,20 +5059,28 @@ class BlogService:
                 _restore_stranded_index(service, index_path)
                 if not base_path.exists():
                     return
+                # A damaged index is rebuilt from the posts: before they go.
+                _current_index(service, index_path)
                 # Set index.json aside via an atomic rename so it survives
                 # rmtree regardless of where rmtree might fail.
                 stash_path = _index_stash_path(index_path)
-                stashed = index_path.exists()
-                if stashed:
-                    _replace_with_retry(str(index_path), str(stash_path))
+                # The copies of damaged indexes survive in the same way.
+                kept = [
+                    (path, base_path.parent / f".{base_path.name}_{path.name}")
+                    for path in base_path.glob(f"{index_path.name}.corrupt-*")
+                ]
+                if index_path.exists():
+                    kept.insert(0, (index_path, stash_path))
+                for inside, outside in kept:
+                    _replace_with_retry(str(inside), str(outside))
                 try:
                     shutil.rmtree(base_path)
                 finally:
                     # Always put the index back, even if rmtree partially failed,
                     # so the graduated-member metadata is never lost.
-                    if stashed:
+                    for inside, outside in kept:
                         base_path.mkdir(parents=True, exist_ok=True)
-                        _replace_with_retry(str(stash_path), str(index_path))
+                        _replace_with_retry(str(outside), str(inside))
                     _forget_index(index_path)
 
         await asyncio.to_thread(_clear)
@@ -3821,13 +5155,17 @@ class BlogBackupManager:
     All backup coroutines run on a separate asyncio event loop so they
     cannot starve the main uvicorn event loop (UI responsiveness).
 
-    Public methods (start, stop, is_running, wait_drained, shutdown) are
+    Public methods (start, start_list_check, stop, is_running, wait_drained,
+    shutdown) are
     synchronous and thread-safe — safe to call from any thread. wait_drained
     and shutdown block, so call them off the event loop.
 
     A stopped run is no longer "running", but it may still be writing for a
     moment. ``_drained`` / ``_latest`` track that: the next run of the service
     waits for it, and so does ``wait_drained``.
+
+    The one-time check for older posts (``BlogService.check_lists``) runs beside
+    the backups. It never counts as running, as it only touches the index.
     """
 
     def __init__(self):
@@ -3838,6 +5176,12 @@ class BlogBackupManager:
         self._drained: dict[threading.Event, concurrent.futures.Future[None]] = {}
         # service -> the newest run's entry (it starts after the ones before it)
         self._latest: dict[str, concurrent.futures.Future[None]] = {}
+        # Cancel events of the runs the user started.
+        self._user_runs: set[threading.Event] = set()
+        # service -> the cancel event of its list check, until that has ended
+        self._list_checks: dict[str, threading.Event] = {}
+        # Services whose list check a visit to the blog page has started.
+        self._visit_checks: set[str] = set()
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -3879,12 +5223,15 @@ class BlogBackupManager:
         self._loop = loop_holder[0]
         return self._loop
 
-    def start(self, services: list[str], *, force: bool = False) -> None:
+    def start(
+        self, services: list[str], *, force: bool = False, by_user: bool = False
+    ) -> None:
         """Start blog backup for the given services.
 
         Synchronous and thread-safe. Skips services already running
         unless *force* is True. A run that was stopped or superseded
-        ends before the new one begins.
+        ends before the new one begins. Without *by_user* the run is an
+        automatic one, held back within ``AUTO_CHECK_PAUSE`` of the last.
         """
         with self._lock:
             loop = self._ensure_thread()
@@ -3893,6 +5240,8 @@ class BlogBackupManager:
                     logger.debug(
                         "Blog backup already running, skipping", service=service
                     )
+                    if by_user and service in self._cancel_events:
+                        self._user_runs.add(self._cancel_events[service])
                     continue
 
                 # Cancel any previous run for this service
@@ -3901,6 +5250,8 @@ class BlogBackupManager:
                 cancel_event = threading.Event()
                 self._cancel_events[service] = cancel_event
                 self._running.add(service)
+                if by_user:
+                    self._user_runs.add(cancel_event)
 
                 previous = self._latest.get(service)
                 drained: concurrent.futures.Future[None] = concurrent.futures.Future()
@@ -3916,6 +5267,48 @@ class BlogBackupManager:
                     ),
                     loop,
                 )
+
+    def start_list_check(
+        self,
+        service: str,
+        after: Optional[threading.Event] = None,
+        *,
+        by_visit: bool = False,
+    ) -> None:
+        """Start the service's one-time check for older posts, or let it go on.
+
+        Synchronous and thread-safe; ends at once when nothing is due. Nothing
+        is started while one runs, or once ``after`` (the cancel event of the
+        backup it follows) is set. ``by_visit``: the blog page was opened, which
+        starts it once per service until the app ends.
+        """
+        with self._lock:
+            if service in self._list_checks or _is_stopped(after):
+                return
+            if by_visit:
+                if service in self._visit_checks:
+                    return
+                self._visit_checks.add(service)
+            loop = self._ensure_thread()
+            cancel_event = threading.Event()
+            self._list_checks[service] = cancel_event
+            asyncio.run_coroutine_threadsafe(
+                self._run_list_check(service, cancel_event), loop
+            )
+
+    async def _run_list_check(
+        self, service: str, cancel_event: threading.Event
+    ) -> None:
+        try:
+            await BlogService().check_lists(service, cancel_event)
+        except Exception as e:
+            logger.warning(
+                "blog_list_check_failed", service=service, error_type=type(e).__name__
+            )
+        finally:
+            with self._lock:
+                if self._list_checks.get(service) is cancel_event:
+                    self._list_checks.pop(service)
 
     async def _run_after(
         self,
@@ -3944,6 +5337,7 @@ class BlogBackupManager:
         """This run writes no more files. Safe to call twice."""
         with self._lock:
             drained = self._drained.pop(cancel_event, None)
+            self._user_runs.discard(cancel_event)
         if drained is not None and not drained.done():
             drained.set_result(None)
 
@@ -3964,7 +5358,8 @@ class BlogBackupManager:
 
         Synchronous and thread-safe. Returns at once: the run fetches no
         further post, and what is in flight ends or is abandoned within about
-        ``STOP_GRACE_S`` (``wait_drained`` waits for that).
+        ``STOP_GRACE_S`` (``wait_drained`` waits for that). A list check stops
+        before its next request and goes on after a later backup.
         """
         with self._lock:
             targets = services or list(self._running)
@@ -3972,6 +5367,9 @@ class BlogBackupManager:
             for service in targets:
                 self._signal_cancel(service)
                 self._running.discard(service)
+            for service, event in self._list_checks.items():
+                if not services or service in services:
+                    event.set()
         logger.info("blog_backup_stop_requested", services=stopped)
 
     def is_running(self, service: str) -> bool:
@@ -3999,6 +5397,8 @@ class BlogBackupManager:
             for service in targets:
                 self._signal_cancel(service)
                 self._running.discard(service)
+            for event in self._list_checks.values():
+                event.set()
             loop = self._loop
             thread = self._thread
             self._loop = None
@@ -4017,6 +5417,8 @@ class BlogBackupManager:
         with self._lock:
             self._drained.clear()
             self._latest.clear()
+            self._user_runs.clear()
+            self._list_checks.clear()
 
     async def stop_async(self) -> None:
         """Shutdown-barrier hook: stop every backup and join the worker
@@ -4068,7 +5470,11 @@ class BlogBackupManager:
 
         try:
             logger.info(f"Standalone blog backup started for {service}")
-            await self._sync_until_stopped(service, cancel_event)
+            result = await self._sync_until_stopped(service, cancel_event)
+            if lists_to_check(await BlogService().load_blog_index(service)):
+                self.start_list_check(service, after=cancel_event)
+            if isinstance(result, dict) and result.get("held"):
+                return  # nothing was read, so there is nothing to index
             if cancel_event.is_set():
                 logger.info("blog_backup_stopped", service=service)
             else:
@@ -4104,15 +5510,20 @@ class BlogBackupManager:
 
     async def _sync_until_stopped(
         self, service: str, cancel_event: threading.Event
-    ) -> None:
-        """Run ``sync_full_backup``; once stopped, end it within ``STOP_GRACE_S``.
+    ) -> Any:
+        """The result of ``sync_full_backup``; once stopped, it ends within
+        ``STOP_GRACE_S``.
 
         The backup reads the event itself and normally ends on its own. A
         request still open after the grace (a slow page, a long list walk) is
         cancelled, which raises ``CancelledError`` here.
         """
+        with self._lock:
+            automatic = cancel_event not in self._user_runs
         run = asyncio.ensure_future(
-            BlogService().sync_full_backup(service, cancel_event=cancel_event)
+            BlogService().sync_full_backup(
+                service, cancel_event=cancel_event, automatic=automatic
+            )
         )
         try:
             while not run.done() and not cancel_event.is_set():
@@ -4122,7 +5533,7 @@ class BlogBackupManager:
             if not run.done():
                 logger.info("blog_backup_abandoned", service=service)
                 run.cancel()
-            await run
+            return await run
         finally:
             if not run.done():
                 run.cancel()
@@ -4285,15 +5696,6 @@ class LocalImage:
         return self.folder / "images" / self.name
 
 
-def _published(blog: dict) -> datetime:
-    """``published_at`` as an aware datetime (naive = UTC, unparsable = oldest), for sorting."""
-    try:
-        parsed = datetime.fromisoformat(blog["published_at"].replace("Z", "+00:00"))
-    except ValueError:
-        return datetime.min.replace(tzinfo=timezone.utc)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def gallery_index(
     service: str, member_id: Optional[str] = None, output_dir: Optional[Path] = None
 ) -> Optional[GalleryIndex]:
@@ -4379,8 +5781,9 @@ def gallery_member_blogs(base: Path, member: GalleryMember) -> list[CachedBlog]:
 
 
 def gallery_newest_first(cached: list[CachedBlog]) -> list[CachedBlog]:
-    """``cached`` newest ``published_at`` first (parsed, so mixed UTC offsets order right)."""
-    return sorted(cached, key=lambda c: _published(c.blog), reverse=True)
+    """``cached`` newest first (:func:`_post_order`: parsed dates, so mixed UTC
+    offsets order right, then ids)."""
+    return sorted(cached, key=lambda c: _post_order(c.blog), reverse=True)
 
 
 def gallery_local_images(
@@ -4577,6 +5980,7 @@ def _gallery_entry(service: str, image: LocalImage) -> dict:
         "published_at": blog["published_at"],
         "title": blog.get("title", ""),
         "image_index": image.image_index,
+        **({"date_only": True} if blog.get("date_only") is True else {}),
         "media_url": media_url(
             service,
             [
@@ -4659,7 +6063,8 @@ async def gallery_images(service: str, member_id: Optional[str] = None) -> list[
     """Every locally cached image of a member's blogs (every member's when ``None``).
 
     One entry per image whose file exists: ``{blog_id, published_at, title,
-    image_index, media_url, src}``, newest ``published_at`` first (parsed, so
+    image_index, media_url, src}``, and ``date_only: True`` when only the day of
+    ``published_at`` is known; newest ``published_at`` first (parsed, so
     mixed offsets order right), then ``image_index``. ``media_url`` is the
     media-route URL of the file (for ``/api/content/thumb`` and
     ``/api/media/meta``); ``src`` is the ``/api/blogs/image`` URL the viewer

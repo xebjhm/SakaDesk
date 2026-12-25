@@ -7,7 +7,7 @@ import asyncio
 from html.parser import HTMLParser
 from html import escape as _html_escape
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from typing import List, Optional
 
@@ -26,6 +26,8 @@ from backend.services.blog_service import (
     blog_backup_enabled,
     gallery_images,
     get_blog_backup_manager,
+    lists_to_check,
+    resting_state,
 )
 from backend.services.remote_images import (
     MAX_REMOTE_IMAGE_BYTES,
@@ -39,6 +41,9 @@ logger = structlog.get_logger(__name__)
 
 router = APIRouter()
 blog_service = BlogService()
+
+_feeds_shown: set[str] = set()
+"""Services whose stored posts the blog page has been given since the app started."""
 
 
 # ---------------------------------------------------------------------------
@@ -196,11 +201,16 @@ def _sanitize_blog_html(html: str) -> str:
 
 
 class BlogMeta(BaseModel):
+    """One post of a list. ``date_only`` is true while only its day is known: the
+    page must then show the first ten characters of ``published_at`` (the day in
+    Japan) as they are, without a time and without a time zone conversion."""
+
     id: str
     title: str
     published_at: str
     url: str
     thumbnail: Optional[str] = None
+    date_only: bool = False
     cached: bool = False
 
 
@@ -211,11 +221,14 @@ class BlogListResponse(BaseModel):
 
 
 class BlogContentMeta(BaseModel):
+    """``date_only``: as in ``BlogMeta``."""
+
     id: str
     member_name: str
     title: str
     published_at: str  # ISO datetime from index (single source of truth)
     url: str
+    date_only: bool = False
 
 
 class BlogImage(BaseModel):
@@ -241,18 +254,32 @@ class CacheSizeResponse(BaseModel):
 
 
 class RecentPost(BaseModel):
+    """``date_only``: as in ``BlogMeta``."""
+
     id: str
     title: str
     published_at: str
     url: str
     thumbnail: Optional[str] = None
+    date_only: bool = False
     member_id: str
     member_name: str
 
 
 class RecentPostsResponse(BaseModel):
+    """``resting_until`` (UTC, ISO 8601) and ``resting_kind`` (``busy``, ``errors``
+    or ``offline``) say that the group's blog site is left alone for now, and why;
+    both are null when it is not.
+
+    ``busy``: the site asked for fewer requests (429 or 503). ``offline``: no
+    server was reached. ``errors`` is everything else and **does not mean that
+    the site is at fault**: besides failing answers it covers a lost, damaged or
+    locked index on this PC and posts that could not be written to its disk."""
+
     service: str
     posts: List[RecentPost]
+    resting_until: Optional[str] = None
+    resting_kind: Optional[str] = None
 
 
 class MemberWithThumbnail(BaseModel):
@@ -274,7 +301,15 @@ async def get_recent_posts(
         default=None, description="Comma-separated member IDs to filter by"
     ),
 ):
-    """Get recent blog posts across all members (or filtered by member_ids), sorted by date."""
+    """Get recent blog posts across all members (or filtered by member_ids), sorted by date.
+
+    Also says whether the group's site rests (``resting_until``, ``resting_kind``).
+    ``errors`` may have its cause on this PC (see ``RecentPostsResponse``), so a
+    text for it must not blame the site.
+
+    For a post with ``date_only`` true the page must show the day in Japan (the
+    first ten characters of ``published_at``) and no time.
+    """
     try:
         validate_service(service)
         # Parse comma-separated member_ids if provided
@@ -284,9 +319,13 @@ async def get_recent_posts(
             else None
         )
         posts = await blog_service.get_recent_posts(service, limit, member_id_list)
-        return RecentPostsResponse(
-            service=service, posts=[RecentPost(**p) for p in posts]
+        response = RecentPostsResponse(
+            service=service,
+            posts=[RecentPost(**p) for p in posts],
+            **await resting_state(service),
         )
+        _feeds_shown.add(service)
+        return response
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -399,7 +438,11 @@ async def get_member_thumbnail(
 
 @router.get("/list", response_model=BlogListResponse)
 async def get_blog_list(service: str = Query(...), member_id: str = Query(...)):
-    """Get blog list for a member."""
+    """Get blog list for a member.
+
+    For a post with ``date_only`` true the page must show the day in Japan (the
+    first ten characters of ``published_at``) and no time.
+    """
     try:
         validate_service(service)
         return await blog_service.get_blog_list(service, member_id)
@@ -416,24 +459,32 @@ async def get_blog_list(service: str = Query(...), member_id: str = Query(...)):
 
 
 class BlogGalleryImage(BaseModel):
+    """``date_only``: as in ``BlogMeta``; absent when the time is known."""
+
     blog_id: str
     published_at: str
     title: str
     image_index: int
     media_url: str
     src: str
+    date_only: bool = False
 
 
 class BlogGalleryResponse(BaseModel):
     images: List[BlogGalleryImage]
 
 
-@router.get("/gallery", response_model=BlogGalleryResponse)
+@router.get(
+    "/gallery", response_model=BlogGalleryResponse, response_model_exclude_unset=True
+)
 async def get_blog_gallery(service: str = Query(...), member_id: str = Query(...)):
     """The member's blog photo gallery in one call (``blog_service.gallery_images``).
 
     Every locally cached image of the member's blogs, newest first:
     ``{"images": [{blog_id, published_at, title, image_index, media_url, src}]}``.
+    An image of a post whose time is not known also has ``date_only: true``: the
+    page must then show the day in Japan (the first ten characters of
+    ``published_at``) and no time.
     An unknown service answers 400; with full blog backup off (the gallery
     shows its "turn on backup" state) the list is empty.
     """
@@ -454,7 +505,11 @@ async def get_blog_gallery(service: str = Query(...), member_id: str = Query(...
 
 @router.get("/content", response_model=BlogContentResponse)
 async def get_blog_content(service: str = Query(...), blog_id: str = Query(...)):
-    """Get full blog content (fetches on-demand if not cached)."""
+    """Get full blog content (fetches on-demand if not cached).
+
+    With ``meta.date_only`` true the page must show the day in Japan (the first
+    ten characters of ``meta.published_at``) and no time.
+    """
     try:
         validate_service(service)
         result = await blog_service.get_blog_content(service, blog_id)
@@ -552,7 +607,7 @@ async def start_blog_backup(services: List[str] = Query(...)):
             validate_service(s)
 
         manager = get_blog_backup_manager()
-        manager.start(services)
+        manager.start(services, by_user=True)
 
         return {"status": "started", "services": services}
     except ValueError as e:
@@ -597,6 +652,10 @@ async def sync_blog_metadata(service: str = Query(...)):
     Unlike message sync, this does NOT require authentication since
     blogs are publicly accessible.
 
+    Once per service and app run it also starts the one-time check for older
+    posts, if one is due and the page has been given the stored posts before
+    (``GET /recent``).
+
     Args:
         service: Service name (e.g., 'sakurazaka46').
 
@@ -604,13 +663,19 @@ async def sync_blog_metadata(service: str = Query(...)):
         Stats about the sync operation. Answers 502 when every member's sync
         failed, the site listed no member, or the site is stood down after it
         asked for fewer requests or kept failing (``last_sync`` is not
-        stamped).
+        stamped). That answer also has ``resting_until`` and ``resting_kind``
+        (see ``RecentPostsResponse``).
     """
     try:
         validate_service(service)
         index = await blog_service.sync_blog_metadata(service)
         if index.get("sync_failed"):
-            raise HTTPException(status_code=502, detail="Blog sync failed")
+            return JSONResponse(
+                status_code=502,
+                content={"detail": "Blog sync failed", **await resting_state(service)},
+            )
+        if service in _feeds_shown and lists_to_check(index):
+            get_blog_backup_manager().start_list_check(service, by_visit=True)
 
         # Calculate stats
         total_blogs = sum(

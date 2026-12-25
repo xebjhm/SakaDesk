@@ -425,7 +425,9 @@ class TestBlogBackup:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "started"
-        manager.start.assert_called_once_with(["hinatazaka46", "sakurazaka46"])
+        manager.start.assert_called_once_with(
+            ["hinatazaka46", "sakurazaka46"], by_user=True
+        )
 
     def test_backup_start_invalid_service(self):
         """Returns 400 for invalid service."""

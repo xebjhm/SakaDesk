@@ -95,6 +95,14 @@ def test_gallery_returns_the_images_for_the_member():
     gallery.assert_awaited_once_with("hinatazaka46", "58")
 
 
+def test_gallery_says_when_only_the_day_is_known():
+    image = {**IMAGE, "date_only": True}
+    gallery = AsyncMock(return_value=[image])
+    with _backup(True), patch("backend.api.blogs.gallery_images", gallery):
+        r = client.get(GALLERY, params={"service": "hinatazaka46", "member_id": "58"})
+    assert r.json() == {"images": [image]}
+
+
 def test_gallery_unexpected_failure_is_500_with_codes_only():
     gallery = AsyncMock(side_effect=RuntimeError("空野 secret"))
     with (

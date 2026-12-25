@@ -181,7 +181,8 @@ def test_stage_two_stores_posts_and_counts_each_outcome(archive):
     index = archive.read_index()
     assert index["last_download"] is not None
     removed = {b["id"]: b.get("removed") for b in index["members"]["58"]["blogs"]}
-    assert removed == {"1": None, "2": True, "3": None}
+    assert removed == {"1": None, "2": None, "3": None}  # one 404 hides nothing
+    assert index["members"]["58"]["blogs"][1]["gone_count"] == 1
     assert "someone" not in repr(logs)
 
 
@@ -1276,6 +1277,8 @@ def _visit(archive) -> dict:
 
 def _restart() -> None:
     bs._stand_downs.clear()
+    bs._guessed_stand_downs.clear()
+    bs._list_check_holds.clear()
     bs._photo_repaired_at.clear()
 
 
@@ -1421,18 +1424,18 @@ def test_count_a_site_that_answers_503_to_everything(archive, site):
 
 
 def test_count_a_history_whose_list_always_fails(archive, site):
-    """Posts stored: the whole read waits 6 h, then 24 h every time."""
+    """Posts stored: the whole read waits 6 h, then a week every time."""
     days = list(range(30, 0, -1))
     site.store({"58": days[:10]}, history_incomplete=True)
     stub = site({"58": days}, {"list": lambda key: 500 if key == "58/2" else None})
     whole = []
-    for hour in range(0, 80):
+    for hour in (0, 5, 7, 31, 100, 174, 176):
         before = stub.count("list")
-        with _at(hour + 0.01 * hour):
+        with _at(hour):
             _visit(archive)
         if stub.count("list") - before == 3:
             whole.append(hour)
-    assert whole == [0, 6, 30, 54, 78]
+    assert whole == [0, 7, 176]
     row = archive.read_index()["members"]["58"]
     assert row["history_incomplete"] is True
     assert len(row["blogs"]) == 20  # what could be read is there
@@ -1592,7 +1595,8 @@ def test_an_unreadable_state_stands_down_for_an_hour(archive, site):
     assert stub.calls == []
     (started,) = [e for e in logs if e["event"] == "blog_stand_down_started"]
     assert (started["reason"], started["hours"]) == ("state_unreadable", 1)
-    assert archive.index_path.read_bytes() == b'{"members": {'  # left as it is
+    (copy,) = archive.index_path.parent.glob("index.json.corrupt-*")
+    assert copy.read_bytes() == b'{"members": {'  # moved, never written over
     with _at(1.5):
         _backup(archive)
     assert stub.calls != []
@@ -1910,3 +1914,984 @@ def test_count_a_first_nogizaka_backup(nogizaka, monkeypatch):
     # 3 pages for the index, the same 3 for the posts, and the photos.
     assert (stub.count("list"), stub.count("photo")) == (6, 70)
     assert len(list(nogizaka.index_path.parent.glob("*/*/blog.json"))) == 70
+
+
+# --- Wave 2: an index that cannot be read (BLOG-8) ----------------------------
+
+
+def _damage_index(archive) -> bytes:
+    """Cut the stored index off in the middle, as a full disk would."""
+    raw = archive.index_path.read_bytes()
+    damaged = raw[: len(raw) // 2]
+    archive.index_path.write_bytes(damaged)
+    return damaged
+
+
+def _copies(archive) -> list[Path]:
+    return sorted(archive.index_path.parent.glob("index.json.corrupt-*"))
+
+
+def test_a_damaged_index_is_kept_and_rebuilt_from_the_stored_posts(archive, site):
+    posts = {"58": [3, 2, 1]}
+    site(posts)
+    _backup(archive)
+    damaged = _damage_index(archive)
+
+    index = asyncio.run(archive.svc.load_blog_index(SERVICE))
+
+    (copy,) = _copies(archive)
+    assert copy.read_bytes() == damaged
+    (member_id,) = index["members"]
+    assert member_id.startswith("restored-")  # no saved member list names her id
+    row = index["members"][member_id]
+    assert row["name"] == _name("58")
+    assert _ids(index, member_id) == {"58003", "58002", "58001"}
+    assert row["history_incomplete"] is True
+    assert archive.read_index() == index
+
+    # The next sync knows her id, reads her whole list and fetches nothing again.
+    stub = site(posts)
+    _backup(archive)
+    after = archive.read_index()
+    assert set(after["members"]) == {"58"}
+    assert _ids(after, "58") == {"58003", "58002", "58001"}
+    assert after["members"]["58"]["history_incomplete"] is False
+    assert stub.count("post") == 0
+
+
+def test_a_rebuilt_index_takes_the_ids_of_the_saved_member_list(archive, site):
+    site({"58": [1]})
+    _backup(archive)
+    cache = archive.svc.get_members_cache_path(SERVICE)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(
+        json.dumps({"members": [{"id": "58", "name": _name("58")}]}), encoding="utf-8"
+    )
+    _damage_index(archive)
+    index = asyncio.run(archive.svc.load_blog_index(SERVICE))
+    assert _ids(index, "58") == {"58001"}
+
+
+def test_saving_onto_a_damaged_index_keeps_its_copy_and_the_stored_posts(archive, site):
+    site({"58": [2, 1]})
+    _backup(archive)
+    damaged = _damage_index(archive)
+    new = {"members": {"58": {"name": _name("58"), "blogs": [_stored_row("58", 3)]}}}
+    asyncio.run(archive.svc.save_blog_index(SERVICE, new))
+    assert [c.read_bytes() for c in _copies(archive)] == [damaged]
+    assert _ids(archive.read_index(), "58") == {"58003", "58002", "58001"}
+
+
+def test_a_locked_index_is_neither_taken_for_empty_nor_written(
+    archive, site, monkeypatch
+):
+    site.store({"58": [2, 1]})
+    before = archive.index_path.read_bytes()
+    stub = site({"58": [3, 2, 1]})
+
+    def locked(_path):
+        raise PermissionError(errno.EACCES, "in use")
+
+    monkeypatch.setattr(bs.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(bs, "_parse_index", locked)
+    assert _visit(archive)["sync_failed"] is True
+    with pytest.raises(PermissionError):
+        asyncio.run(archive.svc.save_blog_index(SERVICE, {"members": {}}))
+    assert stub.calls == []
+    assert archive.index_path.read_bytes() == before
+    assert _copies(archive) == []
+
+
+def test_a_damaged_index_that_cannot_be_moved_is_never_written(
+    archive, site, monkeypatch
+):
+    site({"58": [1]})
+    _backup(archive)
+    damaged = _damage_index(archive)
+    monkeypatch.setattr(bs, "set_aside", lambda path, *, kind: None)
+    new = {"members": {"58": {"name": _name("58"), "blogs": [_stored_row("58", 3)]}}}
+    asyncio.run(archive.svc.save_blog_index(SERVICE, new))
+    index = asyncio.run(archive.svc.load_blog_index(SERVICE))
+    assert _ids(index, "58") == {"58003", "58001"}  # this run goes on in memory
+    assert archive.index_path.read_bytes() == damaged
+
+
+def test_clearing_the_cache_keeps_a_damaged_index_and_what_it_listed(
+    archive, site, monkeypatch
+):
+    site({"58": [2, 1]})
+    _backup(archive)
+    damaged = _damage_index(archive)
+    monkeypatch.setattr(bs, "get_blog_backup_manager", BlogBackupManager)
+    asyncio.run(archive.svc.clear_cache(SERVICE))
+    assert [c.read_bytes() for c in _copies(archive)] == [damaged]
+    (row,) = archive.read_index()["members"].values()
+    assert {b["id"] for b in row["blogs"]} == {"58002", "58001"}
+    assert list(archive.index_path.parent.glob("*/*/blog.json")) == []
+
+
+# --- Wave 2: posts whose page is gone (BLOG-11) --------------------------------
+
+
+def _row(archive, blog_id: str) -> dict:
+    rows = archive.read_index()["members"][blog_id[:2]]["blogs"]
+    return next(b for b in rows if b["id"] == blog_id)
+
+
+def test_count_a_post_that_is_gone(archive, site):
+    """Asked for at once, a day later and a week after that; then hidden."""
+    posts = {"58": [2, 1]}
+    stub = site(posts, {"post": lambda key: 404 if key == "58002" else None})
+    asked = []
+    for hour in (0, 23, 25, 190, 194, 800, 920):
+        before = stub.calls.count(("post", "58002"))
+        with _at(hour):
+            _backup(archive)
+        if stub.calls.count(("post", "58002")) > before:
+            asked.append(hour)
+        assert bool(_row(archive, "58002").get("removed")) is (hour in (194, 800))
+    # Her list still names it: 30 days after it was hidden it is tried anew.
+    assert asked == [0, 25, 194, 920]
+
+
+def test_a_post_that_comes_back_starts_from_zero(archive, site):
+    posts = {"58": [2, 1]}
+    site(posts, {"post": lambda key: 404 if key == "58001" else None})
+    _backup(archive)
+    assert _row(archive, "58001")["gone_count"] == 1
+    site(posts)
+    with _at(25):
+        _backup(archive)
+    row = _row(archive, "58001")
+    assert (row["gone_count"], row["removed"]) == (0, False)
+
+
+def _hide(archive, member_id: str) -> None:
+    """The flags as an earlier version left them: no count and no time."""
+    index = archive.read_index()
+    member = index["members"][member_id]
+    member["blogs_removed"] = True
+    for blog in member["blogs"]:
+        blog["removed"] = True
+    archive.index_path.write_text(
+        json.dumps(index, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def test_a_hidden_member_is_looked_at_again_every_thirty_days(archive, site):
+    site.store({"57": [1], "58": [2, 1]})
+    _hide(archive, "58")
+    listed = {"57": [1]}  # she has left, so no list names her posts
+
+    def hers(stub):
+        return [k for kind, k in stub.calls if kind == "post" and k.startswith("58")]
+
+    stub = site(listed, {"post": lambda key: 404 if key.startswith("58") else None})
+    for hour in (0, 1, 24 * 29):
+        with _at(hour):
+            _backup(archive)
+    assert hers(stub) == ["58002"]  # one request, for her newest post
+    assert archive.read_index()["members"]["58"]["blogs_removed"] is True
+
+    stub = site(listed)
+    with _at(24 * 31):
+        _backup(archive)
+    member = archive.read_index()["members"]["58"]
+    assert member["blogs_removed"] is False
+    assert all(not b["removed"] for b in member["blogs"])
+    assert sorted(hers(stub)) == ["58001", "58002", "58002"]  # looked at, then stored
+
+
+def test_one_backup_looks_at_five_hidden_members_at_most(archive, site):
+    gone = {str(i): [1] for i in range(60, 68)}
+    site.store({"57": [1], **gone})
+    for member_id in gone:
+        _hide(archive, member_id)
+    stub = site({"57": [1]}, {"post": lambda key: 404 if key[0] == "6" else None})
+    counts = []
+    for _ in range(3):
+        _backup(archive)
+        counts.append(
+            len([k for kind, k in stub.calls if kind == "post" and k[0] == "6"])
+        )
+    assert counts == [5, 8, 8]
+
+
+def test_a_hidden_nogizaka_member_is_found_by_her_list(nogizaka, monkeypatch):
+    nogizaka.write_index([{**_blog_row("58001"), "removed": True}], blogs_removed=True)
+    stub = NogizakaSite({"58": [2, 1]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    index = nogizaka.read_index()
+
+    async def review():
+        run = await nogizaka.svc._begin_run("nogizaka46")
+        return await nogizaka.svc._review_hidden_members("nogizaka46", run, index, None)
+
+    assert asyncio.run(review()) == 1
+    assert stub.calls == [("list", "58/0")]
+    assert index["members"]["58"]["blogs_removed"] is False
+
+
+def test_the_later_answer_about_a_post_wins_the_merge():
+    def index(**row):
+        return {"members": {"1": {"name": MEMBER, "blogs": [{"id": "a", **row}]}}}
+
+    gone = index(removed=True, gone_count=3, gone_at="2026-01-01T00:00:00+00:00")
+    back = index(removed=False, gone_count=0, gone_at="2026-02-01T00:00:00+00:00")
+    for pair in ((gone, back), (back, gone)):
+        (row,) = bs._merge_blog_index(*pair)["members"]["1"]["blogs"]
+        assert (row["removed"], row["gone_count"]) == (False, 0)
+    # A stale copy without any answer does not undo one.
+    (row,) = bs._merge_blog_index(gone, index())["members"]["1"]["blogs"]
+    assert (row["removed"], row["gone_count"]) == (True, 3)
+
+
+# --- Wave 2: automatic checks at most every 30 minutes (T1) -------------------
+
+
+def _automatic(archive) -> dict:
+    return asyncio.run(BlogService().sync_full_backup(SERVICE, automatic=True))
+
+
+def test_automatic_checks_are_half_an_hour_apart_also_over_a_restart(archive, site):
+    site.store({"58": [1]})
+    stub = site({"58": [1]})
+    assert "held" not in _automatic(archive)
+    count = len(stub.calls)
+    with _at(0.4):
+        assert _automatic(archive) == {"held": True}
+        bs._auto_checks.clear()
+        assert _automatic(archive) == {"held": True}
+    assert len(stub.calls) == count
+
+    with _at(0.4):
+        assert "held" not in _backup(archive)  # the user asked for this one
+    with _at(0.6):
+        assert "held" not in _automatic(archive)
+    assert len(stub.calls) > count
+
+
+def test_a_check_the_stand_down_stopped_does_not_hold_the_next_one(archive, site):
+    site({"58": [1]}, {"members": 503})
+    _visit(archive)
+    assert _automatic(archive) == {"sync_failed": True}
+    assert bs.AUTO_CHECK_KEY not in archive.read_index()
+
+
+@pytest.mark.parametrize("by_user", [False, True])
+def test_only_a_run_the_user_started_is_not_automatic(monkeypatch, by_user):
+    seen: list[bool] = []
+
+    async def fake_sync(_self, service, *args, automatic=False, **kwargs):
+        seen.append(automatic)
+        return {"held": True}
+
+    monkeypatch.setattr(BlogService, "sync_full_backup", fake_sync)
+    monkeypatch.setattr(
+        BlogService, "load_blog_index", AsyncMock(return_value={"members": {}})
+    )
+    manager = BlogBackupManager()
+    with (
+        patch("backend.services.media_pregen.request"),
+        patch("backend.services.search_service.get_search_service") as search,
+    ):
+        try:
+            manager.start([SERVICE], by_user=by_user)
+            assert manager.wait_drained(SERVICE, 5) is True
+        finally:
+            manager.shutdown()
+        search.assert_not_called()  # nothing was read, nothing to index
+    assert seen == [not by_user]
+    assert manager._user_runs == set()
+
+
+# --- Wave 2: the blog page learns that a site rests (T3) ----------------------
+
+
+@pytest.mark.parametrize(
+    "fail,kind",
+    [
+        (503, "busy"),
+        (429, "busy"),
+        (500, "errors"),
+    ],
+)
+def test_the_blog_page_is_told_that_the_site_rests(archive, site, fail, kind):
+    client = TestClient(app)
+    site.store(FORTY)
+    before = client.get(f"/api/blogs/recent?service={SERVICE}").json()
+    assert (before["resting_until"], before["resting_kind"]) == (None, None)
+
+    site(FORTY, {"list": fail})
+    failed = client.post(f"/api/blogs/sync?service={SERVICE}")
+    assert failed.status_code == 502
+    assert failed.json()["detail"] == "Blog sync failed"
+
+    _restart()  # it is stored, so it is known after a restart as well
+    recent = client.get(f"/api/blogs/recent?service={SERVICE}").json()
+    assert len(recent["posts"]) == 20
+    for answer in (failed.json(), recent):
+        assert answer["resting_kind"] == kind
+        until = datetime.fromisoformat(answer["resting_until"])
+        assert until.utcoffset() == timedelta(0)
+        assert until > datetime.now(timezone.utc)
+    with _at(1.5):
+        assert asyncio.run(bs.resting_state(SERVICE)) == {
+            "resting_until": None,
+            "resting_kind": None,
+        }
+
+
+def test_a_rest_without_a_server_is_offline(archive):
+    async def go_offline():
+        run = await archive.svc._begin_run(SERVICE)
+        for _ in range(bs.FAILURES_IN_A_ROW):
+            await run.note_failure("ClientConnectorDNSError", reached=False)
+        return await bs.resting_state(SERVICE)
+
+    assert asyncio.run(go_offline())["resting_kind"] == "offline"
+
+
+def test_a_rest_stored_by_an_earlier_version_has_a_kind(archive):
+    archive.write_index([])
+    index = archive.read_index()
+    until = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    index["stand_down"] = {"until": until, "consecutive": 1}
+    archive.index_path.write_text(json.dumps(index), encoding="utf-8")
+    state = asyncio.run(bs.resting_state(SERVICE))
+    assert state == {"resting_until": until, "resting_kind": "errors"}
+
+
+# --- Wave 2: the one-time check for older posts -------------------------------
+
+ALL_DAYS = list(range(75, 0, -1))
+
+
+@pytest.fixture
+def five_pages(archive, site, monkeypatch):
+    """A member of whom an earlier version stored five list pages of eight."""
+    monkeypatch.setattr(bs, "LIST_CHECK_PAUSE_S", 0)
+    site.store({"58": ALL_DAYS[:50]})
+    site({"58": ALL_DAYS})
+    _visit(archive)
+    return archive
+
+
+def _check(archive, cancel_event=None) -> None:
+    asyncio.run(BlogService().check_lists(SERVICE, cancel_event))
+
+
+def _lists(stub) -> list[str]:
+    return [key for kind, key in stub.calls if kind == "list"]
+
+
+def test_the_older_posts_are_found_once_one_request_at_a_time(five_pages, site):
+    assert bs.lists_to_check(five_pages.read_index()) == ["58"]
+    stub = site({"58": ALL_DAYS})
+    _check(five_pages)
+    index = five_pages.read_index()
+    assert _ids(index, "58") == {f"58{day:03d}" for day in ALL_DAYS}
+    # Eight pages and the empty one that ends the list; nothing else.
+    pages = [("list", f"58/{page}") for page in range(9)]
+    assert stub.calls == pages
+    assert stub.most_open == 1
+
+    # An empty page is believed when it is empty again hours later.
+    _check(five_pages)
+    assert stub.calls == pages
+    with _at(7):
+        _check(five_pages)
+    assert stub.calls == [*pages, ("list", "58/8")]
+    assert five_pages.read_index()["members"]["58"]["list_check"] == {"done": True}
+
+    with _at(24 * 40):
+        _check(five_pages)
+        _visit(five_pages)
+    assert bs.lists_to_check(five_pages.read_index()) == []
+    assert len(_lists(stub)) == 11  # the visit's own page, no second check
+
+
+def test_the_check_pauses_before_every_further_request(five_pages, site, monkeypatch):
+    monkeypatch.setattr(bs, "LIST_CHECK_PAUSE_S", 5.0)
+    pauses, real = [], asyncio.sleep
+
+    async def sleep(seconds, *args):
+        if seconds:
+            pauses.append(seconds)
+        await real(0)
+
+    monkeypatch.setattr(bs.asyncio, "sleep", sleep)
+    stub = site({"58": ALL_DAYS})
+    _check(five_pages)
+    assert pauses.count(5.0) == len(stub.calls) - 1
+
+
+def test_a_stopped_check_goes_on_at_the_next_page(five_pages, site):
+    cancel = threading.Event()
+
+    def stop_at_page_three(key):
+        if key == "58/3":
+            cancel.set()
+
+    site({"58": ALL_DAYS}, {"list": stop_at_page_three})
+    _check(five_pages, cancel)
+    assert five_pages.read_index()["members"]["58"]["list_check"]["page"] == 4
+
+    stub = site({"58": ALL_DAYS})
+    _check(five_pages)
+    assert _lists(stub) == [f"58/{page}" for page in range(4, 9)]
+    assert len(_ids(five_pages.read_index(), "58")) == 75
+
+
+def test_a_page_that_fails_is_tried_again_hours_later(five_pages, site):
+    fail = {"list": lambda key: 500 if key == "58/6" else None}
+    stub = site({"58": ALL_DAYS}, fail)
+    _check(five_pages)
+    _check(five_pages)
+    assert _lists(stub) == [f"58/{page}" for page in range(7)]
+    assert len(_ids(five_pages.read_index(), "58")) == 60  # what it gave is kept
+
+    stub = site({"58": ALL_DAYS})
+    with _at(7):
+        _check(five_pages)
+    assert _lists(stub) == ["58/6", "58/7", "58/8"]
+    assert len(_ids(five_pages.read_index(), "58")) == 75
+
+
+def test_a_list_that_ends_too_early_is_not_believed_at_once(five_pages, site):
+    short = {"58": ALL_DAYS[:20]}
+    stub = site(short)
+    _check(five_pages)
+    assert bs.lists_to_check(five_pages.read_index()) == []  # it waits
+    assert five_pages.read_index()["members"]["58"]["list_check"]["done"] is False
+    with _at(7):
+        _check(five_pages)
+    assert _lists(stub) == ["58/0", "58/1", "58/2", "58/2"]
+    index = five_pages.read_index()
+    assert index["members"]["58"]["list_check"] == {"done": True}
+    assert len(_ids(index, "58")) == 50  # nothing is taken away
+
+
+def test_the_check_shows_posts_an_earlier_version_hid_after_one_404(five_pages, site):
+    index = five_pages.read_index()
+    row = next(b for b in index["members"]["58"]["blogs"] if b["id"] == "58040")
+    row["removed"] = True
+    five_pages.index_path.write_text(json.dumps(index), encoding="utf-8")
+    site({"58": ALL_DAYS})
+    _check(five_pages)
+    row = _row(five_pages, "58040")
+    assert (row["removed"], row["gone_count"]) == (False, 0)
+
+
+def test_the_check_stops_with_the_stand_down(five_pages, site):
+    """And after a push-back of its own it waits a day, however short the rest."""
+    stub = site({"58": ALL_DAYS}, {"list": lambda k: 503 if k == "58/2" else None})
+    _check(five_pages)
+    _check(five_pages)
+    for hours in (1.5, 23):
+        with _at(hours):
+            _check(five_pages)
+            _restart()
+            _check(five_pages)
+    assert _lists(stub) == ["58/0", "58/1", "58/2"]
+    stub = site({"58": ALL_DAYS})
+    with _at(25):
+        _check(five_pages)
+    assert _lists(stub)[0] == "58/2"
+    assert len(_ids(five_pages.read_index(), "58")) == 75
+
+
+def _on_pause(monkeypatch, act) -> None:
+    """Pauses of the check are over at once; ``await act(n)`` runs in the ``n``-th."""
+    monkeypatch.setattr(bs, "LIST_CHECK_PAUSE_S", 5.0)
+    real, count = asyncio.sleep, 0
+
+    async def sleep(seconds, *args):
+        nonlocal count
+        if seconds == 5.0:
+            count += 1
+            await act(count)
+        await real(0 if seconds == 5.0 else seconds)
+
+    monkeypatch.setattr(bs.asyncio, "sleep", sleep)
+
+
+def test_closing_the_app_in_a_pause_loses_no_page(five_pages, site, monkeypatch):
+    waiting = threading.Event()
+    closing = True
+
+    async def wait_after_seven_pages(count):
+        if closing and count == 7:
+            waiting.set()
+            await asyncio.Event().wait()
+
+    _on_pause(monkeypatch, wait_after_seven_pages)
+    stub = site({"58": ALL_DAYS})
+    manager = BlogBackupManager()
+    try:
+        manager.start_list_check(SERVICE)
+        assert waiting.wait(timeout=5)
+    finally:
+        manager.shutdown()
+    assert _lists(stub) == [f"58/{page}" for page in range(7)]
+    index = five_pages.read_index()
+    assert index["members"]["58"]["list_check"]["page"] == 7
+    assert len(_ids(index, "58")) == 70
+
+    closing = False
+    stub = site({"58": ALL_DAYS})
+    _check(five_pages)
+    assert _lists(stub) == ["58/7", "58/8"]
+
+
+def test_a_stop_in_the_pause_lets_nothing_more_out(five_pages, site, monkeypatch):
+    cancel = threading.Event()
+
+    async def stop(_count):
+        cancel.set()
+
+    _on_pause(monkeypatch, stop)
+    stub = site({"58": ALL_DAYS})
+    _check(five_pages, cancel)
+    assert _lists(stub) == ["58/0"]
+
+
+@pytest.mark.parametrize("saves,pages", [(0, 0), (3, 3)])
+def test_a_check_that_cannot_be_saved_does_not_go_on(
+    five_pages, site, monkeypatch, saves, pages
+):
+    """The disk is full from the start, or fills up after two stored pages."""
+    left, real = saves, bs._write_index_file
+
+    def write(path, index):
+        nonlocal left
+        if left == 0:
+            raise OSError(errno.ENOSPC, "full")
+        left -= 1
+        real(path, index)
+
+    stub = site({"58": ALL_DAYS})
+    with monkeypatch.context() as full:
+        full.setattr(bs, "_write_index_file", write)
+        for hours in (0, 1, 23, 25, 50):
+            with _at(hours):
+                _check(five_pages)
+        _restart()  # not even a new start of the app sends anything
+        _check(five_pages)
+        assert len(_lists(stub)) == pages
+
+    with _at(80):
+        _check(five_pages)
+    assert len(_ids(five_pages.read_index(), "58")) == 75
+
+
+def test_an_automatic_check_that_could_not_be_stored_is_not_made(
+    archive, site, monkeypatch
+):
+    site.store({"58": [1]})
+    stub = site({"58": [2, 1]})
+
+    def full(_path, _index):
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(bs, "_write_index_file", full)
+    assert _automatic(archive) == {"sync_failed": True}
+    assert stub.calls == []
+
+
+class PlainSite(Site):
+    """Lists as Sakurazaka may give them: the day without a time, and no photo."""
+
+    def body(self, kind, key):
+        body = super().body(kind, key)
+        if kind != "list":
+            return body
+        return re.sub(r"<img[^>]*>", "", body).replace(" 10:00</div>", "</div>")
+
+
+def test_the_check_asks_for_no_page_of_a_post(five_pages, monkeypatch):
+    stub = PlainSite({"58": ALL_DAYS})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    _check(five_pages)
+    assert {kind for kind, _ in stub.calls} == {"list"}
+    row = _row(five_pages, "58010")
+    assert row["title"] == "日記🌸 10"
+    assert row["published_at"] == f"{_day(10):%Y-%m-%d}T00:00:00+09:00"
+    assert row["thumbnail"] is None
+
+    _backup(five_pages)  # it fetches the page anyway, and the photo comes with it
+    assert _row(five_pages, "58010")["thumbnail"] == IMG.format("58010")
+
+
+def test_opening_a_post_completes_its_row(archive, site, monkeypatch):
+    monkeypatch.setattr(bs, "_queue_search_index", lambda service: None)
+    site.store({"58": [2, 1]})
+    site({"58": [2, 1]})
+    asyncio.run(archive.svc.get_blog_content(SERVICE, "58002"))
+    row = _row(archive, "58002")
+    assert row["thumbnail"] == IMG.format("58002")
+    assert row["title"] == _stored_row("58", 2)["title"]
+    assert _row(archive, "58001")["thumbnail"] is None
+
+
+def test_a_page_gives_the_time_but_never_another_day():
+    def details(stored, page, title="長い題名の全文🌸"):
+        row = {"published_at": stored, "title": "長い題名", "thumbnail": "t.jpg"}
+        row.update(bs._listed_marks(SERVICE, stored, "t.jpg"))
+        found = bs._found_details(
+            row, datetime.fromisoformat(page), title, IMG.format("a")
+        )
+        # A page that answered leaves nothing to ask for.
+        assert found.pop("details_due", False) is False
+        return found
+
+    day = "2026-01-05T00:00:00+09:00"
+    exact = "2026-01-05T21:05:00+09:00"
+    assert details(day, exact) == {
+        "published_at": exact,
+        "date_only": False,
+        "title": "長い題名の全文🌸",
+    }
+    assert details(day, day, title="") == {"published_at": day, "date_only": False}
+    assert details(day, "2026-01-06T21:05:00+09:00", title="") == {}
+    assert details("2026-01-05T10:00:00+09:00", exact) == {}  # nothing was missing
+
+
+def test_a_locked_index_fails_a_sync_without_any_request(archive, site, monkeypatch):
+    site.store({"58": [1]})
+    site({"58": [1]})
+    _visit(archive)  # the stand-down state is known from here on
+    stub = site({"58": [2, 1]})
+
+    def locked(_path):
+        raise PermissionError(errno.EACCES, "in use")
+
+    monkeypatch.setattr(bs.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(bs, "_parse_index", locked)
+    bs._forget_index(archive.index_path)
+    assert _visit(archive)["sync_failed_reason"] == "index_unreadable"
+    assert stub.calls == []
+
+
+def test_a_rest_hidden_by_a_lock_counts_once_the_index_opens(archive, monkeypatch):
+    archive.write_index([])
+    index = archive.read_index()
+    until = (datetime.now(timezone.utc) + timedelta(hours=20)).isoformat()
+    index["stand_down"] = {"until": until, "consecutive": 3, "kind": "busy"}
+    archive.index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    def locked(_path):
+        raise PermissionError(errno.EACCES, "in use")
+
+    with monkeypatch.context() as lock:
+        lock.setattr(bs.time, "sleep", lambda _s: None)
+        lock.setattr(bs, "_parse_index", locked)
+        state = asyncio.run(bs.resting_state(SERVICE))
+        assert state["resting_kind"] == "errors"
+    assert asyncio.run(bs.resting_state(SERVICE)) == {
+        "resting_until": until,
+        "resting_kind": "busy",
+    }
+
+
+def test_a_failing_site_says_nothing_about_a_hidden_member(archive, site):
+    site.store({"57": [1], "58": [1], "59": [1]})
+    _hide(archive, "58")
+    _hide(archive, "59")
+    stub = site({"57": [1]}, {"post": lambda key: 500 if key != "57001" else None})
+    _backup(archive)
+    asked = [key for kind, key in stub.calls if kind == "post" and key != "57001"]
+    assert len(asked) == 1  # and the second member is not asked about either
+    for member_id in ("58", "59"):
+        assert "blogs_removed_at" not in archive.read_index()["members"][member_id]
+
+
+def test_the_index_is_flushed_before_it_takes_its_name(archive, monkeypatch):
+    order: list[str] = []
+    fsync, replace = os.fsync, bs._replace_with_retry
+    monkeypatch.setattr(
+        bs.os, "fsync", lambda fd: (order.append("flush"), fsync(fd))[1]
+    )
+    monkeypatch.setattr(
+        bs, "_replace_with_retry", lambda *a: (order.append("rename"), replace(*a))[1]
+    )
+    asyncio.run(archive.svc.save_blog_index(SERVICE, {"members": {}}))
+    assert order == ["flush", "rename"]
+
+
+def test_a_slow_sync_does_not_turn_the_check_back():
+    def index(**check):
+        return {"members": {"1": {"name": MEMBER, "blogs": [], "list_check": check}}}
+
+    for ahead in (index(done=True), index(done=False, page=30)):
+        behind = index(done=False, page=0)
+        for pair in ((ahead, behind), (behind, ahead)):
+            assert bs._merge_blog_index(*pair) == bs._merge_blog_index(ahead, ahead)
+
+
+def test_a_first_read_to_the_end_needs_no_check(archive, site):
+    site({"58": ALL_DAYS})
+    _visit(archive)
+    assert bs.lists_to_check(archive.read_index()) == []
+
+
+def test_a_later_page_is_asked_for_in_each_sites_own_way():
+    assert bs._from_page({"ct": "1", "page": 0}, 7) == {"ct": "1", "page": 7}
+    assert bs._from_page({"ct": "1", "rw": 32, "st": 0}, 3)["st"] == 96
+    with pytest.raises(ValueError):
+        bs._from_page({"ct": "1"}, 1)
+
+
+def test_the_check_runs_beside_the_backups_and_ends_with_the_app(monkeypatch):
+    entered, stopped = threading.Event(), threading.Event()
+    starts: list[str] = []
+
+    async def fake_check(_self, service, cancel_event):
+        starts.append(service)
+        entered.set()
+        while not cancel_event.is_set():
+            await asyncio.sleep(0.005)
+        stopped.set()
+
+    monkeypatch.setattr(BlogService, "check_lists", fake_check)
+    manager = BlogBackupManager()
+    try:
+        manager.start_list_check(SERVICE)
+        assert entered.wait(timeout=5)
+        manager.start_list_check(SERVICE)
+        assert not manager.is_running(SERVICE)
+        manager.stop([SERVICE])
+        assert stopped.wait(timeout=5)
+        assert starts == [SERVICE]
+
+        over = threading.Event()
+        over.set()
+        manager.start_list_check("sakurazaka46", after=over)
+    finally:
+        manager.shutdown()
+    assert starts == [SERVICE]
+
+
+def test_a_visit_starts_the_check_after_the_page_has_its_posts(
+    archive, site, monkeypatch
+):
+    monkeypatch.setattr("backend.api.blogs._feeds_shown", set())
+    site.store({"58": ALL_DAYS[:50]})
+    site({"58": ALL_DAYS})
+    client = TestClient(app)
+    with patch("backend.api.blogs.get_blog_backup_manager") as manager:
+        start = manager.return_value.start_list_check
+        assert client.post(f"/api/blogs/sync?service={SERVICE}").status_code == 200
+        start.assert_not_called()
+        assert client.get(f"/api/blogs/recent?service={SERVICE}").status_code == 200
+        start.assert_not_called()
+        assert client.post(f"/api/blogs/sync?service={SERVICE}").status_code == 200
+        start.assert_called_once_with(SERVICE, by_visit=True)
+
+
+def test_visits_start_the_check_once_until_the_app_ends(monkeypatch):
+    starts: list[str] = []
+    ended = threading.Event()
+
+    async def fake_check(_self, service, _cancel_event):
+        starts.append(service)
+        ended.set()
+
+    monkeypatch.setattr(BlogService, "check_lists", fake_check)
+    manager = BlogBackupManager()
+
+    def wait() -> None:
+        assert ended.wait(timeout=5)
+        ended.clear()
+        for _ in range(500):
+            if not manager._list_checks:
+                return
+            threading.Event().wait(0.01)
+        raise AssertionError("the check did not end")
+
+    try:
+        manager.start_list_check(SERVICE, by_visit=True)
+        wait()
+        manager.start_list_check(SERVICE, by_visit=True)
+        assert manager._list_checks == {}
+        manager.start_list_check("sakurazaka46", by_visit=True)
+        wait()
+    finally:
+        manager.shutdown()
+    assert starts == [SERVICE, "sakurazaka46"]
+
+
+class DatedSite(PlainSite):
+    """Post pages that also have the time and the whole title."""
+
+    def body(self, kind, key):
+        body = super().body(kind, key)
+        if kind != "post":
+            return body
+        return (
+            f'<div class="c-blog-article__title">日記🌸 {int(key[2:])} の全文</div>'
+            f'<div class="c-blog-article__date"><time>{_day(int(key[2:])):%Y.%m.%d}'
+            f" 21:05</time></div>{body}"
+        )
+
+
+def _listed_row(day: int, **more) -> dict:
+    """A row as the one-time check makes it from a list with the day only."""
+    row = _stored_row("58", day)
+    row["title"] = f"日記🌸 {day}…"
+    row["published_at"] = f"{_day(day):%Y-%m-%d}T00:00:00+09:00"
+    return {**row, "date_only": True, "details_due": True, **more}
+
+
+def _full_row(day: int) -> dict:
+    row = _stored_row("58", day)
+    row["published_at"] = f"{_day(day):%Y-%m-%d}T21:05:00+09:00"
+    return {**row, "thumbnail": IMG.format(row["id"])}
+
+
+def _store_listed(archive, *rows) -> tuple[int, int]:
+    check = {"done": False, "page": 1, "first": "x"}
+    return bs._store_list_check(
+        SERVICE, archive.index_path, "58", _name("58"), check, list(rows)
+    )
+
+
+def _save_rows(archive, *rows) -> None:
+    index = {"members": {"58": {"name": _name("58"), "blogs": list(rows)}}}
+    asyncio.run(archive.svc.save_blog_index(SERVICE, index))
+
+
+def test_the_check_never_replaces_a_row_stored_meanwhile(archive, site):
+    site.store({"58": [9]})
+    _save_rows(archive, _full_row(3))  # stored after the check read the index
+    assert _store_listed(archive, _listed_row(3), _listed_row(2)) == (1, 0)
+    assert _row(archive, "58003") == _full_row(3)
+    assert _row(archive, "58002")["date_only"] is True
+
+
+def test_a_full_row_replaces_a_listed_one_and_stays(archive, site):
+    site.store({"58": [9]})
+    _store_listed(archive, _listed_row(3))
+    _save_rows(archive, _full_row(3))
+    for _ in range(2):
+        row = _row(archive, "58003")
+        assert {key: row[key] for key in _full_row(3)} == _full_row(3)
+        assert row["date_only"] is False and row["details_due"] is False
+        _save_rows(archive, _listed_row(3))  # a writer with an older copy
+
+
+def test_the_check_leaves_the_newest_days_to_the_sync(archive, site):
+    site.store({"58": [9]})
+    rows = [_listed_row(10), _listed_row(9, id="58109"), _listed_row(8)]
+    assert _store_listed(archive, *rows) == (1, 0)
+    assert _ids(archive.read_index(), "58") == {"58009", "58008"}
+
+
+def test_a_hidden_post_is_shown_again_with_what_is_known_now(archive, site):
+    site.store({"58": [9, 3]})
+    _hide(archive, "58")
+    _save_rows(archive, {**_full_row(3), "removed": True})
+    assert _store_listed(archive, _listed_row(3)) == (0, 1)
+    row = _row(archive, "58003")
+    assert row["removed"] is False
+    assert {key: row[key] for key in _full_row(3)} == _full_row(3)
+
+
+def test_a_sync_asks_the_page_of_a_listed_post_it_meets(archive, site, monkeypatch):
+    archive.write_index([])
+    _save_rows(archive, _listed_row(3), _listed_row(2))
+    stub = DatedSite({"58": [3, 2]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    _visit(archive)
+    assert _row(archive, "58003")["published_at"].endswith("T21:05:00+09:00")
+    assert _row(archive, "58003")["date_only"] is False
+    asked = stub.count("post")
+    _visit(archive)
+    assert stub.count("post") == asked  # once is enough
+
+
+def test_a_backup_gives_a_listed_post_its_exact_time(five_pages, monkeypatch):
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", DatedSite({"58": ALL_DAYS}))
+    _check(five_pages)
+    assert _row(five_pages, "58010")["date_only"] is True
+    _backup(five_pages)
+    row = _row(five_pages, "58010")
+    assert row["published_at"] == f"{_day(10):%Y-%m-%d}T21:05:00+09:00"
+    assert row["title"] == "日記🌸 10 の全文"
+    assert row["thumbnail"] == IMG.format("58010")
+    assert row["date_only"] is False and row["details_due"] is False
+
+
+def test_a_stopped_backup_leaves_no_row_unfinished(archive, site, monkeypatch):
+    site.store({"58": [9]})
+    _store_listed(archive, _listed_row(3))
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", DatedSite({"58": [9, 3]}))
+    stop = threading.Event()
+    real = BlogService._store_blog_json
+
+    async def store_then_stop(self, item, content):
+        await real(self, item, content)
+        if item.blog_id == "58003":
+            stop.set()  # the post is stored, its row is not yet
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(BlogService, "_store_blog_json", store_then_stop)
+        asyncio.run(BlogService().download_blog_content(SERVICE, cancel_event=stop))
+    assert _row(archive, "58003")["date_only"] is True
+
+    _restart()
+    stub = DatedSite({"58": [9, 3]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    with capture_logs() as logs:  # stopped at once: only what needs no request
+        asyncio.run(BlogService().download_blog_content(SERVICE, cancel_event=stop))
+    assert stub.calls == []
+    row = _row(archive, "58003")
+    assert row["published_at"] == f"{_day(3):%Y-%m-%d}T21:05:00+09:00"
+    assert row["title"] == "日記🌸 3 の全文"
+    assert row["thumbnail"] == IMG.format("58003")
+    assert row["date_only"] is False and row["details_due"] is False
+    done = [e for e in logs if e["event"] == "blog_rows_completed"]
+    assert [e["count"] for e in done] == [1]
+
+
+def test_a_day_without_a_time_is_marked_wherever_a_post_is_given(
+    archive, site, monkeypatch
+):
+    monkeypatch.setattr(bs, "_queue_search_index", lambda service: None)
+    site.store({"58": [9]})
+    rows = [_listed_row(3, id=blog_id) for blog_id in ("9998", "10001", "9999")]
+    _store_listed(archive, *rows)
+    order = ["58009", "10001", "9999", "9998"]  # one day: the later id first
+
+    listed = asyncio.run(archive.svc.get_blog_list(SERVICE, "58"))["blogs"]
+    recent = asyncio.run(archive.svc.get_recent_posts(SERVICE))
+    for posts in (listed, recent):
+        assert [p["id"] for p in posts] == order
+        assert [p["date_only"] for p in posts] == [False, True, True, True]
+        assert posts[1]["published_at"][:10] == f"{_day(3):%Y-%m-%d}"
+
+    site({"58": [9]})  # its post pages have no date
+    for _ in range(2):  # fetched, then from the stored copy
+        opened = asyncio.run(archive.svc.get_blog_content(SERVICE, "10001"))
+        assert opened["meta"]["date_only"] is True
+
+
+def test_opening_a_stored_post_completes_its_row(archive, site, monkeypatch):
+    monkeypatch.setattr(bs, "_queue_search_index", lambda service: None)
+    site.store({"58": [9]})
+    _store_listed(archive, _listed_row(3))
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", DatedSite({"58": [9, 3]}))
+    asyncio.run(archive.svc.get_blog_content(SERVICE, "58003"))
+    assert _row(archive, "58003")["date_only"] is False
+
+    index = archive.read_index()  # as if that row had not been saved
+    index["members"]["58"]["blogs"] = [_stored_row("58", 9), _listed_row(3)]
+    archive.index_path.write_text(
+        json.dumps(index, ensure_ascii=False), encoding="utf-8"
+    )
+    bs._forget_index(archive.index_path)
+    stub = site({"58": [9, 3]})
+    opened = asyncio.run(archive.svc.get_blog_content(SERVICE, "58003"))
+    assert stub.calls == []
+    assert not opened["meta"].get("date_only")
+    assert _row(archive, "58003")["published_at"].endswith("T21:05:00+09:00")
