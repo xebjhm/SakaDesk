@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify';
 import { MessageSquare, FileText, Volume2, Video } from 'lucide-react';
 import { cn } from '../../../utils/classnames';
 import { formatName } from '../../../utils';
+import { blogSearchResultDate } from '../../../utils/dateFormatters';
 import { getServicePrimaryColor } from '../../../data/services';
 import { groupMarkerStyle } from '../groupMarker';
 import { fillNickname } from '../snippetHtml';
@@ -100,7 +101,7 @@ const SearchResultItemComponent: React.FC<SearchResultItemProps> = ({
   const formattedDate =
     result.result_type === 'message'
       ? formatDate(result.timestamp)
-      : new Date(result.published_at).toLocaleDateString('ja-JP');
+      : blogSearchResultDate(result.published_at).toLocaleDateString('ja-JP');
 
   return (
     <div

@@ -6,6 +6,8 @@ import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { FadeOnChange } from '../../core/layout/FadeOnChange';
 import { logBlogLoad } from './blogLog';
+import { BlogSyncError, readBlogRest } from './resting';
+import { useBlogRest } from './hooks';
 import { RecentPostsFeed, MemberTimelineModal, BlogReader } from './components';
 import { MemberSelectModal } from './components/MemberSelectModal';
 import { BlogPhotoGalleryModal } from './components/BlogPhotoGalleryModal';
@@ -17,6 +19,9 @@ type ViewState =
 
 // Stable empty array to avoid creating new references
 const EMPTY_FAVORITES: string[] = [];
+
+// The "failed" flag of a load. Never the error's own text: a rejection may carry none, or no error at all.
+const LOAD_FAILED = 'load_failed';
 
 // Hardcoded mascot member (ポカ) - backend may not return this
 const POKA_MEMBER: BlogMemberWithThumbnail = {
@@ -77,10 +82,20 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     const [isSyncing, setIsSyncing] = useState(false);
     // The last sync of the group on screen failed: an empty feed then shows the failure, not "no posts".
     const [syncFailed, setSyncFailed] = useState(false);
-    // Bumped by the feed's Retry: the recent-posts effect depends on it and runs again.
+    // Bumped by the feed's Retry (and after a rest, with no post shown): the recent-posts effect depends on it and runs again.
     const [recentReloadKey, setRecentReloadKey] = useState(0);
-    // Bumped by the feed's Retry after a failed sync: the sync runs again too.
+    // Bumped by the feed's Retry after a failed sync, and when a rest ends: the sync runs again.
     const [syncReloadKey, setSyncReloadKey] = useState(0);
+    // The group's blog updates rest for now: the feed says so in one quiet line. When the rest ends
+    // with the feed on screen, the sync that line promised runs once (entering the feed syncs anyway).
+    const [rest, applyRest] = useBlogRest(() => {
+        if (viewState.view !== 'recent' || !activeService) return;
+        // Set here as well as by the effect: the last failure must not show for a moment in between.
+        setSyncFailed(false);
+        setIsSyncing(true);
+        setSyncReloadKey(k => k + 1);
+        if (recentPosts.length === 0) setRecentReloadKey(k => k + 1);
+    });
     // The same for the member dialog's and the timeline dialog's Retry.
     const [membersReloadKey, setMembersReloadKey] = useState(0);
     const [timelineReloadKey, setTimelineReloadKey] = useState(0);
@@ -117,7 +132,8 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
         setTimelineMember(null);
         setTimelineBlogs([]);
         setTimelineError(null);
-    }, [activeService]);
+        applyRest(null);
+    }, [activeService, applyRest]);
 
     // Reset to recent view when blog icon is clicked in feature rail
     useEffect(() => {
@@ -147,6 +163,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                         id: String(meta.id),
                         title: meta.title,
                         published_at: meta.published_at,
+                        date_only: meta.date_only,
                         url: meta.url,
                         thumbnail: null,
                         cached: true,
@@ -201,15 +218,19 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 setBlogRecentPosts(activeService, res.posts);
                 // Mark all fetched posts as known (no animation on initial load)
                 knownPostIdsRef.current = new Set(res.posts.map(p => p.id));
+                // Only a rest is taken from here: the sync that runs beside this load may have
+                // reported one after this answer was made, and it says itself when there is none.
+                const resting = readBlogRest(res);
+                if (resting) applyRest(resting);
                 logBlogLoad('recent', 'ok', res.posts.length);
             })
-            .catch(e => {
+            .catch(() => {
                 if (cancelled) {
                     logBlogLoad('recent', 'cancelled');
                     return;
                 }
                 logBlogLoad('recent', 'error');
-                if (!hasCached) setError(e.message);
+                if (!hasCached) setError(LOAD_FAILED);
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -220,7 +241,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
             // `loading` is shared with the reader: end this wait here, before the next effect starts its own.
             setLoading(false);
         };
-    }, [viewState.view, activeService, selectionMode, favoritesKey, recentReloadKey]);
+    }, [viewState.view, activeService, selectionMode, favoritesKey, recentReloadKey, applyRest]);
 
     // Auto-sync blog metadata when entering recent view
     // Runs in background, shows subtle indicator, then refreshes posts
@@ -255,13 +276,18 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 }
                 setRecentPosts(res.posts);
                 setBlogRecentPosts(serviceAtStart, res.posts);
+                applyRest(readBlogRest(res) ?? null);
                 // Don't update knownPostIdsRef here — new posts will animate
                 logBlogLoad('sync', 'ok', res.posts.length);
             })
-            .catch(() => {
-                logBlogLoad('sync', cancelled ? 'cancelled' : 'error');
-                // Posts already shown stay; without any, the feed shows the failure.
-                if (!cancelled) setSyncFailed(true);
+            .catch(e => {
+                const resting = e instanceof BlogSyncError ? e.rest : undefined;
+                logBlogLoad('sync', cancelled ? 'cancelled' : resting ? 'resting' : 'error');
+                if (cancelled) return;
+                // Posts already shown stay; without any, the feed shows the failure, or the quiet
+                // line for as long as updates rest.
+                setSyncFailed(true);
+                if (resting !== undefined) applyRest(resting);
             })
             .finally(() => {
                 if (!cancelled) {
@@ -273,7 +299,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
         return () => {
             cancelled = true;
         };
-    }, [activeService, viewState.view, syncReloadKey]); // Only re-sync when service or view changes, or on Retry
+    }, [activeService, viewState.view, syncReloadKey, applyRest]); // Only re-sync when service or view changes, on Retry, or when a rest ends
 
     // Pre-fetch members when service is connected (for instant modal open)
     // This runs once when the service changes, not when modal opens
@@ -339,13 +365,13 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 setMembersError(null);
                 logBlogLoad('members', 'ok', members.length);
             })
-            .catch(e => {
+            .catch(() => {
                 if (activeServiceRef.current !== activeService) {
                     logBlogLoad('members', 'cancelled');
                     return;
                 }
                 logBlogLoad('members', 'error');
-                setMembersError(e.message);
+                setMembersError(LOAD_FAILED);
             })
             .finally(() => {
                 if (activeServiceRef.current === activeService) setMembersLoading(false);
@@ -370,13 +396,13 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 setTimelineBlogs(res.blogs);
                 logBlogLoad('member_posts', 'ok', res.blogs.length);
             })
-            .catch(e => {
+            .catch(() => {
                 if (cancelled) {
                     logBlogLoad('member_posts', 'cancelled');
                     return;
                 }
                 logBlogLoad('member_posts', 'error');
-                setTimelineError(e.message);
+                setTimelineError(LOAD_FAILED);
             })
             .finally(() => {
                 if (!cancelled) setTimelineLoading(false);
@@ -498,13 +524,13 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 applied = true;
                 logBlogLoad('content', 'ok');
             })
-            .catch(e => {
+            .catch(() => {
                 if (cancelled) {
                     logBlogLoad('content', 'cancelled');
                     return;
                 }
                 logBlogLoad('content', 'error');
-                setError(e.message);
+                setError(LOAD_FAILED);
             })
             .finally(() => {
                 if (!cancelled || applied) setLoading(false);
@@ -542,6 +568,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
             id: post.id,
             title: post.title,
             published_at: post.published_at,
+            date_only: post.date_only,
             url: post.url,
             thumbnail: post.thumbnail,
             cached: false, // Will be determined when content loads
@@ -688,6 +715,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                         error={error}
                         syncing={isSyncing}
                         syncFailed={syncFailed}
+                        restingKind={rest?.kind ?? null}
                         knownPostIds={knownPostIdsRef.current}
                         onSelectPost={handleSelectRecentPost}
                         onMemberSelect={() => setIsMemberModalOpen(true)}

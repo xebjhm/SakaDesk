@@ -10,6 +10,7 @@ import { cn } from '../../../utils/classnames';
 import { useAppStore } from '../../../store/appStore';
 import type { BlogSelectionMode } from '../../../store/appStore';
 import { useTranslation } from '../../../i18n';
+import type { BlogRestKind } from '../resting';
 import { staggerDelay } from './stagger';
 
 interface RecentPostsFeedProps {
@@ -19,6 +20,8 @@ interface RecentPostsFeedProps {
     syncing?: boolean;
     /** The last background sync failed: with no post to show, that is a failure, not an empty feed. */
     syncFailed?: boolean;
+    /** Blog updates rest for now, and why: one quiet line says so instead of the failed sync. */
+    restingKind?: BlogRestKind | null;
     knownPostIds?: Set<string>;
     onSelectPost: (post: RecentPost) => void;
     onMemberSelect: () => void;
@@ -27,6 +30,12 @@ interface RecentPostsFeedProps {
     focusPostId?: string;
     serviceId?: string | null;
 }
+
+const RESTING_KEYS: Record<BlogRestKind, string> = {
+    busy: 'blogs.restingBusy',
+    offline: 'blogs.restingOffline',
+    errors: 'blogs.restingErrors',
+};
 
 /**
  * One segment of the feed's All / Favorite control (e4e4118: "padding: 6px 14px", "font-size: 0.75rem",
@@ -68,6 +77,7 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
     error,
     syncing = false,
     syncFailed = false,
+    restingKind = null,
     knownPostIds,
     onSelectPost,
     onMemberSelect,
@@ -82,7 +92,9 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
     const setBlogSelectionMode = useAppStore((state) => state.setBlogSelectionMode);
     const heroIndices = useMemo(() => getHeroIndices(posts.length), [posts.length]);
     const { t } = useTranslation();
-    const failed = error !== null || (syncFailed && !syncing && posts.length === 0);
+    // A sync during a rest asks the site for nothing, so it is not shown as a check for updates.
+    const checking = syncing && !restingKind;
+    const failed = error !== null || (syncFailed && !syncing && !restingKind && posts.length === 0);
 
     const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -116,7 +128,7 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
                     <h2 id="blogs-feed-title" className="font-reading text-heading font-semibold text-accent-strong">
                         {t('blogs.latestBlogs')}
                     </h2>
-                    {syncing && (
+                    {checking && (
                         <span role="status" className="flex items-center gap-1 text-caption text-muted">
                             <Spinner size="sm" tone="current" decorative />
                             {t('blogs.checkingUpdates')}
@@ -155,6 +167,14 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
                     </Button>
                 </div>
             </header>
+
+            {/* A note, not an alert: no live region and no accent. */}
+            {restingKind && (
+                <p role="note" className="relative shrink-0 px-6 pt-3 text-small text-secondary">
+                    {t(RESTING_KEYS[restingKind])}
+                    {cardsShown && <>{' '}<span>{t('blogs.restingStored')}</span></>}
+                </p>
+            )}
 
             <div ref={scrollerRef} data-testid="feed-scroller" className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
                 {loading && <StatusBlock kind="loading" variant="block" surface="blog_feed" label={t('blogs.loadingPosts')} labelVisibility="always" />}
@@ -199,11 +219,20 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
                 )}
 
                 {/* First sync: no posts yet and the background sync is running */}
-                {!loading && !failed && posts.length === 0 && syncing && (
+                {!loading && !failed && posts.length === 0 && checking && (
                     <StatusBlock kind="loading" variant="fill" surface="blog_feed" label={t('blogs.syncingBlogs')} labelVisibility="always" slowHint={t('blogs.firstSyncHint')} verySlowHint={t('blogs.firstSyncHint')} />
                 )}
 
-                {!loading && !failed && posts.length === 0 && !syncing && (
+                {/* `errors` may be a stored list that could not be read for a moment: reading it again can help.
+                    During the other rests a retry would do nothing. */}
+                {!loading && !failed && posts.length === 0 && restingKind === 'errors' && (
+                    <div className="flex justify-center px-6 py-12">
+                        <Button variant="secondary" size="sm" onClick={onRetry}>{t('blogs.retry')}</Button>
+                    </div>
+                )}
+
+                {/* During a rest an empty feed proves nothing about the posts, the favourites' included: no empty text. */}
+                {!loading && !failed && posts.length === 0 && !checking && !restingKind && (
                     <StatusBlock
                         kind="empty"
                         variant="block"

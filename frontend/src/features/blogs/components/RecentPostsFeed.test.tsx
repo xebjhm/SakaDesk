@@ -181,3 +181,60 @@ describe('RecentPostsFeed', () => {
         expect(all).toHaveFocus();
     });
 });
+
+describe('RecentPostsFeed while blog updates rest', () => {
+    const KEYS = { busy: 'blogs.restingBusy', offline: 'blogs.restingOffline', errors: 'blogs.restingErrors' } as const;
+
+    it.each(['busy', 'offline', 'errors'] as const)('says so in one quiet line (%s), above the stored posts', (kind) => {
+        render(<RecentPostsFeed {...props({ restingKind: kind, syncFailed: true })} />);
+        const note = screen.getByRole('note');
+        expect(note).toHaveTextContent(i18n.t(KEYS[kind]));
+        expect(note).toHaveTextContent(i18n.t('blogs.restingStored'));
+        expect(note).toHaveClass('text-secondary');
+        expect(note.closest('[aria-live], [role="alert"], [role="status"]')).toBeNull();
+        expect(note.querySelector('svg')).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('button', { name: /春の日記 3/ })).toBeInTheDocument();
+    });
+
+    it('shows no line without a rest', () => {
+        render(<RecentPostsFeed {...props()} />);
+        expect(screen.queryByRole('note')).toBeNull();
+    });
+
+    it('shows only the line, no failure and no claim about posts, when none are stored', () => {
+        render(<RecentPostsFeed {...props({ posts: [], restingKind: 'busy', syncFailed: true })} />);
+        expect(screen.getByRole('note')).not.toHaveTextContent(i18n.t('blogs.restingStored'));
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByText('No blog posts found')).toBeNull();
+    });
+
+    it('does not say it is checking for updates during a rest', () => {
+        render(<RecentPostsFeed {...props({ restingKind: 'offline', syncing: true })} />);
+        expect(screen.queryByText('Checking for updates...')).toBeNull();
+    });
+
+    it.each(['busy', 'offline', 'errors'] as const)('does not say that favourites have no posts (%s)', (kind) => {
+        useAppStore.setState({ blogSelectionModes: { hinatazaka46: 'favorite' } });
+        render(<RecentPostsFeed {...props({ posts: [], restingKind: kind, syncFailed: true })} />);
+        expect(screen.getByRole('note')).toBeInTheDocument();
+        expect(screen.queryByText(i18n.t('blogs.noPostsFromFavorites'))).toBeNull();
+        expect(screen.queryByText(i18n.t('blogs.addMembersHint'))).toBeNull();
+    });
+
+    it('offers a quiet Retry with no post listed for errors only', () => {
+        const p = props({ posts: [], restingKind: 'errors', syncFailed: true });
+        const { rerender } = render(<RecentPostsFeed {...p} />);
+        const retry = screen.getByRole('button', { name: 'Retry' });
+        expect(retry).not.toHaveClass('bg-accent-gradient');
+        expect(screen.queryByRole('alert')).toBeNull();
+        fireEvent.click(retry);
+        expect(p.onRetry).toHaveBeenCalledTimes(1);
+        for (const restingKind of ['busy', 'offline'] as const) {
+            rerender(<RecentPostsFeed {...p} restingKind={restingKind} />);
+            expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+        }
+        rerender(<RecentPostsFeed {...p} posts={posts} />);
+        expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+});

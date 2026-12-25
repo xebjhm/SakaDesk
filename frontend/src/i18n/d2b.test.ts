@@ -7,7 +7,7 @@ import yue from './locales/yue.json';
 
 const locales = { en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue } as const;
 
-/** Every string D2b adds. */
+/** Every string D2b adds, and later ones of the blog screens. */
 const D2B_KEYS = [
     'blogs.back',
     'blogs.postsFrom',
@@ -17,6 +17,13 @@ const D2B_KEYS = [
     'blogs.olderPost',
     'blogs.newerPost',
     'blogs.postNavigation',
+    // Added later to the same screens: the resting line and the member dialog.
+    'blogs.restingBusy',
+    'blogs.restingOffline',
+    'blogs.restingErrors',
+    'blogs.restingStored',
+    'blogs.membersLoadFailed',
+    'blogs.otherMembers',
 ] as const;
 
 describe('D2b strings', () => {

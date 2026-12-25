@@ -7,6 +7,7 @@ import { cn, formatMonthYear, formatShortDate } from '../../../utils/classnames'
 import { Modal, Card, Button, StatusBlock } from '../../../design/primitives';
 import { useTranslation } from '../../../i18n';
 import { clientLog } from '../../../utils/clientLog';
+import { blogDayOnly, blogRowDate, formatBlogRowDate } from '../../../utils/dateFormatters';
 import { staggerDelay } from './stagger';
 
 interface MemberTimelineModalProps {
@@ -47,7 +48,7 @@ export const MemberTimelineModal: React.FC<MemberTimelineModalProps> = ({
         const groups = new Map<string, MonthGroup>();
 
         for (const blog of blogs) {
-            const date = new Date(blog.published_at);
+            const date = blogRowDate(blog);
             const year = date.getFullYear();
             const month = date.getMonth() + 1;
             const key = `${year}-${month}`;
@@ -111,7 +112,7 @@ export const MemberTimelineModal: React.FC<MemberTimelineModalProps> = ({
             }
         >
             {loading && <StatusBlock kind="loading" surface="blog_timeline" label={t('blogs.loadingTimeline')} labelVisibility="always" />}
-            {error && !loading && <StatusBlock kind="error" surface="blog_timeline" icon={<AlertTriangle />} title={error} onRetry={onRetry} retryLabel={t('blogs.retry')} retryVariant="primary" />}
+            {error && !loading && <StatusBlock kind="error" surface="blog_timeline" icon={<AlertTriangle />} title={t('blogs.feedLoadFailed')} onRetry={onRetry} retryLabel={t('blogs.retry')} retryVariant="primary" />}
             {!loading && !error && monthGroups.length > 0 && (
                 <div className="flex flex-col gap-3">
                     {monthGroups.map((group, index) => (
@@ -192,11 +193,13 @@ interface TimelineBlogItemProps {
 
 const TimelineBlogItem: React.FC<TimelineBlogItemProps> = ({ blog, onClick }) => {
     const [imageError, setImageError] = useState(false);
-    const { t } = useTranslation();
-    const date = new Date(blog.published_at);
-    const dayLabel = formatShortDate(date);
+    const { t, i18n } = useTranslation();
+    const dayLabel = blogDayOnly(blog) === null
+        ? formatShortDate(blogRowDate(blog))
+        : formatBlogRowDate(blog, i18n.language, 'short');
 
-    // Check if published within 24 hours
+    // Published within 24 hours. With only the day known, `published_at` is its earliest moment in
+    // Japan, so the dot shows only when that holds for the whole day.
     const isRecent = useMemo(() => {
         const now = new Date();
         const publishedAt = new Date(blog.published_at);

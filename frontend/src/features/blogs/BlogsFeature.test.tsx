@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import i18n from '../../i18n';
 import { useAppStore } from '../../store/appStore';
 import { BlogsFeature } from './BlogsFeature';
 import * as api from './api';
+import { BlogSyncError } from './resting';
 import { clientLog } from '../../utils/clientLog';
 
 vi.mock('./api', () => ({
@@ -428,4 +429,150 @@ describe('BlogsFeature focus on return (BLOG-17)', () => {
         fireEvent.click(back);
         await waitFor(() => expect(screen.getByRole('button', { name: /春の日記 142/ })).toHaveFocus());
     });
+});
+
+describe('BlogsFeature while blog updates rest', () => {
+    const post = { id: '142', title: '春の日記 42 🌸', published_at: '2026-11-03T09:00:00Z', url: '', thumbnail: null, member_id: '9901', member_name: '春野 ひなた' };
+    const inOneHour = () => Date.now() + 3_600_000;
+
+    it('shows the line from the recent posts answer', async () => {
+        vi.mocked(api.syncBlogMetadata).mockReturnValue(new Promise(() => {}));
+        vi.mocked(api.getRecentPosts).mockResolvedValue({
+            service: 'hinatazaka46', posts: [post], resting_until: new Date(inOneHour()).toISOString(), resting_kind: 'offline',
+        });
+        render(<BlogsFeature />);
+        expect(await screen.findByRole('note')).toHaveTextContent(i18n.t('blogs.restingOffline'));
+        expect(screen.getByRole('button', { name: /春の日記 42/ })).toBeInTheDocument();
+    });
+
+    it('shows the line, not a failure, when a sync comes back with a rest', async () => {
+        vi.mocked(api.syncBlogMetadata).mockRejectedValue(new BlogSyncError(502, { until: inOneHour(), kind: 'busy' }));
+        render(<BlogsFeature />);
+        expect(await screen.findByRole('note')).toHaveTextContent(i18n.t('blogs.restingBusy'));
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'sync', outcome: 'resting' });
+    });
+
+    describe('when the rest ends', () => {
+        beforeEach(() => { vi.useFakeTimers(); });
+        afterEach(() => { vi.useRealTimers(); });
+        const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+        const restFor = (ms: number) => new BlogSyncError(502, { until: Date.now() + ms, kind: 'busy' });
+        const synced = { status: 'ok', service: 'hinatazaka46', total_members: 1, total_blogs: 1, last_sync: '' };
+
+        it('syncs once more by itself, and offers Retry only when that fails and no post is stored', async () => {
+            let fail!: () => void;
+            vi.mocked(api.syncBlogMetadata)
+                .mockRejectedValueOnce(restFor(5_000))
+                .mockReturnValueOnce(new Promise((_resolve, reject) => { fail = () => reject(new BlogSyncError(502, null)); }));
+            render(<BlogsFeature />);
+            await pass(100);
+            expect(screen.getByRole('note')).toBeInTheDocument();
+            expect(api.syncBlogMetadata).toHaveBeenCalledTimes(1);
+            expect(api.getRecentPosts).toHaveBeenCalledTimes(1);
+            await pass(5_000);
+            expect(screen.queryByRole('note')).toBeNull();
+            expect(api.syncBlogMetadata).toHaveBeenCalledTimes(2);
+            expect(api.getRecentPosts).toHaveBeenCalledTimes(2); // the stored posts, asked again
+            expect(screen.queryByRole('alert')).toBeNull(); // the attempt is still running
+            await act(async () => { fail(); });
+            expect(screen.getByRole('alert')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+            await pass(3_600_000);
+            expect(api.syncBlogMetadata).toHaveBeenCalledTimes(2); // no loop
+        });
+
+        it('brings the new posts when that sync works', async () => {
+            vi.mocked(api.syncBlogMetadata).mockRejectedValueOnce(restFor(5_000)).mockImplementationOnce(async () => {
+                vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post] });
+                return synced;
+            });
+            render(<BlogsFeature />);
+            await pass(100);
+            await pass(5_000);
+            expect(screen.getByRole('button', { name: /春の日記 42/ })).toBeInTheDocument();
+            expect(screen.queryByRole('note')).toBeNull();
+            expect(screen.queryByRole('alert')).toBeNull();
+        });
+
+        it('shows the line again for a new rest, one attempt for each', async () => {
+            vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post] });
+            vi.mocked(api.syncBlogMetadata)
+                .mockRejectedValueOnce(restFor(5_000))
+                .mockRejectedValueOnce(restFor(3_600_000));
+            render(<BlogsFeature />);
+            await pass(100);
+            await pass(5_000);
+            expect(screen.getByRole('note')).toBeInTheDocument();
+            await pass(600_000);
+            expect(api.syncBlogMetadata).toHaveBeenCalledTimes(2);
+            expect(api.getRecentPosts).toHaveBeenCalledTimes(1); // posts are shown: not reloaded for a rest
+        });
+
+        it('leaves the site alone while a post is being read', async () => {
+            vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post] });
+            vi.mocked(api.syncBlogMetadata).mockRejectedValueOnce(restFor(5_000));
+            render(<BlogsFeature />);
+            await pass(100);
+            fireEvent.click(screen.getByRole('button', { name: /春の日記 42/ }));
+            await pass(10_000);
+            expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+            expect(api.syncBlogMetadata).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it('Retry during an errors rest reads the stored posts again', async () => {
+        vi.mocked(api.syncBlogMetadata).mockRejectedValue(new BlogSyncError(502, { until: inOneHour(), kind: 'errors' }));
+        render(<BlogsFeature />);
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        expect(screen.queryByRole('alert')).toBeNull();
+        vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post] });
+        fireEvent.click(retry);
+        expect(await screen.findByRole('button', { name: /春の日記 42/ })).toBeInTheDocument();
+    });
+
+    it('takes the line away once a sync has worked', async () => {
+        vi.mocked(api.getRecentPosts)
+            .mockResolvedValueOnce({ service: 'hinatazaka46', posts: [post], resting_until: new Date(inOneHour()).toISOString(), resting_kind: 'errors' })
+            .mockResolvedValue({ service: 'hinatazaka46', posts: [post], resting_until: null, resting_kind: null });
+        let finish!: () => void;
+        vi.mocked(api.syncBlogMetadata).mockReturnValue(new Promise((resolve) => {
+            finish = () => resolve({ status: 'ok', service: 'hinatazaka46', total_members: 1, total_blogs: 1, last_sync: '' });
+        }));
+        render(<BlogsFeature />);
+        await screen.findByRole('note');
+        await act(async () => { finish(); });
+        await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
+    });
+
+    it('does not carry the line over to another group', async () => {
+        vi.mocked(api.syncBlogMetadata).mockReturnValue(new Promise(() => {}));
+        vi.mocked(api.getRecentPosts).mockImplementation(async (service) => (service === 'hinatazaka46'
+            ? { service, posts: [post], resting_until: new Date(inOneHour()).toISOString(), resting_kind: 'busy' }
+            : { service, posts: [post], resting_until: null, resting_kind: null }));
+        render(<BlogsFeature />);
+        await screen.findByRole('note');
+        act(() => { useAppStore.setState({ activeService: 'sakurazaka46' }); });
+        await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
+    });
+});
+
+describe('BlogsFeature failures that carry no message', () => {
+    // What a rejection holds decides nothing: the failure shows for each of these.
+    it.each([['nothing', undefined], ['a string', 'offline'], ['an empty message', new Error('')]])(
+        'shows the failure in both dialogs for %s', async (_name, reason) => {
+            useAppStore.setState({ activeService: 'sakurazaka46' });
+            vi.mocked(api.getBlogMembersWithThumbnails).mockRejectedValue(reason);
+            vi.mocked(api.getBlogList).mockRejectedValue(reason);
+            render(<BlogsFeature />);
+            fireEvent.click(screen.getByRole('button', { name: 'Select Member' }));
+            const dialog = await screen.findByRole('dialog', { name: 'Select Member' });
+            expect(await within(dialog).findByRole('alert')).toHaveTextContent(i18n.t('blogs.membersLoadFailed'));
+            vi.mocked(api.getBlogMembersWithThumbnails).mockResolvedValue({
+                service: 'sakurazaka46', members: [{ id: '8801', name: '桜庭 みお', thumbnail: null }],
+            });
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+            fireEvent.click(await within(dialog).findByText('桜庭 みお'));
+            await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('blogs.feedLoadFailed')));
+        });
 });

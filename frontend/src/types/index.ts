@@ -95,6 +95,8 @@ export interface BlogMeta {
     id: string;
     title: string;
     published_at: string;  // ISO datetime
+    /** Only the day is known: `published_at` holds a Japan calendar day (`blogRowDate`). */
+    date_only?: boolean;
     url: string;
     thumbnail: string | null;
     cached: boolean;
@@ -104,6 +106,8 @@ export interface BlogMeta {
 export interface BlogGalleryImage {
     blog_id: string;
     published_at: string;  // ISO datetime
+    /** As in `BlogMeta`; sent only when true. */
+    date_only?: boolean;
     title: string;
     /** The image's position in its blog. */
     image_index: number;
@@ -129,6 +133,8 @@ export interface BlogContentResponse {
         member_name: string;
         title: string;
         published_at: string;
+        /** As in `BlogMeta`. */
+        date_only?: boolean;
         url: string;
     };
     content: {
@@ -145,6 +151,8 @@ export interface RecentPost {
     id: string;
     title: string;
     published_at: string;
+    /** As in `BlogMeta`. */
+    date_only?: boolean;
     url: string;
     thumbnail: string | null;
     member_id: string;
@@ -154,6 +162,10 @@ export interface RecentPost {
 export interface RecentPostsResponse {
     service: string;
     posts: RecentPost[];
+    /** UTC, ISO 8601: until when the group's blog updates rest; null when they do not. */
+    resting_until?: string | null;
+    /** `busy`, `offline` or `errors`; set together with `resting_until`. */
+    resting_kind?: string | null;
 }
 
 // Chat background customization types

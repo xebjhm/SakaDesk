@@ -113,3 +113,13 @@ describe('MemberTimelineModal', () => {
         expect(heading.querySelector('[lang="ja"]')).not.toBeNull();
     });
 });
+
+describe('MemberTimelineModal error text (BLOG-18)', () => {
+    it('shows a translated sentence, never the raw error', () => {
+        render(<MemberTimelineModal isOpen onClose={vi.fn()} member={{ id: '9901', name: '春野 ひなた' }} blogs={[]}
+            loading={false} error="Failed to fetch blog list: 500" onSelectBlog={vi.fn()} onRetry={vi.fn()} />);
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('blogs.feedLoadFailed'));
+        expect(alert).not.toHaveTextContent('Failed to fetch');
+    });
+});
