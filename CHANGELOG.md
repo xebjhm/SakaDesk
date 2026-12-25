@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plain reason and stays on screen until you close it, with Try again where
   that can help. When rooms or files were left for next time, the window
   says how many, and "Last synced" moves only once nothing was left out.
+- **Files the service does not provide no longer hold a sync back.** After
+  several tries on different days, SakaDesk stops asking for a photo, video
+  or voice file that the service does not provide, and the sync counts as
+  complete again. A line under "Last synced" says how many such files there
+  are.
 - **With an ended sign-in, your saved messages stay readable.** Opening
   Messages shows what is already on this PC instead of the sign-in window.
   Sync now, a second click on Messages or the right-click menu leads to the
@@ -186,6 +191,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backup.** When reading a member's list of posts failed part-way, the older
   posts were never fetched afterwards. SakaDesk now remembers that the list
   was incomplete and reads it again later.
+- **A blog site that cannot be reached for a moment is no longer read as
+  "no posts".** A list of posts that could not be read used to look like the
+  end of the list, so posts could be passed over. SakaDesk now keeps what it
+  has and asks again later.
 - **A blog post you open is added to search.** Before, only posts saved by a
   backup could be found.
 - **Blog pages no longer show another group's or member's posts.** After a
@@ -277,6 +286,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Adding a group back no longer asks you to sign in when you still are.**
   SakaDesk first checks for a working sign-in and asks only when there is
   none.
+- **"Removed" is said only once a group's sign-in is really gone.** When
+  Windows cannot confirm that the saved sign-in was deleted, the group stays
+  on the list and you can remove it again.
+- **You are no longer shown as signed out when the saved sign-in cannot be
+  read.** When Windows does not hand over the saved sign-in, SakaDesk waits
+  and checks again instead of asking you to sign in at once. If it still
+  cannot be read after about a minute, you can sign in again.
 - **The sign-in window says when Google Chrome is missing.** Signing in
   needs Google Chrome. Without it, the window now says so instead of showing
   technical text.
@@ -287,6 +303,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings opens even when its values cannot be read.** It says so and
   offers to try again, shows the AI provider and key that are really stored,
   and "Reset to defaults" now applies fully or not at all.
+- **A streak, a favourite and your nickname no longer change after a
+  request that failed.** A streak that could not be read is not shown as 0
+  days for the rest of the day, a favourite goes back when the service did
+  not save it, and your nickname stays until a new one has really been read.
 - **Your API key is removed only when you remove it.** Choosing no AI
   provider keeps the key, and nothing is sent while no provider is chosen.
 - **AI problems are explained.** A reached daily limit, a fault at the
