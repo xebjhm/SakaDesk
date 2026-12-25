@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
+import type { Message } from '../../../types';
+import type { GetMessageSender } from '../../../core/media/messageSender';
 
 const captured: Record<string, string | undefined> = {};
+interface GroupProps { getSender?: GetMessageSender; getMemberPath?: (m: Message) => string | undefined }
+const group: { gallery?: GroupProps; favorites?: GroupProps } = {};
 const galleryList: { status?: string; retry?: () => void } = {};
 vi.mock('../../../core/media/MediaGalleryModal', () => ({
-    MediaGalleryModal: ({ memberAvatar, listStatus, onRetryList }: { memberAvatar?: string; listStatus?: string; onRetryList?: () => void }) => {
+    MediaGalleryModal: ({ memberAvatar, listStatus, onRetryList, getSender, getMemberPath }: { memberAvatar?: string; listStatus?: string; onRetryList?: () => void } & GroupProps) => {
+        group.gallery = { getSender, getMemberPath };
         captured.gallery = memberAvatar;
         galleryList.status = listStatus;
         galleryList.retry = onRetryList;
@@ -12,7 +17,7 @@ vi.mock('../../../core/media/MediaGalleryModal', () => ({
     },
 }));
 vi.mock('../../../core/modals/FavoritesModal', () => ({
-    FavoritesModal: ({ memberAvatar }: { memberAvatar?: string }) => { captured.favorites = memberAvatar; return null; },
+    FavoritesModal: ({ memberAvatar, getSender }: { memberAvatar?: string } & GroupProps) => { group.favorites = { getSender }; captured.favorites = memberAvatar; return null; },
 }));
 import { ConversationMenu } from './ConversationMenu';
 
@@ -79,5 +84,39 @@ describe('ConversationMenu avatar sizes', () => {
         renderMenu('https://cdn.example/t.jpg');
         expect(captured.gallery).toBe('https://cdn.example/t.jpg');
         expect(captured.favorites).toBe('https://cdn.example/t.jpg');
+    });
+});
+
+describe('ConversationMenu senders (FEMM-4)', () => {
+    const original = window.devicePixelRatio;
+    afterEach(() => Object.defineProperty(window, 'devicePixelRatio', { configurable: true, writable: true, value: original }));
+    const message = { id: 1, member_id: '58' } as Message;
+    const renderRoom = (isGroupChat: boolean) => render(
+        <ConversationMenu
+            conversationPath="room"
+            isGroupChat={isGroupChat}
+            messages={[]}
+            memberName="部屋 🏠"
+            getSender={() => ({ name: '空野 ひかり', avatar: LOCAL })}
+            getMemberPath={() => 'room/58 空野 ひかり'}
+            onOpenCalendar={vi.fn()}
+            letters={[]}
+            lettersStatus="ready"
+            onJumpToLetter={vi.fn()}
+        />,
+    );
+
+    it('a group room hands both dialogs each message\'s sender, with an avatar of their own size', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, writable: true, value: 1.75 });
+        renderRoom(true);
+        expect(group.gallery!.getSender!(message)).toEqual({ name: '空野 ひかり', avatar: `${RESIZED}?w=96` });
+        expect(group.favorites!.getSender!(message)).toEqual({ name: '空野 ひかり', avatar: `${RESIZED}?w=80` });
+        expect(group.gallery!.getMemberPath!(message)).toBe('room/58 空野 ひかり');
+    });
+
+    it('a 1:1 room keeps its one name, avatar and path', () => {
+        renderRoom(false);
+        expect(group.gallery).toEqual({ getSender: undefined, getMemberPath: undefined });
+        expect(group.favorites).toEqual({ getSender: undefined });
     });
 });

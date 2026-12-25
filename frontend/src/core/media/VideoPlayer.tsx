@@ -7,6 +7,7 @@ import { copyVideoToClipboard } from '../../utils/clipboard';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
+import { useOnePlayer } from './onePlayer';
 import { FIT_WIDTH_CLASS, VIEWER_FIT_BOX, useFitToBox, type FitBox } from './fitToBox';
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
@@ -35,7 +36,8 @@ interface VideoPlayerProps {
      *
      * `gallery` and `fullscreen` own transcription internally when the
      * caller passes `messageId` + `service` + `memberPath`; otherwise they
-     * fall back to the external `transcriptionSegments` prop.
+     * fall back to the external `transcriptionSegments` prop. With
+     * transcription switched off in Settings they do not offer it.
      */
     variant?: 'bubble' | 'gallery' | 'fullscreen';
     /** Auto-start playing when component mounts */
@@ -110,8 +112,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // call sites can still override.
     const isViewerVariant = variant === 'gallery' || variant === 'fullscreen';
     const effectiveViewerMode = viewerMode ?? isViewerVariant;
-    // Gallery/fullscreen can own transcription when caller provides id+service+path.
-    const ownsTranscription = isViewerVariant
+    // Gallery/fullscreen can own transcription when caller provides id+service+path,
+    // and never while the user has transcription switched off.
+    const transcriptionEnabled = useAppStore(s => s.transcriptionEnabled);
+    const ownsTranscription = transcriptionEnabled && isViewerVariant
         && messageId !== undefined && service !== undefined && memberPath !== undefined;
     const {
         transcription,
@@ -119,6 +123,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         trigger: triggerTranscription,
         retrigger: retriggerTranscription,
         error: transcriptionError,
+        notSaved: transcriptNotSaved,
     } = useTranscription(
         ownsTranscription ? service : undefined,
         ownsTranscription ? messageId : undefined,
@@ -201,6 +206,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // must not keep one of the browser's few media connections open.
     useMediaSource(videoRef, src);
     const duration = useMediaDuration(videoRef, src);
+    useOnePlayer(videoRef, 'video');
 
     // Build the amplification graph (first play) before starting playback.
     const startPlayback = useCallback(() => {
@@ -721,6 +727,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         key={messageId}
                         segments={transcription.segments}
                         noSpeech={transcription.no_speech}
+                        notSaved={transcriptNotSaved}
                         currentTime={currentTime}
                         onSeek={handleTranscriptSeek}
                         onRerun={retriggerTranscription}

@@ -4,6 +4,7 @@ import { cn, formatDateTime, formatDuration, formatDownloadFilename } from '../.
 import { timeNeighbours, sortNewestFirst } from '../../utils/timeOrder';
 import { downloadMedia } from '../../utils/download';
 import type { Message } from '../../types';
+import type { GetMessageSender } from './messageSender';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
 import { PhotoPlayer } from './PhotoPlayer';
@@ -32,6 +33,10 @@ interface MediaGalleryModalProps extends BaseModalProps {
     memberAvatar?: string;
     serviceId?: string;  // Service ID for building correct media URLs
     memberPath?: string; // Relative path to member directory for transcription
+    /** Group rooms: each item's own sender; default `memberName` / `memberAvatar` for every item. */
+    getSender?: GetMessageSender;
+    /** Group rooms: each item's own member directory; default `memberPath` (then the room's folder). */
+    getMemberPath?: (message: Message) => string | undefined;
     /**
      * Called when the user clicks "jump to message" on any media item. The
      * host is responsible for closing the gallery (and any wrapping menu)
@@ -77,7 +82,9 @@ const VoiceRow: React.FC<VoiceRowProps> = ({
     dateAnchorRef,
 }) => {
     const { t } = useTranslation();
-    const { transcription } = useTranscription(serviceId, item.id, memberPath);
+    // Transcription switched off: no lookup and nothing said about a transcript, like the player below.
+    const transcriptionEnabled = useAppStore(s => s.transcriptionEnabled);
+    const { transcription } = useTranscription(transcriptionEnabled ? serviceId : undefined, item.id, memberPath);
     const previewText = transcription?.full_text;
 
     return (
@@ -97,7 +104,7 @@ const VoiceRow: React.FC<VoiceRowProps> = ({
                 <span lang="ja" className={cn('text-small font-semibold', isSelected ? 'text-accent-strong' : 'text-primary')}>{memberName}</span>
                 {previewText ? (
                     <span lang="ja" className="truncate text-caption text-muted">{previewText}</span>
-                ) : isSelected ? (
+                ) : isSelected && transcriptionEnabled ? (
                     <span className="text-caption italic text-muted">{t('transcription.noTranscript')}</span>
                 ) : null}
             </span>
@@ -184,6 +191,8 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
     memberAvatar,
     serviceId,
     memberPath,
+    getSender,
+    getMemberPath,
     onSourceJump,
     listStatus = 'ready',
     onRetryList,
@@ -209,6 +218,9 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
         setSelectedVoiceId(null);
         setShowCalendar(false);
     }
+    const senderOf = (item: Message) => getSender?.(item) ?? { name: memberName, avatar: memberAvatar };
+    // A group room's folder holds no messages itself, so an unknown member path is never replaced by it.
+    const memberPathOf = (item: Message) => (getMemberPath ? getMemberPath(item) : memberPath);
     // Closing detail/voice state must happen BEFORE bubbling up — the
     // photo/video viewer is a sibling of the gallery's main dialog
     // so it wouldn't auto-close on parent state change, and leaving
@@ -475,13 +487,13 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                 fitBox={DETAIL_FIT_BOX}
                                 messageId={selectedMedia.id}
                                 service={serviceId}
-                                memberPath={memberPath}
+                                memberPath={memberPathOf(selectedMedia)}
                             />
                         )}
                     </div>
                     <div className="flex w-full items-center justify-between text-small text-viewer-muted">
                         <div>
-                            <span lang="ja">{memberName}</span>
+                            <span lang="ja">{senderOf(selectedMedia).name}</span>
                             <span aria-hidden="true" className="mx-2">•</span>
                             {handleSourceJump ? (
                                 <button
@@ -628,6 +640,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
         // Get all voice items for selecting current voice
         const allVoiceItems = groupedItems.flatMap(g => g.items);
         const currentVoice = allVoiceItems.find((v) => v.id === selectedVoiceId) ?? allVoiceItems[0];
+        const currentSender = currentVoice ? senderOf(currentVoice) : undefined;
         const currentVoiceUrl = currentVoice?.media_file ? getMediaUrl(currentVoice.media_file) : '';
 
         // Track which dates we've seen to register only first item per date
@@ -658,6 +671,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                     const dateKey = formatDateKey(item.timestamp);
                                     const isFirstOfDate = !seenDates.has(dateKey);
                                     if (isFirstOfDate) seenDates.add(dateKey);
+                                    const sender = senderOf(item);
 
                                     return (
                                         <VoiceRow
@@ -665,10 +679,10 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                             item={item}
                                             isSelected={isSelected}
                                             onSelect={() => setSelectedVoiceId(item.id)}
-                                            memberName={memberName}
-                                            memberAvatar={memberAvatar}
+                                            memberName={sender.name}
+                                            memberAvatar={sender.avatar}
                                             serviceId={serviceId}
-                                            memberPath={memberPath}
+                                            memberPath={memberPathOf(item)}
                                             dateAnchorRef={isFirstOfDate ? (el) => {
                                                 if (el) itemRefs.current.set(dateKey, el);
                                             } : undefined}
@@ -688,8 +702,8 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                 key={currentVoice?.id}
                                 src={currentVoiceUrl}
                                 variant="gallery"
-                                avatarUrl={memberAvatar}
-                                memberName={memberName}
+                                avatarUrl={currentSender?.avatar}
+                                memberName={currentSender?.name}
                                 timestamp={currentVoice ? formatDateTime(currentVoice.timestamp) : undefined}
                                 durationText={currentVoice ? formatDuration(currentVoice.media_duration) : undefined}
                                 messageTimestamp={currentVoice?.timestamp}
@@ -697,7 +711,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                 onTimestampClick={currentVoice && handleSourceJump ? () => handleSourceJump(currentVoice.id) : undefined}
                                 messageId={currentVoice?.id}
                                 service={serviceId}
-                                memberPath={memberPath}
+                                memberPath={currentVoice && memberPathOf(currentVoice)}
                             />
                         </div>
                     </div>

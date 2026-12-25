@@ -123,14 +123,18 @@ def get_output_dir() -> Path:
 
 
 def load_sync_metadata(
-    output_dir: Path,
+    output_dir: Path, last_partial_sync: Optional[Dict[str, str]] = None
 ) -> tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]], Dict[str, str]]:
     """
     Load sync_metadata.json from all service directories.
     Returns (member_entries, server_groups, last_sync_map) where:
       - member_entries: dict mapping "{group_id}_{member_id}" -> sync bookkeeping
       - server_groups: dict mapping "{service_name}:{group_id}" -> { state, is_active }
-      - last_sync_map: dict mapping service_id -> ISO timestamp of last sync
+      - last_sync_map: dict mapping service_id -> ISO timestamp of the last sync
+        that left nothing out
+    ``last_partial_sync``, when given, is filled in the same way: service_id ->
+    ISO timestamp of the latest sync, only where that one left rooms or files
+    for the next sync.
     """
     all_members: Dict[str, Dict[str, Any]] = {}
     all_server_groups: Dict[str, Dict[str, Any]] = {}
@@ -159,6 +163,10 @@ def load_sync_metadata(
                         service_id = get_service_identifier(service_dir.name)
                         if service_id:
                             all_last_sync[service_id] = data["last_sync"]
+                    if last_partial_sync is not None and data.get("last_partial_sync"):
+                        service_id = get_service_identifier(service_dir.name)
+                        if service_id:
+                            last_partial_sync[service_id] = data["last_partial_sync"]
             except Exception as e:
                 logger.warning(
                     "sync_metadata_unreadable",
@@ -361,7 +369,10 @@ def _collect_groups(output_dir: Path, service_filter: str | None = None) -> dict
     ``asyncio.to_thread``, never on the loop (SD-BE-API-01).
     """
     # Load sync metadata for group status (source of truth)
-    sync_metadata, server_groups, last_sync_map = load_sync_metadata(output_dir)
+    last_partial_sync: Dict[str, str] = {}
+    sync_metadata, server_groups, last_sync_map = load_sync_metadata(
+        output_dir, last_partial_sync
+    )
 
     group_refs, matched_service = _list_group_refs(
         output_dir, server_groups, service_filter
@@ -477,7 +488,10 @@ def _collect_groups(output_dir: Path, service_filter: str | None = None) -> dict
     groups.sort(
         key=lambda g: (not g["is_active"], g["is_group_chat"], int(str(g["id"])))
     )
-    return {"groups": groups, "last_sync": last_sync_map}
+    payload: Dict[str, Any] = {"groups": groups, "last_sync": last_sync_map}
+    if last_partial_sync:  # absent means: no service's latest sync left anything out
+        payload["last_partial_sync"] = last_partial_sync
+    return payload
 
 
 _NO_CACHE = "no-cache"
@@ -684,6 +698,7 @@ def _load_group_messages(
             with open(msg_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 member_info = data.get("member", {})
+                member_rel = f"{group_rel}/{member_dir.name}" if group_rel else None
                 members_map[member_id] = {
                     "id": member_id,
                     "name": member_name,
@@ -691,12 +706,14 @@ def _load_group_messages(
                     "portrait": member_info.get("portrait"),
                     "phone_image": member_info.get("phone_image"),
                     "group_thumbnail": member_info.get("group_thumbnail"),
+                    # What transcription and translation take as member_path.
+                    "path": member_rel,
                 }
                 members_map[member_id].update(
                     profile_images_service.local_urls(
                         output_dir,
                         member_dir,
-                        f"{group_rel}/{member_dir.name}" if group_rel else None,
+                        member_rel,
                     )
                 )
 

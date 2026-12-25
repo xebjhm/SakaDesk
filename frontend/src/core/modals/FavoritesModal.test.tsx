@@ -173,3 +173,71 @@ describe('FavoritesModal voice cards', () => {
         expect(getAudio()).toHaveAttribute('src', expect.stringContaining('7.m4a'));
     });
 });
+
+describe('FavoritesModal content (FEMM-11)', () => {
+    const picture = { ...video, id: 8, type: 'picture', media_file: 'messages/a/picture/8.jpg' } as unknown as Message;
+    const show = (messages: Message[]) => render(<FavoritesModal isOpen onClose={vi.fn()} messages={messages} memberName="春野 ひなた" serviceId="hinatazaka46" />);
+    const image = () => screen.getByTestId('modal-body').querySelector('button img') as HTMLImageElement;
+
+    it.each(['picture', 'video', 'voice', 'text'])('shows the text sent with a %s', (type) => {
+        const media_file = type === 'text' ? undefined : `messages/a/${type}/9.bin`;
+        show([{ ...video, id: 9, type, media_file, content: '今日の一枚 🌸' } as unknown as Message]);
+        expect(screen.getByText('今日の一枚 🌸')).toHaveAttribute('lang', 'ja');
+    });
+
+    it('loads a thumbnail, lazily, and the full picture only in the viewer', () => {
+        show([picture]);
+        expect(image()).toHaveAttribute('src', '/api/content/thumb/hinatazaka46/messages/a/picture/8.jpg?w=480');
+        expect(image()).toHaveAttribute('loading', 'lazy');
+        fireEvent.click(image().closest('button')!);
+        const viewer = screen.getByRole('dialog', { name: i18n.t('common.mediaViewer') });
+        expect(viewer.querySelector('img')).toHaveAttribute('src', '/api/content/media/hinatazaka46/messages/a/picture/8.jpg');
+    });
+
+    it('falls back to the full picture when the thumbnail fails, and says so in the log', () => {
+        vi.mocked(clientLog).mockClear();
+        show([picture]);
+        fireEvent.error(image());
+        expect(image()).toHaveAttribute('src', '/api/content/media/hinatazaka46/messages/a/picture/8.jpg');
+        expect(clientLog).toHaveBeenCalledWith('media_grid', { grid: 'favorites', phase: 'thumb', outcome: 'full_file' });
+    });
+
+    it('keeps a GIF moving: its own file, not a still thumbnail', () => {
+        show([{ ...picture, media_file: 'messages/a/picture/8.gif' } as unknown as Message]);
+        expect(image()).toHaveAttribute('src', '/api/content/media/hinatazaka46/messages/a/picture/8.gif');
+    });
+});
+
+describe('FavoritesModal in a group room (FEMM-4)', () => {
+    it('shows each message\'s own sender, in the list and in the viewer', () => {
+        const names: Record<number, string> = { 1: '春野 ひなた', 2: '海辺 しずく 🍓' };
+        const messages = [1, 2].map((id) => ({ ...video, id, type: 'picture', media_file: `messages/a/picture/${id}.jpg`, timestamp: `2026-11-0${id}T04:00:00Z` }) as unknown as Message);
+        render(<FavoritesModal isOpen onClose={vi.fn()} messages={messages} memberName="部屋 🏠" memberAvatar="/room.jpg" serviceId="hinatazaka46"
+            getSender={(m) => ({ name: names[m.id], avatar: `/a${m.id}.jpg` })} />);
+        const body = screen.getByTestId('modal-body');
+        expect(screen.getByText('春野 ひなた')).toBeInTheDocument();
+        expect(screen.getByText('海辺 しずく 🍓')).toBeInTheDocument();
+        expect(screen.queryByText('部屋 🏠')).toBeNull();
+        expect(body.querySelector('img[src="/a1.jpg"]')).not.toBeNull();
+        expect(body.querySelector('img[src="/room.jpg"]')).toBeNull();
+        // Newest first: the first picture button is message 2's.
+        fireEvent.click(body.querySelector('button img')!.closest('button')!);
+        expect(screen.getByRole('dialog', { name: i18n.t('common.mediaViewer') })).toHaveTextContent('海辺 しずく 🍓');
+    });
+});
+
+describe('FavoritesModal viewer video (FEMM-8)', () => {
+    it('pauses a voice card that is playing', () => {
+        const voice = { ...video, id: 7, type: 'voice', media_file: 'messages/a/voice/7.m4a' } as unknown as Message;
+        vi.stubGlobal('IntersectionObserver', undefined); // cards mount at once
+        render(<FavoritesModal isOpen onClose={vi.fn()} messages={[video, voice]} memberName="春野 ひなた" serviceId="hinatazaka46" />);
+        const audio = screen.getByTestId('modal-body').querySelector('audio')!;
+        audio.pause = vi.fn();
+        Object.defineProperty(audio, 'paused', { configurable: true, value: false }); // jsdom: always true
+        act(() => { audio.dispatchEvent(new Event('play')); });
+        fireEvent.click(getVideo().closest('button')!);
+        const viewer = screen.getByRole('dialog', { name: i18n.t('common.mediaViewer') });
+        act(() => { viewer.querySelector('video')!.dispatchEvent(new Event('play')); });
+        expect(audio.pause).toHaveBeenCalledTimes(1);
+    });
+});

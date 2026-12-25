@@ -135,6 +135,7 @@ export interface AppSettings {
     call_popup_enabled?: boolean;  // ring in the bottom-right popup when the app is in the background (default on)
     close_to_tray?: boolean;  // the window's close button hides it to the tray instead of quitting (default on)
     autostart?: boolean;  // start at Windows sign-in, hidden in the tray (default off)
+    autostart_problem?: 'disabled_by_windows' | 'not_registered' | 'not_removed' | null;  // why Windows does not follow the saved autostart choice
     translation_provider?: string | null;
     translation_model?: string | null;
     translation_api_key?: string | null;
@@ -896,19 +897,21 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const headerAvatarSmall = resizedAvatarUrl(headerAvatar, chatAvatarPx);
     const isLightHeader = groupTokens[serviceGroupId(activeService)].official.headerStyle === 'light';
 
-    const getSenderInfo = useCallback((msg: GroupMessage) => {
+    // Full-size avatar: each place that draws it asks for its own size.
+    const getSender = useCallback((msg: GroupMessage) => {
         const memberInfo = (isGroupChat && msg.member_id) ? membersMap[msg.member_id] : Object.values(membersMap)[0];
         return {
             name: formatName(msg.member_name || memberInfo?.name || selectedName || 'Unknown'),
-            avatar: resizedAvatarUrl(
-                memberImageUrl(memberInfo, 'thumbnail') || memberInfo?.portrait || memberImageUrl(memberInfo, 'phone_image'),
-                chatAvatarPx,
-            ),
+            avatar: memberImageUrl(memberInfo, 'thumbnail') || memberInfo?.portrait || memberImageUrl(memberInfo, 'phone_image') || undefined,
         };
-    }, [isGroupChat, membersMap, selectedName, chatAvatarPx]);
+    }, [isGroupChat, membersMap, selectedName]);
+    const getSenderInfo = useCallback((msg: GroupMessage) => {
+        const sender = getSender(msg);
+        return { name: sender.name, avatar: resizedAvatarUrl(sender.avatar, chatAvatarPx) };
+    }, [getSender, chatAvatarPx]);
 
     /**
-     * Resolve the member directory path for a message (used by transcription API).
+     * Resolve the member directory path for a message (used by the transcription and translation APIs).
      * For individual chats, selectedGroupDir is the member directory path.
      * For group chats, each message sender has their own path via membersMap.
      */
@@ -1131,6 +1134,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             onRetryMessages={retryMessages}
                             memberName={selectedName || ''}
                             memberAvatar={headerAvatar}
+                            getSender={getSender}
+                            getMemberPath={getMemberPath}
                             letters={roomExtras.letters}
                             lettersStatus={roomExtras.lettersStatus}
                             onJumpToLetter={letterViewer.jump}

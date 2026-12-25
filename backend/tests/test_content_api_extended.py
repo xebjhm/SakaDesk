@@ -222,6 +222,23 @@ class TestLoadSyncMetadata:
         assert "日向坂46:34" in sg
         assert ls.get("hinatazaka46") == "2025-01-15T12:00:00Z"
 
+    def test_groups_tell_a_partial_sync_from_a_full_one(self, tmp_path):
+        """The member list words a sync that left something out differently."""
+        for name, meta in {
+            "日向坂46": {"last_partial_sync": "2026-12-02T00:00:00Z"},
+            "櫻坂46": {"last_sync": "2026-12-01T00:00:00Z"},
+        }.items():
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "sync_metadata.json").write_text(
+                json.dumps({"groups": {}, **meta}), encoding="utf-8"
+            )
+        payload = _collect_groups(tmp_path)
+        assert payload["last_partial_sync"] == {"hinatazaka46": "2026-12-02T00:00:00Z"}
+        assert payload["last_sync"] == {"sakurazaka46": "2026-12-01T00:00:00Z"}
+
+    def test_groups_say_nothing_of_a_partial_sync_when_there_is_none(self, tmp_path):
+        assert "last_partial_sync" not in _collect_groups(tmp_path)
+
     def test_corrupt_metadata_skipped(self, tmp_path):
         service_dir = tmp_path / "日向坂46"
         service_dir.mkdir()
@@ -339,6 +356,26 @@ class TestGroupMessages:
         assert len(data["members"]) == 2
         # Messages sorted by timestamp
         assert data["messages"][0]["id"] == 1
+
+    def test_each_member_has_the_path_of_its_own_folder(self, tmp_path):
+        """FEMM-1: Transcribe and Translate send this path back as member_path."""
+        room = "日向坂46/messages/43 日向坂46"
+        _make_messages_json(
+            tmp_path / room / "58 空野 ひかり 🌸",
+            [{"id": 1, "timestamp": "2025-01-15T10:00:00Z", "type": "voice"}],
+            {"name": "空野 ひかり 🌸"},
+        )
+
+        with patch("backend.api.content.is_test_mode", return_value=False):
+            with patch("backend.api.content.get_output_dir", return_value=tmp_path):
+                data = client.get(f"/api/content/group_messages/{room}").json()
+                path = data["members"][0].get("path")
+                assert path == f"{room}/58 空野 ひかり 🌸"
+                # The path check transcription and translation use accepts it.
+                own = client.get("/api/content/messages_by_path", params={"path": path})
+
+        assert own.status_code == 200
+        assert [m["id"] for m in own.json()["messages"]] == [1]
 
     def test_unread_count_with_last_read_id(self, tmp_path):
         group_dir = tmp_path / "日向坂46" / "messages" / "43 G"

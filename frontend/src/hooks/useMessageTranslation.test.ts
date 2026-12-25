@@ -257,6 +257,93 @@ describe('useMessageTranslation', () => {
     });
 });
 
+describe('useMessageTranslation with older English translations (AI-10)', () => {
+    const ZH = 'translation:message:hinatazaka46:500:zh-TW';
+    const params = { ...baseParams, targetLanguage: 'zh-TW', storedLanguage: 'en' };
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    beforeEach(() => {
+        __resetTranslationLoaderForTests();
+        __resetLegacyTranslationKeysForTests();
+        vi.mocked(clientLog).mockClear();
+        store.clear();
+        useAppStore.setState({ activeService: null });
+        vi.spyOn(persisted, 'getTranslations').mockImplementation(async (keys: string[]) =>
+            Object.fromEntries(keys.filter((k) => store.has(k)).map((k) => [k, store.get(k)!])));
+        vi.spyOn(persisted, 'putTranslations').mockImplementation(async (items: Record<string, string>) => {
+            for (const [k, v] of Object.entries(items)) store.set(k, v);
+            return undefined;
+        });
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        useAppStore.setState({ activeService: null });
+    });
+
+    it('shows the stored English one as English, sends nothing and stores nothing under the new language', async () => {
+        store.set(KEY, 'Morning 🌸');
+        const fetchMock = mockFetchOk('unused');
+        const { result } = renderHook(() => useMessageTranslation(params));
+        await waitFor(() => expect(result.current).toMatchObject({ translation: 'Morning 🌸', language: 'en', state: 'done' }));
+        await settle();
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(store.has(ZH)).toBe(false);
+        expect(clientLog).toHaveBeenCalledWith('translation_legacy_reuse', { reason: 'former_language' });
+    });
+
+    it('prefers one stored in the language in force', async () => {
+        store.set(KEY, 'Morning');
+        store.set(ZH, '早安 🌸');
+        const { result } = renderHook(() => useMessageTranslation(params));
+        await waitFor(() => expect(result.current).toMatchObject({ translation: '早安 🌸', language: 'zh-TW' }));
+    });
+
+    it('does not look for it without storedLanguage (a chosen target)', async () => {
+        store.set(KEY, 'Morning');
+        const { result } = renderHook(() => useMessageTranslation({ ...params, storedLanguage: undefined }));
+        await settle();
+        expect(result.current).toMatchObject({ translation: null, state: 'idle' });
+    });
+
+    it('also finds one from before the group was in the key, and keeps it as English', async () => {
+        useAppStore.setState({ activeService: 'hinatazaka46' });
+        store.set('translation:message:500:en', 'Morning');
+        const { result } = renderHook(() => useMessageTranslation(params));
+        await waitFor(() => expect(result.current).toMatchObject({ translation: 'Morning', language: 'en' }));
+        await waitFor(() => expect(store.get(KEY)).toBe('Morning'));
+        expect(store.has(ZH)).toBe(false);
+    });
+
+    it('a click before the stored one has shown does not pay for a new one', async () => {
+        store.set(KEY, 'Morning');
+        const fetchMock = mockFetchOk('unused');
+        const { result } = renderHook(() => useMessageTranslation(params));
+        await act(async () => { await result.current.trigger(); });
+        expect(result.current).toMatchObject({ translation: 'Morning', language: 'en' });
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('asking again makes the new language, also when the first try fails', async () => {
+        store.set(KEY, 'Morning');
+        const { result } = renderHook(() => useMessageTranslation(params));
+        await waitFor(() => expect(result.current.translation).toBe('Morning'));
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) }));
+        await act(async () => { await result.current.retrigger(); });
+        expect(result.current.state).toBe('error');
+
+        const fetchMock = mockFetchOk('早安 🌸');
+        await act(async () => { await result.current.trigger(); });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ target_language: 'zh-TW' });
+        expect(result.current).toMatchObject({ translation: '早安 🌸', language: 'zh-TW', state: 'done' });
+        expect(store.get(KEY)).toBe('Morning');
+    });
+
+    it('logs a click that cannot start without the member folder', async () => {
+        const { result } = renderHook(() => useMessageTranslation({ ...params, memberPath: undefined }));
+        await act(async () => { await result.current.trigger(); });
+        expect(clientLog).toHaveBeenCalledWith('chat_load', { outcome: 'translate_skipped', reason: 'no_member_path', message_id: 500 });
+    });
+});
+
 describe('useMessageTranslation batching', () => {
     // The earlier describe never restores its spies; start these from a clean slate.
     beforeEach(() => {

@@ -26,6 +26,8 @@ interface TranscriptPanelProps {
      * segment list — no transcript was fabricated.
      */
     noSpeech?: boolean;
+    /** The transcript could not be saved: one quiet line says so. The transcript still shows. */
+    notSaved?: boolean;
     /**
      * Message ID for auto-collapse when scrolled out of the visible range.
      * Omit for non-virtualized usages (modals).
@@ -55,6 +57,7 @@ const TranscriptPanelInner: React.FC<TranscriptPanelProps> = ({
     messageId,
     withBackdrop = false,
     noSpeech = false,
+    notSaved = false,
 }) => {
     const { t } = useTranslation();
     const [expanded, setExpanded] = useState(defaultExpanded);
@@ -119,25 +122,32 @@ const TranscriptPanelInner: React.FC<TranscriptPanelProps> = ({
 
     const Chevron = expanded ? ChevronDown : ChevronRight;
 
+    const notSavedNote = notSaved && (
+        <p className={cn('text-caption', tone.meta)}>{t('transcription.notSaved')}</p>
+    );
+
     // No audible speech: show a short static note (not an empty, expandable
     // list). The rerun button stays so the user can retry if they disagree.
     if (noSpeech) {
         return (
-            <div className={cn('flex items-center gap-1.5 py-1 text-caption', tone.meta)}>
-                <span>{t('transcription.transcript')}</span>
-                <span>· {t('transcription.noSpeech')}</span>
-                {onRerun && (
-                    <button
-                        onClick={onRerun}
-                        className={cn('rounded-xs p-0.5 transition-opacity hover:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ring-offset-0', tone.meta)}
-                        type="button"
-                        title={t('transcription.rerun')}
-                        aria-label={t('transcription.rerun')}
-                    >
-                        <RefreshCw aria-hidden="true" className="h-3 w-3" />
-                    </button>
-                )}
-            </div>
+            <>
+                <div className={cn('flex items-center gap-1.5 py-1 text-caption', tone.meta)}>
+                    <span>{t('transcription.transcript')}</span>
+                    <span>· {t('transcription.noSpeech')}</span>
+                    {onRerun && (
+                        <button
+                            onClick={onRerun}
+                            className={cn('rounded-xs p-0.5 transition-opacity hover:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ring-offset-0', tone.meta)}
+                            type="button"
+                            title={t('transcription.rerun')}
+                            aria-label={t('transcription.rerun')}
+                        >
+                            <RefreshCw aria-hidden="true" className="h-3 w-3" />
+                        </button>
+                    )}
+                </div>
+                {notSavedNote}
+            </>
         );
     }
 
@@ -169,6 +179,8 @@ const TranscriptPanelInner: React.FC<TranscriptPanelProps> = ({
                     </button>
                 )}
             </div>
+
+            {notSavedNote}
 
             {/* Segments — optional translucent backdrop (withBackdrop) keeps
                 text readable over gradients / backdrop-blur bars. Off by
