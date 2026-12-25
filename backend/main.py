@@ -87,6 +87,12 @@ from backend.security_headers import DOCS_CSP, AppWithSecurityHeaders  # noqa: E
 from backend.services import api_auth, log_throttle  # noqa: E402
 from backend.services import app_state  # noqa: E402
 from backend.services.data_lock import DataDirLock  # noqa: E402
+from backend.services.desktop_runtime import (  # noqa: E402
+    DRAIN_LIMIT_S,
+    RENEWAL_WAIT_S,
+    STOP_STEPS_S,
+    run_shutdown_step,
+)
 from backend.services.platform import get_app_data_dir  # noqa: E402
 from backend.services.shutdown_state import begin_shutdown  # noqa: E402
 
@@ -99,10 +105,64 @@ logger = structlog.get_logger(__name__)
 # stopped and drained (see quiesce_writers / lifespan shutdown).
 data_lock = DataDirLock(get_app_data_dir() / ".write.lock")
 
+# How long start-up waits for a closing instance to release the lock.
+DATA_LOCK_TIMEOUT_S = 10.0
+
 # Registry of writer-stop thunks (each call returns an awaitable). Services
 # register their real stop() during startup; kept as an indirection so the
 # barrier itself is unit-testable without booting real services.
 _writer_stops: list = []
+
+# The last writer hook. It has its own limit, so slow hooks before it cannot use
+# up the time tracked tasks need to unwind.
+_DRAIN_HOOK = "background_tasks.drain_background_tasks"
+
+# Event-loop time by which the lifespan's stop steps must have ended; None while
+# the app runs. The in-app upgrade also calls quiesce_writers(), without a limit.
+_stop_deadline: float | None = None
+
+
+def _stop_time_left() -> float | None:
+    """Seconds left for the stop steps, or None when they have no limit."""
+    if _stop_deadline is None:
+        return None
+    return _stop_deadline - asyncio.get_running_loop().time()
+
+
+def _step_name(hook: Callable) -> str:
+    """``module.function`` of a stop hook, without the package path."""
+    module = getattr(hook, "__module__", None) or "unknown"
+    name = getattr(hook, "__name__", None) or type(hook).__name__
+    return f"{module.rsplit('.', 1)[-1]}.{name}"
+
+
+async def _wait_for_renewals(services: Sequence[str]) -> None:
+    """Wait at most RENEWAL_WAIT_S until no session renewal is in flight.
+
+    A renewal rotates the session cookie on the server, so one that is cut off
+    before it saved the new cookie loses the session. Every renewal holds its
+    service's ``refresh_gate``: getting the gate means it has ended. At the limit
+    it logs ``shutdown_renewal_wait_timed_out`` and the shutdown goes on.
+    """
+    from backend.services import refresh_gate
+
+    async def gate_is_free(service: str) -> None:
+        async with refresh_gate.hold(service):
+            pass
+
+    waits = {asyncio.create_task(gate_is_free(s)): s for s in services}
+    if not waits:
+        return
+    _, pending = await asyncio.wait(waits, timeout=RENEWAL_WAIT_S)
+    for wait in pending:
+        wait.cancel()
+    await asyncio.gather(*waits, return_exceptions=True)
+    if pending:
+        logger.error(
+            "shutdown_renewal_wait_timed_out",
+            limit_s=RENEWAL_WAIT_S,
+            services=sorted(waits[wait] for wait in pending),
+        )
 
 
 async def quiesce_writers() -> None:
@@ -116,16 +176,19 @@ async def quiesce_writers() -> None:
     drained, an incoming instance can now race it. Blocking release forever
     on a hung writer would be worse (the next instance could never write), so
     this still proceeds to release -- just loudly, not silently.
+
+    During the lifespan's shutdown the hooks share the time left of
+    STOP_STEPS_S; the last one, the task drain, always has DRAIN_LIMIT_S. A hook
+    over its limit is left running and logged (``run_shutdown_step``).
     """
     for make in list(_writer_stops):
-        hook_name = (
-            getattr(make, "__name__", None)
-            or getattr(
-                getattr(make, "__self__", None), "__class__", type(make)
-            ).__name__
-        )
+        hook_name = getattr(make, "__name__", None) or type(make).__name__
+        step_name = _step_name(make)
+        limit = _stop_time_left()
+        if limit is not None and step_name == _DRAIN_HOOK:
+            limit = DRAIN_LIMIT_S
         try:
-            await make()
+            await run_shutdown_step(step_name, make, limit)
         except Exception:
             logger.error(
                 "writer stop failed; writer may not be fully drained; "
@@ -223,6 +286,8 @@ async def _start_face_worker(services: Sequence[str]) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage startup and shutdown lifecycle for the application."""
+    global _stop_deadline
+    _stop_deadline = None
     # --- Startup ---
     # Remove leftover upgrade files from a previous cancelled/failed upgrade
     from backend.services.upgrade_service import cleanup_upgrade_files
@@ -282,13 +347,10 @@ async def lifespan(app: FastAPI):
     # proceed anyway — atomic writes bound the worst case to a last-writer-
     # wins on a single file, not corruption (see data_lock.py / design doc).
     def _acquire_data_lock() -> bool:
-        return data_lock.acquire(timeout=10.0)
+        return data_lock.acquire(timeout=DATA_LOCK_TIMEOUT_S)
 
     if not await asyncio.to_thread(_acquire_data_lock):
-        logger.warning(
-            "data_dir_lock_acquire_timed_out",
-            lock_path=str(get_app_data_dir() / ".write.lock"),
-        )
+        logger.warning("data_dir_lock_acquire_timed_out", waited_s=DATA_LOCK_TIMEOUT_S)
 
     # Register every data-dir writer's stop hook so shutdown can quiesce them
     # all before releasing the lock above. Reset first: the TestClient (and a
@@ -399,6 +461,11 @@ async def lifespan(app: FastAPI):
     # existed at the moment it runs.
     begin_shutdown()
 
+    # Before anything is stopped: the steps below cancel syncs and tracked tasks,
+    # and any of them may be renewing a session.
+    await _wait_for_renewals(get_all_services())
+    _stop_deadline = asyncio.get_running_loop().time() + STOP_STEPS_S
+
     # Desktop threads must stop scheduling onto this loop, and a waiting
     # debounced tray refresh must not outlive it.
     from backend.services.tray_tooltip import cancel_pending
@@ -423,7 +490,11 @@ async def lifespan(app: FastAPI):
     # Drop any popup call (no toast) before syncs and writers stop.
     from backend.services.call_popup import get_call_popup_controller
 
-    await get_call_popup_controller().shutdown()
+    await run_shutdown_step(
+        "call_popup.shutdown",
+        get_call_popup_controller().shutdown,
+        _stop_time_left(),
+    )
     # Its host calls run on their own pool: stop it without waiting on a
     # thread a wedged popup may still hold.
     desktop_bridge.shutdown_call_popup_executor()
@@ -432,7 +503,9 @@ async def lifespan(app: FastAPI):
     # a sync while writers are being drained (launch_sync also refuses once
     # begin_shutdown() has run).
     if auto_sync_scheduler is not None:
-        await auto_sync_scheduler.stop()
+        await run_shutdown_step(
+            "auto_sync_scheduler.stop", auto_sync_scheduler.stop, _stop_time_left()
+        )
 
     # The Memories notifier writes app_state.db (ledger, card baselines) under
     # the data lock, so it must stop before the write barrier below; a pass
@@ -440,14 +513,16 @@ async def lifespan(app: FastAPI):
     if stop_prepared_wake is not None:
         stop_prepared_wake()
     if memories_notifier is not None:
-        await memories_notifier.stop()
+        await run_shutdown_step(
+            "notify_scheduler.stop", memories_notifier.stop, _stop_time_left()
+        )
 
     # The recap preparation builds through the face worker and the recap
     # cache (memories_index.db), so its tasks end before the write barrier.
     # A step a pass already runs in a worker thread (a cache write, for one)
     # is not stopped and may end after it; SQLite completes that write itself.
     if recap_prep_started:
-        await recap_prep.stop()
+        await run_shutdown_step("recap_prep.stop", recap_prep.stop, _stop_time_left())
 
     # Ordered write barrier (must not be reordered): quiesce+drain every
     # writer registered above, THEN allow final synchronous writes (window
@@ -457,6 +532,7 @@ async def lifespan(app: FastAPI):
     # sequence completes is it guaranteed no further data-dir write occurs
     # from this process.
     await quiesce_writers()
+    _stop_deadline = None
     # (Final synchronous writes — e.g. window geometry — happen in
     # desktop.py's on_closing, which already runs before this lifespan's
     # shutdown is signalled via should_exit; no additional write is needed

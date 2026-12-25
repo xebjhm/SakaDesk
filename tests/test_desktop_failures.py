@@ -8,11 +8,14 @@ locations, and never the error text (it can hold a path with the user's name).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import logging.config
+import re
 import socket
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -29,7 +32,10 @@ from uvicorn.config import LOGGING_CONFIG
 
 import desktop
 from backend.services import desktop_runtime as dr
-from backend.services import media_pregen
+from backend.services import media_pregen, refresh_gate
+from backend.services.background_tasks import drain_background_tasks
+from backend.services.memories import notify_scheduler
+from backend.services.memories.faces import worker as face_worker
 
 SECRET_PATH = "C:\\Users\\さくら太郎🌸\\AppData\\app_state.db"
 
@@ -147,6 +153,56 @@ class TestUvicornErrors:
             logging.getLogger("uvicorn.error").error("Application startup failed.")
         assert len(_by_event(logs, "uvicorn_error")) == 1
 
+    def test_a_request_cut_off_on_exit_is_not_an_error(self):
+        desktop.build_server_config(_unused_app)
+        with capture_logs() as logs:
+            logging.getLogger("uvicorn.error").error(
+                "Exception in ASGI application\n", exc_info=asyncio.CancelledError()
+            )
+        (entry,) = _by_event(logs, "uvicorn_error")
+        assert entry["log_level"] == "info"
+        assert entry["error_type"] == "CancelledError"
+
+    @ignore_websockets_notice
+    def test_an_endpoint_that_raises_is_logged_by_a_real_server(self):
+        up = threading.Event()
+
+        @asynccontextmanager
+        async def lifespan(_app: FastAPI):
+            up.set()
+            yield
+
+        api = FastAPI(lifespan=lifespan)
+
+        @api.get("/broken")
+        async def broken_endpoint():
+            raise ValueError(SECRET_PATH)
+
+        sock = _listener()
+        server = uvicorn.Server(desktop.build_server_config(api))
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [sock]}, daemon=True
+        )
+        with capture_logs() as logs:
+            thread.start()
+            try:
+                assert up.wait(timeout=10)
+                address = ("127.0.0.1", sock.getsockname()[1])
+                with socket.create_connection(address, timeout=5) as conn:
+                    conn.sendall(
+                        b"GET /broken HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                        b"Connection: close\r\n\r\n"
+                    )
+                    assert conn.recv(4096).startswith(b"HTTP/1.1 500")
+            finally:
+                server.should_exit = True
+                thread.join(timeout=10)
+                sock.close()
+        (entry,) = _by_event(logs, "uvicorn_error")
+        assert entry["error_type"] == "ValueError"
+        assert "broken_endpoint" in entry["trace"]
+        _assert_private(logs)
+
     def test_request_lines_are_still_not_logged(self):
         desktop.build_server_config(_unused_app)
         assert not logging.getLogger("uvicorn.access").isEnabledFor(logging.INFO)
@@ -228,13 +284,9 @@ class TestFailedServerStart:
 class TestShutdownDuringALongRequest:
     """DESK-4: a request that never ends must not block the shutdown hooks."""
 
-    def test_the_wait_leaves_room_for_a_shutdown_hook(self):
+    def test_requests_have_a_limit_on_exit(self):
         config = desktop.build_server_config(_unused_app)
-        assert config.timeout_graceful_shutdown is not None
-        assert (
-            config.timeout_graceful_shutdown + media_pregen.STOP_TIMEOUT_S
-            < desktop.SERVER_JOIN_TIMEOUT_S
-        )
+        assert config.timeout_graceful_shutdown == dr.GRACEFUL_SHUTDOWN_TIMEOUT_S
 
     @ignore_websockets_notice
     def test_the_lifespan_shutdown_still_runs(self):
@@ -275,6 +327,67 @@ class TestShutdownDuringALongRequest:
             sock.close()
 
 
+class TestShutdownBudget:
+    """DESK-5: the shell waits at least as long as the steps it waits for."""
+
+    def test_the_parts_add_up_to_the_join_limit(self):
+        assert dr.SERVER_JOIN_TIMEOUT_S == (
+            dr.GRACEFUL_SHUTDOWN_TIMEOUT_S
+            + dr.RENEWAL_WAIT_S
+            + dr.STOP_STEPS_S
+            + dr.DRAIN_LIMIT_S
+            + dr.SHUTDOWN_MARGIN_S
+        )
+
+    def test_a_cancelled_renewal_can_finish_inside_its_wait(self):
+        assert refresh_gate.RENEWAL_CANCEL_GRACE_SECONDS < dr.RENEWAL_WAIT_S
+
+    def test_the_two_slowest_steps_fit_together(self):
+        own_limits = sorted(
+            (
+                media_pregen.STOP_TIMEOUT_S,
+                notify_scheduler.STOP_TIMEOUT_S,
+                face_worker.STOP_TIMEOUT_S,
+            )
+        )
+        assert sum(own_limits[-2:]) <= dr.STOP_STEPS_S
+
+    def test_the_drain_reaches_its_own_timeout_first(self):
+        own = inspect.signature(drain_background_tasks).parameters["timeout"].default
+        assert own < dr.DRAIN_LIMIT_S
+
+    def test_the_installer_waits_longer_than_the_slowest_quit(self):
+        script = Path(desktop.__file__).parent / "tooling" / "windows" / "setup.iss"
+        text = script.read_text(encoding="utf-8-sig")
+        loop = re.search(r"Waited < (\d+)\).*?Sleep\((\d+)\)", text, re.DOTALL)
+        assert loop is not None
+        installer_wait_s = int(loop[1]) * int(loop[2]) / 1000
+        kill_a_child_s = 3 + 2  # _kill_children: after terminate, after kill
+        assert dr.SERVER_JOIN_TIMEOUT_S + kill_a_child_s < installer_wait_s
+
+    def test_a_shutdown_that_ends_is_logged(self):
+        ended = SimpleNamespace(join=lambda timeout: None, is_alive=lambda: False)
+        with capture_logs() as logs:
+            assert desktop._wait_for_shutdown(ended) is True  # type: ignore[arg-type]
+        assert _by_event(logs, "shutdown_finished")
+
+    def test_a_shutdown_that_runs_out_of_time_names_what_was_running(self, monkeypatch):
+        waited: list[float] = []
+        stuck = SimpleNamespace(
+            join=lambda timeout: waited.append(timeout), is_alive=lambda: True
+        )
+        server = SimpleNamespace(server_state=SimpleNamespace(tasks={1, 2}))
+        monkeypatch.setattr(desktop, "_uvicorn_server", server)
+        monkeypatch.setattr(dr, "_running_steps", ["media_pregen.stop"])
+        with capture_logs() as logs:
+            assert desktop._wait_for_shutdown(stuck) is False  # type: ignore[arg-type]
+        assert waited == [dr.SERVER_JOIN_TIMEOUT_S]
+        (entry,) = _by_event(logs, "shutdown_timed_out")
+        assert entry["log_level"] == "error"
+        assert entry["limit_s"] == dr.SERVER_JOIN_TIMEOUT_S
+        assert entry["steps"] == ["media_pregen.stop"] and entry["requests"] == 2
+
+
 class TestCrashRecord:
     """DESK-6: a crash reaches the normal log and keeps earlier crash entries."""
 
@@ -312,6 +425,43 @@ class TestCrashRecord:
         dr.append_crash_log(crash_log, "🌸" * 1000 + "the cause", max_bytes=1000)
         assert crash_log.stat().st_size <= 1000
         assert crash_log.read_text(encoding="utf-8").endswith("the cause\n")
+
+    def test_a_huge_crash_keeps_its_time_and_its_end(self, tmp_path):
+        exc = _raised(RuntimeError("四回目"))
+        huge = "🌸" * dr.CRASH_LOG_MAX_BYTES + "the cause"
+        dr.record_crash(exc, huge, lambda: tmp_path)
+        saved = (tmp_path / "crash.log").read_text(encoding="utf-8")
+        assert re.match(r"\[\d{4}-\d\d-\d\dT[^]]+\] Error: 四回目\n", saved)
+        assert saved.endswith("the cause\n")
+
+    def test_a_failed_rotation_still_writes_the_crash(self, tmp_path, monkeypatch):
+        def held_open(_self, _target):
+            raise PermissionError(13, "in use", SECRET_PATH)
+
+        crash_log = tmp_path / "crash.log"
+        dr.append_crash_log(crash_log, "一回目" * 100, max_bytes=1000)
+        monkeypatch.setattr(Path, "replace", held_open)
+        with capture_logs() as logs:
+            dr.append_crash_log(crash_log, "二回目" * 100, max_bytes=1000)
+        assert "二回目" in crash_log.read_text(encoding="utf-8")
+        (entry,) = _by_event(logs, "crash_log_rotate_failed")
+        assert entry["error_type"] == "PermissionError"
+        _assert_private(logs)
+
+    def test_a_file_that_cannot_be_opened_is_logged(self, tmp_path):
+        (tmp_path / "crash.log").mkdir()  # open() fails on a folder
+        with capture_logs() as logs:
+            self._crash(lambda: tmp_path, "五回目")
+        assert _by_event(logs, "crash_log_write_failed")
+        _assert_private(logs)
+
+    def test_a_dialog_that_cannot_open_is_logged(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "tkinter", None)  # import tkinter fails
+        with capture_logs() as logs:
+            desktop.show_error_dialog(SECRET_PATH, f"Traceback {SECRET_PATH}")
+        (entry,) = _by_event(logs, "error_dialog_failed")
+        assert entry["error_type"] == "ModuleNotFoundError"
+        _assert_private(logs)
 
     def test_a_file_that_cannot_be_written_never_raises(self):
         def no_logs_dir() -> Path:

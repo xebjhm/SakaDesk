@@ -163,7 +163,10 @@ begin
 
   // 2. Wait up to ~30s for the graceful shutdown (sync stop, uvicorn stop,
   //    worker kills) to release the mutex. The window-close path alone can
-  //    take 8s (uvicorn join) plus 3s per worker process.
+  //    take 24s (the wait for the server thread, SERVER_JOIN_TIMEOUT_S) plus
+  //    up to 5s per worker process that has to be terminated and then killed.
+  //    So an app that uses its whole 24s and has such a worker can still
+  //    hold the mutex when this wait ends; step 3 below handles that.
   Waited := 0;
   while (Waited < 60) and CheckForMutexes('{#MyAppMutex}') do
   begin

@@ -28,10 +28,14 @@ windowed build has no stderr, so anything not sent to the app's own log is lost:
 - ``route_uvicorn_errors`` sends uvicorn's error log to the app's log.
 - ``LifespanErrorRecorder`` keeps the exception that ended the app's lifespan.
 - ``record_crash`` logs a crash and appends it to ``crash.log``.
+
+And the time budget of a quit (``SERVER_JOIN_TIMEOUT_S`` and its parts), with
+``run_shutdown_step``, which keeps each lifespan shutdown step inside it.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sqlite3
@@ -45,6 +49,31 @@ from typing import Any
 import structlog
 
 logger = structlog.get_logger(__name__)
+
+# --- The time budget of a quit, in seconds. From the end of the GUI loop:
+#
+#    2  GRACEFUL_SHUTDOWN_TIMEOUT_S  uvicorn lets running requests finish, then
+#                                    cancels them
+#  + 5  RENEWAL_WAIT_S               the lifespan waits for a session renewal: a
+#                                    cancelled one needs about 4 s to save the
+#                                    rotated cookie
+#  + 10 STOP_STEPS_S                 all stop steps before the drain, together.
+#                                    Most are instant; the slow ones allow
+#                                    themselves 5 s each, so two of them fit
+#  + 6  DRAIN_LIMIT_S                drain_background_tasks (5 s of its own)
+#  + 1  SHUTDOWN_MARGIN_S            uvicorn's ticks, closing the event loop
+#  = 24 SERVER_JOIN_TIMEOUT_S        main() waits this long for the server
+#                                    thread, then ends the process
+#
+# These are limits, not waits: an idle app quits in well under a second. The
+# installer waits 30 s for the process (tooling/windows/setup.iss), which must
+# also cover killing a worker process that hangs (5 s).
+GRACEFUL_SHUTDOWN_TIMEOUT_S = 2
+RENEWAL_WAIT_S = 5
+STOP_STEPS_S = 10
+DRAIN_LIMIT_S = 6
+SHUTDOWN_MARGIN_S = 1
+SERVER_JOIN_TIMEOUT_S = 24
 
 # Windows process-creation flags (winbase.h).
 _CREATE_NO_WINDOW = 0x08000000
@@ -163,10 +192,11 @@ class _UvicornErrorFilter(logging.Filter):
 
     The event goes through the app's structlog logger, so it gets the app's
     redaction and handlers. It carries uvicorn's message template, the integer
-    arguments (``counts``) and ``error_fields`` of the exception. Free text is
-    never copied: a multi-line message (Starlette passes a failed lifespan as a
+    arguments (``counts``) and ``error_fields`` of the exception. Multi-line text
+    is never copied: a multi-line message (Starlette passes a failed lifespan as a
     formatted traceback) becomes ``text_omitted``, and its error is the
-    exception being handled at that moment.
+    exception being handled at that moment. A ``CancelledError`` (a request cut
+    off when the app quits) is logged at info level, anything else at error.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -187,7 +217,8 @@ class _UvicornErrorFilter(logging.Filter):
         counts = [arg for arg in args if isinstance(arg, int)]
         if counts:
             fields["counts"] = counts
-        logger.error(
+        log = logger.info if isinstance(exc, asyncio.CancelledError) else logger.error
+        log(
             "uvicorn_error",
             uvicorn_message=text if plain else "text_omitted",
             **fields,
@@ -230,34 +261,90 @@ class LifespanErrorRecorder:
             raise
 
 
+# Names of the shutdown steps that have not ended, in start order.
+_running_steps: list[str] = []
+
+
+def running_shutdown_steps() -> list[str]:
+    """The shutdown steps still running, abandoned ones included. Any thread."""
+    return list(_running_steps)
+
+
+async def run_shutdown_step(
+    name: str, step: Callable[[], Awaitable[Any]], limit_s: float | None
+) -> bool:
+    """Run ``step()`` for at most ``limit_s`` seconds (``None``: no limit).
+
+    Returns True when it ended; what it raises propagates. At the limit it logs
+    ``shutdown_step_timed_out`` and returns False. The step is not cancelled: it
+    keeps running beside the next ones, and its end is logged as
+    ``shutdown_step_ended_late``. With a limit of 0 or less the step is still
+    started, so a worker is at least told to stop.
+    """
+    task = asyncio.ensure_future(step())
+    _running_steps.append(name)
+    task.add_done_callback(lambda _task: _running_steps.remove(name))
+    limit = None if limit_s is None else max(0.0, limit_s)
+    await asyncio.wait({task}, timeout=limit)
+    if task.done():
+        task.result()
+        return True
+    task.add_done_callback(lambda ended: _log_late_step(name, ended))
+    logger.error("shutdown_step_timed_out", step=name, limit_s=round(limit or 0.0, 1))
+    return False
+
+
+def _log_late_step(name: str, task: asyncio.Future[Any]) -> None:
+    """Log how an abandoned step ended (this also retrieves its exception)."""
+    error = None if task.cancelled() else task.exception()
+    logger.info(
+        "shutdown_step_ended_late",
+        step=name,
+        cancelled=task.cancelled(),
+        error_type=type(error).__name__ if error is not None else None,
+    )
+
+
 def append_crash_log(
     path: Path, text: str, *, max_bytes: int = CRASH_LOG_MAX_BYTES
 ) -> None:
     """Append ``text`` and a newline to ``path``, keeping earlier crashes.
 
     When the file would grow past ``max_bytes`` it first becomes
-    ``<name>.1``, replacing the previous one. A single entry longer than the
-    limit keeps its end, where a traceback names the error.
+    ``<name>.1``, replacing the previous one. When that fails (another program
+    holds the file) it logs ``crash_log_rotate_failed`` and appends anyway. A
+    single entry longer than the limit keeps its end.
     """
-    data = (text + "\n").encode("utf-8", errors="replace")[-max_bytes:]
-    # A cut can split a character: drop the broken bytes.
-    data = data.decode("utf-8", errors="ignore").encode("utf-8")
+    data = _utf8_tail(text + "\n", max_bytes)
     if path.exists() and path.stat().st_size + len(data) > max_bytes:
-        path.replace(path.with_name(path.name + ".1"))
+        try:
+            path.replace(path.with_name(path.name + ".1"))
+        except OSError as e:
+            logger.warning("crash_log_rotate_failed", error_type=type(e).__name__)
     with path.open("ab") as f:
         f.write(data)
+
+
+def _utf8_tail(text: str, max_bytes: int) -> bytes:
+    """The last ``max_bytes`` of ``text`` in UTF-8, without a split character."""
+    data = text.encode("utf-8", errors="replace")[-max_bytes:]
+    return data.decode("utf-8", errors="ignore").encode("utf-8")
 
 
 def record_crash(exc: BaseException, tb: str, logs_dir: Callable[[], Path]) -> None:
     """Log ``app_crashed`` and append the full traceback to ``crash.log``.
 
     The event carries ``error_fields`` only. The file, which stays on this
-    PC, has the time (UTC), the error text and ``tb``. Never raises: a file
-    that cannot be written logs ``crash_log_write_failed``.
+    PC, has the time (UTC), the error text and ``tb``; a huge error text keeps
+    its first 2000 characters and a huge ``tb`` its end, so the time is always
+    there. Never raises: a file that cannot be written logs
+    ``crash_log_write_failed``.
     """
     logger.error("app_crashed", **error_fields(exc))
     try:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        append_crash_log(logs_dir() / "crash.log", f"[{now}] Error: {exc}\n\n{tb}")
+        header = f"[{now}] Error: {str(exc)[:2000]}"
+        trace = _utf8_tail(tb, CRASH_LOG_MAX_BYTES // 2).decode("utf-8")
+        append_crash_log(logs_dir() / "crash.log", f"{header}\n\n{trace}")
     except Exception as write_error:
         logger.error("crash_log_write_failed", error_type=type(write_error).__name__)

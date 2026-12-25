@@ -141,11 +141,14 @@ from window_placement import WindowPlacement, attach_window_placement  # noqa: E
 from window_zoom import apply_ui_zoom, make_ui_zoom_loader  # noqa: E402
 import nav_guard  # noqa: E402
 from backend.services.desktop_runtime import (  # noqa: E402
+    GRACEFUL_SHUTDOWN_TIMEOUT_S,
+    SERVER_JOIN_TIMEOUT_S,
     LifespanErrorRecorder,
     error_fields,
     harden_frozen_windows,
     record_crash,
     route_uvicorn_errors,
+    running_shutdown_steps,
 )
 
 # Setup logging
@@ -172,17 +175,6 @@ SERVER_STARTUP_TIMEOUT = 30  # seconds; > backend data-lock acquire timeout (10s
 # answered until Chromium's TCP keep-alive gave up 495 s later, and the stuck
 # request blocked other requests to the same URL.
 KEEP_ALIVE_TIMEOUT_S = 600
-
-# On exit main() waits this long for the server thread, which runs the lifespan's
-# shutdown hooks, before it ends the process.
-SERVER_JOIN_TIMEOUT_S = 8
-
-# How long uvicorn lets running requests finish on exit before it cancels them and
-# runs the lifespan's shutdown hooks. Without a limit a browser login (up to 300 s)
-# outlasts SERVER_JOIN_TIMEOUT_S and no hook runs. One hook may take 5 s
-# (media_pregen.STOP_TIMEOUT_S and others): 8 - 5 leaves 3 s, less 1 s for
-# uvicorn's own steps.
-GRACEFUL_SHUTDOWN_TIMEOUT_S = 2
 
 # Global reference so cleanup can signal graceful shutdown
 _uvicorn_server: uvicorn.Server | None = None
@@ -1032,13 +1024,42 @@ def _kill_children(children: list) -> None:
 
 
 def _shutdown_search_fallback() -> None:
-    """Stop the search service in case the lifespan did not. Never raises."""
+    """Stop the search service in case the lifespan ended early. Never raises.
+
+    Only for a server thread that has ended: a second teardown beside one still
+    running there would wait on the same executors without a limit.
+    """
     try:
         from backend.services.search_service import shutdown_search_service
 
         shutdown_search_service()
     except Exception as e:
         logger.warning("shutdown_search_failed", error_type=type(e).__name__)
+
+
+def _wait_for_shutdown(thread: threading.Thread) -> bool:
+    """Wait for the server thread, which runs the lifespan's shutdown steps.
+
+    Returns whether it ended within SERVER_JOIN_TIMEOUT_S (the sum of the
+    limits below it, see ``desktop_runtime``). Logs ``shutdown_finished``, or
+    ``shutdown_timed_out`` with the limit, the names of the steps and the number
+    of requests still running.
+    """
+    began = time.monotonic()
+    thread.join(timeout=SERVER_JOIN_TIMEOUT_S)
+    if not thread.is_alive():
+        logger.info("shutdown_finished", elapsed_s=round(time.monotonic() - began, 1))
+        return True
+    requests = 0
+    if _uvicorn_server is not None:
+        requests = len(_uvicorn_server.server_state.tasks)
+    logger.error(
+        "shutdown_timed_out",
+        limit_s=SERVER_JOIN_TIMEOUT_S,
+        steps=running_shutdown_steps(),
+        requests=requests,
+    )
+    return False
 
 
 def _get_port_file():
@@ -1693,17 +1714,16 @@ def main() -> None:
 
         children_snapshot = list(multiprocessing.active_children())
 
-        # Signal uvicorn to shut down gracefully so it releases the socket.
+        # Signal uvicorn to shut down gracefully so it releases the socket, then
+        # wait for the lifespan's shutdown steps.
         if _uvicorn_server is not None:
             _uvicorn_server.should_exit = True
-            # Wait for lifespan shutdown (blog backup stop + executor teardown)
-            t.join(timeout=SERVER_JOIN_TIMEOUT_S)
+        if _wait_for_shutdown(t):
+            _shutdown_search_fallback()
 
-        # Fallback: if lifespan didn't finish in time, force-cleanup from here.
         import logging
 
-        _shutdown_search_fallback()
-
+        # Also the fallback for a shutdown that did not finish in time.
         _kill_children(children_snapshot)
 
         for handler in logging.root.handlers[:]:
