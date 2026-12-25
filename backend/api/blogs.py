@@ -12,7 +12,9 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 import structlog
+from pysaka.blog import BlogDetailError
 
+from backend.api.errors import CodedHTTPException
 from backend.services import avatar_resize
 from backend.services import blog_service as blog_service_module
 from backend.security_headers import SANDBOX_CSP
@@ -490,6 +492,10 @@ async def get_blog_content(service: str = Query(...), blog_id: str = Query(...))
 
     With ``meta.date_only`` true the page must show the day in Japan (the first
     ten characters of ``meta.published_at``) and no time.
+
+    Answers 404 for a post that is not known, and 502 with the code
+    ``blog_try_later`` when the official page answered but could not be read (for
+    example during maintenance): the same request may work later.
     """
     try:
         validate_service(service)
@@ -506,6 +512,15 @@ async def get_blog_content(service: str = Query(...), blog_id: str = Query(...))
             # block every other request (report-hardening #52).
             content["html"] = await asyncio.to_thread(_sanitize_blog_html, html)
         return result
+    except BlogDetailError as e:  # a ValueError, so before it
+        logger.warning(
+            "blog_content_unreadable",
+            service=service,
+            blog_id=blog_id,
+            reason=e.reason,
+            status=e.status_code,
+        )
+        raise CodedHTTPException(502, "blog_try_later", "blog_try_later")
     except ValueError as e:
         raise HTTPException(
             status_code=400 if "Invalid service" in str(e) else 404, detail=str(e)
@@ -642,9 +657,9 @@ async def sync_blog_metadata(service: str = Query(...)):
 
     Returns:
         Stats about the sync operation. Answers 502 when every member's sync
-        failed, the site listed no member, or the site is stood down after it
-        asked for fewer requests or kept failing (``last_sync`` is not
-        stamped). That answer also has ``resting_until`` and ``resting_kind``
+        failed, the site's member list was empty or could not be read, or the
+        site is stood down after it asked for fewer requests or kept failing
+        (``last_sync`` is not stamped). That answer also has ``resting_until`` and ``resting_kind``
         (see ``RecentPostsResponse``).
     """
     try:

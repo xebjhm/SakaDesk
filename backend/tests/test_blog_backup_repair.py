@@ -21,7 +21,13 @@ import aiohttp
 import pytest
 import time_machine
 from fastapi.testclient import TestClient
-from pysaka.blog import MAX_PAGES_SAFETY_CAP, BlogGoneError
+from pysaka.blog import (
+    MAX_PAGES_SAFETY_CAP,
+    BlogDetailError,
+    BlogGoneError,
+    BlogListError,
+    SkippedPost,
+)
 from structlog.testing import capture_logs
 
 from backend.main import app
@@ -685,18 +691,22 @@ def test_a_stop_ends_the_look_through_the_stored_posts(archive, monkeypatch):
 
 class NogizakaScraper:
     """Gives full posts from the list; ``get_blog_detail`` (a walk per post) must
-    not be used. An error in ``listing`` is raised after the entries before it."""
+    not be used. An error in ``listing`` is raised after the entries before it; a
+    ``SkippedPost`` goes to the caller's ``skipped`` list."""
 
     def __init__(self, listing):
         self.listing = listing
         self.walks = 0
         self.given: list[str] = []
 
-    async def get_blogs(self, _member_id, since_date=None):
+    async def get_blogs(self, _member_id, since_date=None, *, skipped=None):
         self.walks += 1
         for item in self.listing:
             if isinstance(item, Exception):
                 raise item
+            if isinstance(item, SkippedPost):
+                skipped.append(item)
+                continue
             self.given.append(item.id)
             yield item
 
@@ -2894,3 +2904,401 @@ def test_opening_a_stored_post_completes_its_row(archive, site, monkeypatch):
     assert stub.calls == []
     assert not opened["meta"].get("date_only")
     assert _row(archive, "58003")["published_at"].endswith("T21:05:00+09:00")
+
+
+# --- Wave 2: failures as the new SDK reports them -----------------------------
+
+
+def _list_error(reason: str) -> BlogListError:
+    status = {"refused": 403, "unreadable": 200, "network": None}[reason]
+    return BlogListError("English text", status, reason=reason)
+
+
+@pytest.fixture
+def finished(monkeypatch) -> list[bool]:
+    """``completed`` of every run that was closed."""
+    seen: list[bool] = []
+    real = bs._BlogRun.finish
+
+    async def finish(self, *, completed=True):
+        seen.append(completed)
+        await real(self, completed=completed)
+
+    monkeypatch.setattr(bs._BlogRun, "finish", finish)
+    return seen
+
+
+@pytest.mark.parametrize("reason", ["refused", "unreadable"])
+def test_a_member_list_that_fails_still_backs_up_the_posts_already_known(
+    archive, finished, reason
+):
+    archive.write_index([_blog_row("1")])
+    scraper = FakeScraper()
+    scraper.get_members = AsyncMock(side_effect=_list_error(reason))
+    with (
+        patch.object(bs, "get_scraper", return_value=scraper),
+        patch.object(bs, "fetch_official_image", Images()),
+        capture_logs() as logs,
+    ):
+        asyncio.run(archive.svc.sync_full_backup(SERVICE))
+    assert scraper.details == ["1"]
+    assert (archive.folder("1") / "blog.json").exists()
+    assert scraper.get_members.await_count == 1
+    assert finished == [False]
+    (failed,) = [e for e in logs if e["event"] == "blog_member_list_failed"]
+    assert failed["reason"] == reason
+    assert "English" not in repr(logs)
+
+
+def test_a_member_list_answered_503_ends_the_sync_and_rests(archive, site, finished):
+    site.store({"58": [2, 1]})
+    stub = site({"58": [2, 1]}, {"members": 503})
+    response = TestClient(app).post(f"/api/blogs/sync?service={SERVICE}")
+    assert response.status_code == 502
+    assert response.json()["resting_kind"] == "busy"
+    assert _backup(archive) == {"sync_failed": True}
+    assert stub.calls == [("members", "")]
+    assert finished == [False, False]
+    assert "last_sync" not in archive.read_index()
+
+
+@pytest.mark.parametrize("error", [aiohttp.ClientError("x"), TimeoutError()])
+def test_a_member_list_lost_to_the_network_ends_the_sync(
+    archive, site, finished, error
+):
+    site.store({"58": [2, 1]})
+    stub = site({"58": [2, 1]}, {"members": error})
+    result = _visit(archive)
+    assert result["sync_failed"] is True
+    assert result["sync_failed_reason"] == "members_unreachable"
+    assert _backup(archive) == {"sync_failed": True}
+    assert stub.calls == [("members", "")] * 2  # no post is asked for
+    assert finished == [False, False]
+    assert _ids(archive.read_index(), "58") == {"58001", "58002"}
+
+
+def _checks_started_by(monkeypatch, by_user: bool) -> list[str]:
+    """Runs the manager's backup; the services whose list check it started."""
+    started: list[str] = []
+    monkeypatch.setattr(
+        BlogBackupManager,
+        "start_list_check",
+        lambda _self, service, **_kwargs: started.append(service),
+    )
+    manager = BlogBackupManager()
+    with (
+        patch("backend.services.media_pregen.request"),
+        patch("backend.services.search_service.get_search_service") as search,
+    ):
+        search.return_value.index_blogs_for_service = AsyncMock(return_value=0)
+        try:
+            manager.start([SERVICE], by_user=by_user)
+            assert manager.wait_drained(SERVICE, 5) is True
+        finally:
+            manager.shutdown()
+    return started
+
+
+@pytest.mark.parametrize(
+    "members,backed_up,started",
+    [
+        (None, 2, [SERVICE]),
+        (500, 2, []),  # refused: the known posts are backed up, and no more
+        (aiohttp.ClientError("x"), 0, []),
+    ],
+)
+def test_a_list_check_follows_only_a_backup_that_read_the_member_list(
+    archive, site, monkeypatch, members, backed_up, started
+):
+    site.store({"58": [2, 1]}, list_check={"done": False, "page": 0})
+    stub = site({"58": [2, 1]}, {"members": members})
+    assert _checks_started_by(monkeypatch, by_user=True) == started
+    assert stub.count("post") == backed_up
+
+
+def test_a_held_backup_starts_no_list_check(archive, site, monkeypatch):
+    site.store({"58": [2, 1]}, list_check={"done": False, "page": 0})
+    stub = site({"58": [2, 1]})
+    _automatic(archive)
+    assert bs.lists_to_check(archive.read_index()) == ["58"]
+    before = len(stub.calls)
+    assert _checks_started_by(monkeypatch, by_user=False) == []
+    assert len(stub.calls) == before
+
+
+@pytest.mark.parametrize("answer", [500, 503, aiohttp.ClientError("x"), TimeoutError()])
+def test_the_members_come_from_the_index_when_the_site_fails(
+    archive, site, finished, answer
+):
+    site.store({"58": [2, 1]})
+    stub = site({"58": [2, 1]}, {"members": answer})
+    assert asyncio.run(archive.svc.get_blog_members(SERVICE)) == {"58": _name("58")}
+    assert stub.calls == [("members", "")]
+    assert finished == [False]
+
+
+def test_a_nogizaka_post_left_out_of_her_list_is_no_miss(nogizaka):
+    nogizaka.write_index([_blog_row(str(d), d) for d in (21, 20, 19, 18)])
+    listing = [
+        SkippedPost("22", "unreadable"),  # nobody waits for this one
+        SkippedPost("21", "refused"),
+        SkippedPost("20", "unreadable"),
+        SkippedPost("19", "gone"),
+        _full("18", 18),
+        _full("17", 17),
+    ]
+    scraper = NogizakaScraper(listing)
+    with capture_logs() as logs:
+        stats = _stage2(nogizaka, scraper)
+    assert (stats["downloaded"], stats["failed"], stats["removed"]) == (1, 2, 1)
+    assert scraper.given == ["18"]  # nothing left to look for
+    (left_out,) = [e for e in logs if e["event"] == "blog_list_posts_left_out"]
+    assert (left_out["unreadable"], left_out["refused"], left_out["gone"]) == (2, 1, 1)
+    rows = {b["id"]: b for b in nogizaka.read_index()["members"]["58"]["blogs"]}
+    assert rows["19"]["gone_count"] == 1 and "removed" not in rows["19"]
+    for blog_id in ("21", "20"):
+        assert rows[blog_id]["failures"] == 1
+        assert not rows[blog_id].get("list_misses")
+
+    with _at(5):  # no sooner than any other walk
+        assert _stage2(nogizaka, scraper)["total"] == 0
+    whole = NogizakaScraper([_full(str(d), d) for d in (21, 20, 19)])
+    with _at(7):
+        assert _stage2(nogizaka, whole)["downloaded"] == 2  # the gone one waits a day
+
+
+def test_a_nogizaka_list_that_cannot_be_read_is_not_walked_by_every_backup(nogizaka):
+    nogizaka.write_index([_blog_row("20", 20)])
+    scraper = NogizakaScraper([_list_error("unreadable")])
+    with capture_logs() as logs:
+        assert _stage2(nogizaka, scraper)["failed"] == 1
+    (failed,) = [e for e in logs if e["event"] == "blog_list_read_failed"]
+    assert failed["reason"] == "unreadable"
+    with _at(5):
+        assert _stage2(nogizaka, scraper)["total"] == 0
+    assert scraper.walks == 1
+    (row,) = nogizaka.read_index()["members"]["58"]["blogs"]
+    assert row["list_misses"] == 0
+
+
+def test_a_list_that_cannot_be_read_is_no_look_at_a_hidden_member(
+    nogizaka, monkeypatch
+):
+    class ErrorAnswer(NogizakaSite):
+        def body(self, kind, key):
+            return 'res({"status": "error"});'
+
+    nogizaka.write_index([{**_blog_row("58001"), "removed": True}], blogs_removed=True)
+    stub = ErrorAnswer({"58": [1]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    for hour, asked in ((0, 1), (1, 1), (23, 1), (25, 2)):
+        with _at(hour):
+            asyncio.run(BlogService().download_blog_content("nogizaka46"))
+        assert stub.count("list") == asked
+    member = nogizaka.read_index()["members"]["58"]
+    assert member["blogs_removed"] is True
+    assert "blogs_removed_at" not in member
+
+    stub = NogizakaSite({"58": [1]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    with _at(50):  # not thirty days later
+        asyncio.run(BlogService().download_blog_content("nogizaka46"))
+    assert nogizaka.read_index()["members"]["58"]["blogs_removed"] is False
+
+
+def test_a_post_page_that_cannot_be_read_says_try_later(archive, site, monkeypatch):
+    class Maintenance(Site):
+        def body(self, kind, key):
+            return "<p>メンテナンス中です</p>"
+
+    monkeypatch.setattr(bs, "_queue_search_index", lambda service: None)
+    site.store({"58": [2, 1]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", Maintenance({"58": [2, 1]}))
+    client = TestClient(app)
+    url = f"/api/blogs/content?service={SERVICE}&blog_id="
+    with capture_logs() as logs:
+        response = client.get(f"{url}58002")
+    assert response.status_code == 502
+    assert response.json() == {"detail": "blog_try_later", "code": "blog_try_later"}
+    (event,) = [e for e in logs if e["event"] == "blog_content_unreadable"]
+    assert (event["reason"], event["status"]) == ("unreadable", 200)
+    assert list(archive.index_path.parent.glob("*/*/blog.json")) == []
+    assert client.get(f"{url}unknown").status_code == 404
+
+    site({"58": [2, 1]})
+    assert client.get(f"{url}58002").status_code == 200
+
+
+def test_a_refused_post_page_also_says_try_later_without_its_text():
+    from backend.api import blogs
+
+    error = BlogDetailError("English text", 503, reason="refused")
+    with patch.object(
+        blogs.blog_service, "get_blog_content", AsyncMock(side_effect=error)
+    ):
+        response = TestClient(app).get(
+            f"/api/blogs/content?service={SERVICE}&blog_id=1"
+        )
+    assert response.status_code == 502
+    assert response.json()["code"] == "blog_try_later"
+    assert "English" not in response.text
+
+
+def test_an_undated_nogizaka_post_waits_and_costs_no_request(nogizaka, monkeypatch):
+    class Undated(NogizakaSite):
+        def body(self, kind, key):
+            date = f'"{_day(2):%Y/%m/%d} 10:00:00"'
+            return super().body(kind, key).replace(date, "null")
+
+    stub = Undated({"58": [3, 2, 1]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    asyncio.run(BlogService().sync_full_backup("nogizaka46"))
+    assert stub.count("list") == 2  # one page for the index, one for the posts
+    index = nogizaka.read_index()
+    assert _ids(index, "58") == {"58003", "58001"}
+    (waiting,) = index["members"]["58"]["pending_dates"]
+    assert waiting["id"] == "58002"
+    recent = asyncio.run(nogizaka.svc.get_recent_posts("nogizaka46"))
+    assert [post["id"] for post in recent] == ["58003", "58001"]
+
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 3  # her page, and no search for the post
+
+    dated = NogizakaSite({"58": [3, 2, 1]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", dated)
+    index["members"]["58"]["blogs"] = [_stored_row("58", 1)]  # she is behind
+    nogizaka.index_path.write_text(
+        json.dumps(index, ensure_ascii=False), encoding="utf-8"
+    )
+    bs._forget_index(nogizaka.index_path)
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    member = nogizaka.read_index()["members"]["58"]
+    assert _ids({"members": {"58": member}}, "58") == {"58003", "58002", "58001"}
+    assert member["pending_dates"] == []
+
+
+class BrokenNogizakaSite(NogizakaSite):
+    """``no_text``: days whose post has no readable text; ``bad_page``: a list page
+    that answers 200 without a list; ``no_photo``: days without a main photo."""
+
+    no_text: tuple = ()
+    no_photo: tuple = ()
+    bad_page = None
+
+    def _route(self, url, params):
+        # Without ``ct`` it is the whole group's list: here the same posts.
+        return super()._route(url, {"ct": "58", **params})
+
+    def body(self, kind, key):
+        body = super().body(kind, key)
+        if kind != "list":
+            return body
+        if key == self.bad_page:
+            return 'res({"status": "error"});'
+        rows = json.loads(body[len("res(") : -len(");")])["data"]
+        for row in rows:
+            day = int(row["code"][2:])
+            if day in self.no_text:
+                row["text"] = None
+            if day in self.no_photo:
+                row["img"] = None
+                row["text"] += f'<img src="https://www.nogizaka46.com/text/{day}.jpg">'
+        return f"res({json.dumps({'data': rows}, ensure_ascii=False)});"
+
+
+@pytest.fixture
+def nogizaka_site(nogizaka, monkeypatch):
+    import pysaka.blog.nogizaka as scraper
+
+    monkeypatch.setattr(scraper, "PAGE_DELAY", 0)
+    monkeypatch.setattr(scraper, "FULL_CONTENT_PAGE_DELAY", 0)
+
+    def put(days, **broken) -> BrokenNogizakaSite:
+        stub = BrokenNogizakaSite({"58": days})
+        vars(stub).update(broken)
+        monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+        return stub
+
+    return put
+
+
+SEVENTY = list(range(70, 0, -1))
+
+
+@pytest.mark.parametrize(
+    "broken,pages",
+    [
+        ({"no_text": (5,)}, 3),  # her list names the post, on its third page
+        ({"bad_page": "58/1"}, 2),  # the post is behind the second page
+    ],
+)
+def test_count_walks_for_a_nogizaka_post_that_never_comes(
+    nogizaka, nogizaka_site, broken, pages
+):
+    """6 hours, 24 hours, then 7 days apart."""
+    nogizaka.write_index([_stored_row("58", 5)])
+    stub = nogizaka_site(SEVENTY, **broken)
+    walks = [
+        *[(0, 1), (5, 1), (7, 2), (30, 2), (32, 3)],
+        *[(199, 3), (201, 4), (368, 4), (370, 5)],
+    ]
+    for hour, count in walks:
+        with _at(hour):
+            asyncio.run(BlogService().download_blog_content("nogizaka46"))
+        assert stub.count("list") == count * pages, hour
+    (row,) = nogizaka.read_index()["members"]["58"]["blogs"]
+    assert row["list_waits"] == 5 and not row.get("list_misses")
+
+    nogizaka_site(SEVENTY)
+    with _at(539):
+        stats = asyncio.run(BlogService().download_blog_content("nogizaka46"))
+    assert stats["downloaded"] == 1
+    (row,) = nogizaka.read_index()["members"]["58"]["blogs"]
+    assert row["list_waits"] == 0
+
+
+def test_count_a_first_read_with_nogizaka_posts_that_have_no_main_photo(
+    nogizaka, nogizaka_site
+):
+    stub = nogizaka_site(SEVENTY, no_photo=(70, 40, 5))
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 3  # her own list, and nothing per post
+    without = ["58070", "58040", "58005"]
+    assert [_row(nogizaka, blog_id)["thumbnail"] for blog_id in without] == [None] * 3
+
+    async def search():  # what the sync asked for before, on top of these three
+        scraper = bs.get_scraper(bs.get_service_enum("nogizaka46"), stub)
+        for blog_id in without:
+            await scraper.get_blog_detail_metadata(blog_id)
+
+    asyncio.run(search())
+    assert stub.count("list") == 3 + 5
+
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 8 + 1  # nor when a later sync meets them
+
+    asyncio.run(BlogService().sync_full_backup("nogizaka46"))
+    for day, blog_id in zip((70, 40, 5), without):
+        row = _row(nogizaka, blog_id)
+        assert row["thumbnail"] == f"https://www.nogizaka46.com/text/{day}.jpg"
+
+
+def test_a_nogizaka_member_with_only_an_undated_post_owes_no_history(
+    nogizaka, monkeypatch
+):
+    class Undated(NogizakaSite):
+        def body(self, kind, key):
+            date = f'"{_day(2):%Y/%m/%d} 10:00:00"'
+            return super().body(kind, key).replace(date, "null")
+
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", Undated({"58": [2]}))
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    member = nogizaka.read_index()["members"]["58"]
+    assert "history_incomplete" not in member
+    assert [p["id"] for p in member["pending_dates"]] == ["58002"]
+
+    stub = Undated({"58": [3, 2]})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))  # at once
+    assert _ids(nogizaka.read_index(), "58") == {"58003"}
+    assert stub.count("list") == 1
