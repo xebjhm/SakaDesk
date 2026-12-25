@@ -140,7 +140,13 @@ from window_diagnostics import attach_window_diagnostics  # noqa: E402
 from window_placement import WindowPlacement, attach_window_placement  # noqa: E402
 from window_zoom import apply_ui_zoom, make_ui_zoom_loader  # noqa: E402
 import nav_guard  # noqa: E402
-from backend.services.desktop_runtime import harden_frozen_windows  # noqa: E402
+from backend.services.desktop_runtime import (  # noqa: E402
+    LifespanErrorRecorder,
+    error_fields,
+    harden_frozen_windows,
+    record_crash,
+    route_uvicorn_errors,
+)
 
 # Setup logging
 import structlog  # noqa: E402
@@ -166,6 +172,17 @@ SERVER_STARTUP_TIMEOUT = 30  # seconds; > backend data-lock acquire timeout (10s
 # answered until Chromium's TCP keep-alive gave up 495 s later, and the stuck
 # request blocked other requests to the same URL.
 KEEP_ALIVE_TIMEOUT_S = 600
+
+# On exit main() waits this long for the server thread, which runs the lifespan's
+# shutdown hooks, before it ends the process.
+SERVER_JOIN_TIMEOUT_S = 8
+
+# How long uvicorn lets running requests finish on exit before it cancels them and
+# runs the lifespan's shutdown hooks. Without a limit a browser login (up to 300 s)
+# outlasts SERVER_JOIN_TIMEOUT_S and no hook runs. One hook may take 5 s
+# (media_pregen.STOP_TIMEOUT_S and others): 8 - 5 leaves 3 s, less 1 s for
+# uvicorn's own steps.
+GRACEFUL_SHUTDOWN_TIMEOUT_S = 2
 
 # Global reference so cleanup can signal graceful shutdown
 _uvicorn_server: uvicorn.Server | None = None
@@ -242,8 +259,8 @@ def _acquire_instance_mutex() -> bool:
             return True
         last_error: int = kernel32.GetLastError()
         return last_error != _ERROR_ALREADY_EXISTS
-    except Exception:
-        logger.warning("Failed to create instance mutex", exc_info=True)
+    except Exception as e:
+        logger.warning("instance_mutex_failed", error_type=type(e).__name__)
         return True
 
 
@@ -986,16 +1003,42 @@ def _register_app_identity() -> None:
 
 
 def _kill_children(children: list) -> None:
-    """Terminate then kill a list of multiprocessing.Process objects."""
+    """Terminate, then kill, a list of multiprocessing.Process objects.
+
+    Never raises. A child that outlives ``terminate`` or ``kill`` is logged
+    (pid and process name): it keeps app files open, so an upgrade can fail.
+    """
     for child in children:
         try:
             if child.is_alive():
                 child.terminate()
                 child.join(timeout=3)
                 if child.is_alive():
+                    logger.warning(
+                        "child_alive_after_terminate", pid=child.pid, name=child.name
+                    )
                     child.kill()
-        except Exception:
-            pass
+                    child.join(timeout=2)
+                    if child.is_alive():
+                        logger.error(
+                            "child_alive_after_kill", pid=child.pid, name=child.name
+                        )
+        except Exception as e:
+            logger.warning(
+                "child_terminate_failed",
+                pid=getattr(child, "pid", None),
+                error_type=type(e).__name__,
+            )
+
+
+def _shutdown_search_fallback() -> None:
+    """Stop the search service in case the lifespan did not. Never raises."""
+    try:
+        from backend.services.search_service import shutdown_search_service
+
+        shutdown_search_service()
+    except Exception as e:
+        logger.warning("shutdown_search_failed", error_type=type(e).__name__)
 
 
 def _get_port_file():
@@ -1141,7 +1184,11 @@ def create_server_socket() -> tuple:
 
 
 def wait_for_server(
-    host: str, port: int, timeout: float = SERVER_STARTUP_TIMEOUT
+    host: str,
+    port: int,
+    timeout: float = SERVER_STARTUP_TIMEOUT,
+    *,
+    stopped: Callable[[], bool] | None = None,
 ) -> bool:
     """Wait until SakaDesk's own backend answers on the port.
 
@@ -1153,7 +1200,8 @@ def wait_for_server(
     Any answer that is not a valid proof (wrong or missing proof, non-JSON or
     non-object body, HTTP error status) logs ``server_identity_mismatch`` once and
     polling continues; connection refusals and timeouts retry silently. Returns
-    False when ``timeout`` elapses.
+    False when ``timeout`` elapses, or as soon as ``stopped()`` is true (the
+    server thread has ended, so nothing will ever answer).
     """
     nonce = secrets.token_urlsafe(24)
     expected = api_auth.health_proof(nonce)
@@ -1161,6 +1209,8 @@ def wait_for_server(
     warned = False
     start = time.time()
     while time.time() - start < timeout:
+        if stopped is not None and stopped():
+            return False
         answered = False  # something replied, but not with a valid proof
         try:
             with urllib.request.urlopen(url, timeout=1) as resp:
@@ -1188,10 +1238,21 @@ def build_server_config(asgi_app: Callable[..., Any]) -> uvicorn.Config:
     ``timeout_keep_alive`` is KEEP_ALIVE_TIMEOUT_S rather than uvicorn's
     5 s default: the browser always closes an idle connection before the
     server does, so the server never closes one the browser is reusing.
+    ``timeout_graceful_shutdown`` is GRACEFUL_SHUTDOWN_TIMEOUT_S rather than
+    no limit, so a long request cannot keep the shutdown hooks from running.
+    ``log_config=None`` leaves out uvicorn's own handlers, which write to a
+    stderr the packaged app does not have; its errors go to the app's log
+    (``route_uvicorn_errors``). ``log_level`` keeps request lines out.
     """
-    return uvicorn.Config(
-        asgi_app, log_level="error", timeout_keep_alive=KEEP_ALIVE_TIMEOUT_S
+    config = uvicorn.Config(
+        asgi_app,
+        log_config=None,
+        log_level="error",
+        timeout_keep_alive=KEEP_ALIVE_TIMEOUT_S,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_TIMEOUT_S,
     )
+    route_uvicorn_errors()
+    return config
 
 
 def start_server(sock: socket.socket) -> None:
@@ -1199,12 +1260,53 @@ def start_server(sock: socket.socket) -> None:
 
     By passing our own pre-bound, already-listening socket (see
     create_server_socket), uvicorn serves on exactly the address we claimed.
+
+    Returns when the server has ended. Never raises an ``Exception``: this is
+    the server thread's target, where nothing would see it. A server that
+    ended before it was ready logs ``server_start_failed``; one that failed
+    later (while running or in the lifespan's shutdown) logs
+    ``server_run_failed``. Both carry ``error_fields`` of the cause.
     """
     global _uvicorn_server
-    config = build_server_config(app)
-    logger.info("server_config", keep_alive_s=config.timeout_keep_alive)
-    _uvicorn_server = uvicorn.Server(config)
-    _uvicorn_server.run(sockets=[sock])
+    recorder = LifespanErrorRecorder(app)
+    started = False
+    error: BaseException | None = None
+    try:
+        config = build_server_config(recorder)
+        logger.info(
+            "server_config",
+            keep_alive_s=config.timeout_keep_alive,
+            graceful_shutdown_s=config.timeout_graceful_shutdown,
+        )
+        server = _uvicorn_server = uvicorn.Server(config)
+        try:
+            server.run(sockets=[sock])
+        finally:
+            started = bool(server.started)
+        error = recorder.error
+    except Exception as e:
+        error = e
+    if not started:
+        logger.error("server_start_failed", **error_fields(error))
+    elif error is not None:
+        logger.error("server_run_failed", **error_fields(error))
+
+
+def _require_server(port: int, thread: threading.Thread) -> None:
+    """Wait until the backend answers; raise ``RuntimeError`` when it does not.
+
+    Gives up at once when ``thread`` (running ``start_server``, which logs the
+    cause) has ended. ``server_wait_failed`` says which case it was:
+    ``server_stopped`` or ``timeout``. The error text is shown to the user and
+    is the same for both.
+    """
+    if wait_for_server(HOST, port, stopped=lambda: not thread.is_alive()):
+        return
+    reason = "timeout" if thread.is_alive() else "server_stopped"
+    logger.error("server_wait_failed", reason=reason)
+    raise RuntimeError(
+        f"Server failed to start on port {port} within {SERVER_STARTUP_TIMEOUT}s"
+    )
 
 
 def show_error_dialog(error_msg: str, tb: str):
@@ -1247,12 +1349,9 @@ def show_error_dialog(error_msg: str, tb: str):
         tk.Button(dialog, text="Close", command=root.destroy).pack(pady=5)
 
         dialog.mainloop()
-    except Exception:
-        # If tkinter fails, just print to console
-        if "logger" in globals():
-            logger.error("FATAL ERROR", error=error_msg, traceback=tb)
-        else:
-            print(f"FATAL ERROR: {error_msg}\n{tb}")
+    except Exception as e:
+        # The crash itself is already logged (record_crash).
+        logger.error("error_dialog_failed", error_type=type(e).__name__)
 
 
 def _main_window_kwargs(
@@ -1309,8 +1408,8 @@ def _load_window_placement() -> Optional[window_geometry.SavedPlacement]:
             # never a half-swapped file on Windows.
             settings = settings_store.read_settings_file(settings_path)
             data = settings.get("window") if isinstance(settings, dict) else None
-        except Exception:
-            logger.warning("Failed to read window geometry from settings.json")
+        except Exception as e:
+            logger.warning("window_geometry_read_failed", error_type=type(e).__name__)
 
     # --- Migrate from legacy window.json if no window key in settings ---
     # Copied as-is; parse_saved_placement rejects an absurd size and drops the
@@ -1325,8 +1424,8 @@ def _load_window_placement() -> Optional[window_geometry.SavedPlacement]:
                 legacy_path.unlink(missing_ok=True)
             else:
                 logger.info("window_migration_deferred", reason="settings_unwritten")
-        except Exception:
-            logger.warning("Failed to migrate window.json", exc_info=True)
+        except Exception as e:
+            logger.warning("window_migration_failed", error_type=type(e).__name__)
             data = None
 
     return window_geometry.parse_saved_placement(data)
@@ -1351,8 +1450,8 @@ def _save_window_geometry(data: dict) -> None:
     try:
         if _save_window_data_to_settings(data, get_app_data_dir() / "settings.json"):
             logger.debug("Window geometry saved", geometry=data)
-    except Exception:
-        logger.warning("Failed to save window geometry", exc_info=True)
+    except Exception as e:
+        logger.warning("window_geometry_save_failed", error_type=type(e).__name__)
 
 
 def _window_data_to_save(
@@ -1407,10 +1506,7 @@ def main() -> None:
         t.start()
 
         # Wait for server to be ready before creating window
-        if not wait_for_server(HOST, port):
-            raise RuntimeError(
-                f"Server failed to start on port {port} within {SERVER_STARTUP_TIMEOUT}s"
-            )
+        _require_server(port, t)
 
         # Start Menu shortcut + AUMID so toast banners show (frozen only).
         _register_app_identity()
@@ -1601,17 +1697,12 @@ def main() -> None:
         if _uvicorn_server is not None:
             _uvicorn_server.should_exit = True
             # Wait for lifespan shutdown (blog backup stop + executor teardown)
-            t.join(timeout=8)
+            t.join(timeout=SERVER_JOIN_TIMEOUT_S)
 
         # Fallback: if lifespan didn't finish in time, force-cleanup from here.
         import logging
 
-        try:
-            from backend.services.search_service import shutdown_search_service
-
-            shutdown_search_service()
-        except Exception:
-            pass
+        _shutdown_search_fallback()
 
         _kill_children(children_snapshot)
 
@@ -1620,7 +1711,7 @@ def main() -> None:
                 handler.flush()
                 handler.close()
             except Exception:
-                pass
+                pass  # The log itself failed to close: nowhere to record it
 
         # Force-exit to kill any lingering threads (e.g. asyncio loops,
         # background tasks). On Windows, daemon threads aren't reliably
@@ -1631,14 +1722,8 @@ def main() -> None:
         error_msg = str(e)
         tb = traceback.format_exc()
 
-        # Log to file
-        try:
-            log_file = get_logs_dir() / "crash.log"
-            with open(log_file, "w", encoding="utf-8") as f:
-                f.write(f"Error: {error_msg}\n\n{tb}")
-            logger.error(f"Crash log saved to {log_file}")
-        except Exception:
-            pass  # Logging failure shouldn't prevent error dialog
+        # Normal log (type and code locations) and crash.log (full traceback)
+        record_crash(e, tb, get_logs_dir)
 
         # Show dialog
         show_error_dialog(error_msg, tb)
