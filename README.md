@@ -62,7 +62,7 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 ## Requirements
 
 - Python 3.12+
-- Node.js 18+ (for frontend development/building)
+- Node.js 20.19+ or 22.12+ (for frontend development/building)
 - [uv](https://docs.astral.sh/uv/) package manager
 
 ## Development Setup
@@ -70,7 +70,9 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 ### 1. Clone and setup dependencies
 
 ```bash
-# Clone the repository
+# SakaDesk uses a local checkout of the pysaka SDK (pyproject.toml points at
+# ../pysaka), so clone the two side by side
+git clone https://github.com/xebjhm/pysaka.git
 git clone https://github.com/xebjhm/SakaDesk.git
 cd SakaDesk
 
@@ -83,11 +85,19 @@ npm ci
 cd ..
 ```
 
+Without the pysaka checkout, add `--no-sources` to every `uv` command
+(`uv sync --no-sources`, `uv run --no-sources ...`), as CI does: the pysaka
+release pinned in `pyproject.toml` is then installed from PyPI.
+
 ### 2. Run in development mode
 
 **Option A: Full desktop app (recommended)**
 ```bash
-uv run python desktop.py
+# The desktop window shows the built frontend, so build it first
+cd frontend && npm run build && cd ..
+
+# pywebview, which creates the window, is in the `build` dependency group
+uv run --group build python desktop.py
 ```
 
 **Option B: Separate backend and frontend (for development)**
