@@ -8,7 +8,6 @@ from backend.services.translation_service import (
     GeminiProvider,
     OpenAIProvider,
     build_translation_prompt,
-    build_batch_translation_prompt,
     build_blog_translation_prompt,
     validate_placeholder_count,
 )
@@ -200,16 +199,6 @@ class TestPromptConstruction:
             target_language="en",
         )
         assert "{{NICKNAME}}" in system
-
-    def test_batch_prompt_includes_all_messages(self):
-        prompt, system = build_batch_translation_prompt(
-            texts={"1": "おはよう", "2": "こんにちは", "3": "こんばんは"},
-            target_language="en",
-        )
-        assert "おはよう" in prompt
-        assert "こんにちは" in prompt
-        assert "こんばんは" in prompt
-        assert "idol" in system.lower()
 
 
 class TestPlaceholderValidation:

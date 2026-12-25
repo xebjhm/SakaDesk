@@ -51,7 +51,6 @@ _cache: dict = {
     "last_check": None,
     "latest_version": None,
     "release_url": None,
-    "release_notes": None,
     "error": None,
 }
 
@@ -68,7 +67,6 @@ class VersionInfo(BaseModel):
     latest_version: Optional[str] = None
     update_available: bool = False
     release_url: Optional[str] = None
-    release_notes: Optional[str] = None
     last_checked: Optional[str] = None
     error: Optional[str] = None
     upgrade_supported: bool = False
@@ -270,9 +268,8 @@ async def _fetch_latest_release(force: bool = False) -> dict:
                     logger.warning("version_check_unexpected_body", reason="not_object")
                     data = {}
                 tag = data.get("tag_name")
-                body = data.get("body")
                 html_url = data.get("html_url")
-                # Hardening #64: null notes or tag must not break the check.
+                # Hardening #64: a null tag must not break the check.
                 # A tag that is only "v" has no version either.
                 latest = tag.lstrip("v") if isinstance(tag, str) else None
                 if not latest:
@@ -280,7 +277,6 @@ async def _fetch_latest_release(force: bool = False) -> dict:
                     logger.warning("version_check_unexpected_body", reason="no_tag")
                 _cache["latest_version"] = latest
                 _cache["release_url"] = html_url if isinstance(html_url, str) else None
-                _cache["release_notes"] = body[:500] if isinstance(body, str) else ""
                 _cache["error"] = None
             elif response.status_code == 404:
                 logger.warning("version_check_failed", status=404)
@@ -329,17 +325,10 @@ async def check_version(force: bool = False):
         latest_version=cache["latest_version"],
         update_available=update_available,
         release_url=cache["release_url"],
-        release_notes=cache["release_notes"],
         last_checked=cache["last_check"].isoformat() if cache["last_check"] else None,
         error=cache["error"],
         upgrade_supported=is_upgrade_supported(),
     )
-
-
-@router.get("/current")
-async def get_current_version():
-    """Get current app version without checking for updates."""
-    return {"version": APP_VERSION}
 
 
 @router.get("/upgrade/status", response_model=UpgradeStatus)

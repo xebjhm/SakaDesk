@@ -6,7 +6,7 @@ import { useUpgradeStore, resetUpgradeStoreForTests, type VersionInfo } from './
 
 const INFO: VersionInfo = {
     current_version: '0.4.1', latest_version: '0.4.2', update_available: true,
-    release_url: 'https://github.com/xebjhm/SakaDesk/releases/tag/v0.4.2', release_notes: null, error: null,
+    release_url: 'https://github.com/xebjhm/SakaDesk/releases/tag/v0.4.2', error: null,
     upgrade_supported: true,
 };
 

@@ -15,8 +15,6 @@ KEYS = {
     "sent_message",
     "hidden_body",
     "more",
-    "test_title",
-    "test_body",
     "login_title",
     "login_body",
 }
@@ -212,7 +210,7 @@ def _write(root: Path, lang: str, content: str) -> None:
     (root / lang / "notifications.json").write_text(content, encoding="utf-8")
 
 
-EN = {"sent_photo": "Sent a photo", "more": "+{n} more", "test_title": "SakaDesk"}
+EN = {"sent_photo": "Sent a photo", "more": "+{n} more", "hidden_body": "New message"}
 
 
 def test_missing_key_falls_back_to_en_per_key(catalog):
@@ -240,7 +238,7 @@ def test_missing_en_never_raises_and_logs_once(catalog):
 
     with capture_logs() as logs:
         s = get_strings("notifications", "en")
-        assert s["test_title"] == "" and s["more"].format(n=2) == ""
+        assert s["hidden_body"] == "" and s["more"].format(n=2) == ""
         get_strings("notifications", "en")
     failed = [e for e in logs if e["event"] == "i18n_load_failed"]
     assert len(failed) == 1 and failed[0]["lang"] == "en"

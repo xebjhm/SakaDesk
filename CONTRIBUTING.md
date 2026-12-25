@@ -387,7 +387,7 @@ Update the versions in **two files** (three fields):
 | `pyproject.toml` | `pysaka==A.B.C` (the pysaka dependency, pinned with `==` to the published pysaka that was tested; a tag build fails without the pin, `tooling/windows/check_release_pin.py`) |
 | `frontend/package.json` | `"version": "X.Y.Z"` |
 
-> **Note:** Backend `APP_VERSION` is read automatically from `pyproject.toml` via `backend/version.py`. The About modal fetches it from `/api/version/current` at runtime. No other files need manual version updates.
+> **Note:** Backend `APP_VERSION` is read automatically from `pyproject.toml` via `backend/version.py`. The About modal shows the same version, built in by `frontend/vite.config.ts` from `pyproject.toml`. No other files need manual version updates.
 
 Update `CHANGELOG.md`:
 - Move `[Unreleased]` entries to `[X.Y.Z] - YYYY-MM-DD`

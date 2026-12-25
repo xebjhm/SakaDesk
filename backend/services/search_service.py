@@ -3186,33 +3186,6 @@ class SearchService:
         )
         conn.commit()
 
-    def _batch_upsert_read_states_sync(self, entries: List[Dict[str, Any]]) -> int:
-        conn = self._get_conn()
-        now = datetime.now(timezone.utc).isoformat()
-        count = 0
-        for i in range(0, len(entries), _BATCH_SIZE):
-            batch = entries[i : i + _BATCH_SIZE]
-            for entry in batch:
-                conn.execute(
-                    "INSERT INTO read_states (service, group_id, member_id, last_read_id, read_count, revealed_ids, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(service, group_id, member_id) DO UPDATE SET "
-                    "last_read_id=excluded.last_read_id, read_count=excluded.read_count, "
-                    "revealed_ids=excluded.revealed_ids, updated_at=excluded.updated_at",
-                    (
-                        entry["service"],
-                        entry["group_id"],
-                        entry["member_id"],
-                        entry.get("last_read_id", 0),
-                        entry.get("read_count", 0),
-                        json.dumps(entry.get("revealed_ids", [])),
-                        now,
-                    ),
-                )
-                count += 1
-            conn.commit()
-        return count
-
     def _fill_read_states_sync(self) -> bool:
         """Copy the app's read state of every room that has no ``read_states`` row.
 
@@ -3807,12 +3780,6 @@ class SearchService:
             last_read_id,
             read_count,
             revealed_ids,
-        )
-
-    async def batch_upsert_read_states(self, entries: List[Dict[str, Any]]) -> int:
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            self._executor, self._batch_upsert_read_states_sync, entries
         )
 
     async def get_members(self) -> Dict[str, Any]:

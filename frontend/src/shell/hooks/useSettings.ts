@@ -1,10 +1,9 @@
 /**
- * Settings hook for managing app and per-service settings.
+ * Settings hook for managing the app settings.
  *
  * Handles:
  * - Loading/saving app settings (output directory, etc.); a first read that fails is repeated
  *   on a bounded timer and whenever Settings opens
- * - Loading/saving per-service settings (sync options, blog backup)
  * - Setup wizard flow for first-time configuration
  * - The native folder picker, the only way to choose the output folder
  *   (security audit 2026-11-13: the backend refuses a folder it did not pick)
@@ -67,8 +66,7 @@ function setAppSettings(action: React.SetStateAction<AppSettings | null>): void 
     }));
 }
 
-type RequestKey = 'settings_load' | 'settings_save' | 'service_settings_load' | 'service_settings_save'
-    | 'blog_backup_start' | 'blog_backup_stop';
+type RequestKey = 'settings_load' | 'settings_save' | 'blog_backup_start' | 'blog_backup_stop';
 
 /** One `poll_failed` breadcrumb for a failed request. Codes only: never the error text. */
 function logFailed(key: RequestKey, fields: ClientLogFields): void {
@@ -91,14 +89,6 @@ export const SETTINGS_RETRY_DELAYS_MS: readonly number[] = [1000, 3000, 10_000, 
 /** A settings read without an answer for this long counts as failed. */
 export const SETTINGS_READ_TIMEOUT_MS = 15_000;
 
-/** Per-service settings for sync and blog backup. */
-export interface ServiceSettings {
-    sync_enabled: boolean;
-    adaptive_sync_enabled: boolean;
-    last_sync: string | null;
-    blogs_full_backup: boolean;
-}
-
 /** Return type for the useSettings hook. */
 export interface UseSettingsReturn {
     /** Current app settings (output dir, etc.), or null while they have not been read */
@@ -109,8 +99,6 @@ export interface UseSettingsReturn {
     readSettingsAgain: () => void;
     /** Update app settings state */
     setAppSettings: React.Dispatch<React.SetStateAction<AppSettings | null>>;
-    /** All service-specific settings keyed by service ID */
-    allServiceSettings: Record<string, ServiceSettings>;
     /** List of connected service IDs */
     connectedServices: string[];
     /** The folder the read-only output folder field shows: the saved one, or the one just picked with Browse (the field returns to the saved one when Settings opens or closes) */
@@ -135,8 +123,6 @@ export interface UseSettingsReturn {
     setSetupBlogFullBackup: (enabled: boolean) => void;
     /** Save app settings to backend */
     saveSettings: (updates: Partial<AppSettings>) => Promise<boolean>;
-    /** Save per-service settings to backend */
-    saveServiceSettings: (service: string, updates: Partial<ServiceSettings>) => Promise<void>;
     /** Open the native folder picker; a chosen folder fills the field, a failure sets `folderErrorKey`. A result that arrives after the Settings dialog opened or closed, or after the folder was saved, is dropped. */
     handleSelectFolder: () => Promise<void>;
     /** Open settings modal; settings that are not loaded yet are read again */
@@ -147,9 +133,6 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
     const selectedServices = useAppStore((s) => s.selectedServices);
 
     const appSettings = useAppSettings();
-    const [allServiceSettings, setAllServiceSettings] = useState<Record<string, ServiceSettings>>({});
-    const allServiceSettingsRef = useRef(allServiceSettings);
-    allServiceSettingsRef.current = allServiceSettings;
     const [outputDirInput, setOutputDirInput] = useState('');
     const [settingsErrorKey, setSettingsErrorKey] = useState<string | null>(null);
     const [folderErrorKey, setFolderErrorKey] = useState<string | null>(null);
@@ -168,20 +151,6 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
     const [showSettingsModal, setShowSettingsModal] = useState(false);
     const [showSetupWizard, setShowSetupWizard] = useState(false);
     const [setupBlogFullBackup, setSetupBlogFullBackup] = useState(false);
-
-    const loadServiceSettings = useCallback(async (service: string) => {
-        try {
-            const res = await fetch(`/api/settings/service/${encodeURIComponent(service)}`);
-            if (res.ok) {
-                const data = await res.json();
-                setAllServiceSettings(prev => ({ ...prev, [service]: data }));
-            } else {
-                logFailed('service_settings_load', { error_code: res.status });
-            }
-        } catch (e) {
-            logFailed('service_settings_load', { error_type: breadcrumbCode(e) });
-        }
-    }, []);
 
     /** The first settings of this mount, from a read or from the answer to a save made before one worked. */
     const applyFirstSettings = useCallback((data: AppSettings) => {
@@ -304,27 +273,6 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         }
     }, [applyFirstSettings]);
 
-    const saveServiceSettings = useCallback(async (service: string, updates: Partial<ServiceSettings>) => {
-        const current = allServiceSettingsRef.current[service];
-        if (!current) return;
-        const merged = { ...current, ...updates };
-        try {
-            const res = await fetch(`/api/settings/service/${encodeURIComponent(service)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(merged)
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setAllServiceSettings(prev => ({ ...prev, [service]: data }));
-            } else {
-                logFailed('service_settings_save', { error_code: res.status });
-            }
-        } catch (e) {
-            logFailed('service_settings_save', { error_type: breadcrumbCode(e) });
-        }
-    }, []);
-
     const handleSelectFolder = useCallback(async () => {
         const epoch = pickEpochRef.current;
         const { path, errorKey } = await pickOutputFolder();
@@ -347,8 +295,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
     const openSettingsModal = useCallback(() => {
         setShowSettingsModal(true);
         readSettingsAgain();
-        selectedServices.forEach(service => loadServiceSettings(service));
-    }, [selectedServices, loadServiceSettings, readSettingsAgain]);
+    }, [readSettingsAgain]);
 
     // Load app-level settings on mount (not auth-gated — output dir, is_configured are app-level)
     useEffect(() => {
@@ -364,15 +311,6 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         };
     }, [readSettings]);
 
-    // Load settings for all connected services
-    useEffect(() => {
-        selectedServices.forEach(service => {
-            if (!allServiceSettings[service]) {
-                loadServiceSettings(service);
-            }
-        });
-    }, [selectedServices, loadServiceSettings]);
-
     // Nicknames are cached by the backend during sync (sync_service.py) and
     // returned in the GET /api/settings response on mount. No separate profile
     // fetch is needed here — the nickname is available before messages render.
@@ -382,7 +320,6 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         settingsReadFailed,
         readSettingsAgain,
         setAppSettings,
-        allServiceSettings,
         connectedServices: selectedServices,
         outputDirInput,
         settingsErrorKey,
@@ -395,7 +332,6 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         setupBlogFullBackup,
         setSetupBlogFullBackup,
         saveSettings,
-        saveServiceSettings,
         handleSelectFolder,
         openSettingsModal,
     };

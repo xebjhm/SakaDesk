@@ -65,7 +65,6 @@ from backend.api import (  # noqa: E402
     profile,
     report,
     version,
-    notifications,
     favorites,
     chat_features,
     client_log,
@@ -766,7 +765,6 @@ app.include_router(diagnostics.router)
 app.include_router(profile.router)
 app.include_router(report.router)
 app.include_router(version.router)
-app.include_router(notifications.router)
 app.include_router(favorites.router)
 app.include_router(chat_features.router)
 app.include_router(account.router)

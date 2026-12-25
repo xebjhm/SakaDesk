@@ -1,4 +1,4 @@
-"""Tests for report API endpoints (POST /api/report, GET /api/report/diagnostics)."""
+"""Tests for report API endpoints (POST /api/report)."""
 
 import json
 from unittest.mock import MagicMock, patch
@@ -191,69 +191,6 @@ class TestGenerateReport:
         url = response.json()["github_url"]
         assert url.startswith("https://github.com/xebjhm/SakaDesk/issues/new?")
         assert "Bug" in url
-
-
-class TestGetDiagnosticsOnly:
-    """Tests for GET /api/report/diagnostics."""
-
-    @patch(
-        "backend.api.report._get_smart_logs",
-        return_value={"errors": [], "recent": ["line1"]},
-    )
-    @patch(
-        "backend.api.report._get_sync_state",
-        return_value={"last_sync": "2025-01-01T00:00:00Z", "last_error": None},
-    )
-    @patch(
-        "backend.api.report._get_token_expiry",
-        return_value={
-            "has_token": False,
-            "token_expires_in": None,
-            "groups_configured": [],
-        },
-    )
-    @patch("backend.api.report._get_nicknames", return_value=[])
-    @patch("backend.api.report._get_username", return_value="testuser")
-    def test_get_diagnostics_only(
-        self, mock_user, mock_nick, mock_token, mock_sync, mock_logs
-    ):
-        """Test GET diagnostics preview endpoint."""
-        response = client.get("/api/report/diagnostics")
-        assert response.status_code == 200
-        data = response.json()
-        assert "system" in data
-        assert "auth" in data
-        assert "sync_state" in data
-        assert "logs" in data
-        assert data["system"]["os"] in ("Linux", "Windows", "Darwin")
-
-    @patch(
-        "backend.api.report._get_smart_logs",
-        return_value={"errors": ["[error] boom"], "recent": []},
-    )
-    @patch(
-        "backend.api.report._get_sync_state",
-        return_value={"last_sync": None, "last_error": "timeout"},
-    )
-    @patch(
-        "backend.api.report._get_token_expiry",
-        return_value={
-            "has_token": True,
-            "token_expires_in": "expired",
-            "groups_configured": ["hinatazaka46"],
-        },
-    )
-    @patch("backend.api.report._get_nicknames", return_value=["TestNick"])
-    @patch("backend.api.report._get_username", return_value="testuser")
-    def test_get_diagnostics_with_errors(
-        self, mock_user, mock_nick, mock_token, mock_sync, mock_logs
-    ):
-        """Test diagnostics with error state."""
-        response = client.get("/api/report/diagnostics")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["auth"]["has_token"] is True
-        assert data["sync_state"]["last_error"] == "timeout"
 
 
 class TestSmartLogs:

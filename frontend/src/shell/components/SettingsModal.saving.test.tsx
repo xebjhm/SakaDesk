@@ -485,7 +485,7 @@ describe('updates tab', () => {
     it('a check that finds an update shows the Download button (shared upgrade store)', async () => {
         fetchMock.mockImplementation(async (url: string) =>
             url === '/api/version?force=true'
-                ? { ok: true, json: async () => ({ current_version: '0.4.1', latest_version: '0.4.2', update_available: true, upgrade_supported: true, release_url: null, release_notes: null, error: null }) }
+                ? { ok: true, json: async () => ({ current_version: '0.4.1', latest_version: '0.4.2', update_available: true, upgrade_supported: true, release_url: null, error: null }) }
                 : { ok: false, json: async () => ({}) });
         renderModal();
         openTab('Updates');
@@ -498,7 +498,7 @@ describe('updates tab', () => {
         // The backend answers 200 with `error` set when it could not reach the release.
         fetchMock.mockImplementation(async (url: string) =>
             url === '/api/version?force=true'
-                ? { ok: true, json: async () => ({ current_version: '0.4.1', latest_version: null, update_available: false, upgrade_supported: true, release_url: null, release_notes: null, error: 'Request timed out' }) }
+                ? { ok: true, json: async () => ({ current_version: '0.4.1', latest_version: null, update_available: false, upgrade_supported: true, release_url: null, error: 'Request timed out' }) }
                 : { ok: false, json: async () => ({}) });
         const consoleError = vi.spyOn(console, 'error');
         renderModal();

@@ -1,6 +1,6 @@
 """
-Path resolver for multi-service content API.
-Converts API parameters to disk paths, decoupling API from disk structure.
+Where the archive lives on disk: the output folder from the settings, and a
+folder inside it by its id.
 """
 
 import hashlib
@@ -8,12 +8,11 @@ import json
 import threading
 from pathlib import Path
 import re
-from typing import Any, cast
+from typing import Any
 
 import structlog
 
 from backend.services.output_dir_policy import deep_problem, lexical_problem
-from backend.services.service_utils import get_service_display_name, validate_service
 from backend.services.settings_store import memory_only_settings
 
 logger = structlog.get_logger(__name__)
@@ -179,13 +178,6 @@ def get_output_dir() -> Path:
     return output_dir_from_settings(get_settings_path(), get_default_output_dir())
 
 
-def resolve_service_path(service: str) -> Path:
-    """Get base path for a service's content."""
-    validate_service(service)
-    display_name = get_service_display_name(service)
-    return cast(Path, get_output_dir() / display_name)
-
-
 def find_folder_by_id(base_path: Path, folder_id: int) -> Path:
     """
     Find a folder that starts with the given ID.
@@ -201,22 +193,3 @@ def find_folder_by_id(base_path: Path, folder_id: int) -> Path:
             return item
 
     raise FileNotFoundError(f"No folder found with ID {folder_id} in {base_path}")
-
-
-def resolve_talk_room_path(service: str, talk_room_id: int) -> Path:
-    """Resolve path to a talk room directory."""
-    service_path = resolve_service_path(service)
-    messages_path = service_path / "messages"
-    return find_folder_by_id(messages_path, talk_room_id)
-
-
-def resolve_member_path(service: str, talk_room_id: int, member_id: int) -> Path:
-    """Resolve path to a member directory within a talk room."""
-    talk_room_path = resolve_talk_room_path(service, talk_room_id)
-    return find_folder_by_id(talk_room_path, member_id)
-
-
-def resolve_messages_file(service: str, talk_room_id: int, member_id: int) -> Path:
-    """Resolve path to messages.json file."""
-    member_path = resolve_member_path(service, talk_room_id, member_id)
-    return member_path / "messages.json"

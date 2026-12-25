@@ -67,32 +67,6 @@ class TestGetRecentPosts:
         assert response.status_code == 500
 
 
-class TestGetBlogMembers:
-    """Tests for GET /api/blogs/members."""
-
-    @patch("backend.api.blogs.blog_service")
-    def test_blog_members_success(self, mock_svc):
-        """Returns member list."""
-        mock_svc.get_blog_members = AsyncMock(
-            return_value={
-                "100": "Member A",
-                "101": "Member B",
-            }
-        )
-        response = client.get("/api/blogs/members?service=hinatazaka46")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["service"] == "hinatazaka46"
-        assert len(data["members"]) == 2
-
-    @patch("backend.api.blogs.blog_service")
-    def test_blog_members_error(self, mock_svc):
-        """Returns 500 on error."""
-        mock_svc.get_blog_members = AsyncMock(side_effect=RuntimeError("fail"))
-        response = client.get("/api/blogs/members?service=hinatazaka46")
-        assert response.status_code == 500
-
-
 class TestGetMembersWithThumbnails:
     """Tests for GET /api/blogs/members-with-thumbnails."""
 

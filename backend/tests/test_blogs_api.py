@@ -10,12 +10,6 @@ from backend.main import app
 client = TestClient(app)
 
 
-def test_blogs_members_requires_service():
-    """Test that /api/blogs/members requires service parameter."""
-    response = client.get("/api/blogs/members")
-    assert response.status_code == 422
-
-
 def test_blogs_list_requires_params():
     """Test that /api/blogs/list requires service and member_id parameters."""
     response = client.get("/api/blogs/list")

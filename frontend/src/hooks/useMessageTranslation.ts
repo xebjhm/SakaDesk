@@ -352,67 +352,6 @@ export function useMessageTranslation(params: {
 }
 
 /**
- * Batch translate multiple messages. Returns translations keyed by message ID.
- */
-export async function translateBatch(params: {
-    messageIds: number[];
-    service: string;
-    memberPath: string;
-    targetLanguage: string;
-}): Promise<Record<string, string>> {
-    const { messageIds, service, memberPath, targetLanguage } = params;
-
-    const uncachedIds: number[] = [];
-    const results: Record<string, string> = {};
-
-    const keysById = new Map<number, string>(
-        messageIds.map((id) => [id, getCacheKey('message', service, id, targetLanguage)])
-    );
-    const cachedMap = await persisted.getTranslations(Array.from(keysById.values()));
-
-    for (const id of messageIds) {
-        const key = keysById.get(id)!;
-        if (cachedMap[key]) {
-            results[String(id)] = cachedMap[key];
-        } else {
-            uncachedIds.push(id);
-        }
-    }
-
-    if (uncachedIds.length === 0) return results;
-
-    const res = await fetch('/api/translation/translate-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            type: 'messages',
-            message_ids: uncachedIds,
-            service,
-            member_path: memberPath,
-            target_language: targetLanguage,
-        }),
-    });
-
-    if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.detail || `Batch translation failed: ${res.status}`);
-    }
-
-    const data = await res.json();
-    if (data.ok && data.translations) {
-        const newItems: Record<string, string> = {};
-        for (const [id, text] of Object.entries(data.translations)) {
-            results[id] = text as string;
-            const key = getCacheKey('message', service, id, targetLanguage);
-            newItems[key] = text as string;
-        }
-        persisted.putTranslations(newItems).catch(() => {});
-    }
-
-    return results;
-}
-
-/**
  * Clear all translation cache entries from the backend translation cache.
  */
 /** Clears the stored translations; rejects when the backend refuses or is unreachable. */

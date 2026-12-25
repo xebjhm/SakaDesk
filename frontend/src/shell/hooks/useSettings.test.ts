@@ -69,14 +69,6 @@ function buildFetch(overrides: {
             })
         }
 
-        // GET /api/settings/service/:service (loadServiceSettings mount effect)
-        if (url.startsWith('/api/settings/service/') && method === 'GET') {
-            return Promise.resolve({
-                ok: true,
-                json: () => Promise.resolve({ blogs_full_backup: false, sync_enabled: false, adaptive_sync_enabled: false, last_sync: null }),
-            })
-        }
-
         // Blog backup start/stop
         if (url.startsWith('/api/blogs/backup/') && method === 'POST') {
             return Promise.resolve({
@@ -577,13 +569,10 @@ describe('useSettings – failed requests leave a breadcrumb', () => {
         ])
     })
 
-    it('a failed first load and a refused service load are logged', async () => {
+    it('a failed first load is logged', async () => {
         failing('GET', '/api/settings', unreachable)
         renderHook(() => useSettings(true))
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'settings_load', error_type: 'typeerror' }))
-        failing('GET', '/api/settings/service/', refused)
-        renderHook(() => useSettings(true))
-        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'service_settings_load', error_code: 500 }))
     })
 
     it('a refused first load without a JSON body leaves one line, the HTTP status', async () => {
@@ -594,14 +583,6 @@ describe('useSettings – failed requests leave a breadcrumb', () => {
         await waitFor(() => expect(clientLog).toHaveBeenCalled())
         await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
         expect(vi.mocked(clientLog).mock.calls).toEqual([['poll_failed', { key: 'settings_load', error_code: 500 }]])
-    })
-
-    it('a refused service save logs its HTTP status', async () => {
-        failing('POST', '/api/settings/service/', refused)
-        const { result } = renderHook(() => useSettings(true))
-        await waitFor(() => expect(result.current.allServiceSettings.hinatazaka46).toBeDefined())
-        await act(async () => { await result.current.saveServiceSettings('hinatazaka46', { sync_enabled: true }) })
-        expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'service_settings_save', error_code: 500 })
     })
 })
 

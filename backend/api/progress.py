@@ -304,20 +304,6 @@ class ProgressManager:
                 for service, progress in self._progress_by_service.items()
             }
 
-    def get_running_services(self) -> list[str]:
-        """Get list of services currently syncing."""
-        with self._lock:
-            return [
-                service
-                for service, progress in self._progress_by_service.items()
-                if progress.get_status()["state"] == "running"
-            ]
-
 
 # Global manager for per-service progress tracking
 progress_manager = ProgressManager()
-
-# Legacy: single progress instance for backwards compatibility with
-# frontend that doesn't yet use per-service progress endpoints.
-# TECH_DEBT: Migrate frontend to /api/sync/progress/{service} and remove this.
-progress = SyncProgress()

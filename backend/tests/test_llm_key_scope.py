@@ -343,17 +343,8 @@ _COMMON = {"service": "hinatazaka46", "member_path": ROOM}
                 "target_language": "en",
             },
         ),
-        (
-            "translation/translate-batch",
-            {
-                **_COMMON,
-                "type": "messages",
-                "message_ids": [1],
-                "target_language": "en",
-            },
-        ),
     ],
-    ids=["transcribe", "transcribe-again", "message", "blog", "batch"],
+    ids=["transcribe", "transcribe-again", "message", "blog"],
 )
 def test_with_no_provider_chosen_the_kept_key_is_not_used(
     settings, wire, tmp_path, monkeypatch, route, body

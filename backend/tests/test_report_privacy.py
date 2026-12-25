@@ -237,11 +237,10 @@ def test_an_earlier_archive_folder_is_redacted_everywhere(quiet_report, tmp_path
     (tmp_path / "debug.log").write_text(line + "\n", encoding="utf-8")
 
     data, title, body = _post(f"{FORMER}に保存", f"{FORMER}\\a.m4a", error_message=line)
-    preview = TestClient(app).get("/api/report/diagnostics").json()
 
-    everything = [title, body, *map(json.dumps, (data["diagnostics"], preview))]
-    assert [_leaks(text, ("空想の倉庫",)) for text in everything] == [[], [], [], []]
-    assert "[REDACTED_DIR]\\架空坂46" in preview["logs"]["recent"][0]
+    everything = [title, body, json.dumps(data["diagnostics"], ensure_ascii=False)]
+    assert [_leaks(text, ("空想の倉庫",)) for text in everything] == [[], [], []]
+    assert "[REDACTED_DIR]\\架空坂46" in data["diagnostics"]["logs"]["recent"][0]
 
 
 def test_an_archive_folder_inside_an_earlier_one_is_redacted_whole():

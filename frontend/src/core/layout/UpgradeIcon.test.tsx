@@ -27,7 +27,7 @@ function mockBackend(calls: Call[]) {
         if (url === '/api/version') {
             return json({
                 current_version: '0.4.0', latest_version: '0.4.1', update_available: true,
-                release_url: null, release_notes: null, error: null, upgrade_supported: true,
+                release_url: null, error: null, upgrade_supported: true,
             });
         }
         if (url === '/api/version/upgrade/start') return json({ success: true, version: '0.4.1' });

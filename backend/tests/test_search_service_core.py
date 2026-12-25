@@ -971,7 +971,7 @@ class TestSearchSync:
 
 
 class TestReadStates:
-    """Test upsert / batch upsert / get_all read state operations."""
+    """Test upsert / get_all read state operations."""
 
     def test_upsert_and_retrieve(self, service: SearchService):
         service._upsert_read_state_sync(
@@ -1011,44 +1011,6 @@ class TestReadStates:
         assert states[key]["last_read_id"] == 15
         assert states[key]["read_count"] == 20
         assert states[key]["revealed_ids"] == [7, 8]
-
-    def test_batch_upsert_read_states(self, service: SearchService):
-        entries = [
-            {
-                "service": _SERVICE_ID,
-                "group_id": 1,
-                "member_id": 100,
-                "last_read_id": 5,
-                "read_count": 3,
-                "revealed_ids": [],
-            },
-            {
-                "service": _SERVICE_ID,
-                "group_id": 1,
-                "member_id": 200,
-                "last_read_id": 10,
-                "read_count": 7,
-                "revealed_ids": [1],
-            },
-            {
-                "service": _SERVICE_ID,
-                "group_id": 2,
-                "member_id": 300,
-                "last_read_id": 20,
-                "read_count": 1,
-                "revealed_ids": [],
-            },
-        ]
-        count = service._batch_upsert_read_states_sync(entries)
-        assert count == 3
-
-        states = service._get_all_read_states_sync()
-        assert len(states) == 3
-        assert states[f"{_SERVICE_ID}/1/200"]["revealed_ids"] == [1]
-
-    def test_empty_batch_upsert(self, service: SearchService):
-        count = service._batch_upsert_read_states_sync([])
-        assert count == 0
 
     def test_read_state_has_updated_at(self, service: SearchService):
         service._upsert_read_state_sync(

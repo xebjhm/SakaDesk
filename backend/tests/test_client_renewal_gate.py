@@ -243,23 +243,6 @@ async def _running_sync() -> bool:
         return False
 
 
-async def _check_new_messages() -> bool:
-    svc = sync_service.SyncService(SVC)
-    member = {
-        "group_id": 1,
-        "member_id": 2,
-        "member_name": "月丘 みのり",
-        "last_sync_ts": "2026-12-01T00:00:00Z",
-    }
-    svc.load_metadata = AsyncMock(  # type: ignore[method-assign]
-        return_value={
-            "groups": {"1_2": member},
-            "server_groups": {"1": {"is_active": True}},
-        }
-    )
-    return await svc.check_new_messages() == []
-
-
 CALLS = [
     _add_favorite,
     _remove_favorite,
@@ -268,7 +251,6 @@ CALLS = [
     _profile,
     _mark_read,
     _running_sync,
-    _check_new_messages,
 ]
 
 
@@ -331,7 +313,7 @@ async def test_calls_refused_together_share_one_renewal(world, tm):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("call", [c for c in CALLS if c is not _check_new_messages])
+@pytest.mark.parametrize("call", CALLS)
 async def test_a_dead_session_is_reported_and_the_store_is_untouched(world, tm, call):
     server = world()
     server.refuse_with = (400, {"code": "invalid_parameter"})

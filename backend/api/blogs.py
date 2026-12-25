@@ -333,25 +333,6 @@ async def get_recent_posts(
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
-@router.get("/members")
-async def get_blog_members(service: str = Query(...)):
-    """Get members who have blogs for a service."""
-    try:
-        validate_service(service)
-        members = await blog_service.get_blog_members(service)
-        return {
-            "service": service,
-            "members": [{"id": k, "name": v} for k, v in members.items()],
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error(
-            "blog_members_failed", service=service, error_type=type(e).__name__
-        )
-        raise HTTPException(status_code=500, detail="An internal error occurred")
-
-
 @router.get("/members-with-thumbnails", response_model=MembersWithThumbnailsResponse)
 async def get_members_with_thumbnails(service: str = Query(...)):
     """Get members with locally cached thumbnail images.

@@ -8,7 +8,7 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
 const KNOWN: VersionInfo = {
     current_version: '0.4.1', latest_version: '0.4.2', update_available: true,
-    release_url: null, release_notes: null, error: null, upgrade_supported: true,
+    release_url: null, error: null, upgrade_supported: true,
 };
 const RUNNING = { state: 'downloading', progress: 30, error_code: null, version: '0.4.2' };
 

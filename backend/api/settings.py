@@ -5,7 +5,6 @@ Uses platform-appropriate paths for Windows deployment.
 """
 
 import asyncio
-import json
 import sys
 import threading
 import time
@@ -18,9 +17,6 @@ from typing import Any, Optional
 from backend.services.platform import (
     get_settings_path,
     get_default_output_dir as _platform_default_output_dir,
-)
-from backend.services.service_utils import (
-    validate_service,
 )
 from backend.services import autostart, desktop_bridge, output_dir_policy
 from backend.services.i18n import get_strings, resolve_ui_language
@@ -37,7 +33,6 @@ from backend.services.settings_store import (
     resolve_ui_zoom,
     load_config as _store_load,
     update_config as _store_update,
-    _write_file_locked,
 )
 
 logger = structlog.get_logger(__name__)
@@ -57,47 +52,6 @@ SETTINGS_FILE = get_settings_path()
 def get_default_output_dir() -> str:
     """Returns the default output directory path."""
     return str(_platform_default_output_dir())
-
-
-# ---------------------------------------------------------------------------
-# Backward-compatible sync helpers (used by tests that patch SETTINGS_FILE).
-# Production code should use the async _store_* functions instead.
-# ---------------------------------------------------------------------------
-
-
-def load_config() -> dict[str, Any]:
-    """Load configuration from file (sync, for tests only)."""
-    if SETTINGS_FILE.exists():
-        try:
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                result: dict[str, Any] = json.load(f)
-                logger.debug(
-                    "Settings loaded",
-                    settings_file=str(SETTINGS_FILE),
-                    keys=list(result.keys()),
-                    is_configured=result.get("is_configured"),
-                )
-                return result
-        except Exception as e:
-            logger.error(
-                "Failed to load settings",
-                settings_file=str(SETTINGS_FILE),
-                error=str(e),
-            )
-    return {}
-
-
-def save_config(config: dict):
-    """Save configuration to file (sync, for tests only)."""
-    # Atomic (tmp file + os.replace) under the cross-thread lock, like every
-    # other settings writer: a reader never sees a half-written file.
-    _write_file_locked(SETTINGS_FILE, config)
-    logger.debug(
-        "Settings saved",
-        settings_file=str(SETTINGS_FILE),
-        keys=list(config.keys()),
-        is_configured=config.get("is_configured"),
-    )
 
 
 class SettingsResponse(BaseModel):
@@ -151,10 +105,9 @@ class SettingsUpdate(BaseModel):
     output_dir: Optional[str] = None
     auto_sync_enabled: Optional[bool] = None
     # SD-BE-API-22: reject a zero/negative interval. A non-positive value was
-    # accepted, persisted, and echoed by /api/sync/next_interval, driving the
-    # auto-sync scheduler into an immediate-retry loop against the official API
-    # (rate-limit / account-flag risk). A value over a day is refused too
-    # (audit 2026-11-13).
+    # accepted and persisted, driving the auto-sync scheduler into an
+    # immediate-retry loop against the official API (rate-limit / account-flag
+    # risk). A value over a day is refused too (audit 2026-11-13).
     sync_interval_minutes: Optional[int] = None
     adaptive_sync_enabled: Optional[bool] = None
     notifications_enabled: Optional[bool] = None
@@ -228,15 +181,6 @@ class SettingsUpdate(BaseModel):
 class FreshCheckResponse(BaseModel):
     is_fresh: bool  # True if output folder is empty or doesn't exist
     output_dir: str
-
-
-class ServiceSettings(BaseModel):
-    """Per-service settings model."""
-
-    sync_enabled: bool = True
-    adaptive_sync_enabled: bool = True
-    last_sync: Optional[str] = None
-    blogs_full_backup: bool = False
 
 
 # Settings that change when the auto-sync scheduler should next run.
@@ -702,85 +646,3 @@ async def select_folder():
     output_dir_policy.grant(value)
     logger.info("output_dir_picker", outcome="picked")
     return {"path": value}
-
-
-def _service_settings_response(stored: dict) -> "ServiceSettings":
-    """Build a ServiceSettings from stored per-service config."""
-    return ServiceSettings(
-        sync_enabled=stored.get("sync_enabled", True),
-        adaptive_sync_enabled=stored.get("adaptive_sync_enabled", True),
-        last_sync=stored.get("last_sync"),
-        blogs_full_backup=stored.get("blogs_full_backup", False),
-    )
-
-
-@router.get("/service/{service}", response_model=ServiceSettings)
-async def get_service_settings(service: str):
-    """Get settings for a specific service."""
-    try:
-        validate_service(service)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
-
-    config = await _store_load()
-    service_config = config.get("services", {}).get(service, {})
-    return _service_settings_response(service_config)
-
-
-@router.post("/service/{service}", response_model=ServiceSettings)
-async def update_service_settings(service: str, update: ServiceSettings):
-    """Update settings for a specific service."""
-    try:
-        validate_service(service)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
-
-    def _apply(config: dict) -> None:
-        config.setdefault("services", {}).setdefault(service, {})
-        config["services"][service].update(
-            {
-                "sync_enabled": update.sync_enabled,
-                "adaptive_sync_enabled": update.adaptive_sync_enabled,
-                "last_sync": update.last_sync,
-                "blogs_full_backup": update.blogs_full_backup,
-            }
-        )
-
-    config = await _store_update(_apply)
-    return _service_settings_response(config["services"][service])
-
-
-@router.post("/service/{service}/init", response_model=ServiceSettings)
-async def init_service_settings(service: str):
-    """Initialize settings for a newly connected service.
-
-    Called after successful login to ensure the service has an entry in settings.
-    Uses default values if not already configured.
-    """
-    try:
-        validate_service(service)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
-
-    initialized = False
-
-    def _apply(config: dict) -> None:
-        nonlocal initialized
-        if "services" not in config:
-            config["services"] = {}
-        # Only initialize if not already configured
-        if service not in config["services"]:
-            config["services"][service] = {
-                "sync_enabled": True,
-                "adaptive_sync_enabled": True,
-                "last_sync": None,
-                "blogs_full_backup": False,
-            }
-            initialized = True
-
-    config = await _store_update(_apply)
-
-    if initialized:
-        logger.info(f"Initialized settings for newly connected service: {service}")
-
-    return _service_settings_response(config["services"][service])

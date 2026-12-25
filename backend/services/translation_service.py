@@ -379,34 +379,6 @@ def build_translation_prompt(
     return "\n".join(parts), system
 
 
-def build_batch_translation_prompt(
-    texts: dict[str, str],
-    target_language: str,
-    member_name: Optional[str] = None,
-    group_name: Optional[str] = None,
-) -> tuple[str, str]:
-    """Build a batch translation prompt for multiple messages.
-
-    Returns:
-        (user_prompt, system_instruction) tuple.
-    """
-    lang_name = _get_language_name(target_language)
-
-    parts: list[str] = []
-    parts.append(f"Translate each message to {lang_name}.")
-    parts.append(
-        "Return a JSON object mapping each ID to its translation. "
-        "Output only valid JSON, no markdown fences, no explanation."
-    )
-
-    parts.append("\nMessages:")
-    for msg_id, text in texts.items():
-        parts.append(f'  "{msg_id}": "{text}"')
-
-    system = _build_system_instruction(member_name, group_name, "message")
-    return "\n".join(parts), system
-
-
 def build_blog_translation_prompt(
     paragraphs: list[str],
     target_language: str,

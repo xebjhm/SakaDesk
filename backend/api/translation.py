@@ -24,7 +24,6 @@ from backend.services.translation_service import (
     GeminiProvider,
     OpenAIProvider,
     TranslationProvider,
-    build_batch_translation_prompt,
     build_blog_translation_prompt,
     build_translation_prompt,
     join_in_flight,
@@ -82,15 +81,6 @@ class TranslateRequest(BaseModel):
     member_path: Optional[str] = None
     context_message_ids: Optional[list[int]] = None
     paragraphs: Optional[list[str]] = None  # For blog_full: pre-split paragraphs
-    target_language: str
-    user_nickname: Optional[str] = None  # Replace %%% placeholders before translation
-
-
-class TranslateBatchRequest(BaseModel):
-    type: Literal["messages"]
-    message_ids: list[int]
-    service: str
-    member_path: str
     target_language: str
     user_nickname: Optional[str] = None  # Replace %%% placeholders before translation
 
@@ -371,8 +361,8 @@ def _strip_markdown_fences(text: str) -> str:
     return text.strip()
 
 
-def _parse_translation_map(raw: str, *, kind: Literal["blog", "batch"]) -> dict:
-    """The JSON object in a model answer (markdown fences allowed).
+def _parse_translation_map(raw: str) -> dict:
+    """The JSON object in a model's blog answer (markdown fences allowed).
 
     Broken JSON, or JSON of another shape (a list, a bare string), raises 502
     ``bad_response`` and logs ``translation_parse_failed``. The answer is a
@@ -385,14 +375,14 @@ def _parse_translation_map(raw: str, *, kind: Literal["blog", "batch"]) -> dict:
     except (json.JSONDecodeError, TypeError) as e:
         logger.error(
             "translation_parse_failed",
-            kind=kind,
+            kind="blog",
             error_type=type(e).__name__,
             length=len(raw),
         )
         raise CodedHTTPException(
             502,
             "bad_response",
-            f"Provider returned invalid JSON for {kind} translation",
+            "Provider returned invalid JSON for blog translation",
         )
     return parsed
 
@@ -745,7 +735,7 @@ async def translate(request: TranslateRequest):
         # source order. A paragraph the model merged/omitted stays empty instead of
         # shifting every later translation under the wrong source paragraph.
         # So does an entry that is not text (a null would show as "None").
-        translated_map = _parse_translation_map(raw, kind="blog")
+        translated_map = _parse_translation_map(raw)
 
         entries = [translated_map.get(str(i)) for i in range(len(request.paragraphs))]
         aligned = [e.strip() if isinstance(e, str) else "" for e in entries]
@@ -765,103 +755,3 @@ async def translate(request: TranslateRequest):
         raise HTTPException(
             status_code=422, detail=f"Unknown translation type: {request.type}"
         )
-
-
-@router.post("/translate-batch")
-async def translate_batch(request: TranslateBatchRequest):
-    """Batch translate multiple messages at once."""
-    try:
-        validate_service(request.service)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    provider = await _get_provider_from_config()
-
-    output_dir = get_output_dir()
-    member_dir = resolve_service_path_or_http(
-        output_dir, request.member_path, route="translate_batch"
-    )
-
-    if not member_dir.is_dir():
-        raise HTTPException(status_code=404, detail="Member directory not found")
-
-    messages_file = member_dir / "messages.json"
-    if not messages_file.exists():
-        raise HTTPException(status_code=404, detail="messages.json not found")
-
-    data = await asyncio.to_thread(_read_json_file, messages_file)
-
-    messages = data.get("messages", [])
-    message_map: dict[int, dict] = {m["id"]: m for m in messages if "id" in m}
-
-    # Collect non-empty texts for requested IDs.
-    # SD-BE-API-09: apply the same %%% -> {{NICKNAME}} tokenization the single
-    # translate path does, but ONLY when a nickname is configured to swap back in.
-    # Tokenizing unconditionally would return a literal "{{NICKNAME}}" to the user
-    # when no nickname is set (the token is never restored) — a regression vs
-    # leaving %%% raw. Gated on user_nickname to match the single path.
-    tokenize = bool(request.user_nickname)
-    texts_to_translate: dict[str, str] = {}
-    for msg_id in request.message_ids:
-        msg = message_map.get(msg_id)
-        if msg:
-            text = msg.get("content", "") or ""
-            if text.strip():
-                texts_to_translate[str(msg_id)] = (
-                    _replace_placeholders_with_token(text) if tokenize else text
-                )
-
-    if not texts_to_translate:
-        return {"ok": True, "translations": {}}
-
-    member_name = _extract_member_name(request.member_path)
-    try:
-        group_name = get_service_display_name(request.service)
-    except (ValueError, KeyError):
-        group_name = request.service
-
-    prompt, system_instruction = build_batch_translation_prompt(
-        texts=texts_to_translate,
-        target_language=request.target_language,
-        member_name=member_name,
-        group_name=group_name,
-    )
-
-    try:
-        raw_response = await provider.translate(prompt, system_instruction)
-    except Exception as e:
-        logger.error("Batch translation failed", error_type=type(e).__name__)
-        raise _provider_http_error(e) from e
-
-    # An entry that is not text counts as omitted (reported in ``missing``).
-    translations: dict[str, str] = {
-        k: v
-        for k, v in _parse_translation_map(raw_response, kind="batch").items()
-        if isinstance(v, str)
-    }
-
-    # Restore the {{NICKNAME}} token back to the user's actual nickname in each
-    # translation (mirrors the single-message path). The model is instructed to
-    # keep the token verbatim, so this swap re-personalizes the output.
-    if request.user_nickname:
-        translations = {
-            k: _replace_token_with_nickname(v, request.user_nickname)
-            for k, v in translations.items()
-        }
-
-    # Surface any requested messages the model silently dropped, rather than
-    # returning "success" while some messages stay quietly untranslated.
-    missing = sorted(set(texts_to_translate) - set(translations))
-    if missing:
-        logger.warning(
-            "Batch translation omitted requested messages",
-            missing_ids=missing,
-            missing_count=len(missing),
-        )
-
-    logger.info(
-        "Batch translation complete",
-        count=len(translations),
-        target_language=request.target_language,
-    )
-    return {"ok": True, "translations": translations, "missing": missing}

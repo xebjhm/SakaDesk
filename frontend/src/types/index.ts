@@ -81,11 +81,6 @@ export interface BlogMemberWithThumbnail {
     thumbnail: string | null;  // Local filename or null
 }
 
-export interface BlogMembersResponse {
-    service: string;
-    members: BlogMember[];
-}
-
 export interface BlogMembersWithThumbnailsResponse {
     service: string;
     members: BlogMemberWithThumbnail[];

@@ -15,7 +15,6 @@ export interface VersionInfo {
     latest_version: string | null;
     update_available: boolean;
     release_url: string | null;
-    release_notes: string | null;
     /**
      * A code, set when the check itself failed; the other fields then describe the last release seen.
      * Null together with a null `latest_version`: GitHub answered, but named no usable version.

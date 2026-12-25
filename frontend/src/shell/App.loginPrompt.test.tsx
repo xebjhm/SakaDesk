@@ -90,7 +90,6 @@ beforeEach(async () => {
       return HttpResponse.json(PREFS)
     }),
     http.post('*/api/auth/login', () => HttpResponse.json({ status: 'ok' })),
-    http.post('*/api/settings/service/:service/init', () => HttpResponse.json({ ok: true })),
   )
 })
 

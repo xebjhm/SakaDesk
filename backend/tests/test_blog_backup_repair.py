@@ -948,7 +948,6 @@ SECRET = "C:\\Users\\someone\\blogs"
     "http,url,method",
     [
         ("get", "recent?service=hinatazaka46", "get_recent_posts"),
-        ("get", "members?service=hinatazaka46", "get_blog_members"),
         (
             "get",
             "members-with-thumbnails?service=hinatazaka46",

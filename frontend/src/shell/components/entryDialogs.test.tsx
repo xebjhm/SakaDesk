@@ -15,7 +15,6 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 beforeEach(() => {
     vi.mocked(clientLog).mockClear();
-    server.use(http.post('/api/settings/service/:id/init', () => HttpResponse.json({})));
 });
 
 describe('ToS (D2d)', () => {

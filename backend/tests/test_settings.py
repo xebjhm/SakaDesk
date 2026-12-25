@@ -1,13 +1,17 @@
-"""Tests for settings API - global and per-service settings."""
+"""Tests for the settings API and the settings file it reads."""
 
 import contextlib
+import json
 import pytest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
+
 from backend.main import app
+from backend.services import settings_store
 
 client = TestClient(app)
 
@@ -37,103 +41,36 @@ def patch_settings_file(temp_path: Path):
         yield
 
 
-def test_settings_has_global_and_services_structure(temp_settings_file):
-    """Settings should have global and services sections."""
-    from backend.api.settings import load_config, save_config
-
-    with patch_settings_file(temp_settings_file):
-        # Save new structure
-        save_config(
-            {
-                "global": {
-                    "theme": "dark",
-                    "notifications_enabled": True,
-                },
-                "services": {
-                    "hinatazaka46": {
-                        "sync_enabled": True,
-                        "blogs_full_backup": False,
-                    }
-                },
-                "is_configured": True,
-                "output_dir": "/tmp/output",
-            }
-        )
-
-        config = load_config()
-        assert "is_configured" in config  # Backward compat
-
-
-def test_get_service_settings_returns_defaults(temp_settings_file):
-    """GET /api/settings/service/{service} returns default settings."""
-    with patch_settings_file(temp_settings_file):
-        response = client.get("/api/settings/service/hinatazaka46")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["sync_enabled"]
-        assert not data["blogs_full_backup"]
-
-
-def test_get_service_settings_invalid_service(temp_settings_file):
-    """GET /api/settings/service/{service} with invalid service returns 400."""
-    with patch_settings_file(temp_settings_file):
-        response = client.get("/api/settings/service/invalid_service")
-        assert response.status_code == 400
-
-
-def test_update_service_settings(temp_settings_file):
-    """POST /api/settings/service/{service} updates settings."""
-    with patch_settings_file(temp_settings_file):
-        # Update settings
-        response = client.post(
-            "/api/settings/service/hinatazaka46",
-            json={
-                "sync_enabled": False,
-                "adaptive_sync_enabled": True,
-                "last_sync": "2024-01-01T00:00:00Z",
-                "blogs_full_backup": True,
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert not data["sync_enabled"]
-        assert data["blogs_full_backup"]
-
-
-def test_update_service_settings_invalid_service(temp_settings_file):
-    """POST /api/settings/service/{service} with invalid service returns 400."""
-    with patch_settings_file(temp_settings_file):
-        response = client.post(
-            "/api/settings/service/invalid_service",
-            json={
-                "sync_enabled": True,
-                "adaptive_sync_enabled": True,
-                "blogs_full_backup": False,
-            },
-        )
-        assert response.status_code == 400
-
-
-def test_update_service_settings_persists(temp_settings_file):
-    """POST /api/settings/service/{service} persists settings that can be retrieved."""
-    with patch_settings_file(temp_settings_file):
-        # First update settings
-        response = client.post(
-            "/api/settings/service/hinatazaka46",
-            json={
+def test_a_file_with_the_old_per_service_settings_loads_and_keeps_them(
+    temp_settings_file,
+):
+    """Nothing reads ``services`` any more, but settings saved before still hold it."""
+    stored = {
+        "is_configured": True,
+        "output_dir": "D:/保存先🌸",
+        "services": {
+            "hinatazaka46": {
                 "sync_enabled": False,
                 "adaptive_sync_enabled": False,
-                "last_sync": "2024-01-15T12:00:00Z",
+                "last_sync": "2026-01-15T12:00:00Z",
                 "blogs_full_backup": True,
-            },
-        )
-        assert response.status_code == 200
+            }
+        },
+    }
+    temp_settings_file.write_text(
+        json.dumps(stored, ensure_ascii=False), encoding="utf-8"
+    )
+    with patch_settings_file(temp_settings_file), capture_logs() as logs:
+        loaded = client.get("/api/settings")
+        saved = client.post("/api/settings", json={"notifications_hide_content": True})
+        assert settings_store.set_aside_notice_pending() is False
+    assert loaded.status_code == 200 and saved.status_code == 200
+    assert loaded.json()["output_dir"] == "D:/保存先🌸"
+    assert loaded.json()["is_configured"] is True
+    # The old per-service switch never becomes the app-wide one.
+    assert loaded.json()["blogs_full_backup"] is False
+    assert not [e for e in logs if e["event"] == "settings_unreadable"]
 
-        # Then retrieve them
-        response = client.get("/api/settings/service/hinatazaka46")
-        assert response.status_code == 200
-        data = response.json()
-        assert not data["sync_enabled"]
-        assert not data["adaptive_sync_enabled"]
-        assert data["last_sync"] == "2024-01-15T12:00:00Z"
-        assert data["blogs_full_backup"]
+    kept = json.loads(temp_settings_file.read_text(encoding="utf-8"))
+    assert kept["services"] == stored["services"]
+    assert kept["notifications_hide_content"] is True

@@ -35,24 +35,11 @@ def _reset_version_cache():
         "last_check": None,
         "latest_version": None,
         "release_url": None,
-        "release_notes": None,
         "error": None,
     }
     v._download_task = None
     v._upgrade_state = v._fresh_upgrade_state()
     v._upgrade_notice = None
-
-
-class TestGetCurrentVersion:
-    """Tests for GET /api/version/current."""
-
-    def test_get_current_version(self):
-        """Returns the current app version."""
-        response = client.get("/api/version/current")
-        assert response.status_code == 200
-        data = response.json()
-        assert "version" in data
-        assert isinstance(data["version"], str)
 
 
 class TestCheckVersion:
@@ -70,7 +57,6 @@ class TestCheckVersion:
             "last_check": datetime.now(timezone.utc),
             "latest_version": APP_VERSION.lstrip("v"),
             "release_url": "https://github.com/test",
-            "release_notes": "notes",
             "error": None,
         }
         response = client.get("/api/version")
@@ -86,7 +72,6 @@ class TestCheckVersion:
             "last_check": datetime.now(timezone.utc),
             "latest_version": "99.99.99",
             "release_url": "https://github.com/test",
-            "release_notes": "big update",
             "error": None,
         }
         response = client.get("/api/version")
@@ -103,7 +88,6 @@ class TestCheckVersion:
             "last_check": datetime.now(timezone.utc),
             "latest_version": None,
             "release_url": None,
-            "release_notes": None,
             "error": "rate_limited",
         }
         response = client.get("/api/version")
@@ -354,7 +338,6 @@ class TestStartUpgrade:
             "last_check": datetime.now(timezone.utc),
             "latest_version": None,
             "release_url": None,
-            "release_notes": None,
             "error": "no_release",
         }
         response = client.post("/api/version/upgrade/start")
@@ -392,7 +375,6 @@ class TestStartUpgrade:
             "last_check": datetime.now(timezone.utc),
             "latest_version": APP_VERSION.lstrip("v"),
             "release_url": "https://github.com/test",
-            "release_notes": "same version",
             "error": None,
         }
         response = client.post("/api/version/upgrade/start")
@@ -408,7 +390,6 @@ class TestStartUpgrade:
             "last_check": datetime.now(timezone.utc),
             "latest_version": "2.0.0",
             "release_url": "https://github.com/test",
-            "release_notes": "new version",
             "error": None,
         }
         response = client.post("/api/version/upgrade/start")
@@ -430,7 +411,6 @@ class TestStartUpgrade:
             "last_check": datetime.now(timezone.utc),
             "latest_version": None,
             "release_url": None,
-            "release_notes": None,
             "error": "no_release",
         }
         response = client.post("/api/version/upgrade/start")
@@ -451,7 +431,6 @@ class TestStartUpgrade:
             "last_check": datetime.now(timezone.utc),
             "latest_version": APP_VERSION.lstrip("v"),
             "release_url": "https://github.com/test",
-            "release_notes": "same",
             "error": None,
         }
         response = client.post("/api/version/upgrade/start")
@@ -483,7 +462,6 @@ class TestStartUpgrade:
                 "last_check": datetime.now(timezone.utc),
                 "latest_version": "2.0.0",
                 "release_url": "https://github.com/test",
-                "release_notes": "new",
                 "error": None,
             }
 
@@ -534,7 +512,6 @@ class TestStartUpgrade:
             "last_check": datetime.now(timezone.utc),
             "latest_version": "2.0.0",
             "release_url": "https://github.com/test",
-            "release_notes": "new version",
             "error": None,
         }
         with patch(
@@ -1475,7 +1452,6 @@ class TestNullReleaseFields:
         cache = asyncio.run(v._fetch_latest_release(force=True))
         assert cache["error"] is None
         assert cache["latest_version"] == "9.9.9"
-        assert cache["release_notes"] == ""
         assert cache["release_url"] is None
 
     @respx.mock

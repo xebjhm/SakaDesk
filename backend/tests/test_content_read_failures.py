@@ -174,30 +174,6 @@ def test_unread_count_failures_log_ids_only(archive):
     _assert_no_names(logs, archive)
 
 
-def test_param_routes_log_ids_only_when_a_file_is_unreadable(archive):
-    room = (archive / HINATA_GROUP).resolve()
-    msg_file = room / "1 メンバーA" / "messages.json"
-    params = {"service": "hinatazaka46", "talk_room_id": 43}
-    with (
-        patch("backend.api.content.resolve_messages_file", return_value=msg_file),
-        patch("backend.api.content.resolve_talk_room_path", return_value=room),
-        _locked(msg_file),
-        capture_logs() as logs,
-    ):
-        single = client.get("/api/content/messages", params={**params, "member_id": 1})
-        merged = client.get("/api/content/talk_room_messages", params=params)
-    assert (single.status_code, merged.status_code) == (500, 200)
-    for event in ("messages_unreadable", "talk_room_member_unreadable"):
-        entry = _entry(logs, event)
-        assert (entry["service"], entry["talk_room_id"], str(entry["member_id"])) == (
-            "hinatazaka46",
-            43,
-            "1",
-        )
-        assert entry["error_type"] == "PermissionError"
-    _assert_no_names(logs, archive)
-
-
 def test_clipboard_failure_logs_the_error_type_only(archive):
     picture = archive / HINATA_SINGLE / "picture" / "1.jpg"
     picture.parent.mkdir()

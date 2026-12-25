@@ -103,20 +103,8 @@ export const handlers = [
     })
   }),
 
-  // Per-service settings
-  http.get('/api/settings/service/:service', () => {
-    return HttpResponse.json({
-      blogs_full_backup: false,
-    })
-  }),
-
   // Save settings
   http.put('/api/settings', () => {
-    return HttpResponse.json({ success: true })
-  }),
-
-  // Save per-service settings
-  http.put('/api/settings/service/:service', () => {
     return HttpResponse.json({ success: true })
   }),
 
@@ -145,19 +133,9 @@ export const handlers = [
     return HttpResponse.json({ success: true })
   }),
 
-  // Next sync interval
-  http.get('/api/sync/next_interval', () => {
-    return HttpResponse.json({ interval_minutes: 10 })
-  }),
-
   // Unread counts - returns empty for tests
   http.post('/api/content/unread_counts', () => {
     return HttpResponse.json({})
-  }),
-
-  // Read states batch
-  http.post('/api/read-states/batch', () => {
-    return HttpResponse.json({ success: true })
   }),
 
   // UI breadcrumbs (fire-and-forget)
@@ -219,7 +197,6 @@ export const handlers = [
       latest_version: '0.1.0',
       update_available: false,
       release_url: null,
-      release_notes: null,
       last_checked: null,
       error: null,
       upgrade_supported: false,

@@ -10,6 +10,7 @@ import { persisted } from '../../core/persistence/persisted';
 import { TosDialog } from './TosDialog';
 import { SetupWizard } from './SetupWizard';
 import { LoginModal } from './LoginModal';
+import { getLoginPhase } from './loginLock';
 import { SyncModal } from './SyncModal';
 import { InlineSyncView } from '../../core/layout/InlineSyncView';
 import { LandingPage } from '../../pages/LandingPage';
@@ -98,17 +99,13 @@ describe('setup wizard', () => {
 
 /** Answers the login calls; never a real network request (msw rejects unhandled ones). */
 function pinLogin(opts: { loginStatus?: number; geo?: 'blocked' | 'open' | 'error' } = {}) {
-    const calls = { login: [] as string[], init: [] as string[], geo: 0 };
+    const calls = { login: [] as string[], geo: 0 };
     server.use(
         http.post('/api/auth/login', ({ request }) => {
             calls.login.push(new URL(request.url).searchParams.get('service') ?? '');
             return opts.loginStatus && opts.loginStatus !== 200
                 ? new HttpResponse(null, { status: opts.loginStatus })
                 : HttpResponse.json({ success: true });
-        }),
-        http.post('/api/settings/service/:service/init', ({ params }) => {
-            calls.init.push(String(params.service));
-            return HttpResponse.json({ ok: true });
         }),
         http.get('/api/auth/geo-availability', () => {
             calls.geo += 1;
@@ -131,7 +128,7 @@ describe('login dialog', () => {
         expect(screen.getByRole('button', { name: primary })).toBeInTheDocument();
     });
 
-    it('signs in: logs in, initialises the service settings, then reports success', async () => {
+    it('signs in: logs in, then reports success', async () => {
         // Fake timers skip the dialog's 1.5 s settle delay instead of waiting for it.
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {
@@ -141,7 +138,7 @@ describe('login dialog', () => {
             render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={onSuccess} isFreshPrompt />);
             await user.click(screen.getByRole('button', { name: 'Connect Account' }));
             expect(await screen.findByText('Connecting...')).toBeInTheDocument();
-            await waitFor(() => expect(calls.init).toEqual(['hinatazaka46']));
+            await waitFor(() => expect(getLoginPhase()).toBe('finishing'));
             expect(onSuccess).not.toHaveBeenCalled();
             await vi.advanceTimersByTimeAsync(1500);
             await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());

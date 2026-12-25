@@ -207,7 +207,6 @@ SakaDesk/
 │   │   ├── diagnostics.py   # Debug utilities
 │   │   ├── favorites.py     # Favorites management
 │   │   ├── memories.py      # Memories and the year recap
-│   │   ├── notifications.py # Service notifications
 │   │   ├── profile.py       # User profile
 │   │   ├── progress.py      # Sync progress
 │   │   ├── read_states.py   # Unread tracking

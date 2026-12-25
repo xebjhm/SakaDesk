@@ -201,12 +201,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             // Answered OK, or a cancel found it completed: the normal success path.
             setLoginFinishing();
 
-            // Initialize service settings entry
-            await fetch(
-                `/api/settings/service/${encodeURIComponent(loginService)}/init`,
-                { method: 'POST' }
-            );
-
             // Brief delay before advancing to prevent concurrent browser launches
             await new Promise(resolve => setTimeout(resolve, 1500));
             if (currentServiceRef.current === loginService) {

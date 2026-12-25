@@ -320,17 +320,6 @@ async def transcribe(request: TranscribeRequest):
         raise CodedHTTPException(500, "unknown", "Transcription failed")
 
 
-@router.get("/status")
-async def get_status():
-    """Get background transcription pipeline status."""
-    # Background pipeline not yet implemented — return idle status
-    return {
-        "queue_size": 0,
-        "processing": False,
-        "current_message_id": None,
-    }
-
-
 @router.get("/{service}/{message_id}")
 async def get_cached(service: str, message_id: int, member_path: Optional[str] = None):
     """Get a cached transcription by service and message_id.

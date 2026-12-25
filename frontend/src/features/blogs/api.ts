@@ -1,5 +1,5 @@
 // frontend/src/features/blogs/api.ts
-import type { BlogMembersResponse, BlogListResponse, BlogContentResponse, RecentPostsResponse, BlogMembersWithThumbnailsResponse, BlogGalleryResponse } from '../../types';
+import type { BlogListResponse, BlogContentResponse, RecentPostsResponse, BlogMembersWithThumbnailsResponse, BlogGalleryResponse } from '../../types';
 import type { AvatarWidth } from '../messages/mediaUrl';
 import { BlogSyncError, readBlogRest } from './resting';
 
@@ -20,14 +20,6 @@ export async function getRecentPosts(
     const res = await fetch(`${API_BASE}/recent?${params}`);
     if (!res.ok) {
         throw new Error(`Failed to fetch recent posts: ${res.status}`);
-    }
-    return res.json();
-}
-
-export async function getBlogMembers(service: string): Promise<BlogMembersResponse> {
-    const res = await fetch(`${API_BASE}/members?service=${encodeURIComponent(service)}`);
-    if (!res.ok) {
-        throw new Error(`Failed to fetch blog members: ${res.status}`);
     }
     return res.json();
 }
