@@ -21,6 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the first day in December that the recap is ready, and not at all if
   you have opened that year's recap since this update. The January one waits
   for the completed year to be ready in the same way.
+- **Closing SakaDesk waits for a sign-in that is being renewed.** Closing is
+  as quick as before when nothing is going on. If a service's sign-in is
+  being renewed, or a sync is writing at that moment, SakaDesk now finishes
+  that step first, which can take up to 24 seconds.
+- **Blog backup rests when the site is busy.** When a group's blog site
+  says it is busy or asks for fewer requests, SakaDesk stops asking for an
+  hour, and for longer if it happens again, then carries on by itself. A
+  post you open yourself is still fetched.
+- **Back from a blog post returns to the post you opened.** The blog list
+  used to jump back to the top. It now shows the card you came from, and
+  keyboard focus returns to it.
+- **Changing the translation language clears the translation on screen.** In
+  the blog reader, the old language's text no longer stays under the post.
+  Press Translate again to show it in the new language; a translation you
+  already have is not paid for twice.
 
 ### Fixed
 - **Memories no longer looks empty while your archive folder is out of
@@ -75,6 +90,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   you can still press it to close the note.
 - **Diagnostics says a sign-in is being renewed in your language.** The
   developer diagnostics panel showed that state in English only.
+- **Closing the app or cancelling a sync no longer costs you your
+  sign-in.** If that happened at the very moment a service's sign-in was
+  being renewed, the renewed sign-in could be lost and you were asked to log
+  in again. SakaDesk now keeps it.
+- **A sign-in that has ended no longer shows as connected.** The status
+  could stay on connected after a sign-in had ended, or show a short hiccup
+  as a lost sign-in. It now follows what really happened, checks again by
+  itself, and asks you to sign in once instead of twice.
+- **Your saved preferences are safe when they cannot be read at launch.**
+  Before, the default values could be written over them. SakaDesk now leaves
+  them untouched and keeps trying until they can be read, and a change that
+  could not be saved is sent again instead of being lost.
+- **"Check Now" no longer says you are up to date when the check failed.**
+  It now says the check could not be completed. An update you were already
+  told about also stays on screen after one failed check, and the update
+  icon shows an error that happened before the window was reloaded.
+- **Stopping a sync no longer loses the length of voice messages and
+  videos.** Their lengths, and whether a video has sound, were lost for good
+  when a sync was stopped while media was downloading. They are now saved as
+  the download goes and filled in by the next sync.
+- **Messages from an interrupted sync can be found in search.** What a sync
+  had saved before it failed, was cancelled or the app was closed is now
+  added to search by the next sync.
+- **Searching for more than one word works again.** With "Include unread"
+  off, which is the default, a search for two or more words ended in an
+  error.
+- **Blog search finds English words, and posts that hold both of two
+  words.** Before, the words had to appear side by side, and a word in Latin
+  letters was often missed.
+- **Search results open the right room after a room was renamed.** Some
+  rooms had also stopped being added to search because of their names; they
+  are added again.
+- **Search recovers by itself after a problem.** A search that failed is now
+  reported as failed instead of showing no results, an interrupted rebuild
+  is finished by the next search, and a damaged search index is rebuilt once
+  without touching your messages.
+- **Blog photos that failed to download are tried again.** A post with a
+  missing photo used to stay that way. SakaDesk now fetches only the missing
+  photos on a later backup, a limited number of times, and stops asking when
+  the site is busy.
+- **Stopping a blog backup stops it.** The backup used to carry on with the
+  posts already queued.
+- **Older blog posts are no longer missed after an interrupted first
+  backup.** When reading a member's list of posts failed part-way, the older
+  posts were never fetched afterwards. SakaDesk now remembers that the list
+  was incomplete and reads it again later.
+- **A blog post you open is added to search.** Before, only posts saved by a
+  backup could be found.
+- **Blog pages no longer show another group's or member's posts.** After a
+  quick switch, a slow answer for the previous group or member could appear
+  under the new one. Retry in the member and timeline dialogs now really
+  tries again, and a blog list that could not be loaded says so.
+- **Blog photos can be opened with the keyboard.** In the blog reader, Tab
+  reaches each photo and Enter or Space opens it; a photo inside a link keeps
+  its link.
+- **Changing blog post no longer wastes a translation.** A translation that
+  was still being made when you moved to another post is kept for when you
+  come back, instead of being thrown away after it was paid for.
+- **Translation and transcription are no longer paid for twice.** Asking for
+  the same message again while the first request was still running started a
+  second paid request. An answer that came back cut off or in the wrong
+  shape is also no longer saved as if it were complete.
+- **A pasted API key with a stray space works.** Spaces and line breaks
+  around the key are now removed before it is used.
+- **Nothing from the previous room shows in the next one.** While a room
+  was still loading, its unread mark, gallery, favourites and open dialogs
+  could still belong to the room you had just left, and the gallery's voice
+  tab could keep playing the previous room's voice.
+- **Muting at volume zero brings your volume back.** After the volume was
+  dragged or keyed down to silence, the speaker button used to remember
+  silence as your level.
+- **The app stays responsive when the archive drive is slow.** Pictures
+  and message lists were read in a way that could hold up every other part
+  of the app while a sleeping drive woke up.
+- **A group room no longer stays without a member whose messages could not
+  be read.** When one member's messages could not be opened for a moment,
+  the room could be remembered without them. It is now read again the next
+  time it opens.
+- **The calendar no longer marks days whose only messages were
+  withdrawn.** When a room's messages cannot be read, the calendar now says
+  it could not load instead of showing an empty month.
+- **A report no longer carries what you typed unprotected.** Text you write
+  in Report Issue, and the text of a crash, now have your Windows user name,
+  archive folder and nicknames removed before the browser opens, like the
+  rest of the report.
+- **Logs no longer hold file paths, names or raw error text in the places
+  found by this review.** Sync, blog, search, update and sign-in logs now
+  record a short code and the kind of error instead.
 
 ## [0.5.1] - 2026-12-23
 
