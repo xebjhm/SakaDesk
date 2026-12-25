@@ -21,6 +21,7 @@ from backend.services.transcription_service import (
     TranscriptionResult,
     GeminiTranscriptionProvider,
 )
+from backend.services.translation_service import join_in_flight
 from pysaka.media import get_audio_metadata
 from backend.api.content import get_output_dir, resolve_service_path_or_http
 from backend.api.errors import CodedHTTPException, ai_provider_error
@@ -57,7 +58,10 @@ async def transcribe(request: TranscribeRequest):
 
     When ``force`` is true, the cached transcription is ignored and a new AI
     call is made. The previous cached file is overwritten by storage.save()
-    on success.
+    on success. While a call for the same message and model is running, a second
+    request (forced or not) joins it instead of starting another. One exception:
+    if the joined call only found a saved transcript and paid nothing, a forced
+    request asks again, so it still gets a fresh one.
     """
     try:
         validate_service(request.service)
@@ -184,46 +188,88 @@ async def transcribe(request: TranscribeRequest):
 
         gemini_provider = GeminiTranscriptionProvider(api_key=api_key, model=model)
 
-        try:
-            gemini_text, segments = await gemini_provider.transcribe(
-                media_path, member_name=member_name, group_name=group_display
+        async def _transcribe_and_save() -> tuple[TranscriptionResult, bool]:
+            """The transcript, and whether it is a saved one (nothing was paid)."""
+            # An equal call may have saved and ended since the check above. None
+            # is running now, so a saved transcript can no longer be missed.
+            if not request.force:
+                saved = await asyncio.to_thread(
+                    storage.load, member_dir, request.message_id
+                )
+                if saved:
+                    logger.info(
+                        "transcription_reused",
+                        reason="saved_meanwhile",
+                        message_id=request.message_id,
+                    )
+                    return saved, True
+
+            try:
+                gemini_text, segments = await gemini_provider.transcribe(
+                    media_path, member_name=member_name, group_name=group_display
+                )
+            except Exception as e:
+                # Maps httpx transport errors AND typed provider errors (safety block,
+                # empty output) to a coded HTTPException the UI can localize.
+                logger.warning(
+                    "Transcription provider error", error_type=type(e).__name__
+                )
+                raise ai_provider_error(e)
+
+            duration = segments[-1].end if segments else 0.0
+
+            # SD-BE-API-03: a present-but-silent audio track makes Gemini honour the
+            # "return an empty segments array" rule (transcription_service.py:44-46).
+            # Flag that empty result as no_speech so the UI shows the localized "no
+            # audible speech" note instead of caching a blank, broken-looking panel
+            # forever (TranscriptPanel only shows the note when no_speech is true).
+            no_speech = not segments and not gemini_text.strip()
+
+            result = TranscriptionResult(
+                message_id=request.message_id,
+                media_type=media_type,
+                language="ja",
+                model=gemini_provider._model,  # already e.g. "gemini-3.1-flash-lite"
+                duration_seconds=round(duration, 2),
+                full_text=gemini_text,
+                segments=segments,
+                no_speech=no_speech,
             )
-        except Exception as e:
-            # Maps httpx transport errors AND typed provider errors (safety block,
-            # empty output) to a coded HTTPException the UI can localize.
-            logger.warning("Transcription provider error", error_type=type(e).__name__)
-            raise ai_provider_error(e)
 
-        duration = segments[-1].end if segments else 0.0
+            # Save to JSON sidecar (blocking file I/O — offloaded to a thread)
+            try:
+                await asyncio.to_thread(storage.save, member_dir, result)
+            except Exception as e:
+                # Logged here: every caller may have gone, and then nobody else does.
+                logger.error(
+                    "transcription_save_failed",
+                    message_id=request.message_id,
+                    error_type=type(e).__name__,
+                )
+                raise
 
-        # SD-BE-API-03: a present-but-silent audio track makes Gemini honour the
-        # "return an empty segments array" rule (transcription_service.py:44-46).
-        # Flag that empty result as no_speech so the UI shows the localized "no
-        # audible speech" note instead of caching a blank, broken-looking panel
-        # forever (TranscriptPanel only shows the note when no_speech is true).
-        no_speech = not segments and not gemini_text.strip()
+            logger.info(
+                "Transcription complete",
+                message_id=request.message_id,
+                duration=result.duration_seconds,
+                segments=len(result.segments),
+            )
+            return result, False
 
-        result = TranscriptionResult(
-            message_id=request.message_id,
-            media_type=media_type,
-            language="ja",
-            model=gemini_provider._model,  # already e.g. "gemini-3.1-flash-lite"
-            duration_seconds=round(duration, 2),
-            full_text=gemini_text,
-            segments=segments,
-            no_speech=no_speech,
-        )
-
-        # Save to JSON sidecar (blocking file I/O — offload like line 135 does)
-        await asyncio.to_thread(storage.save, member_dir, result)
-
-        logger.info(
-            "Transcription complete",
-            message_id=request.message_id,
-            duration=result.duration_seconds,
-            segments=len(result.segments),
-        )
-
+        # One paid call per recording and model at a time: a repeated request
+        # (e.g. from a bubble that scrolled away and back) joins the running one.
+        # The save is part of the joined call, so the result is kept even when
+        # every caller has gone.
+        while True:
+            result, reused = await join_in_flight(
+                ("transcription", member_dir, request.message_id, model),
+                _transcribe_and_save,
+                kind="transcription",
+            )
+            # A forced run that joined a call which only found a saved transcript
+            # asks again: the caller wants a fresh one.
+            if not (request.force and reused):
+                break
         return {"ok": True, "transcription": _result_to_dict(result)}
 
     except HTTPException:

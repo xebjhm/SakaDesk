@@ -22,6 +22,7 @@ import httpx
 
 from backend.services.ai_errors import (
     EmptyOutputError,
+    IncompleteOutputError,
     ProviderError,
     SafetyBlockedError,
 )
@@ -331,13 +332,13 @@ class GeminiTranscriptionProvider:
                 if uploaded_file_uri:
                     await self._delete_file(uploaded_file_uri, client)
 
-        # Check for safety filter blocks
+        # Refuse blocked, empty or cut-off output
         candidates = data.get("candidates", [])
         if not candidates:
             raise EmptyOutputError("Gemini returned no candidates")
 
         candidate = candidates[0]
-        finish_reason = candidate.get("finishReason", "")
+        finish_reason = candidate.get("finishReason") or ""
         if finish_reason == "SAFETY":
             safety_ratings = candidate.get("safetyRatings", [])
             blocked_cats = [r["category"] for r in safety_ratings if r.get("blocked")]
@@ -348,20 +349,35 @@ class GeminiTranscriptionProvider:
             raise EmptyOutputError(
                 f"Gemini returned no content (finishReason: {finish_reason})"
             )
+        # Same rule as translation: any other finish (MAX_TOKENS, RECITATION, ...)
+        # means the output was cut off, and saving it would show a partial
+        # transcript as complete. An absent or empty reason is normal.
+        if finish_reason not in ("STOP", ""):
+            raise IncompleteOutputError(
+                f"Transcription incomplete (finishReason: {finish_reason})"
+            )
 
-        raw_text = candidate["content"]["parts"][0]["text"]
-
-        # Parse structured JSON response
-        import json as _json
-
-        parsed = _json.loads(raw_text)
-        raw_segments = parsed.get("segments", [])
+        # Parse the structured JSON response. Only an explicit empty list means
+        # "no speech"; an answer without a segment list, or with a segment that
+        # lacks its text, is malformed (skipping it would save a transcript with
+        # gaps). The parse error is dropped: it holds the transcript text.
+        try:
+            raw_segments = json.loads(candidate["content"]["parts"][0]["text"])[
+                "segments"
+            ]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            raw_segments = None
+        if not isinstance(raw_segments, list) or not all(
+            isinstance(seg, dict) and isinstance(seg.get("text"), str)
+            for seg in raw_segments
+        ):
+            raise EmptyOutputError("Provider returned invalid JSON for transcription")
 
         segments: list[TranscriptionSegment] = []
         full_text_parts: list[str] = []
 
         for seg in raw_segments:
-            text = seg.get("text", "").strip()
+            text = seg["text"].strip()
             if not text:
                 continue
 

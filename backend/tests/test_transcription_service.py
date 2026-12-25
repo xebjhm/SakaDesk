@@ -5,6 +5,11 @@ import httpx
 import pytest
 import respx
 
+from backend.services.ai_errors import (
+    EmptyOutputError,
+    IncompleteOutputError,
+    SafetyBlockedError,
+)
 from backend.services.transcription_service import (
     TranscriptionStorage,
     TranscriptionResult,
@@ -331,6 +336,163 @@ class TestGeminiPayloadHardening:
         payload = json.loads(route.calls.last.request.content)
         part = payload["contents"][0]["parts"][0]
         assert part["inline_data"]["mime_type"] == "video/mp4"
+
+
+class TestCutOffOutput:
+    """A cut-off answer is an error, never a complete-looking transcript."""
+
+    @staticmethod
+    def _answer(**candidate) -> httpx.Response:
+        text = json.dumps(
+            {"segments": [{"start_seconds": 0, "text": "おはよう🌸"}]},
+            ensure_ascii=False,
+        )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": text}]}, **candidate}]
+            },
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reason", ["MAX_TOKENS", "RECITATION", "OTHER"])
+    async def test_a_cut_off_answer_is_refused_even_when_it_parses(
+        self, tmp_path, reason
+    ):
+        audio = tmp_path / "clip.m4a"
+        audio.write_bytes(b"abc")
+        provider = GeminiTranscriptionProvider(api_key="k", model="m")
+        with respx.mock:
+            respx.post(_GEMINI_URL).mock(return_value=self._answer(finishReason=reason))
+            with pytest.raises(IncompleteOutputError) as err:
+                await provider.transcribe(audio)
+        assert err.value.code == "incomplete"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "candidate",
+        [{"finishReason": "STOP"}, {"finishReason": ""}, {"finishReason": None}, {}],
+    )
+    async def test_a_normal_or_absent_finish_reason_is_accepted(
+        self, tmp_path, candidate
+    ):
+        audio = tmp_path / "clip.m4a"
+        audio.write_bytes(b"abc")
+        provider = GeminiTranscriptionProvider(api_key="k", model="m")
+        with respx.mock:
+            respx.post(_GEMINI_URL).mock(return_value=self._answer(**candidate))
+            full_text, segments = await provider.transcribe(audio)
+        assert full_text == "おはよう🌸"
+        assert len(segments) == 1
+
+
+class TestGeminiAnswer:
+    """What a real-shaped Gemini answer becomes."""
+
+    @staticmethod
+    async def _transcribe(tmp_path: Path, body: dict):
+        audio = tmp_path / "clip.m4a"
+        audio.write_bytes(b"abc")
+        with respx.mock:
+            respx.post(_GEMINI_URL).mock(return_value=httpx.Response(200, json=body))
+            return await GeminiTranscriptionProvider(api_key="k", model="m").transcribe(
+                audio
+            )
+
+    @staticmethod
+    def _body(text: str, reason: str = "STOP") -> dict:
+        return {
+            "candidates": [
+                {"content": {"parts": [{"text": text}]}, "finishReason": reason}
+            ]
+        }
+
+    @classmethod
+    def _segments_body(cls, *segments: tuple[float, str]) -> dict:
+        items = [{"start_seconds": s, "text": t} for s, t in segments]
+        return cls._body(json.dumps({"segments": items}, ensure_ascii=False))
+
+    @pytest.mark.asyncio
+    async def test_each_segment_ends_where_the_next_begins(self, tmp_path):
+        full_text, segments = await self._transcribe(
+            tmp_path,
+            self._segments_body(
+                (0.5, "おは よう🌸"),
+                (3.0, "  "),  # blank: skipped, not a subtitle
+                (4, "今日はいい天気(笑)"),
+                (9.5, "またね"),
+            ),
+        )
+        assert full_text == "おはよう🌸今日はいい天気(笑)またね"
+        assert [(s.start, s.end, s.text) for s in segments] == [
+            (0.5, 4.0, "おはよう🌸"),
+            (4.0, 9.5, "今日はいい天気(笑)"),
+            # The last one gets the average length: (9.5 - 0.5) / 2.
+            (9.5, 14.0, "またね"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_single_segment_gets_ten_seconds(self, tmp_path):
+        full_text, segments = await self._transcribe(
+            tmp_path, self._segments_body((2.5, "おやすみ🌙"))
+        )
+        assert full_text == "おやすみ🌙"
+        assert [(s.start, s.end) for s in segments] == [(2.5, 12.5)]
+
+    @pytest.mark.asyncio
+    async def test_a_safety_block_names_the_blocked_category(self, tmp_path):
+        ratings = [
+            {"category": "HARM_A", "blocked": True},
+            {"category": "HARM_B"},
+        ]
+        body = {"candidates": [{"finishReason": "SAFETY", "safetyRatings": ratings}]}
+        with pytest.raises(SafetyBlockedError) as err:
+            await self._transcribe(tmp_path, body)
+        assert "HARM_A" in str(err.value)
+        assert "HARM_B" not in str(err.value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {},
+            {"candidates": []},
+            {"candidates": [{"finishReason": "STOP"}]},
+            {"candidates": [{"content": {"parts": []}, "finishReason": "STOP"}]},
+        ],
+    )
+    async def test_an_answer_without_content_is_an_error(self, tmp_path, body):
+        with pytest.raises(EmptyOutputError):
+            await self._transcribe(tmp_path, body)
+
+    @pytest.mark.asyncio
+    async def test_broken_json_that_was_cut_off_is_incomplete(self, tmp_path):
+        with pytest.raises(IncompleteOutputError):
+            await self._transcribe(
+                tmp_path, self._body('{"segments": [{"text": "おは', "MAX_TOKENS")
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '{"segments": [{"text": "おは',
+            "{}",
+            '["おはよう"]',
+            "null",
+            '{"segments": null}',
+            # A segment without its text, alone or among good ones.
+            '{"segments": [{"start_seconds": 0}]}',
+            '{"segments": [{"start_seconds": 0, "text": "おはよう"}, {"start_seconds": 4}]}',
+            '{"segments": [{"start_seconds": 0, "text": null}]}',
+            '{"segments": ["おはよう"]}',
+        ],
+    )
+    async def test_a_malformed_answer_is_bad_response_not_silence(self, tmp_path, text):
+        with pytest.raises(EmptyOutputError) as err:
+            await self._transcribe(tmp_path, self._body(text))
+        assert err.value.code == "bad_response"
+        assert "おは" not in str(err.value)
 
 
 class TestFilesApiCleanup:

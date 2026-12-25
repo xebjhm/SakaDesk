@@ -7,9 +7,10 @@ with a provider abstraction for multiple backends (Gemini, OpenAI).
 Translations are cached client-side in localStorage — no server-side storage.
 """
 
+import asyncio
 import structlog
 from abc import ABC, abstractmethod
-from typing import Literal, Optional, cast
+from typing import Any, Awaitable, Callable, Hashable, Literal, Optional, TypeVar, cast
 
 import httpx
 
@@ -19,6 +20,7 @@ from backend.services.ai_errors import (
     IncompleteOutputError,
     SafetyBlockedError,
 )
+from backend.services.background_tasks import track_background_task
 
 # Result of a provider connectivity probe: reachable+authorized, key rejected,
 # or could-not-reach (network/timeout/unexpected status). Lets the UI tell the
@@ -26,6 +28,54 @@ from backend.services.ai_errors import (
 ConnectionStatus = Literal["ok", "auth", "unreachable"]
 
 logger = structlog.get_logger(__name__)
+
+_T = TypeVar("_T")
+
+# Paid provider calls still running, by what they were asked for.
+_in_flight: dict[Hashable, asyncio.Task[Any]] = {}
+
+
+async def join_in_flight(
+    key: Hashable, call: Callable[[], Awaitable[_T]], *, kind: str
+) -> _T:
+    """Run ``call`` once per ``key`` at a time; an equal request joins it.
+
+    Shared by translation and transcription, so a repeated request does not pay
+    twice while the first one runs. Every caller gets the same result, or the
+    same exception. The call runs in a tracked task of its own: a caller that
+    goes away does not cancel it for the others. Nothing is kept once it ends.
+    A joined request logs ``ai_request_joined`` with ``kind``; ``key`` can hold
+    text and is never logged. It leaves out the API key, so a request made with
+    a new key joins a call still running on the old one and shares its failure.
+    """
+    task = _in_flight.get(key)
+    if task is None or task.done():
+
+        async def _run() -> tuple[Optional[_T], Optional[Exception]]:
+            # A failure is returned, not raised: the callers report it, and the
+            # task tracker must not log the exception text a second time.
+            try:
+                return await call(), None
+            except Exception as e:  # noqa: BLE001 - re-raised to every caller
+                return None, e
+
+        started = track_background_task(_run(), name=f"ai_{kind}")
+        _in_flight[key] = started
+
+        def _forget(done: asyncio.Task[Any]) -> None:
+            if _in_flight.get(key) is done:
+                del _in_flight[key]
+
+        started.add_done_callback(_forget)
+        task = started
+    else:
+        logger.info("ai_request_joined", kind=kind)
+
+    result, error = await asyncio.shield(task)
+    if error is not None:
+        raise error
+    return cast(_T, result)
+
 
 LANGUAGE_NAMES: dict[str, str] = {
     "en": "English",

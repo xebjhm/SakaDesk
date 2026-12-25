@@ -132,13 +132,16 @@ export function useMessageTranslation(params: {
     const [state, setState] = useState<TranslationState>('idle');
     const [error, setError] = useState<string | null>(null);
 
-    // Bumped by retrigger/clear so a cached lookup that is still pending when
-    // either runs cannot overwrite the newer state.
+    // Bumped by each API request, retrigger and clear, so an answer still pending
+    // when one of them runs cannot overwrite the newer state.
     const localGen = useRef(0);
+    // The key on screen now: an answer for another message or language is not shown.
+    const shownKey = useRef(cacheKey);
 
     // Re-sync state when cacheKey changes (e.g., target language or provider changed)
     useEffect(() => {
         let cancelled = false;
+        shownKey.current = cacheKey;
         const gen = localGen.current;
         setTranslation(null);
         setState('idle');
@@ -172,6 +175,8 @@ export function useMessageTranslation(params: {
         if (!service || !messageId || !memberPath) return;
         // A cached lookup still pending from mount must not replace this fresh result.
         localGen.current += 1;
+        const gen = localGen.current;
+        const isCurrent = () => shownKey.current === cacheKey && localGen.current === gen;
 
         setState('loading');
         setError(null);
@@ -199,13 +204,17 @@ export function useMessageTranslation(params: {
 
             const data = await res.json();
             if (data.ok) {
-                setTranslation(data.translation);
-                setState('done');
+                if (isCurrent()) {
+                    setTranslation(data.translation);
+                    setState('done');
+                }
+                // Kept even when no longer shown: it is paid for, and stored under its own key.
                 persisted.putTranslations({ [cacheKey]: data.translation }).catch(() => {});
             } else {
                 throw new Error('Translation returned not ok');
             }
         } catch (e) {
+            if (!isCurrent()) return;
             setState('error');
             // Localized, actionable message keyed off the backend error code.
             setError(t(aiErrorKey((e as Error & { code?: string })?.code)));
@@ -214,7 +223,11 @@ export function useMessageTranslation(params: {
 
     const trigger = useCallback(async () => {
         if (!service || !messageId || !memberPath) return;
+        const gen = localGen.current;
+        const isCurrent = () => shownKey.current === cacheKey && localGen.current === gen;
         const cachedValue = await readCachedTranslation(cacheKey, 'trigger');
+        // Another message or language is shown, or a newer request runs: nothing to show or pay for.
+        if (!isCurrent()) return;
         if (cachedValue) {
             setTranslation(cachedValue);
             setState('done');
@@ -224,6 +237,7 @@ export function useMessageTranslation(params: {
         // rather than paid for again.
         if (legacyKey && !settledLegacy.has(legacyKey)) {
             const legacy = await lookupLegacy(legacyKey);
+            if (!isCurrent()) return;
             if (legacy) {
                 setTranslation(legacy);
                 setState('done');

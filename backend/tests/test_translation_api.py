@@ -5,6 +5,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from backend.api.translation import _provider_http_error
 from backend.main import app
@@ -112,6 +113,52 @@ class TestBlogAlignment:
         assert body["translations"] == ["A-en", "", "C-en"]
         assert body["partial"] is True
 
+    @pytest.mark.parametrize(
+        "raw", ['["おはよう🌸"]', '"おはよう🌸"', "null", "おはよう🌸"]
+    )
+    def test_an_answer_that_is_not_a_json_object_is_bad_response(self, raw):
+        """Valid JSON of another shape is refused with a code, like broken JSON."""
+        with (
+            patch(
+                "backend.api.translation._get_provider_from_config",
+                new=AsyncMock(return_value=_FakeProvider(raw)),
+            ),
+            capture_logs() as logs,
+        ):
+            resp = client.post(
+                "/api/translation/translate",
+                json={
+                    "type": "blog_full",
+                    "service": "hinatazaka46",
+                    "paragraphs": ["A"],
+                    "target_language": "en",
+                },
+            )
+        assert resp.status_code == 502
+        assert resp.json()["code"] == "bad_response"
+        assert any(e["event"] == "translation_parse_failed" for e in logs)
+        assert "おはよう" not in repr(logs)
+
+    @pytest.mark.parametrize("entry", [None, {"text": "またね"}, ["またね"]])
+    def test_an_entry_that_is_not_text_counts_as_missing(self, entry):
+        """A null must not show as the word "None" under the paragraph."""
+        provider = _FakeProvider(json.dumps({"0": "Good morning🌸", "1": entry}))
+        with patch(
+            "backend.api.translation._get_provider_from_config",
+            new=AsyncMock(return_value=provider),
+        ):
+            resp = client.post(
+                "/api/translation/translate",
+                json={
+                    "type": "blog_full",
+                    "service": "hinatazaka46",
+                    "paragraphs": ["おはよう🌸", "またね"],
+                    "target_language": "en",
+                },
+            )
+        assert resp.json()["translations"] == ["Good morning🌸", ""]
+        assert resp.json()["partial"] is True
+
     def test_all_present_is_not_partial(self):
         provider = _FakeProvider(json.dumps({"0": "A-en", "1": "B-en"}))
         with patch(
@@ -129,6 +176,116 @@ class TestBlogAlignment:
             )
         assert resp.json()["translations"] == ["A-en", "B-en"]
         assert resp.json()["partial"] is False
+
+
+class TestMessageTranslation:
+    """/translate for one chat message, from messages.json to the answer."""
+
+    ROOM = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
+    MESSAGES = [
+        {"id": 1, "content": "%%%、おはよう🌸"},
+        {"id": 2, "content": "昨日はライブだったよ、％％％"},
+        {"id": 3, "content": "  "},
+        {"id": 4, "content": None},
+    ]
+
+    @pytest.fixture
+    def room(self, tmp_path, monkeypatch):
+        path = tmp_path / self.ROOM
+        path.mkdir(parents=True)
+        (path / "messages.json").write_text(
+            json.dumps({"messages": self.MESSAGES}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr("backend.api.translation.get_output_dir", lambda: tmp_path)
+        return path
+
+    def _post(self, answer="", **fields):
+        """POST one message; returns the response and the provider mock."""
+        provider = AsyncMock()
+        if isinstance(answer, Exception):
+            provider.translate = AsyncMock(side_effect=answer)
+        else:
+            provider.translate = AsyncMock(return_value=answer)
+        body = {
+            "type": "message",
+            "message_id": 1,
+            "service": "hinatazaka46",
+            "member_path": self.ROOM,
+            "target_language": "en",
+            **fields,
+        }
+        with patch(
+            "backend.api.translation._get_provider_from_config",
+            new=AsyncMock(return_value=provider),
+        ):
+            return client.post("/api/translation/translate", json=body), provider
+
+    def test_the_nickname_is_hidden_from_the_provider_and_restored(self, room):
+        resp, provider = self._post(
+            " {{NICKNAME}}, good morning🌸\n", user_nickname="みく"
+        )
+        assert resp.json() == {"ok": True, "translation": "みく, good morning🌸"}
+        prompt, system = provider.translate.await_args.args
+        assert "{{NICKNAME}}、おはよう🌸" in prompt
+        assert "%%%" not in prompt
+        assert "みく" not in prompt
+        assert "English" in prompt
+        assert "from 空野 ひかり, a member of 日向坂46" in system
+
+    def test_without_a_nickname_the_placeholder_stays_raw(self, room):
+        resp, provider = self._post("%%%, good morning🌸")
+        assert resp.json()["translation"] == "%%%, good morning🌸"
+        prompt = provider.translate.await_args.args[0]
+        assert "%%%、おはよう🌸" in prompt
+        assert "{{NICKNAME}}" not in prompt
+
+    def test_context_messages_go_into_the_prompt_marked_as_context(self, room):
+        # 3 is blank and 99 does not exist: both are left out.
+        _, provider = self._post(
+            "x", context_message_ids=[2, 3, 99], user_nickname="みく"
+        )
+        prompt = provider.translate.await_args.args[0]
+        context, text = prompt.split("--- End context ---")
+        assert "昨日はライブだったよ、{{NICKNAME}}" in context
+        assert "おはよう" not in context
+        assert "おはよう🌸" in text
+
+    @pytest.mark.parametrize(
+        "fields,detail",
+        [
+            ({"message_id": 99}, "Message not found"),
+            (
+                {"member_path": "日向坂46/messages/34 空野 ひかり/99 いない"},
+                "Member directory not found",
+            ),
+        ],
+    )
+    def test_an_unknown_message_or_room_is_404(self, room, fields, detail):
+        resp, provider = self._post(**fields)
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == detail
+        provider.translate.assert_not_awaited()
+
+    def test_a_room_without_messages_json_is_404(self, room):
+        (room / "messages.json").unlink()
+        resp, provider = self._post()
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "messages.json not found"
+        provider.translate.assert_not_awaited()
+
+    @pytest.mark.parametrize("message_id", [3, 4])
+    def test_a_message_without_text_is_refused_before_paying(self, room, message_id):
+        resp, provider = self._post(message_id=message_id)
+        assert resp.status_code == 400
+        provider.translate.assert_not_awaited()
+
+    def test_a_provider_error_keeps_its_code(self, room):
+        from backend.services.ai_errors import IncompleteOutputError
+
+        resp, _ = self._post(IncompleteOutputError("cut off"))
+        assert resp.status_code == 502
+        assert resp.json()["code"] == "incomplete"
 
 
 class TestBatchMissing:
@@ -170,6 +327,58 @@ class TestBatchMissing:
         body = resp.json()
         assert body["translations"] == {"1": "morning"}
         assert body["missing"] == ["2"]
+
+
+class TestBatchAnswerShape:
+    """A batch answer that is not a JSON object of texts."""
+
+    @staticmethod
+    def _post(tmp_path, monkeypatch, raw, nickname):
+        room = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
+        (tmp_path / room).mkdir(parents=True)
+        messages = [{"id": 1, "content": "おはよう🌸"}, {"id": 2, "content": "またね"}]
+        (tmp_path / room / "messages.json").write_text(
+            json.dumps({"messages": messages}, ensure_ascii=False), encoding="utf-8"
+        )
+        monkeypatch.setattr("backend.api.translation.get_output_dir", lambda: tmp_path)
+        with patch(
+            "backend.api.translation._get_provider_from_config",
+            new=AsyncMock(return_value=_FakeProvider(raw)),
+        ):
+            return client.post(
+                "/api/translation/translate-batch",
+                json={
+                    "type": "messages",
+                    "message_ids": [1, 2],
+                    "service": "hinatazaka46",
+                    "member_path": room,
+                    "target_language": "en",
+                    "user_nickname": nickname,
+                },
+            )
+
+    @pytest.mark.parametrize("nickname", [None, "みく"])
+    @pytest.mark.parametrize(
+        "raw", ['["おはよう🌸"]', '[{"1": "おはよう🌸"}]', "null", "おはよう🌸"]
+    )
+    def test_another_shape_is_bad_response(self, tmp_path, monkeypatch, raw, nickname):
+        with capture_logs() as logs:
+            resp = self._post(tmp_path, monkeypatch, raw, nickname)
+        assert resp.status_code == 502
+        assert resp.json()["code"] == "bad_response"
+        parse = [e for e in logs if e["event"] == "translation_parse_failed"]
+        assert [e["kind"] for e in parse] == ["batch"]
+        assert "おはよう" not in repr(logs)
+
+    @pytest.mark.parametrize("nickname", [None, "みく"])
+    def test_an_entry_that_is_not_text_is_reported_missing(
+        self, tmp_path, monkeypatch, nickname
+    ):
+        raw = json.dumps({"1": "morning", "2": {"text": "bye"}})
+        resp = self._post(tmp_path, monkeypatch, raw, nickname)
+        assert resp.status_code == 200
+        assert resp.json()["translations"] == {"1": "morning"}
+        assert resp.json()["missing"] == ["2"]
 
 
 class TestProviderModelRepair:

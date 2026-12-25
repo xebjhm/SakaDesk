@@ -348,3 +348,87 @@ describe('useMessageTranslation trigger with a failing cache read', () => {
         expect(clientLog).toHaveBeenCalledWith('translation_batch_failed', { count: 1, error_type: 'typeerror', caller: 'trigger' });
     });
 });
+
+describe('useMessageTranslation with a late answer', () => {
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        __resetTranslationLoaderForTests();
+        vi.mocked(clientLog).mockClear();
+        vi.spyOn(persisted, 'getTranslations').mockResolvedValue({});
+    });
+    afterEach(() => { __resetTranslationLoaderForTests(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+    /** A translate API that answers only when told to. */
+    function mockSlowFetch() {
+        let answer!: (res: unknown) => void;
+        const fetchMock = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+        vi.stubGlobal('fetch', fetchMock);
+        return { fetchMock, answer: (res: unknown) => answer(res) };
+    }
+
+    it('does not show it under a new language, but caches it under its own', async () => {
+        const putSpy = vi.spyOn(persisted, 'putTranslations').mockResolvedValue(undefined);
+        const { fetchMock, answer } = mockSlowFetch();
+        const { result, rerender } = renderHook((props) => useMessageTranslation(props), { initialProps: baseParams });
+        act(() => { void result.current.trigger(); });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+        rerender({ ...baseParams, targetLanguage: 'zh-TW' });
+        await act(async () => { answer({ ok: true, json: async () => ({ ok: true, translation: 'Good morning🌸' }) }); });
+
+        await waitFor(() => expect(putSpy).toHaveBeenCalledWith({ [KEY]: 'Good morning🌸' }));
+        expect(result.current.translation).toBeNull();
+        expect(result.current.state).toBe('idle');
+    });
+
+    it('does not show it after clear() on the same message', async () => {
+        const putSpy = vi.spyOn(persisted, 'putTranslations').mockResolvedValue(undefined);
+        const { fetchMock, answer } = mockSlowFetch();
+        const { result } = renderHook(() => useMessageTranslation(baseParams));
+        act(() => { void result.current.trigger(); });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+        act(() => result.current.clear());
+        await act(async () => { answer({ ok: true, json: async () => ({ ok: true, translation: 'Good morning🌸' }) }); });
+
+        await waitFor(() => expect(putSpy).toHaveBeenCalledOnce());
+        expect(result.current.translation).toBeNull();
+        expect(result.current.state).toBe('idle');
+    });
+
+    it('does not show a late failure on another message', async () => {
+        const { fetchMock, answer } = mockSlowFetch();
+        const { result, rerender } = renderHook((props) => useMessageTranslation(props), { initialProps: baseParams });
+        act(() => { void result.current.trigger(); });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+        rerender({ ...baseParams, messageId: 501 });
+        await act(async () => {
+            answer({ ok: false, status: 502, json: async () => ({ code: 'incomplete' }) });
+            await new Promise((r) => setTimeout(r, 0));
+        });
+
+        expect(result.current.state).toBe('idle');
+        expect(result.current.error).toBeNull();
+    });
+
+    it.each([
+        ['hit', { [KEY]: 'cached-en' } as Record<string, string>],
+        ['miss', {} as Record<string, string>],
+    ])('ignores a late cache %s once another message is shown, and pays for nothing', async (_name, cached) => {
+        const { fetchMock } = mockSlowFetch();
+        let release!: (m: Record<string, string>) => void;
+        // The mount lookup waits 50 ms for its batch, so the first read is the trigger's.
+        vi.mocked(persisted.getTranslations).mockImplementationOnce(() => new Promise((r) => { release = r; }));
+        const { result, rerender } = renderHook((props) => useMessageTranslation(props), { initialProps: baseParams });
+        act(() => { void result.current.trigger(); });
+        rerender({ ...baseParams, messageId: 501 });
+        await act(async () => {
+            release(cached);
+            await new Promise((r) => setTimeout(r, 0));
+        });
+        expect(result.current.translation).toBeNull();
+        expect(result.current.state).toBe('idle');
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
