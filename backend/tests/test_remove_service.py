@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from pysaka.credentials import CredentialStoreError
 from structlog.testing import capture_logs
 
 from backend.api import auth as auth_api
@@ -41,7 +42,7 @@ class FakeTM:
             s: {"access_token": f"token-{s}", "cookies": {"session": "c"}}
             for s in services
         }
-        self.keeps: set[str] = set()  # deletes the store silently ignores
+        self.delete_error: Exception | None = None  # what a strict delete raises
         self.on_delete = lambda service: None
 
     def load_session(self, group):
@@ -49,8 +50,16 @@ class FakeTM:
 
     def delete_session(self, group):
         self.on_delete(group)
-        if group not in self.keeps:
-            self.data.pop(group, None)
+        self.data.pop(group, None)
+
+    def load_session_strict(self, group):
+        return self.load_session(group)
+
+    def delete_session_strict(self, group):
+        self.on_delete(group)
+        if self.delete_error is not None:
+            raise self.delete_error
+        return self.data.pop(group, None) is not None
 
 
 class FakeCoordinator:
@@ -176,31 +185,67 @@ async def test_remove_leaves_the_profile_alone_while_a_login_window_uses_it(worl
 
 
 @pytest.mark.asyncio
-async def test_remove_reports_a_sign_in_the_store_kept(world):
-    """pysaka's delete swallows every error, so the store is read back."""
-    svc, signed_in, _, profile = world
-    signed_in(H).keeps.add(H)
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [
+        (CredentialStoreError("not_deleted", "StoreError"), "still_stored"),
+        (CredentialStoreError("unavailable", "StoreError"), "unverified"),
+        (CredentialStoreError("unreadable"), "unverified"),
+        (RuntimeError("C:\\Users\\花子"), "unverified"),
+    ],
+)
+async def test_a_removal_the_store_does_not_confirm_changes_nothing(
+    world, error, outcome
+):
+    """The group stays signed in and removing it can be tried again."""
+    svc, signed_in, coordinator, profile = world
+    tm = signed_in(H)
+    tm.delete_error = error
     with capture_logs() as logs:
         assert await svc.remove_service(H) is False
     (line,) = [e for e in logs if e["event"] == "service_remove"]
-    assert line["outcome"] == "still_stored"
+    assert line["outcome"] == outcome
+    (failed,) = [e for e in logs if e["event"] == "service_remove_failed"]
+    assert failed["reason"] == getattr(error, "reason", None)
+    assert "花子" not in str(logs) and f"token-{H}" not in str(logs)
+    assert set(tm.data) == {H}
     assert len(_hosts(profile)) == 4
+    coordinator.blogs.stop.assert_not_called()
+
+    tm.delete_error = None
+    assert await svc.remove_service(H) is True
+    assert tm.data == {}
 
 
 @pytest.mark.asyncio
-async def test_a_store_that_cannot_be_read_back_is_not_a_removal(world):
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_only_a_confirmed_removal_forgets_the_nickname(
+    world, monkeypatch, confirmed
+):
     svc, signed_in, _, _ = world
     tm = signed_in(H)
+    if not confirmed:
+        tm.delete_error = CredentialStoreError("unavailable")
+    config = {"user_nicknames": {H: "花子", S: "月"}}
 
-    def boom(group):
-        raise RuntimeError("C:\\Users\\花子")
+    async def update(updater):
+        updater(config)
+        return config
 
-    tm.load_session = boom
-    with capture_logs() as logs:
-        assert await svc.remove_service(H) is False
-    (line,) = [e for e in logs if e["event"] == "service_remove"]
-    assert line["outcome"] == "unverified"
-    assert "花子" not in str(logs)
+    monkeypatch.setattr(
+        auth_service.settings_store, "load_config", AsyncMock(return_value=config)
+    )
+    monkeypatch.setattr(auth_service.settings_store, "update_config", update)
+    assert await svc.remove_service(H) is confirmed
+    assert (H in config["user_nicknames"]) is not confirmed
+    assert config["user_nicknames"][S] == "月"
+
+
+@pytest.mark.asyncio
+async def test_a_group_whose_sign_in_is_already_gone_can_be_removed(world):
+    svc, signed_in, _, _ = world
+    signed_in()
+    assert await svc.remove_service(H) is True
 
 
 @pytest.mark.parametrize(("removed", "status"), [(True, 200), (False, 500)])
@@ -368,6 +413,46 @@ async def test_the_start_up_blog_backup_skips_a_group_that_is_not_selected(monke
     _select(monkeypatch, frozenset({H}))
     await main._deferred_blog_backup()
     manager.start.assert_called_once_with([H])
+
+
+@pytest.mark.asyncio
+async def test_the_start_up_backup_leaves_out_only_the_group_it_cannot_read(
+    monkeypatch,
+):
+    import asyncio
+
+    from backend import main
+
+    class NoStartupWait:
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        @staticmethod
+        async def sleep(delay):
+            await asyncio.sleep(0)
+
+    async def aload(service, *, tm=None):
+        if service == N:
+            raise CredentialStoreError("unavailable", "StoreError")
+        return {"access_token": "t"}
+
+    manager = MagicMock()
+    monkeypatch.setattr(main, "asyncio", NoStartupWait())
+    monkeypatch.setattr("pysaka.credentials.get_token_manager", MagicMock())
+    monkeypatch.setattr(
+        "backend.services.settings_store.load_config",
+        AsyncMock(return_value={"blogs_full_backup": True, "is_configured": True}),
+    )
+    monkeypatch.setattr(blog_service, "get_blog_backup_manager", lambda: manager)
+    monkeypatch.setattr(blog_service, "_is_blog_supported", lambda s: True)
+    monkeypatch.setattr(session_store, "aload", aload)
+    _select(monkeypatch, frozenset({H, N, S}))
+    with capture_logs() as logs:
+        await main._deferred_blog_backup()
+    ((started,), _) = manager.start.call_args
+    assert sorted(started) == sorted([H, S])
+    (line,) = [e for e in logs if e["event"] == "blog_backup_resume_skipped"]
+    assert (line["service"], line["reason"]) == (N, "unreadable")
 
 
 # --- sign-in without Google Chrome --------------------------------------------

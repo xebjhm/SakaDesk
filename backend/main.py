@@ -555,7 +555,7 @@ async def lifespan(app: FastAPI):
 
 async def _deferred_blog_backup():
     """Auto-resume blog backup of the selected groups if enabled but not
-    triggered by sync."""
+    triggered by sync. A group whose sign-in cannot be read is left out."""
     await asyncio.sleep(60)  # Wait long enough for sync to finish and enqueue
     try:
         from backend.services.settings_store import load_config
@@ -580,15 +580,25 @@ async def _deferred_blog_backup():
         from backend.services.auto_sync_scheduler import selected_services
 
         manager = get_blog_backup_manager()
-        tm = get_token_manager()
+        tm = await asyncio.to_thread(session_store.open_store, get_token_manager)
         selected = await selected_services()
-        services = [
-            g.value
-            for g in Group
-            if g.value in selected
-            and await session_store.aload(g.value, tm=tm)
-            and _is_blog_supported(g.value)
-        ]
+        services = []
+        for g in Group:
+            if g.value not in selected or not _is_blog_supported(g.value):
+                continue
+            try:
+                stored = await session_store.aload(g.value, tm=tm)
+            except Exception as e:
+                # Not known to be signed out: only this group waits for the next start.
+                logger.warning(
+                    "blog_backup_resume_skipped",
+                    service=g.value,
+                    reason="unreadable",
+                    error_type=type(e).__name__,
+                )
+                continue
+            if stored:
+                services.append(g.value)
         if services:
             # start() skips services already running (e.g. frontend toggle)
             manager.start(services)

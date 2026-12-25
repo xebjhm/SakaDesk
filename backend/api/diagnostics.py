@@ -24,8 +24,7 @@ from backend.services.platform import (
 from backend.services.service_utils import get_service_identifier
 from backend.services.settings_store import read_settings_file
 from pysaka.credentials import get_token_manager
-from backend.services import session_store
-from pysaka import Group, get_jwt_remaining_seconds
+from pysaka import get_jwt_remaining_seconds
 
 from backend.version import APP_VERSION
 from backend.api.report import (
@@ -34,6 +33,7 @@ from backend.api.report import (
     _indexed_output_dirs,
     _last_sync_errors,
     _sync_error_summary,
+    read_stored_sessions,
     scrub_log_line,
 )
 
@@ -66,6 +66,7 @@ class AuthStatus(BaseModel):
     token_expires_in: Optional[str] = None  # Human-readable, e.g., "2h 30m"
     token_expiry_seconds: Optional[int] = None
     groups_configured: list[str] = []
+    groups_unreadable: list[str] = []  # the sign-in could not be read
 
 
 class ServiceSyncInfo(BaseModel):
@@ -493,23 +494,20 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
     # Auth Status (token expiry without exposing the token)
     auth_status = AuthStatus(has_token=False)
     try:
-        tm = get_token_manager()
-        groups_configured = []
-        for group in Group:
-            session_data = session_store.load(group.value, tm=tm)
-            if session_data and session_data.get("access_token"):
-                groups_configured.append(group.value)
-                # Get expiry info from first valid token
-                if not auth_status.has_token:
-                    auth_status.has_token = True
-                    expiry_seconds = _get_token_expiry_seconds(
-                        session_data["access_token"]
-                    )
-                    if expiry_seconds is not None:
-                        auth_status.token_expiry_seconds = expiry_seconds
-                        auth_status.token_expires_in = _format_duration(expiry_seconds)
-        auth_status.groups_configured = groups_configured
-    except Exception as e:  # TokenManager may fail on some systems
+        sessions, unreadable = read_stored_sessions(
+            get_token_manager, "diagnostics_auth_read_failed"
+        )
+        auth_status.groups_configured = list(sessions)
+        auth_status.groups_unreadable = unreadable
+        # Expiry info from the first stored token
+        for session_data in sessions.values():
+            auth_status.has_token = True
+            expiry_seconds = _get_token_expiry_seconds(session_data["access_token"])
+            if expiry_seconds is not None:
+                auth_status.token_expiry_seconds = expiry_seconds
+                auth_status.token_expires_in = _format_duration(expiry_seconds)
+            break
+    except Exception as e:
         logger.warning("diagnostics_auth_read_failed", error_type=type(e).__name__)
 
     # Config State (Safe subset)
