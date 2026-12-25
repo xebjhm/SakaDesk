@@ -45,7 +45,7 @@ class TestProfileEndpoint:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["error"] == "Not authenticated"
+        assert data["error"] == "not_signed_in"
         assert data["nickname"] is None
 
     def test_returns_error_for_invalid_service(self, client):
@@ -66,8 +66,8 @@ class TestProfileEndpoint:
 class TestProfileRefresh:
     """Test POST /api/profile/refresh endpoint."""
 
-    def test_refresh_clears_cache(self, client):
-        """Refresh should clear cached nickname for the specific service."""
+    def test_refresh_without_a_sign_in_keeps_the_nickname(self, client):
+        """Refresh without a sign-in writes nothing, so the cached nickname stays."""
         original_config = {
             "user_nicknames": {
                 "hinatazaka46": "OldNickname",
@@ -89,11 +89,10 @@ class TestProfileRefresh:
         mock_tm.load_session.return_value = None
 
         with patch("backend.api.profile._store_update", side_effect=mock_update):
-            # After clearing, _store_load returns the updated config (no hinatazaka46)
             with patch(
                 "backend.api.profile._store_load",
                 new_callable=AsyncMock,
-                return_value={"user_nicknames": {"sakurazaka46": "OtherNickname"}},
+                return_value=original_config,
             ):
                 with patch(
                     "backend.api.profile.get_token_manager", return_value=mock_tm
@@ -102,9 +101,12 @@ class TestProfileRefresh:
 
         assert response.status_code == 200
 
-        # Verify the updater cleared hinatazaka46 but kept sakurazaka46
-        assert "hinatazaka46" not in captured_config.get("user_nicknames", {})
-        assert captured_config["user_nicknames"]["sakurazaka46"] == "OtherNickname"
+        # Nothing was written: the updater never ran, both nicknames are as before
+        assert captured_config == {}
+        assert original_config["user_nicknames"] == {
+            "hinatazaka46": "OldNickname",
+            "sakurazaka46": "OtherNickname",
+        }
 
     def test_refresh_requires_service_param(self, client):
         """Refresh should require service parameter."""

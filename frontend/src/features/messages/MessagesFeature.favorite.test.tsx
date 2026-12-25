@@ -102,6 +102,31 @@ describe("MessagesFeature's favourite toggle (through /api/favorites)", () => {
         await waitFor(() => expect(star()).toBeNull());
     });
 
+    it('sends one save at a time for a message, so two failures cannot leave the star lit', async () => {
+        const answer = deferred<Response>();
+        const seen: string[] = [];
+        server.use(
+            http.post('/api/favorites/:id', () => { seen.push('POST'); return answer.promise; }),
+            http.delete('/api/favorites/:id', () => {
+                seen.push('DELETE');
+                return HttpResponse.json({ success: false, message_id: 1, is_favorite: true, error: 'refused' });
+            }),
+        );
+        render(<MessagesFeature {...props} />);
+        await toggleFromMenu();
+        await waitFor(() => expect(seen).toEqual(['POST']));
+        await toggleFromMenu();
+        expect(star()).not.toBeNull(); // the second toggle waits for the first answer: nothing changes
+        await act(async () => { answer.resolve(HttpResponse.json({ success: false, message_id: 1, is_favorite: false, error: 'refused' })); });
+        await waitFor(() => expect(star()).toBeNull());
+        expect(seen).toEqual(['POST']);
+
+        // Once answered, the star can be set again.
+        server.use(http.post('/api/favorites/:id', () => HttpResponse.json({ success: true, message_id: 1, is_favorite: true })));
+        await toggleFromMenu();
+        await waitFor(() => expect(star()).not.toBeNull());
+    });
+
     it('clears a set star with DELETE', async () => {
         archived = true;
         let deleted = false;
