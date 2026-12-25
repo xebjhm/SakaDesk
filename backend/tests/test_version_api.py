@@ -4,12 +4,17 @@ from datetime import datetime, timezone, timedelta
 from unittest.mock import MagicMock, patch
 
 import httpx
+import pytest
 import respx
 import structlog.testing
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.services.upgrade_service import InstallerInfo, UpdateNotVerified
+from backend.services.upgrade_service import (
+    InstallerInfo,
+    UpdateFetchFailed,
+    UpdateNotVerified,
+)
 
 client = TestClient(app)
 
@@ -35,6 +40,7 @@ def _reset_version_cache():
     }
     v._download_task = None
     v._upgrade_state = v._fresh_upgrade_state()
+    v._upgrade_notice = None
 
 
 class TestGetCurrentVersion:
@@ -98,13 +104,13 @@ class TestCheckVersion:
             "latest_version": None,
             "release_url": None,
             "release_notes": None,
-            "error": "Rate limited - try again later",
+            "error": "rate_limited",
         }
         response = client.get("/api/version")
         assert response.status_code == 200
         data = response.json()
         assert data["update_available"] is False
-        assert data["error"] == "Rate limited - try again later"
+        assert data["error"] == "rate_limited"
 
 
 class TestKnownUpdateSurvivesFailedCheck:
@@ -129,7 +135,7 @@ class TestKnownUpdateSurvivesFailedCheck:
 
         data = client.get("/api/version").json()
 
-        assert data["error"] == "Failed to check"
+        assert data["error"] == "offline"
         assert data["latest_version"] == "99.0.0"
         assert data["update_available"] is True
 
@@ -140,7 +146,7 @@ class TestKnownUpdateSurvivesFailedCheck:
         v._cache.update(
             last_check=datetime.now(timezone.utc),
             latest_version="99.0.0",
-            error="Request timed out",
+            error="timeout",
         )
         route = respx.get(self._URL).mock(
             return_value=httpx.Response(
@@ -159,6 +165,27 @@ class TestKnownUpdateSurvivesFailedCheck:
         prepare.assert_called_once()
 
 
+class TestStartAfterAnAnswerWithoutAVersion:
+    def setup_method(self):
+        _reset_version_cache()
+
+    teardown_method = setup_method
+
+    @respx.mock
+    def test_start_asks_github_again(self):
+        """Such an answer is cached for an hour; "Try again" must not wait for it."""
+        import backend.api.version as v
+
+        v._cache.update(last_check=datetime.now(timezone.utc), latest_version=None)
+        respx.get(v.GITHUB_API_URL).respond(200, json={"tag_name": "v99.0.0"})
+        with (
+            patch.object(v, "is_upgrade_supported", return_value=True),
+            patch.object(v, "_download_and_prepare_upgrade"),
+        ):
+            data = client.post("/api/version/upgrade/start").json()
+        assert data == {"success": True, "version": "99.0.0"}
+
+
 class TestErrorCacheTTL:
     """Tests for shorter error cache duration."""
 
@@ -171,7 +198,7 @@ class TestErrorCacheTTL:
 
         # Simulate a cached error from 6 minutes ago
         v._cache["last_check"] = datetime.now(timezone.utc) - timedelta(minutes=6)
-        v._cache["error"] = "Request timed out"
+        v._cache["error"] = "timeout"
         v._cache["latest_version"] = None
 
         # Cache should be stale — _fetch_latest_release would re-fetch
@@ -317,7 +344,7 @@ class TestStartUpgrade:
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is False
-        assert "not supported" in data["error"].lower()
+        assert data["error_code"] == "unsupported_platform"
 
     @patch("backend.api.version.is_upgrade_supported", return_value=True)
     @patch("backend.api.version._fetch_latest_release")
@@ -328,7 +355,7 @@ class TestStartUpgrade:
             "latest_version": None,
             "release_url": None,
             "release_notes": None,
-            "error": "No releases found",
+            "error": "no_release",
         }
         response = client.post("/api/version/upgrade/start")
         data = response.json()
@@ -343,7 +370,7 @@ class TestStartUpgrade:
         response = client.post("/api/version/upgrade/start")
         data = response.json()
         assert data["success"] is False
-        assert "already in progress" in data["error"].lower()
+        assert data["error_code"] == "already_downloading"
 
     @patch("backend.api.version.is_upgrade_supported", return_value=True)
     def test_start_while_downloading_answers_with_a_code(self, mock_supported):
@@ -371,7 +398,7 @@ class TestStartUpgrade:
         response = client.post("/api/version/upgrade/start")
         data = response.json()
         assert data["success"] is False
-        assert "up to date" in data["error"].lower()
+        assert data["error_code"] == "up_to_date"
 
     @patch("backend.api.version.is_upgrade_supported", return_value=True)
     @patch("backend.api.version._fetch_latest_release")
@@ -404,7 +431,7 @@ class TestStartUpgrade:
             "latest_version": None,
             "release_url": None,
             "release_notes": None,
-            "error": "No releases found",
+            "error": "no_release",
         }
         response = client.post("/api/version/upgrade/start")
         assert response.json()["success"] is False
@@ -469,7 +496,7 @@ class TestStartUpgrade:
         assert observed["state_during_fetch"] == "downloading"
         # The concurrent second start observed the claim and was rejected.
         assert observed["second_response"]["success"] is False
-        assert "already in progress" in observed["second_response"]["error"].lower()
+        assert observed["second_response"]["error_code"] == "already_downloading"
 
     def test_start_upgrade_rejects_during_shutdown(self):
         """C1c: refuse to spawn the upgrade-download writer once shutdown has
@@ -486,7 +513,7 @@ class TestStartUpgrade:
 
             data = response.json()
             assert data["success"] is False
-            assert "shutting down" in data["error"].lower()
+            assert data["error_code"] == "shutting_down"
             mock_download.assert_not_called()
         finally:
             shutdown_state.reset_for_tests()
@@ -532,7 +559,7 @@ class TestInstallUpgrade:
         response = client.post("/api/version/upgrade/install")
         data = response.json()
         assert data["success"] is False
-        assert "idle" in data["error"]
+        assert data["error_code"] == "not_ready"
 
     def test_install_upgrade_no_installer(self):
         """Returns error when installer path is missing."""
@@ -543,7 +570,7 @@ class TestInstallUpgrade:
         response = client.post("/api/version/upgrade/install")
         data = response.json()
         assert data["success"] is False
-        assert "not found" in data["error"].lower()
+        assert data["error_code"] == "installer_missing"
 
     @patch("backend.api.version.launch_installer", return_value=True)
     def test_install_upgrade_success(self, mock_launch, tmp_path):
@@ -1092,7 +1119,7 @@ class TestStartInstallHardening:
             first = asyncio.run(v.install_upgrade())
         assert first["success"] is False
         assert seen[0]["success"] is False
-        assert "launching" in seen[0]["error"]
+        assert seen[0]["error_code"] == "not_ready"
         assert v._upgrade_state["state"] == "error"
 
 
@@ -1173,7 +1200,7 @@ class TestGenerationGuardDuringDownload:
 
         self._run(scenario())
         assert v._upgrade_state["state"] == "downloading"
-        assert v._upgrade_state["error"] is None
+        assert v._upgrade_state["error_code"] is None
 
     def test_superseded_not_verified_does_not_mark_error(self):
         import asyncio
@@ -1200,7 +1227,6 @@ class TestGenerationGuardDuringDownload:
 
         self._run(scenario())
         assert v._upgrade_state["state"] == "downloading"
-        assert v._upgrade_state["error"] is None
         assert v._upgrade_state["error_code"] is None
 
     def test_cancel_wait_timeout_still_cleans_up_and_ignores_late_result(
@@ -1349,7 +1375,7 @@ class TestSignedUpdates:
         status = client.get("/api/version/upgrade/status").json()
         assert status["state"] == "error"
         assert status["error_code"] == "not_verified"
-        assert status["error"] == v.NOT_VERIFIED_TEXT
+        assert "error" not in status
 
     def test_ready_keeps_the_signed_hash(self, tmp_path):
         import asyncio
@@ -1397,11 +1423,7 @@ class TestSignedUpdates:
         )
         with patch("backend.api.version.launch_installer") as launch:
             data = client.post("/api/version/upgrade/install").json()
-        assert data == {
-            "success": False,
-            "error": v.NOT_VERIFIED_TEXT,
-            "error_code": "not_verified",
-        }
+        assert data == {"success": False, "error_code": "not_verified"}
         launch.assert_not_called()
         assert v._upgrade_state["state"] == "error"
 
@@ -1524,4 +1546,231 @@ class TestNullReleaseFields:
 
         respx.get(v.GITHUB_API_URL).respond(200, content=b"not json at C:\\Users\\x")
         cache = asyncio.run(v._fetch_latest_release(force=True))
-        assert cache["error"] == "Failed to check"
+        assert cache["error"] == "check_failed"
+
+
+class TestFailuresReachTheUiAsCodes:
+    """No sentence and no exception text leaves the backend, only stable codes."""
+
+    def setup_method(self):
+        _reset_version_cache()
+
+    teardown_method = setup_method
+
+    @staticmethod
+    def _prepare(info, download=None):
+        import asyncio
+
+        import backend.api.version as v
+
+        async def get_info(_version):
+            if isinstance(info, Exception):
+                raise info
+            return info
+
+        async def get_file(_info, _cb):
+            if isinstance(download, Exception):
+                raise download
+            return download
+
+        with (
+            patch.object(v, "get_installer_info", get_info),
+            patch.object(v, "download_installer", get_file),
+        ):
+            asyncio.run(v._download_and_prepare_upgrade("1.0.0"))
+        return client.get("/api/version/upgrade/status")
+
+    def test_an_exception_text_never_reaches_the_status(self):
+        path = r"C:\Users\空野ひかり\SakaDesk\upgrade"
+        response = self._prepare(_FAKE_INFO, PermissionError(f"denied {path}"))
+        assert "空野ひかり" not in response.text
+        assert response.json()["state"] == "error"
+        assert response.json()["error_code"] == "prepare_failed"
+
+    def test_each_kind_of_failure_has_its_code(self):
+        import errno
+
+        full = OSError(errno.ENOSPC, "no space")
+        assert self._prepare(None).json()["error_code"] == "installer_unavailable"
+        assert self._prepare(_FAKE_INFO).json()["error_code"] == "prepare_failed"
+        assert self._prepare(_FAKE_INFO, full).json()["error_code"] == "no_space"
+        offline = UpdateFetchFailed("offline")
+        broken = UpdateFetchFailed("download_failed")
+        assert self._prepare(offline).json()["error_code"] == "offline"
+        assert (
+            self._prepare(_FAKE_INFO, broken).json()["error_code"] == "download_failed"
+        )
+
+    @respx.mock
+    def test_a_refused_check_answers_with_a_code(self):
+        import backend.api.version as v
+
+        for status, code in (
+            (404, "no_release"),
+            (403, "rate_limited"),
+            (500, "github_error"),
+        ):
+            respx.get(v.GITHUB_API_URL).respond(status)
+            data = client.get("/api/version?force=true").json()
+            assert data["error"] == code
+
+
+class TestUpdateThatDidNotFinish:
+    """An update that fails after the hand-over to Setup is noticed at the next start."""
+
+    @pytest.fixture(autouse=True)
+    def _own_data_dir(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("SAKADESK_DATA_DIR", str(tmp_path))
+        _reset_version_cache()
+        yield
+        _reset_version_cache()
+
+    @staticmethod
+    def _install(tmp_path, launched):
+        """Hand version 99.0.0 to Setup (never really started, the app never exits)."""
+        import backend.api.version as v
+
+        installer = tmp_path / "SakaDesk-99.0.0-Setup.exe"
+        installer.touch()
+        v._upgrade_state.update(
+            state="ready",
+            version="99.0.0",
+            installer_path=installer,
+            installer_sha256=_SHA,
+        )
+        with (
+            patch.object(v, "launch_installer", return_value=launched),
+            patch.object(
+                v.asyncio, "create_task", side_effect=lambda coro: coro.close()
+            ),
+        ):
+            assert (
+                client.post("/api/version/upgrade/install").json()["success"]
+                is launched
+            )
+
+    @staticmethod
+    def _start(version=None):
+        """A new start of the app: nothing in memory, then the start-up step."""
+        import backend.api.version as v
+
+        _reset_version_cache()
+        with patch.object(v, "APP_VERSION", version or v.APP_VERSION):
+            v.settle_previous_upgrade()
+        return client.get("/api/version/upgrade/status").json()["notice"]
+
+    def test_the_same_version_after_a_hand_over_gives_a_notice(self, tmp_path):
+        self._install(tmp_path, launched=True)
+        with structlog.testing.capture_logs() as logs:
+            notice = self._start()
+        assert notice == {"code": "install_unfinished", "version": "99.0.0"}
+        assert "upgrade_handover_unfinished" in [e["event"] for e in logs]
+
+    def test_the_notice_is_given_until_seen_and_then_never_again(self, tmp_path):
+        self._install(tmp_path, launched=True)
+        assert self._start() is not None
+        assert self._start() is not None  # closed before the UI could show it
+        assert client.post("/api/version/upgrade/notice/seen").json()["success"]
+        assert client.get("/api/version/upgrade/status").json()["notice"] is None
+        assert self._start() is None
+
+    def test_a_finished_update_says_nothing_and_ends_the_matter(self, tmp_path):
+        self._install(tmp_path, launched=True)
+        with structlog.testing.capture_logs() as logs:
+            assert self._start("99.0.0") is None
+        assert "upgrade_handover_finished" in [e["event"] for e in logs]
+        assert self._start() is None
+
+    def test_a_setup_that_never_started_is_not_reported_later(self, tmp_path):
+        self._install(tmp_path, launched=False)
+        assert self._start() is None
+
+    def test_a_second_launch_can_tell_that_setup_is_taking_over(self, tmp_path):
+        """DESK-1: it must not start when an app has closed for an update."""
+        from backend.services.desktop_runtime import update_is_installing
+
+        assert update_is_installing() is False
+        self._install(tmp_path, launched=True)
+        assert update_is_installing() is True
+        self._start("99.0.0")  # the update finished
+        assert update_is_installing() is False
+        _reset_version_cache()
+        self._install(tmp_path, launched=False)
+        assert update_is_installing() is False
+
+    def test_an_installer_refused_before_the_launch_is_not_reported_later(
+        self, tmp_path
+    ):
+        import backend.api.version as v
+
+        installer = tmp_path / "SakaDesk-99.0.0-Setup.exe"
+        installer.touch()
+        v._upgrade_state.update(
+            state="ready",
+            version="99.0.0",
+            installer_path=installer,
+            installer_sha256=_SHA,
+        )
+        with patch.object(
+            v, "launch_installer", side_effect=UpdateNotVerified("hash_mismatch")
+        ):
+            data = client.post("/api/version/upgrade/install").json()
+        assert data["error_code"] == "not_verified"
+        assert self._start() is None
+
+    def test_a_record_that_cannot_be_written_does_not_stop_the_update(self, tmp_path):
+        (tmp_path / "upgrade_handover.json").mkdir()  # the replace then fails
+        with structlog.testing.capture_logs() as logs:
+            self._install(tmp_path, launched=True)
+        assert "upgrade_handover_record_failed" in [e["event"] for e in logs]
+
+    def test_an_unusable_record_is_dropped(self, tmp_path):
+        record = tmp_path / "upgrade_handover.json"
+        for content in ("{", "[]", '{"from_version": "1.0.0", "to_version": "空"}'):
+            record.write_text(content, encoding="utf-8")
+            assert self._start() is None
+            assert not record.exists()
+
+    def test_the_app_start_runs_the_check(self):
+        import inspect
+
+        import backend.main as main
+
+        assert "version.settle_previous_upgrade()" in inspect.getsource(main.lifespan)
+
+
+class TestFinishedDownloadSurvivesARestart:
+    """Start-up keeps the finished download of a newer version, and nothing else."""
+
+    @pytest.fixture(autouse=True)
+    def _own_data_dir(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("SAKADESK_DATA_DIR", str(tmp_path))
+        _reset_version_cache()
+        yield
+        _reset_version_cache()
+
+    def test_only_the_newest_newer_installer_is_kept(self, tmp_path):
+        import backend.api.version as v
+
+        folder = tmp_path / "upgrade"
+        (folder / "SakaDesk-99.2.0-Setup.exe").mkdir(parents=True)  # not a file
+        for name in (
+            "SakaDesk-0.0.1-Setup.exe",
+            f"SakaDesk-{v.APP_VERSION}-Setup.exe",
+            "SakaDesk-99.0.0-Setup.exe",
+            "SakaDesk-99.0.10-Setup.exe",
+            "SakaDesk-99.1.0-Setup.exe.1a2b3c4d.part",
+            "メモ.txt",
+        ):
+            (folder / name).write_bytes(b"MZ")
+        v.settle_previous_upgrade()
+        assert [p.name for p in folder.iterdir()] == ["SakaDesk-99.0.10-Setup.exe"]
+
+    def test_the_folder_goes_when_nothing_in_it_is_newer(self, tmp_path):
+        import backend.api.version as v
+
+        folder = tmp_path / "upgrade"
+        folder.mkdir()
+        (folder / f"SakaDesk-{v.APP_VERSION}-Setup.exe").write_bytes(b"MZ")
+        v.settle_previous_upgrade()
+        assert not folder.exists()

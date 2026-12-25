@@ -458,7 +458,7 @@ class TestCrashRecord:
     def test_a_dialog_that_cannot_open_is_logged(self, monkeypatch):
         monkeypatch.setitem(sys.modules, "tkinter", None)  # import tkinter fails
         with capture_logs() as logs:
-            desktop.show_error_dialog(SECRET_PATH, f"Traceback {SECRET_PATH}")
+            desktop.show_error_dialog()
         (entry,) = _by_event(logs, "error_dialog_failed")
         assert entry["error_type"] == "ModuleNotFoundError"
         _assert_private(logs)
@@ -490,14 +490,14 @@ class TestCrashRecord:
         monkeypatch.setattr(desktop, "harden_frozen_windows", broken)
         monkeypatch.setattr(desktop, "get_logs_dir", lambda: tmp_path)
         monkeypatch.setattr(
-            desktop, "show_error_dialog", lambda msg, _tb: shown.append(msg)
+            desktop, "show_error_dialog", lambda: shown.append("dialog")
         )
         monkeypatch.setattr(desktop, "_kill_children", lambda _children: None)
         monkeypatch.setattr(desktop.os, "_exit", fake_exit)
         with capture_logs() as logs, pytest.raises(_Exit) as caught:
             desktop.main()
         assert caught.value.args == (1,)
-        assert shown == ["起動失敗"]
+        assert shown == ["dialog"]
         (entry,) = _by_event(logs, "app_crashed")
         assert entry["error_type"] == "RuntimeError"
         assert "起動失敗" in (tmp_path / "crash.log").read_text(encoding="utf-8")

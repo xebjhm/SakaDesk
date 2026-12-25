@@ -31,11 +31,14 @@ windowed build has no stderr, so anything not sent to the app's own log is lost:
 
 And the time budget of a quit (``SERVER_JOIN_TIMEOUT_S`` and its parts), with
 ``run_shutdown_step``, which keeps each lifespan shutdown step inside it.
+
+``update_is_installing`` tells a launch that Setup is replacing this version.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import sqlite3
@@ -74,6 +77,15 @@ STOP_STEPS_S = 10
 DRAIN_LIMIT_S = 6
 SHUTDOWN_MARGIN_S = 1
 SERVER_JOIN_TIMEOUT_S = 24
+
+# How long after the hand-over an app that ends leaves the start to Setup. Covers
+# the launch retries and Setup's wait for the app (about 30 s, setup.iss). When the
+# app ends later than that, Setup has given up and will not open SakaDesk.
+UPDATE_HANDOVER_FRESH_S = 45
+# How long after the hand-over the old version does not start when no SakaDesk is
+# running: Setup may be replacing its files. After an update that failed, this is
+# also the longest time the old version stays closed.
+UPDATE_INSTALL_S = 120
 
 # Windows process-creation flags (winbase.h).
 _CREATE_NO_WINDOW = 0x08000000
@@ -348,3 +360,42 @@ def record_crash(exc: BaseException, tb: str, logs_dir: Callable[[], Path]) -> N
         append_crash_log(logs_dir() / "crash.log", f"{header}\n\n{trace}")
     except Exception as write_error:
         logger.error("crash_log_write_failed", error_type=type(write_error).__name__)
+
+
+def update_is_installing(within_s: float = UPDATE_HANDOVER_FRESH_S) -> bool:
+    """Whether this version handed an update to Setup moments ago. Never raises.
+
+    Reads the record ``upgrade_service.record_handover`` writes right before Setup
+    starts, and changes nothing. That record can stay after an update that did not
+    finish (the next start shows a notice from it), so only one younger than
+    ``within_s`` counts; one from the future (the clock was changed) does not. Nor
+    does one left by another version: Setup opens the new version while the record
+    is still there. Logs ``update_handover_checked`` with the ``outcome``.
+    """
+    from backend.services import upgrade_service
+    from backend.version import APP_VERSION
+
+    try:
+        record = upgrade_service.get_app_data_dir() / upgrade_service._HANDOVER_FILE
+        data = json.loads(record.read_text(encoding="utf-8"))
+        written = datetime.fromisoformat(data["at"])
+        from_version = data["from_version"]
+        age = (datetime.now(timezone.utc) - written).total_seconds()
+    except FileNotFoundError:
+        logger.info("update_handover_checked", outcome="none")
+        return False
+    except Exception as e:
+        logger.warning(
+            "update_handover_checked",
+            outcome="unreadable",
+            error_type=type(e).__name__,
+        )
+        return False
+    if not 0 <= age < within_s:
+        outcome = "stale"
+    elif from_version != APP_VERSION:
+        outcome = "other_version"
+    else:
+        outcome = "installing"
+    logger.info("update_handover_checked", outcome=outcome, age_s=round(age))
+    return outcome == "installing"

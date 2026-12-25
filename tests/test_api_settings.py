@@ -278,3 +278,74 @@ async def test_call_popup_unchanged_value_calls_neither(client, isolated_setting
         client.post("/api/settings", json={"call_popup_enabled": False})
     ensure.assert_not_called()
     fake.cancel.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "wanted,state,shown,problem",
+    [
+        (True, "on", True, None),
+        (True, "disabled_by_windows", False, "disabled_by_windows"),
+        (True, "missing", False, "not_registered"),
+        (True, "elsewhere", False, "not_registered"),
+        (False, "missing", False, None),
+        (False, "on", True, "not_removed"),
+        # Windows cannot be asked: the saved value stays.
+        (True, "unknown", True, None),
+        (True, "unmanaged", True, None),
+    ],
+)
+def test_autostart_shows_what_windows_will_do(
+    client, isolated_settings, wanted, state, shown, problem
+):
+    isolated_settings.write_text(json.dumps({"autostart": wanted}), encoding="utf-8")
+    with patch("backend.services.autostart.state", return_value=state):
+        data = client.get("/api/settings").json()
+    assert data["autostart"] is shown
+    assert data["autostart_problem"] == problem
+    # Only the answer changes, never the saved wish.
+    saved = json.loads(isolated_settings.read_text(encoding="utf-8"))
+    assert saved["autostart"] is wanted
+
+
+def test_autostart_that_could_not_be_written_is_not_shown_as_on(
+    client, isolated_settings
+):
+    with (
+        patch("backend.services.autostart.apply", return_value="failed"),
+        patch("backend.services.autostart.state", return_value="missing"),
+    ):
+        response = client.post("/api/settings", json={"autostart": True})
+    assert response.status_code == 200
+    assert response.json()["autostart"] is False
+    assert response.json()["autostart_problem"] == "not_registered"
+
+
+def test_turning_autostart_on_again_writes_a_lost_entry(client, isolated_settings):
+    """The saved wish is already on; the switch showed off because Windows had none."""
+    isolated_settings.write_text(json.dumps({"autostart": True}), encoding="utf-8")
+    with (
+        patch("backend.services.autostart.apply", return_value="enabled") as apply,
+        patch("backend.services.autostart.state", side_effect=["missing", "on"]),
+    ):
+        data = client.post("/api/settings", json={"autostart": True}).json()
+    apply.assert_called_once()
+    assert apply.call_args.args == (True,)
+    assert data["autostart"] is True and data["autostart_problem"] is None
+
+
+@pytest.mark.parametrize(
+    "wanted,problem", [(True, "not_registered"), (False, "not_removed")]
+)
+def test_a_refused_autostart_change_shows_even_when_windows_cannot_be_read(
+    client, isolated_settings, wanted, problem
+):
+    isolated_settings.write_text(
+        json.dumps({"autostart": not wanted}), encoding="utf-8"
+    )
+    with (
+        patch("backend.services.autostart.apply", return_value="failed"),
+        patch("backend.services.autostart.state", return_value="unknown"),
+    ):
+        data = client.post("/api/settings", json={"autostart": wanted}).json()
+    assert data["autostart"] is not wanted
+    assert data["autostart_problem"] == problem
