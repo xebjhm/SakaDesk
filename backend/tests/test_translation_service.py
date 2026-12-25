@@ -2,6 +2,7 @@ import httpx
 import pytest
 import respx
 
+from backend.services.ai_errors import ProviderError
 from backend.services.translation_service import (
     TranslationProvider,
     GeminiProvider,
@@ -61,6 +62,34 @@ class TestGeminiFinishReason:
         provider = GeminiProvider(api_key="k")
         with pytest.raises(RuntimeError, match="safety"):
             await provider.translate("blocked")
+
+
+class TestGeminiWithoutCandidates:
+    """Refused content is told apart from an empty answer: retrying cannot help."""
+
+    @respx.mock
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("body", "code"),
+        [
+            ({"promptFeedback": {"blockReason": "SAFETY"}}, "safety_blocked"),
+            (
+                {
+                    "candidates": [],
+                    "promptFeedback": {"blockReason": "PROHIBITED_CONTENT"},
+                },
+                "safety_blocked",
+            ),
+            ({"promptFeedback": {"blockReason": "OTHER"}}, "bad_response"),
+            ({"candidates": [], "promptFeedback": {}}, "bad_response"),
+            ({}, "bad_response"),
+        ],
+    )
+    async def test_the_code_follows_the_block_reason(self, body, code):
+        respx.post(GEMINI_URL).mock(return_value=httpx.Response(200, json=body))
+        with pytest.raises(ProviderError) as err:
+            await GeminiProvider(api_key="k").translate("こんにちは🌸")
+        assert err.value.code == code
 
 
 GEMINI_MODELS_URL = (

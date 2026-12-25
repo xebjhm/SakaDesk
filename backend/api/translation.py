@@ -478,9 +478,13 @@ async def configure(request: ConfigureRequest):
     written. Previously every field defaulted to None and was written
     unconditionally, so a caller POSTing only ``{"target_language": "en"}`` nulled
     provider+model *and* deleted the stored API key. Now an omitted field is left
-    untouched; the API key is only cleared when the caller explicitly sets
-    ``provider`` to null. The key is trimmed; one that is only whitespace counts
-    as not sent.
+    untouched. The key is trimmed; one that is only whitespace counts as not sent.
+
+    A null ``provider`` keeps the stored key (only the user removes it, with
+    ``/clear-api-key``); it stays bound to the provider it was saved for, so it is
+    not used until that provider is chosen again. A key that was never bound to
+    a provider is bound to Gemini when that is chosen (the only provider the app
+    offers). Changing to another provider without a new key deletes the key.
     """
     provided = request.model_fields_set
 
@@ -508,13 +512,16 @@ async def configure(request: ConfigureRequest):
     if api_key:
         await asyncio.to_thread(_save_api_key, api_key, seen.get("after"))
     elif "provider" in provided:
-        # A key is only valid for the provider it was saved for: clear it when
-        # the provider is cleared or changed without a new key. (An omitted
-        # provider leaves it alone.)
-        if request.provider is None or (
-            await asyncio.to_thread(_stored_key_provider, seen.get("before"))
-            not in (None, request.provider)
-        ):
+        # A key is only valid for the provider it was saved for. This read also
+        # binds a key stored before its provider was recorded, before the
+        # provider is forgotten.
+        bound = await asyncio.to_thread(_stored_key_provider, seen.get("before"))
+        if request.provider is None:
+            logger.info("llm_key_kept", reason="provider_cleared")
+        elif bound == "" and request.provider == "gemini":
+            # Only for Gemini: a key of unknown origin must not reach another host.
+            await asyncio.to_thread(_stored_key_provider, request.provider)
+        elif bound not in (None, request.provider):
             await asyncio.to_thread(_delete_api_key)
             logger.info("llm_key_cleared", reason="provider_changed")
 
@@ -726,8 +733,13 @@ async def translate(request: TranslateRequest):
                 provider, prompt, system_instruction, kind="blog"
             )
         except Exception as e:
-            logger.error("Blog full translation failed", error_type=type(e).__name__)
-            raise _provider_http_error(e) from e
+            http_error = _provider_http_error(e)
+            logger.error(
+                "Blog full translation failed",
+                error_type=type(e).__name__,
+                code=http_error.code,
+            )
+            raise http_error from e
 
         # Parse the JSON map (paragraph index -> translation) and re-align to the
         # source order. A paragraph the model merged/omitted stays empty instead of

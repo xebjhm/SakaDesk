@@ -149,7 +149,9 @@ describe('BlogReader translate with a failing cache read', () => {
 });
 
 describe('BlogReader translate with a late answer', () => {
-    const KEY = 'translation:blog:142:en';
+    const KEY = 'translation:blog:hinatazaka46:142:en';
+    /** One line per paragraph of CONTENT. */
+    const SPRING = ['Spring is here', 'Read more'];
     const NEXT_POST: Partial<BlogReaderProps> = {
         blog: { id: '143', title: '夏の日記 🌻', published_at: '2026-11-04T09:00:00Z', url: '', thumbnail: null, cached: true },
         content: {
@@ -187,7 +189,7 @@ describe('BlogReader translate with a late answer', () => {
     const translateButton = () => screen.getByRole('button', { name: 'Translate' });
 
     it.each([
-        ['hit', { [KEY]: JSON.stringify(['Spring is here']) } as Record<string, string>],
+        ['hit', { [KEY]: JSON.stringify(SPRING) } as Record<string, string>],
         ['miss', {} as Record<string, string>],
     ])('ignores a late cache %s once another post is shown, and pays for nothing', async (_name, cached) => {
         const { fetchMock } = mockSlowFetch();
@@ -209,9 +211,9 @@ describe('BlogReader translate with a late answer', () => {
         fireEvent.click(translateButton());
         await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
         rerender(<BlogReader {...props(NEXT_POST)} />);
-        await act(async () => { answer(translated('Spring is here')); await settle(); });
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
 
-        expect(put).toHaveBeenCalledWith({ [KEY]: JSON.stringify(['Spring is here']) });
+        expect(put).toHaveBeenCalledWith({ [KEY]: JSON.stringify(SPRING) });
         expect(container.querySelector('.blog-translation-inline')).toBeNull();
         expect(translateButton()).toBeEnabled();
     });
@@ -222,9 +224,9 @@ describe('BlogReader translate with a late answer', () => {
         fireEvent.click(translateButton());
         await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
         act(() => { useAppStore.setState({ translationTargetLanguage: 'zh-TW' }); });
-        await act(async () => { answer(translated('Spring is here')); await settle(); });
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
 
-        expect(put).toHaveBeenCalledWith({ [KEY]: JSON.stringify(['Spring is here']) });
+        expect(put).toHaveBeenCalledWith({ [KEY]: JSON.stringify(SPRING) });
         expect(container.querySelector('.blog-translation-inline')).toBeNull();
         expect(translateButton()).toBeEnabled();
         expect(fetchMock).toHaveBeenCalledOnce();
@@ -253,7 +255,7 @@ describe('BlogReader translate with a late answer', () => {
             answer({ ok: false, status: 502, json: async () => ({ code: 'incomplete' }) });
             await settle();
         });
-        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here']) });
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(SPRING) });
         fireEvent.click(screen.getByRole('button', { name: i18n.t('translation.error.failed') }));
 
         expect(await screen.findByRole('button', { name: i18n.t('translation.translated') })).toBeInTheDocument();
@@ -266,7 +268,7 @@ describe('BlogReader translate with a late answer', () => {
         const { container } = render(<BlogReader {...props()} />);
         fireEvent.click(translateButton());
         await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-        await act(async () => { answer(translated('Spring is here')); await settle(); });
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
         expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here');
 
         await act(async () => { useAppStore.setState({ translationTargetLanguage: 'zh-TW' }); await settle(); });
@@ -285,12 +287,145 @@ describe('BlogReader translate with a late answer', () => {
         await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
         rerender(<BlogReader {...props(NEXT_POST)} />);
         rerender(<BlogReader {...props()} />);
-        await act(async () => { answer(translated('Spring is here')); await settle(); });
-        expect(stored).toEqual({ [KEY]: JSON.stringify(['Spring is here']) });
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
+        expect(stored).toEqual({ [KEY]: JSON.stringify(SPRING) });
 
         fireEvent.click(translateButton());
         await waitFor(() => expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here'));
         expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    /** A translate API that gives these answers in turn; each request's body is in `bodies`. */
+    function mockAnswers(...answers: unknown[]) {
+        const bodies: { service: string; paragraphs: string[]; target_language: string }[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+            bodies.push(JSON.parse(String(init.body)));
+            return answers[bodies.length - 1];
+        }));
+        return bodies;
+    }
+    const rerunButton = () => screen.findByRole('button', { name: i18n.t('translation.rerun') });
+    const shownLines = (c: HTMLElement) =>
+        Array.from(c.querySelectorAll('span.blog-translation-inline')).map((s) => s.textContent);
+
+    it('shows a cached partial translation as partial and pays for nothing by itself', async () => {
+        const bodies = mockAnswers();
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here', '']) });
+        render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+
+        expect(await rerunButton()).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: i18n.t('translation.translatedPartial') })).toBeInTheDocument();
+        expect(bodies).toHaveLength(0);
+    });
+
+    it('asks again only for the missing paragraphs and stores the whole translation', async () => {
+        const bodies = mockAnswers(translated('Spring is here', ''), translated('Read more'));
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(await rerunButton());
+
+        expect(await screen.findByRole('button', { name: i18n.t('translation.translated') })).toBeInTheDocument();
+        expect(bodies.map((b) => b.paragraphs)).toEqual([['春が来た🌸', 'もっと見る'], ['もっと見る']]);
+        expect(shownLines(container)).toEqual(SPRING);
+        expect(put).toHaveBeenLastCalledWith({ [KEY]: JSON.stringify(SPRING) });
+        expect(screen.queryByRole('button', { name: i18n.t('translation.rerun') })).toBeNull();
+    });
+
+    it('asks only for the missing paragraphs of a cached partial translation', async () => {
+        const bodies = mockAnswers(translated('Read more'));
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here', '']) });
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(await rerunButton());
+
+        await waitFor(() => expect(shownLines(container)).toEqual(SPRING));
+        expect(bodies.map((b) => b.paragraphs)).toEqual([['もっと見る']]);
+    });
+
+    it('translates into the interface language when none is chosen, and only on a click', async () => {
+        useAppStore.setState({ translationTargetLanguage: null });
+        const bodies = mockAnswers(translated('春天來了🌸', '看更多'));
+        try {
+            const { container } = render(<BlogReader {...props()} />);
+            await act(async () => { await i18n.changeLanguage('zh-TW'); await settle(); });
+            expect(bodies).toHaveLength(0);
+
+            fireEvent.click(screen.getByRole('button', { name: i18n.t('translation.translate') }));
+            await waitFor(() => expect(shownLines(container)).toEqual(['春天來了🌸', '看更多']));
+            expect(bodies.map((b) => b.target_language)).toEqual(['zh-TW']);
+            expect(put).toHaveBeenLastCalledWith({
+                'translation:blog:hinatazaka46:142:zh-TW': JSON.stringify(['春天來了🌸', '看更多']),
+            });
+
+            await act(async () => { await i18n.changeLanguage('yue'); await settle(); });
+            expect(shownLines(container)).toEqual([]);
+            expect(bodies).toHaveLength(1);
+        } finally {
+            await act(async () => { await i18n.changeLanguage('en'); });
+        }
+    });
+
+    it('keeps the shown lines when asking again fails, and a click tries the missing ones again', async () => {
+        const bodies = mockAnswers(
+            translated('Spring is here', ''),
+            { ok: false, status: 503, json: async () => ({ code: 'unavailable' }) },
+            translated('Read more'),
+        );
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(await rerunButton());
+        const failed = await screen.findByRole('button', { name: i18n.t('translation.error.failed') });
+        expect(shownLines(container)).toEqual(['Spring is here']);
+
+        fireEvent.click(failed);
+        await waitFor(() => expect(shownLines(container)).toEqual(SPRING));
+        expect(bodies[2].paragraphs).toEqual(['もっと見る']);
+    });
+
+    it('treats an answer with no translated paragraph as a failure and stores nothing', async () => {
+        mockAnswers(translated('', ''));
+        render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+
+        expect(await screen.findByRole('button', { name: i18n.t('translation.error.failed') })).toBeInTheDocument();
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    it('keeps the same post number of two groups apart', async () => {
+        const bodies = mockAnswers(translated(...SPRING), translated(...SPRING));
+        const first = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(bodies).toHaveLength(1));
+        first.unmount();
+        render(<BlogReader {...props({ serviceId: 'sakurazaka46' })} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(bodies).toHaveLength(2));
+
+        expect(vi.mocked(persisted.getTranslations).mock.calls.flat(2)).toEqual([
+            KEY, 'translation:blog:sakurazaka46:142:en',
+        ]);
+    });
+
+    it('does not use a cached translation with another number of paragraphs', async () => {
+        const bodies = mockAnswers(translated(...SPRING));
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here']) });
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+
+        await waitFor(() => expect(shownLines(container)).toEqual(SPRING));
+        expect(bodies).toHaveLength(1);
+        expect(clientLog).toHaveBeenCalledWith('blog_fallback', { target: 'translation_cache', reason: 'unusable' });
+    });
+
+    it('sends the text of every <p> of the post', async () => {
+        const bodies = mockAnswers(translated('Spring', 'Summer'));
+        const html = '<p>春🌸</p><p>夏🌻</p>';
+        const { container } = render(<BlogReader {...props({ content: { ...CONTENT, content: { html } } })} />);
+        fireEvent.click(translateButton());
+
+        await waitFor(() => expect(shownLines(container)).toEqual(['Spring', 'Summer']));
+        expect(bodies[0].paragraphs).toEqual(['春🌸', '夏🌻']);
     });
 
     it('sends one request for two quick clicks', async () => {

@@ -19,6 +19,7 @@ from backend.services.ai_errors import (
     EmptyOutputError,
     IncompleteOutputError,
     SafetyBlockedError,
+    raise_no_candidates,
 )
 from backend.services.background_tasks import track_background_task
 
@@ -246,7 +247,7 @@ class GeminiProvider(TranslationProvider):
 
             candidates = data.get("candidates", [])
             if not candidates:
-                raise EmptyOutputError("Gemini returned no candidates")
+                raise_no_candidates(data)
 
             candidate = candidates[0]
             finish_reason = candidate.get("finishReason", "")

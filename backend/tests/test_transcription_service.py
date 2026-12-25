@@ -286,6 +286,153 @@ class TestTranscriptionStorage:
         assert "created_at" in raw["transcriptions"][0]
 
 
+class TestUnreadableFile:
+    """An unreadable transcriptions.json is set aside, never overwritten."""
+
+    @staticmethod
+    def _result(message_id: int, text: str = "おはよう🌸") -> TranscriptionResult:
+        return TranscriptionResult(
+            message_id=message_id,
+            media_type="voice",
+            language="ja",
+            model="m",
+            duration_seconds=1.0,
+            full_text=text,
+            segments=[],
+        )
+
+    @staticmethod
+    def _copies(room: Path) -> list[bytes]:
+        return [
+            p.read_bytes()
+            for p in room.iterdir()
+            if p.name.startswith(f"{TranscriptionStorage.FILENAME}.corrupt-")
+        ]
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["{「おはよう」".encode(), b"\xff\xfe not utf-8", b"{}"],
+        ids=["broken-json", "not-utf-8", "wrong-shape"],
+    )
+    @pytest.mark.parametrize("first", ["load", "save"])
+    def test_its_bytes_are_kept_and_the_room_works_on(
+        self, tmp_path: Path, raw: bytes, first: str
+    ):
+        storage = TranscriptionStorage()
+        (tmp_path / storage.FILENAME).write_bytes(raw)
+        if first == "load":
+            assert storage.load(tmp_path, 1) is None
+        storage.save(tmp_path, self._result(1))
+        assert self._copies(tmp_path) == [raw]
+        loaded = TranscriptionStorage().load(tmp_path, 1)
+        assert loaded is not None and loaded.full_text == "おはよう🌸"
+
+    def test_a_file_that_cannot_be_moved_is_not_written(
+        self, tmp_path: Path, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "backend.services.transcription_service.set_aside", lambda *_a, **_k: None
+        )
+        storage = TranscriptionStorage()
+        file_path = tmp_path / storage.FILENAME
+        file_path.write_bytes(b"{broken")
+        with pytest.raises(OSError):
+            storage.save(tmp_path, self._result(1))
+        assert file_path.read_bytes() == b"{broken"
+        # Kept in memory for this run.
+        assert storage.load(tmp_path, 1) is not None
+
+    def test_a_file_that_cannot_be_opened_is_left_where_it_is(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """A locked file may be fine: it is neither moved nor overwritten."""
+        storage = TranscriptionStorage()
+        storage.save(tmp_path, self._result(1))
+        before = (tmp_path / storage.FILENAME).read_bytes()
+
+        def locked(*_a, **_k):
+            raise PermissionError("locked")
+
+        with monkeypatch.context() as m:
+            m.setattr(Path, "read_text", locked)
+            with pytest.raises(PermissionError):
+                storage.save(tmp_path, self._result(2))
+        assert (tmp_path / storage.FILENAME).read_bytes() == before
+        assert self._copies(tmp_path) == []
+
+    def test_the_next_save_also_writes_what_could_not_be_saved(
+        self, tmp_path: Path, monkeypatch
+    ):
+        storage = TranscriptionStorage()
+
+        def full(*_a, **_k):
+            raise OSError("disk full")
+
+        with monkeypatch.context() as m:
+            m.setattr("backend.services.transcription_service.atomic_write_json", full)
+            with pytest.raises(OSError):
+                storage.save(tmp_path, self._result(1, "こんにちは"))
+        storage.save(tmp_path, self._result(2, "おやすみ🌙"))
+        saved = TranscriptionStorage().load_all(tmp_path)
+        assert {r.message_id: r.full_text for r in saved} == {
+            1: "こんにちは",
+            2: "おやすみ🌙",
+        }
+
+    def test_reading_an_unsaved_result_saves_it_once_the_disk_works(
+        self, tmp_path: Path, monkeypatch
+    ):
+        storage = TranscriptionStorage()
+
+        def full(*_a, **_k):
+            raise OSError("disk full")
+
+        with monkeypatch.context() as m:
+            m.setattr("backend.services.transcription_service.atomic_write_json", full)
+            with pytest.raises(OSError):
+                storage.save(tmp_path, self._result(1))
+            assert storage.load(tmp_path, 1) is not None
+            assert storage.is_unsaved(tmp_path, 1)
+        assert storage.load(tmp_path, 1) is not None
+        assert not storage.is_unsaved(tmp_path, 1)
+        assert TranscriptionStorage().load(tmp_path, 1) is not None
+
+    def test_a_read_during_a_newer_save_returns_the_newer_one(
+        self, tmp_path: Path, monkeypatch
+    ):
+        storage = TranscriptionStorage()
+
+        def full(*_a, **_k):
+            raise OSError("disk full")
+
+        with monkeypatch.context() as m:
+            m.setattr("backend.services.transcription_service.atomic_write_json", full)
+            with pytest.raises(OSError):
+                storage.save(tmp_path, self._result(1, "前の文字起こし"))
+        retry = storage._retry_unsaved
+
+        def newer_save_first(room: Path):
+            storage.save(room, self._result(1, "新しい文字起こし🌸"))
+            return retry(room)
+
+        monkeypatch.setattr(storage, "_retry_unsaved", newer_save_first)
+        loaded = storage.load(tmp_path, 1)
+        assert loaded is not None and loaded.full_text == "新しい文字起こし🌸"
+
+    def test_an_entry_without_an_id_is_kept_and_stops_nothing(self, tmp_path: Path):
+        storage = TranscriptionStorage()
+        file_path = tmp_path / storage.FILENAME
+        file_path.write_text(
+            json.dumps({"version": 1, "transcriptions": [{"full_text": "春🌸"}]}),
+            encoding="utf-8",
+        )
+        assert storage.load(tmp_path, 1) is None
+        storage.save(tmp_path, self._result(1))
+        assert storage.load(tmp_path, 1) is not None
+        entries = json.loads(file_path.read_text(encoding="utf-8"))["transcriptions"]
+        assert entries[0] == {"full_text": "春🌸"}
+
+
 class TestGeminiTranscriptionProvider:
     """Verify GeminiTranscriptionProvider construction."""
 
@@ -466,6 +613,12 @@ class TestGeminiAnswer:
             await self._transcribe(tmp_path, body)
 
     @pytest.mark.asyncio
+    async def test_a_refused_recording_is_a_safety_block(self, tmp_path):
+        body = {"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}}
+        with pytest.raises(SafetyBlockedError):
+            await self._transcribe(tmp_path, body)
+
+    @pytest.mark.asyncio
     async def test_broken_json_that_was_cut_off_is_incomplete(self, tmp_path):
         with pytest.raises(IncompleteOutputError):
             await self._transcribe(
@@ -594,7 +747,7 @@ class TestLoadRawLogsNoPath:
         (room / TranscriptionStorage.FILENAME).write_text(content, encoding="utf-8")
         with capture_logs() as logs:
             assert TranscriptionStorage().load_all(room) == []
-        events = [e for e in logs if e["log_level"] == "warning"]
+        events = [e for e in logs if e["event"] == "transcriptions_unreadable"]
         assert events == [
             {
                 "event": "transcriptions_unreadable",

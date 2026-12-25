@@ -7,6 +7,9 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
+from pysaka.credentials import get_token_manager
+
+from backend.api import translation as translation_api
 from backend.api.translation import _provider_http_error
 from backend.main import app
 
@@ -21,6 +24,26 @@ class _FakeProvider:
 
     async def translate(self, prompt, system_instruction=None):
         return self._raw
+
+
+def _quota_body(*quota_ids: str) -> dict:
+    """A Gemini 429 body naming the exhausted quotas."""
+    return {
+        "error": {
+            "code": 429,
+            "status": "RESOURCE_EXHAUSTED",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [{"quotaId": q} for q in quota_ids],
+                },
+                {
+                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                    "retryDelay": "30s",
+                },
+            ],
+        }
+    }
 
 
 class TestCodedErrors:
@@ -45,6 +68,66 @@ class TestCodedErrors:
         assert ai_provider_error(httpx.TimeoutException("x")).code == "timeout"
         assert ai_provider_error(SafetyBlockedError("x")).code == "safety_blocked"
         assert ai_provider_error(ValueError("x")).code == "unknown"
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ReadError("x"),
+            httpx.WriteError("x"),
+            httpx.RemoteProtocolError("x"),
+            httpx.ProxyError("x"),
+        ],
+    )
+    def test_a_dropped_connection_is_network(self, error):
+        from backend.api.errors import ai_provider_error
+
+        assert ai_provider_error(error).code == "network"
+
+    def test_a_malformed_request_is_not_called_a_network_problem(self):
+        """A LocalProtocolError is what a badly formed key raises."""
+        from backend.api.errors import ai_provider_error
+
+        assert ai_provider_error(httpx.LocalProtocolError("x")).code == "unknown"
+
+    @pytest.mark.parametrize(
+        ("body", "code"),
+        [
+            (_quota_body("GenerateRequestsPerDayPerProjectPerModel"), "daily_limit"),
+            (
+                _quota_body(
+                    "GenerateRequestsPerMinutePerProjectPerModel",
+                    "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                ),
+                "daily_limit",
+            ),
+            (_quota_body("GenerateRequestsPerMinutePerProjectPerModel"), "rate_limit"),
+            ({"error": {"code": 429}}, "rate_limit"),
+            ({"error": {"details": None}}, "rate_limit"),
+            (["おはよう"], "rate_limit"),
+        ],
+    )
+    def test_a_daily_limit_is_told_apart_from_a_short_one(self, body, code):
+        from backend.api.errors import ai_provider_error
+
+        req = httpx.Request("POST", "https://p.example")
+        error = httpx.HTTPStatusError(
+            "x", request=req, response=httpx.Response(429, request=req, json=body)
+        )
+        mapped = ai_provider_error(error)
+        assert (mapped.status_code, mapped.code) == (429, code)
+
+    @pytest.mark.parametrize(
+        ("status", "code"),
+        [
+            (400, "unknown"),
+            (422, "unknown"),
+            (500, "provider_error"),
+            (502, "provider_error"),
+        ],
+    )
+    def test_only_a_fault_of_the_service_is_called_one(self, status, code):
+        """A refused request (4xx) is not the service having a problem."""
+        assert _provider_http_error(_status_error(status)).code == code
 
     def test_translate_no_provider_returns_code(self):
         with patch(
@@ -660,20 +743,46 @@ class TestConfigurePatchSemantics:
         mock_delete.assert_not_called()
         mock_save.assert_not_called()
 
-    def test_explicit_null_provider_clears_key(self):
-        async def fake_update(fn):
-            fn({})
+    @pytest.mark.parametrize(
+        "stored",
+        [
+            {"api_key": "AIza-invented-key", "provider": "gemini"},
+            {"api_key": "AIza-invented-key"},  # from before the provider was recorded
+        ],
+        ids=["recorded", "unrecorded"],
+    )
+    def test_a_null_provider_keeps_the_key_until_the_user_clears_it(self, stored):
+        """Uses the suite's isolated credential store."""
+        config: dict = {"translation_provider": "gemini"}
 
-        with (
-            patch("backend.api.translation.update_config", new=fake_update),
-            patch("backend.api.translation._delete_api_key") as mock_delete,
-        ):
-            resp = client.post(
-                "/api/translation/configure",
-                json={"provider": None},  # explicit clear
-            )
-        assert resp.status_code == 200
-        mock_delete.assert_called_once()
+        async def fake_update(fn):
+            fn(config)
+
+        store = get_token_manager().store
+        store.save(translation_api._API_KEY_CREDENTIAL_GROUP, stored)
+        translation_api._invalidate_key_status_cache()
+        try:
+            with patch("backend.api.translation.update_config", new=fake_update):
+                resp = client.post(
+                    "/api/translation/configure", json={"provider": None}
+                )
+                assert resp.status_code == 200
+                assert config["translation_provider"] is None
+                # Kept, and bound to the provider it was saved for.
+                kept = store.load(translation_api._API_KEY_CREDENTIAL_GROUP)
+                assert kept["api_key"] == "AIza-invented-key"
+                assert kept["provider"] == "gemini"
+
+                # Choosing that provider again finds it.
+                client.post("/api/translation/configure", json={"provider": "gemini"})
+                key = translation_api._load_api_key_for("gemini", "gemini")
+                assert key == "AIza-invented-key"
+
+                # The user's own "clear key" removes it.
+                client.post("/api/translation/clear-api-key")
+                assert translation_api._load_api_key() is None
+        finally:
+            translation_api._delete_api_key()
 
 
 def test_clear_api_key_endpoint():
@@ -700,22 +809,18 @@ def test_translate_batch_requires_fields():
 def test_translate_rejects_unconfigured_provider():
     """Translation should fail when no provider is configured.
 
-    `provider: None` makes the configure endpoint call `_delete_api_key()` by
-    design (SD-BE-API-10) — patched here because, unpatched, this test
-    DELETED the developer's real API key from the OS credential store on
-    every suite run. The config write flows to the session-isolated
-    settings.json (see conftest), which the subsequent translate call reads.
+    The config write flows to the session-isolated settings.json (see conftest),
+    which the subsequent translate call reads.
     """
-    with patch("backend.api.translation._delete_api_key"):
-        client.post(
-            "/api/translation/configure",
-            json={
-                "provider": None,
-                "model": None,
-                "api_key": None,
-                "target_language": "en",
-            },
-        )
+    client.post(
+        "/api/translation/configure",
+        json={
+            "provider": None,
+            "model": None,
+            "api_key": None,
+            "target_language": "en",
+        },
+    )
     response = client.post(
         "/api/translation/translate",
         json={

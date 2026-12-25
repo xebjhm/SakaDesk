@@ -200,6 +200,10 @@ class TestTranscribePost:
         with (
             patch.object(transcription_api.storage, "load", return_value=None),
             patch.object(transcription_api, "_get_gemini_api_key", return_value=None),
+            patch(
+                "backend.services.settings_store.load_config",
+                new=AsyncMock(return_value={"translation_provider": "gemini"}),
+            ),
         ):
             resp = client.post(
                 "/api/transcription/transcribe",
@@ -289,16 +293,11 @@ class TestTranscribePost:
         monkeypatch.setattr(transcription_api, "get_output_dir", lambda: tmp_path)
         secret = str(tmp_path / "secret-voice-9.m4a")
 
-        async def _ok(*a, **k):
-            return ("こんにちは", [])
+        async def _vanished(*a, **k):
+            raise FileNotFoundError(secret)
 
         with (
             patch.object(transcription_api.storage, "load", return_value=None),
-            patch.object(
-                transcription_api.storage,
-                "save",
-                side_effect=FileNotFoundError(secret),
-            ),
             patch.object(transcription_api, "_get_gemini_api_key", return_value="k"),
             patch(
                 "backend.services.settings_store.load_config",
@@ -310,7 +309,9 @@ class TestTranscribePost:
                 ),
             ),
             patch.object(
-                transcription_api.GeminiTranscriptionProvider, "transcribe", new=_ok
+                transcription_api.GeminiTranscriptionProvider,
+                "transcribe",
+                new=_vanished,
             ),
             capture_logs() as logs,
         ):
@@ -335,28 +336,10 @@ class TestTranscribePost:
         member_rel = _setup_voice_member(tmp_path)
         monkeypatch.setattr(transcription_api, "get_output_dir", lambda: tmp_path)
 
-        async def _ok(*a, **k):
-            return ("こんにちは", [])
-
         with (
-            patch.object(transcription_api.storage, "load", return_value=None),
-            patch.object(
-                transcription_api.storage,
-                "save",
-                side_effect=OSError("C:/Users/x/secret"),
-            ),
-            patch.object(transcription_api, "_get_gemini_api_key", return_value="k"),
             patch(
                 "backend.services.settings_store.load_config",
-                new=AsyncMock(
-                    return_value={
-                        "translation_provider": "gemini",
-                        "translation_model": "gemini-3.1-flash-lite",
-                    }
-                ),
-            ),
-            patch.object(
-                transcription_api.GeminiTranscriptionProvider, "transcribe", new=_ok
+                new=AsyncMock(side_effect=OSError("C:/Users/x/secret")),
             ),
             capture_logs() as logs,
         ):
@@ -372,6 +355,108 @@ class TestTranscribePost:
         assert resp.status_code == 500
         assert "secret" not in resp.text
         assert "C:/Users" not in repr(logs)
+
+    def test_a_finished_transcript_is_answered_when_saving_fails(
+        self, tmp_path, monkeypatch
+    ):
+        """It is paid for: the user gets it, every answer says it is not saved
+        until a save succeeds, and asking again in this run does not pay again."""
+        member_rel = _setup_voice_member(tmp_path)
+        monkeypatch.setattr(transcription_api, "get_output_dir", lambda: tmp_path)
+        calls: list[int] = []
+
+        async def _ok(*a, **k):
+            calls.append(1)
+            return (
+                "こんにちは🌸",
+                [TranscriptionSegment(start=0.0, end=1.0, text="こんにちは🌸")],
+            )
+
+        def ask():
+            return client.post(
+                "/api/transcription/transcribe",
+                json={
+                    "message_id": 500,
+                    "service": "hinatazaka46",
+                    "member_path": member_rel,
+                },
+            )
+
+        with (
+            patch(
+                "backend.services.transcription_service.atomic_write_json",
+                side_effect=OSError("C:/Users/x/secret"),
+            ),
+            patch.object(transcription_api, "_get_gemini_api_key", return_value="k"),
+            patch(
+                "backend.services.settings_store.load_config",
+                new=AsyncMock(return_value={"translation_provider": "gemini"}),
+            ),
+            patch.object(
+                transcription_api.GeminiTranscriptionProvider, "transcribe", new=_ok
+            ),
+            capture_logs() as logs,
+        ):
+            first = ask()
+            again = ask()
+            read = client.get(
+                "/api/transcription/hinatazaka46/500",
+                params={"member_path": member_rel},
+            )
+            scanned = client.get("/api/transcription/hinatazaka46/500")
+        # The disk works again: the next read saves it.
+        after = client.get(
+            "/api/transcription/hinatazaka46/500", params={"member_path": member_rel}
+        )
+        assert first.status_code == 200
+        assert first.json()["transcription"]["full_text"] == "こんにちは🌸"
+        for resp in (first, again, read, scanned):
+            assert resp.json()["transcription"]["full_text"] == "こんにちは🌸"
+            assert resp.json()["detail_code"] == "transcript_not_saved"
+        assert after.json()["transcription"]["full_text"] == "こんにちは🌸"
+        assert "detail_code" not in after.json()
+        assert len(calls) == 1
+        assert "secret" not in first.text + repr(logs)
+        assert "こんにちは" not in repr(logs)
+        assert any(
+            e["event"] == "transcription_save_failed" and e["error_type"] == "OSError"
+            for e in logs
+        )
+
+    def test_a_silent_video_that_could_not_be_saved_says_so(
+        self, tmp_path, monkeypatch
+    ):
+        member_rel = _setup_video_member(tmp_path, is_muted=True)
+        monkeypatch.setattr(transcription_api, "get_output_dir", lambda: tmp_path)
+        with patch(
+            "backend.services.transcription_service.atomic_write_json",
+            side_effect=OSError("disk full"),
+        ):
+            resp = client.post(
+                "/api/transcription/transcribe",
+                json={
+                    "message_id": 600,
+                    "service": "hinatazaka46",
+                    "member_path": member_rel,
+                },
+            )
+        assert resp.status_code == 200
+        assert resp.json()["transcription"]["no_speech"] is True
+        assert resp.json()["detail_code"] == "transcript_not_saved"
+
+    def test_a_saved_answer_carries_no_detail_code(self, tmp_path, monkeypatch):
+        member_rel = _setup_video_member(tmp_path, is_muted=True)
+        monkeypatch.setattr(transcription_api, "get_output_dir", lambda: tmp_path)
+        resp = client.post(
+            "/api/transcription/transcribe",
+            json={
+                "message_id": 600,
+                "service": "hinatazaka46",
+                "member_path": member_rel,
+            },
+        )
+        assert resp.status_code == 200
+        assert "detail_code" not in resp.json()
 
 
 client = TestClient(app)

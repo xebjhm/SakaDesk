@@ -8,6 +8,7 @@ Files-API delete sent the key to any URI the upload answer contained.
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -318,6 +319,98 @@ def test_transcription_uses_only_a_gemini_bound_key(settings):
     assert transcription_api._get_gemini_api_key(None) is None
     translation_api._save_api_key(GEMINI_KEY, "gemini")
     assert transcription_api._get_gemini_api_key(None) == GEMINI_KEY
+
+
+ROOM = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
+_COMMON = {"service": "hinatazaka46", "member_path": ROOM}
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        ("transcription/transcribe", {**_COMMON, "message_id": 500}),
+        ("transcription/transcribe", {**_COMMON, "message_id": 500, "force": True}),
+        (
+            "translation/translate",
+            {**_COMMON, "type": "message", "message_id": 1, "target_language": "en"},
+        ),
+        (
+            "translation/translate",
+            {
+                "type": "blog_full",
+                "service": "hinatazaka46",
+                "paragraphs": ["春🌸"],
+                "target_language": "en",
+            },
+        ),
+        (
+            "translation/translate-batch",
+            {
+                **_COMMON,
+                "type": "messages",
+                "message_ids": [1],
+                "target_language": "en",
+            },
+        ),
+    ],
+    ids=["transcribe", "transcribe-again", "message", "blog", "batch"],
+)
+def test_with_no_provider_chosen_the_kept_key_is_not_used(
+    settings, wire, tmp_path, monkeypatch, route, body
+):
+    """Settings shows no provider and no key, so nothing may be sent with it."""
+    room = tmp_path / ROOM
+    room.mkdir(parents=True)
+    (room / "500.m4a").write_bytes(b"fake audio")
+    messages = [
+        {
+            "id": 500,
+            "type": "voice",
+            "media_file": "messages/34 空野 ひかり/58 空野 ひかり/500.m4a",
+        },
+        {"id": 1, "type": "text", "content": "おはよう🌸"},
+    ]
+    (room / "messages.json").write_text(
+        json.dumps({"messages": messages}, ensure_ascii=False), encoding="utf-8"
+    )
+    for api in (transcription_api, translation_api):
+        monkeypatch.setattr(api, "get_output_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "backend.services.settings_store.load_config", translation_api.load_config
+    )
+    translation_api._save_api_key(GEMINI_KEY, "gemini")
+    settings["translation_provider"] = "gemini"
+    client.post("/api/translation/configure", json={"provider": None})
+
+    resp = client.post(f"/api/{route}", json=body)
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "no_provider"
+    assert wire == []
+    assert _stored_key_as_saved() == GEMINI_KEY
+
+
+def test_choosing_gemini_keeps_and_binds_a_key_that_was_never_bound(settings, wire):
+    from pysaka.credentials import get_token_manager
+
+    get_token_manager().store.save("llm_provider_api_key", {"api_key": GEMINI_KEY})
+    client.post("/api/translation/configure", json={"provider": "gemini"})
+    data = get_token_manager().store.load("llm_provider_api_key")
+    assert data["api_key"] == GEMINI_KEY
+    assert data["provider"] == "gemini"
+    assert client.get("/api/translation/config").json()["has_api_key"] is True
+
+
+def test_a_key_that_was_never_bound_does_not_reach_another_provider(settings, wire):
+    from pysaka.credentials import get_token_manager
+
+    get_token_manager().store.save("llm_provider_api_key", {"api_key": GEMINI_KEY})
+    client.post("/api/translation/configure", json={"provider": "openai"})
+    resp = client.post(
+        "/api/translation/test-connection",
+        json={"provider": "openai", "model": "gpt-4o-mini"},
+    )
+    assert resp.json()["code"] == "no_key"
+    assert wire == []
 
 
 # --- A key pasted with a stray space or line break --------------------------
