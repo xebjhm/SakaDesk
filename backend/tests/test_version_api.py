@@ -3,6 +3,7 @@
 from datetime import datetime, timezone, timedelta
 from unittest.mock import MagicMock, patch
 
+import httpx
 import respx
 import structlog.testing
 from fastapi.testclient import TestClient
@@ -104,6 +105,58 @@ class TestCheckVersion:
         data = response.json()
         assert data["update_available"] is False
         assert data["error"] == "Rate limited - try again later"
+
+
+class TestKnownUpdateSurvivesFailedCheck:
+    """A failed check neither hides a known update nor blocks "Try again"."""
+
+    _URL = "https://api.github.com/repos/xebjhm/SakaDesk/releases/latest"
+
+    def setup_method(self):
+        _reset_version_cache()
+
+    teardown_method = setup_method
+
+    @respx.mock
+    def test_a_failed_check_keeps_the_known_update(self):
+        import backend.api.version as v
+
+        v._cache.update(
+            last_check=datetime.now(timezone.utc) - timedelta(hours=2),
+            latest_version="99.0.0",
+        )
+        respx.get(self._URL).mock(side_effect=httpx.ConnectError("offline"))
+
+        data = client.get("/api/version").json()
+
+        assert data["error"] == "Failed to check"
+        assert data["latest_version"] == "99.0.0"
+        assert data["update_available"] is True
+
+    @respx.mock
+    def test_start_ignores_a_cached_failure(self):
+        import backend.api.version as v
+
+        v._cache.update(
+            last_check=datetime.now(timezone.utc),
+            latest_version="99.0.0",
+            error="Request timed out",
+        )
+        route = respx.get(self._URL).mock(
+            return_value=httpx.Response(
+                200, json={"tag_name": "v99.0.0", "html_url": "u", "body": "更新 🎉"}
+            )
+        )
+
+        with (
+            patch.object(v, "is_upgrade_supported", return_value=True),
+            patch.object(v, "_download_and_prepare_upgrade") as prepare,
+        ):
+            data = client.post("/api/version/upgrade/start").json()
+
+        assert route.call_count == 1
+        assert data["success"] is True
+        prepare.assert_called_once()
 
 
 class TestErrorCacheTTL:
@@ -291,6 +344,16 @@ class TestStartUpgrade:
         data = response.json()
         assert data["success"] is False
         assert "already in progress" in data["error"].lower()
+
+    @patch("backend.api.version.is_upgrade_supported", return_value=True)
+    def test_start_while_downloading_answers_with_a_code(self, mock_supported):
+        """The UI attaches to the running download on this code, not on the text."""
+        import backend.api.version as v
+
+        v._upgrade_state["state"] = "downloading"
+        data = client.post("/api/version/upgrade/start").json()
+        assert data["error_code"] == "already_downloading"
+        assert v._upgrade_state["state"] == "downloading"
 
     @patch("backend.api.version.is_upgrade_supported", return_value=True)
     @patch("backend.api.version._fetch_latest_release")
@@ -588,6 +651,87 @@ class TestQuiesceWorkersBeforeExit:
 
         child.terminate.assert_called_once()
         child.kill.assert_called_once()  # escalated instead of silently surviving
+
+    def test_exit_failures_log_the_step_and_type_but_no_user_path(self):
+        """An OSError message can hold the Windows account name: log its type."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        import backend.api.version as v
+
+        denied = OSError(r"denied C:\Users\空野ひかり\SakaDesk")
+        stuck = MagicMock(pid=1)
+        stuck.is_alive.return_value = True
+        stuck.kill.side_effect = denied
+        broken = MagicMock(pid=2)
+        broken.terminate.side_effect = denied
+
+        with structlog.testing.capture_logs() as logs:
+            with (
+                patch("backend.main.quiesce_writers", new=AsyncMock()),
+                patch("backend.main.data_lock") as lock,
+                patch("multiprocessing.active_children", return_value=[stuck, broken]),
+            ):
+                lock.release.side_effect = denied
+                asyncio.run(v._quiesce_workers_before_exit())
+            with (
+                patch(
+                    "backend.main.quiesce_writers", new=AsyncMock(side_effect=denied)
+                ),
+                patch("backend.main.data_lock"),
+                patch("multiprocessing.active_children", side_effect=denied),
+            ):
+                asyncio.run(v._quiesce_workers_before_exit())
+
+        assert "空野ひかり" not in repr(logs)
+        failed = [e for e in logs if e["event"] == "upgrade_exit_step_failed"]
+        assert [(e["step"], e["error_type"]) for e in failed] == [
+            ("release_data_lock", "OSError"),
+            ("quiesce_writers", "OSError"),
+            ("terminate_children", "OSError"),
+        ]
+        for event in ("child_kill_failed", "child_terminate_failed"):
+            (entry,) = [e for e in logs if e["event"] == event]
+            assert entry["error_type"] == "OSError"
+
+    def test_delayed_exit_failure_logs_no_user_path(self, tmp_path):
+        """The scheduled exit logs the error type only, and still exits."""
+        import asyncio
+        from unittest.mock import AsyncMock
+
+        import backend.api.version as v
+
+        installer = tmp_path / "SakaDesk-1.0.0-Setup.exe"
+        installer.touch()
+        v._upgrade_state.update(
+            state="ready", installer_path=installer, installer_sha256=_SHA
+        )
+        captured = {}
+
+        with (
+            patch("backend.api.version.launch_installer", return_value=True),
+            patch(
+                "backend.api.version.asyncio.create_task",
+                side_effect=lambda coro: captured.update(coro=coro),
+            ),
+        ):
+            assert client.post("/api/version/upgrade/install").json()["success"]
+
+        denied = OSError(r"denied C:\Users\空野ひかり\SakaDesk")
+        with (
+            structlog.testing.capture_logs() as logs,
+            patch("backend.api.version.asyncio.sleep", new=AsyncMock()),
+            patch(
+                "backend.api.version._quiesce_workers_before_exit", side_effect=denied
+            ),
+            patch("backend.api.version.os._exit") as exit_,
+        ):
+            asyncio.run(captured["coro"])
+
+        exit_.assert_called_once_with(0)
+        assert "空野ひかり" not in repr(logs)
+        (entry,) = [e for e in logs if e["event"] == "upgrade_exit_step_failed"]
+        assert (entry["step"], entry["error_type"]) == ("delayed_exit", "OSError")
 
     def test_delayed_exit_quiesces_before_os_exit(self, tmp_path):
         """End-to-end: install schedules an exit coroutine that awaits the

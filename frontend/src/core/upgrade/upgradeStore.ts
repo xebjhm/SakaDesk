@@ -14,6 +14,7 @@ export interface VersionInfo {
     update_available: boolean;
     release_url: string | null;
     release_notes: string | null;
+    /** Set when the check itself failed; the other fields then describe the last release seen. */
     error: string | null;
     upgrade_supported: boolean;
 }
@@ -54,6 +55,15 @@ interface UpgradeState {
 
 const POLL_MS = 500;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+/** After a failed check, look again once the backend's 5 min error cache has expired. */
+const FAILED_CHECK_RETRY_MS = 5 * 60 * 1000;
+let recheckTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearRecheck() {
+    if (recheckTimer) clearTimeout(recheckTimer);
+    recheckTimer = null;
+}
 
 function syncPolling(status: UpgradeStatus | null) {
     const downloading = status?.state === 'downloading';
@@ -121,11 +131,19 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
             const res = await fetch(force ? '/api/version?force=true' : '/api/version');
             if (!res.ok) return null;
             const data: VersionInfo = await res.json();
+            clearRecheck();
             const skipped = persisted.getPref<string | null>('dismissed_update', null);
             set((prev) => ({
                 versionInfo: data,
                 dismissed: skipped === data.latest_version ? true : data.update_available ? false : prev.dismissed,
             }));
+            if (data.error) {
+                // The backend answers 200 for a check that failed (offline, timeout, rate
+                // limit). Keep the info, which may hold a known update, but report the failure.
+                console.warn('[upgrade] Version check failed: backend could not reach the release');
+                recheckTimer = setTimeout(() => { void get().checkVersion(); }, FAILED_CHECK_RETRY_MS);
+                return null;
+            }
             return data;
         } catch (err) {
             console.warn('[upgrade] Version check failed:', err);
@@ -139,6 +157,13 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
             const data = await res.json();
             if (data.success) {
                 setStatus({ state: 'downloading', progress: 0, error: null, version: data.version });
+            } else if (data.error_code === 'already_downloading') {
+                // Not a failure: follow the download that is already running (after a page
+                // reload or a double click). Reading its status also starts the polling.
+                console.warn('[upgrade] Start refused: attaching to the running download');
+                const version = get().status?.version ?? null;
+                setStatus({ state: 'downloading', progress: get().status?.progress ?? 0, error: null, version });
+                await pollStatus();
             } else {
                 setStatus(failed(data.error ?? null, 0, data.error_code ?? null));
             }
@@ -219,5 +244,6 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
 export function resetUpgradeStoreForTests() {
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = null;
+    clearRecheck();
     useUpgradeStore.setState({ versionInfo: null, status: null, dismissed: false, autoDownloadTriggered: false });
 }

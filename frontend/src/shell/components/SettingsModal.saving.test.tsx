@@ -432,17 +432,20 @@ describe('updates tab', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
-    it('a failed check logs an error without the error text', async () => {
-        fetchMock.mockImplementation(async (url: string) => {
-            if (url === '/api/version?force=true') throw new Error('secret detail');
-            return { ok: false, json: async () => ({}) };
-        });
+    it('a failed check says so, never "up to date", and logs an error without the error text', async () => {
+        // The backend answers 200 with `error` set when it could not reach the release.
+        fetchMock.mockImplementation(async (url: string) =>
+            url === '/api/version?force=true'
+                ? { ok: true, json: async () => ({ current_version: '0.4.1', latest_version: null, update_available: false, upgrade_supported: true, release_url: null, release_notes: null, error: 'Request timed out' }) }
+                : { ok: false, json: async () => ({}) });
         const consoleError = vi.spyOn(console, 'error');
         renderModal();
         openTab('Updates');
         fireEvent.click(screen.getByRole('button', { name: 'Check Now' }));
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(i18n.t('settings.updateCheckFailed')));
+        expect(screen.queryByText(i18n.t('settings.upToDate'))).toBeNull();
         expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_update_check', outcome: 'error' });
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('Request timed out');
         expect(consoleError).not.toHaveBeenCalled();
     });
 });

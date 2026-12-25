@@ -77,6 +77,10 @@ class UpgradeStatus(BaseModel):
 NOT_VERIFIED = "not_verified"
 NOT_VERIFIED_TEXT = "The update could not be verified"
 
+# /upgrade/start refused because a download is already running. Not a failure:
+# the UI attaches to the running download instead of showing an error.
+ALREADY_DOWNLOADING = "already_downloading"
+
 
 def _fresh_upgrade_state() -> dict:
     """The idle upgrade state."""
@@ -233,11 +237,15 @@ async def check_version(force: bool = False):
     force=true bypasses the 1-hour cache — the manual "Check for updates" button
     uses it so a user-initiated check is always live, while the automatic
     startup/hourly checks stay cached.
+
+    A failed check answers 200 with ``error`` set. ``latest_version`` and
+    ``update_available`` then still describe the last release that was seen, so
+    a failure does not hide an update that is already known.
     """
     cache = await _fetch_latest_release(force=force)
 
     update_available = False
-    if cache["latest_version"] and not cache["error"]:
+    if cache["latest_version"]:
         update_available = _is_newer(cache["latest_version"], APP_VERSION)
 
     return VersionInfo(
@@ -280,7 +288,8 @@ async def start_upgrade():
     2. Download the installer in the background
     3. Return immediately with status "downloading"
 
-    Poll /upgrade/status to check progress.
+    Poll /upgrade/status to check progress. While a download is already running
+    the answer is ``success: false`` with ``error_code`` ``already_downloading``.
     """
     global _upgrade_state, _download_task, _upgrade_generation
 
@@ -300,7 +309,11 @@ async def start_upgrade():
 
     if _upgrade_state["state"] == "downloading":
         logger.info("upgrade_start_skipped", reason="already_downloading")
-        return {"success": False, "error": "Upgrade already in progress"}
+        return {
+            "success": False,
+            "error": "Upgrade already in progress",
+            "error_code": ALREADY_DOWNLOADING,
+        }
 
     # SD-BE-API-06: claim the "downloading" state SYNCHRONOUSLY, before the first
     # await. The version fetch below awaits a network call (up to 10s); without
@@ -324,8 +337,13 @@ async def start_upgrade():
             _upgrade_state = _prev_state
         return {"success": False, "error": error}
 
-    # Get the latest version
-    cache = await _fetch_latest_release()
+    # Get the latest version. A cached failure is not reused: "Try again" must
+    # reach GitHub as soon as the network is back.
+    if _cache["error"]:
+        logger.info("upgrade_start_refetch", reason="cached_error")
+        cache = await _fetch_latest_release(force=True)
+    else:
+        cache = await _fetch_latest_release()
     if _upgrade_generation != claimed_generation:
         logger.info("upgrade_start_skipped", reason="cancelled_during_fetch")
         return {"success": False, "error": "Upgrade cancelled"}
@@ -469,7 +487,13 @@ async def _quiesce_workers_before_exit() -> None:
 
         await quiesce_writers()
     except Exception as e:  # pragma: no cover - defensive
-        logger.error(f"Writer barrier failed before upgrade exit: {e}")
+        # Error types only, here and below: an OSError message carries the
+        # (user) file path.
+        logger.error(
+            "upgrade_exit_step_failed",
+            step="quiesce_writers",
+            error_type=type(e).__name__,
+        )
         data_lock = None  # type: ignore[assignment]
 
     # 3. Belt-and-suspenders: terminate any multiprocessing children still
@@ -494,16 +518,22 @@ async def _quiesce_workers_before_exit() -> None:
                         child.join(timeout=2)
                     except Exception as kill_err:
                         logger.error(
-                            "child_kill_failed", pid=child.pid, error=str(kill_err)
+                            "child_kill_failed",
+                            pid=child.pid,
+                            error_type=type(kill_err).__name__,
                         )
             except Exception as e:
                 logger.warning(
                     "child_terminate_failed",
                     pid=getattr(child, "pid", None),
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
     except Exception as e:  # pragma: no cover - defensive
-        logger.error(f"Failed to terminate child processes before exit: {e}")
+        logger.error(
+            "upgrade_exit_step_failed",
+            step="terminate_children",
+            error_type=type(e).__name__,
+        )
 
     # 4. Release the data-dir lock so the incoming (installed) instance can
     #    acquire it immediately on relaunch.
@@ -511,7 +541,11 @@ async def _quiesce_workers_before_exit() -> None:
         if data_lock is not None:
             data_lock.release()
     except Exception as e:  # pragma: no cover - defensive
-        logger.error(f"Failed to release data lock before exit: {e}")
+        logger.error(
+            "upgrade_exit_step_failed",
+            step="release_data_lock",
+            error_type=type(e).__name__,
+        )
 
 
 @router.post("/upgrade/install")
@@ -588,7 +622,11 @@ async def install_upgrade():
                 logger.info("Shutting down for upgrade...")
                 await _quiesce_workers_before_exit()
             except Exception as e:
-                logger.error(f"Error during delayed exit: {e}")
+                logger.error(
+                    "upgrade_exit_step_failed",
+                    step="delayed_exit",
+                    error_type=type(e).__name__,
+                )
             finally:
                 os._exit(0)
 
