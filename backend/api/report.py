@@ -9,7 +9,9 @@ import json
 import os
 import platform
 import re
+import sqlite3
 import sys
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Sequence
@@ -20,6 +22,8 @@ import structlog
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from backend.api.progress import progress_manager
+from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
     get_default_output_dir,
@@ -88,8 +92,14 @@ def _get_username() -> str:
 _SEP = r"(?:[\\¥￥]{1,8}|/{1,8})"
 # A match ends where its last part ends: anywhere the next character cannot
 # continue a name (any punctuation, including CJK, a separator, whitespace or
-# the end of the text), so "hina" never cuts into "hinata" or "hina_2".
-_END = r"(?![\w-])"
+# the end of the text), so "hina" never cuts into "hinata" or "hina_2". Japanese
+# puts a particle straight after a path, so it also ends before any hiragana
+# letter ("aliceのDocuments/x"; a longer folder name such as "aliceの写真" is
+# then cut too: too much is redacted, never too little), and before a run of
+# letters that starts with another non-ASCII one ("alice无法打开"), unless a
+# separator follows that run directly: then it is read as a longer folder name
+# ("hina日本/x") and stays.
+_END = r"(?:(?![\w-])|(?=[ぁ-ゖ])|(?=[^\x00-\x7f]\w*(?![\w\\/¥￥])))"
 # A Windows 8.3 short name: up to six name characters, "~" and a number, and an
 # optional extension of up to three characters ("JOHNSM~1", "JOHNDO~1.SMI").
 _SHORT_NAME = r"[^\\/:*?\"<>|\s~]{1,6}~[0-9]{1,6}(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
@@ -129,17 +139,26 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     found e.g. in ``%TEMP%``) is matched whatever its letters, since it is cut
     from the folder name, not the login name. Every separator form matches
     (:data:`_SEP`), in any letter case; each match becomes ``/[REDACTED]``.
+
+    The home folder goes first when a login pattern matches inside it, which
+    would cut it short. Otherwise the login goes first: a home folder ``はな``
+    must not cut the login ``はなこ`` and leave its last letter.
     """
-    patterns: list[str] = []
-    home_pattern = _path_regex(_home_text() if home is None else home)
-    if home_pattern:
-        patterns.append(home_pattern)
+    home_text = _home_text() if home is None else home
+    home_pattern = _path_regex(home_text)
+    patterns = [home_pattern] if home_pattern else []
     patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{_SHORT_NAME}{_END}")
     if username:
         user = re.escape(username)
-        patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}")
-        patterns.append(rf"{_SEP}home{_SEP}{user}{_END}")
-        patterns.append(rf"{_SEP}Users{_SEP}{user}{_END}")
+        logins = [
+            rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}",
+            rf"{_SEP}home{_SEP}{user}{_END}",
+            rf"{_SEP}Users{_SEP}{user}{_END}",
+        ]
+        if any(re.search(p, home_text, re.IGNORECASE) for p in logins):
+            patterns = [*patterns, *logins]
+        else:
+            patterns = [*logins, *patterns]
     result = text
     for pattern in patterns:
         result = re.sub(pattern, "/[REDACTED]", result, flags=re.IGNORECASE)
@@ -148,6 +167,9 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
 
 Nicknames = Union[str, Sequence[str], None]
 """One nickname, several (one per service plus the legacy key), or none."""
+
+OutputDirs = Union[str, Sequence[str], None]
+"""One archive folder, several (the current one and earlier ones), or none."""
 
 
 def _nickname_list(nicknames: Nicknames) -> list[str]:
@@ -206,13 +228,13 @@ def scrub_log_line(
     line: str,
     username: str,
     nickname: Nicknames,
-    output_dir: Optional[str] = None,
+    output_dir: OutputDirs = None,
     *,
     home: Optional[str] = None,
 ) -> str:
     """Full redaction for a single emitted log line, in a fixed order.
 
-    1. the custom output dir (``[REDACTED_DIR]``), 2. the home folder
+    1. the output dirs, current and earlier (``[REDACTED_DIR]``), 2. the home folder
     (``home``, default ``Path.home()``) and the username in user profile paths
     (``/[REDACTED]``), 3. the nicknames, 4. secrets. Every path is matched in
     any separator form, so ``repr()``-escaped Windows paths from structlog's
@@ -230,18 +252,19 @@ def scrub_log_line(
     return _scrub_secrets(text)
 
 
-def _redact_output_dir(text: str, output_dir: Optional[str]) -> str:
-    """Redact a user-chosen data/output directory from free text.
+def _redact_output_dir(text: str, output_dir: OutputDirs) -> str:
+    """Redact the user-chosen data/output directories from free text.
 
-    The output dir can live outside C:\\Users (e.g. D:\\SakaData), so _redact_path
-    won't catch it — but sync errors embed it. Redact it in every separator
-    form, including ``repr()``-escaped ones (:func:`_path_regex`).
+    An output dir can live outside C:\\Users (e.g. D:\\SakaData), so _redact_path
+    won't catch it — but sync errors embed it. Each is redacted in every separator
+    form, including ``repr()``-escaped ones (:func:`_path_regex`), in one pass
+    with the longest first, so a folder inside another one goes whole.
     """
-    if not output_dir:
+    dirs = [output_dir] if isinstance(output_dir, str) else list(output_dir or ())
+    patterns = {p for p in map(_path_regex, dirs) if p is not None}
+    if not patterns:
         return text
-    pattern = _path_regex(output_dir)
-    if pattern is None:
-        return text
+    pattern = "|".join(sorted(patterns, key=lambda p: (-len(p), p)))
     return re.sub(pattern, "[REDACTED_DIR]", text, flags=re.IGNORECASE)
 
 
@@ -261,7 +284,7 @@ def _redact_member_path(value: str) -> str:
 
 
 def _redact_diagnostics(
-    obj, username: str, nickname: Nicknames, output_dir: Optional[str] = None
+    obj, username: str, nickname: Nicknames, output_dir: OutputDirs = None
 ):
     """Recursively scrub an entire diagnostics structure before it leaves the app.
 
@@ -312,11 +335,52 @@ def _get_output_dir() -> Optional[str]:
     return None
 
 
+_ABSOLUTE = re.compile(r"[\\/]|[A-Za-z]:[\\/]")
+_LAST_PART = re.compile(r"[\\/]+[^\\/]+[\\/]*$")
+
+
+def _indexed_output_dirs() -> list[str]:
+    """Every archive folder the Memories index has rows for, earlier ones included.
+
+    The settings keep only the current folder. ``member_index`` keys its rows by
+    the service folder (``<output dir>/<service>``) and keeps them when the
+    output dir changes, so its parents are the folders this app has indexed. A
+    folder that was never indexed, or whose rows went with a deleted index file,
+    is not known. ``[]`` without an index; it is never created here. Blocking.
+    """
+    try:
+        path = memory_index._path()
+        if not path.is_file():
+            return []
+        with closing(sqlite3.connect(path, timeout=5)) as c:
+            rows = c.execute("SELECT DISTINCT service_dir FROM member_index").fetchall()
+    except (OSError, sqlite3.Error) as e:
+        # Not silent: an earlier folder then stays in the log lines.
+        logger.warning(
+            "report_former_dirs_read_failed_redaction_partial",
+            error_type=type(e).__name__,
+        )
+        return []
+    dirs = {
+        _LAST_PART.sub("", service_dir)
+        for (service_dir,) in rows
+        if isinstance(service_dir, str) and _ABSOLUTE.match(service_dir)
+    }
+    logger.debug("report_indexed_output_dirs", count=len(dirs))
+    return sorted(d for d in dirs if d)
+
+
+def _known_output_dirs() -> list[str]:
+    """Every archive folder to redact: the configured one and the indexed ones."""
+    current = _get_output_dir()
+    return [*([current] if current else []), *_indexed_output_dirs()]
+
+
 def _get_smart_logs(
     log_path: Path,
     username: str,
     nickname: Nicknames,
-    output_dir: Optional[str] = None,
+    output_dir: OutputDirs = None,
 ) -> dict:
     """
     Smart log filtering:
@@ -404,8 +468,39 @@ def _get_token_expiry() -> dict:
         return {"has_token": False, "token_expires_in": None, "groups_configured": []}
 
 
+def _last_sync_errors() -> dict[str, str]:
+    """``service -> error code`` of each service whose tracker shows a failed sync.
+
+    A service that is missing here did not necessarily sync well. The progress
+    trackers live in memory and show one job at a time: a failure is forgotten at
+    an app restart and as soon as another job of the service (a retry, Verify &
+    Fix) is queued or cancelled. A cancelled sync and a failed Verify & Fix are
+    not failures here. ``unknown`` stands for an error without a code; the
+    error's text is never used.
+    """
+    return {
+        service: str(status["error_code"] or "unknown")
+        for service, status in progress_manager.get_all_status().items()
+        if status["state"] == "error"
+        and status["error_code"] != "cancelled"
+        and status["job_kind"] != "verify"
+    }
+
+
+def _sync_error_summary() -> Optional[str]:
+    """:func:`_last_sync_errors` as ``service:code`` joined by commas, or ``None``."""
+    errors = sorted(_last_sync_errors().items())
+    return ", ".join(f"{service}:{code}" for service, code in errors) or None
+
+
 def _get_sync_state() -> dict:
-    """Get current sync state from per-service metadata files."""
+    """The newest ``last_sync`` of the metadata files, and ``last_error``.
+
+    Sync writes no ``last_error`` to those files, so without one there it is
+    the failures known now (:func:`_sync_error_summary`), whether or not an
+    archive exists yet. ``None`` is not proof that the last sync worked.
+    """
+    run_error = _sync_error_summary()
     try:
         settings = read_settings_file(get_settings_path())
         if isinstance(settings, dict):
@@ -419,7 +514,7 @@ def _get_sync_state() -> dict:
             output_path = Path(output_dir)
             if not output_path.exists():  # normal before the first sync
                 logger.info("report_sync_state_skipped", reason="no_archive_folder")
-                return {"last_sync": None, "last_error": None}
+                return {"last_sync": None, "last_error": run_error}
 
             for service_dir in output_path.iterdir():
                 if not service_dir.is_dir():
@@ -443,11 +538,11 @@ def _get_sync_state() -> dict:
 
             return {
                 "last_sync": latest_sync,
-                "last_error": last_error,
+                "last_error": last_error or run_error,
             }
     except Exception as e:
         logger.warning("report_sync_state_read_failed", error_type=type(e).__name__)
-    return {"last_sync": None, "last_error": None}
+    return {"last_sync": None, "last_error": run_error}
 
 
 def _get_nicknames() -> Optional[list[str]]:
@@ -697,7 +792,7 @@ def _generate_report(
 
     # Smart logs
     log_path = get_logs_dir() / "debug.log"
-    output_dir = _get_output_dir()
+    output_dir = _known_output_dirs()
     if nickname is None:  # settings unreadable: fail closed
         _withhold_free_text(diagnostics)
     else:
@@ -745,7 +840,7 @@ def _diagnostics_only() -> dict:
     }
 
     log_path = get_logs_dir() / "debug.log"
-    output_dir = _get_output_dir()
+    output_dir = _known_output_dirs()
     if nickname is None:  # settings unreadable: fail closed
         _withhold_free_text(diagnostics)
     else:

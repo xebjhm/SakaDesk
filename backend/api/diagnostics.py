@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import structlog
+from backend.services.messages_cache import get_messages_summary
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
     get_app_data_dir,
@@ -20,13 +21,21 @@ from backend.services.platform import (
     get_settings_path,
     get_logs_dir,
 )
+from backend.services.service_utils import get_service_identifier
 from backend.services.settings_store import read_settings_file
 from pysaka.credentials import get_token_manager
 from backend.services import session_store
 from pysaka import Group, get_jwt_remaining_seconds
 
 from backend.version import APP_VERSION
-from backend.api.report import _get_username, _get_nicknames, scrub_log_line
+from backend.api.report import (
+    _get_nicknames,
+    _get_username,
+    _indexed_output_dirs,
+    _last_sync_errors,
+    _sync_error_summary,
+    scrub_log_line,
+)
 
 router = APIRouter(prefix="/api/diagnostics", tags=["diagnostics"])
 logger = structlog.get_logger(__name__)
@@ -60,7 +69,12 @@ class AuthStatus(BaseModel):
 
 
 class ServiceSyncInfo(BaseModel):
-    """Sync status for a single service."""
+    """Sync status for a single service.
+
+    ``last_error`` is the error code while the service's progress tracker shows a
+    failed sync (``report._last_sync_errors``); ``None`` is not proof of success.
+    ``message_count`` counts the shown messages in the archive.
+    """
 
     service_id: str
     display_name: str
@@ -397,6 +411,23 @@ def _tail_lines(path: Path, max_lines: int, max_bytes: int = 1_000_000) -> list[
     return lines[-max_lines:]
 
 
+def _count_messages(service_dir: Path) -> int:
+    """Shown messages in a service's archive folder. Blocking.
+
+    Uses the per-file summaries the sidebar uses, so only files changed since
+    they were last read are parsed. A file that cannot be read is left out.
+    """
+    total = skipped = 0
+    for path in service_dir.glob("messages/*/*/messages.json"):
+        try:
+            total += get_messages_summary(path).require_total()
+        except Exception:  # noqa: BLE001 — one bad file must not cost the panel
+            skipped += 1
+    if skipped:
+        logger.warning("diagnostics_message_count_partial", skipped=skipped)
+    return total
+
+
 @router.get("", response_model=DiagnosticsResponse)
 async def get_diagnostics(refresh_disk_usage: bool = False):
     """Collect comprehensive system diagnostics for debugging.
@@ -518,27 +549,23 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
     sync_state = SyncState()
     try:
         if output_dir:
-            last_error = None
+            run_errors = _last_sync_errors()
+            last_error = _sync_error_summary()
             output_path = Path(output_dir)
             services_info: list[ServiceSyncInfo] = []
-
-            # Service display name to ID mapping
-            service_name_to_id = {
-                "日向坂46": "hinatazaka46",
-                "櫻坂46": "sakurazaka46",
-                "乃木坂46": "nogizaka46",
-            }
 
             for service_dir in output_path.iterdir():
                 if not service_dir.is_dir():
                     continue
 
                 display_name = service_dir.name
-                service_id = service_name_to_id.get(display_name, display_name)
+                service_id = get_service_identifier(display_name) or display_name
 
                 service_info = ServiceSyncInfo(
                     service_id=service_id,
                     display_name=display_name,
+                    last_error=run_errors.get(service_id),
+                    message_count=_count_messages(service_dir),
                 )
 
                 metadata_path = service_dir / "sync_metadata.json"
@@ -567,13 +594,14 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
                                 service_info.last_error = metadata.get("last_error")
                                 last_error = metadata.get("last_error")
 
-                            # Count members and messages from metadata
                             groups = metadata.get("groups", {})
                             service_info.member_count = len(groups)
-                            total_messages = 0
-                            for group_data in groups.values():
-                                total_messages += group_data.get("message_count", 0)
-                            service_info.message_count = total_messages
+                            # Sync writes no message_count; without one the
+                            # count of the archive's own files stays.
+                            if any("message_count" in g for g in groups.values()):
+                                service_info.message_count = sum(
+                                    g.get("message_count", 0) for g in groups.values()
+                                )
                     except Exception as e:
                         logger.warning(
                             "diagnostics_sync_metadata_read_failed",
@@ -610,9 +638,10 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
     # tails must never leak credentials or paths.
     username = _get_username()
     nickname = _get_nicknames()  # every service's nickname, longest first
+    known_dirs = [*([output_dir] if output_dir else []), *_indexed_output_dirs()]
 
     def _scrub(line: str) -> str:
-        return scrub_log_line(line.strip(), username, nickname, output_dir)
+        return scrub_log_line(line.strip(), username, nickname, known_dirs)
 
     logs_summary = LogsSummary(recent=[], errors=[], warnings=[])
     # SD-BE-API-01: tail-read the logs instead of slurping the whole (possibly
