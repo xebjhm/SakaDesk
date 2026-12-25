@@ -1,0 +1,49 @@
+import { createPortal } from 'react-dom';
+import { Info, X } from 'lucide-react';
+import { BrandScope } from '../../design/brandScope';
+import { IconButton, LiveRegion } from '../../design/primitives';
+import { useTranslation } from '../../i18n';
+import { Z_INDEX } from '../../constants/zIndex';
+import { useStartupNotices, type StartupNoticeId } from '../hooks/useStartupNotices';
+
+const TEXT_KEY: Record<StartupNoticeId, string> = {
+    held: 'startupNotice.preferencesHeld',
+    settings: 'startupNotice.settingsSetAside',
+    settings_run_only: 'startupNotice.settingsNotKept',
+    app_state: 'startupNotice.appStateSetAside',
+    app_state_partial: 'startupNotice.appStatePartial',
+    app_state_copy_missing: 'startupNotice.appStateCopyMissing',
+    app_state_run_only: 'startupNotice.appStateNotKept',
+};
+
+/**
+ * One quiet line at the top of the window when something saved could not be read
+ * (docs/design/DESIGN_SYSTEM.md, "Layering"). It lives in <body>, above any dialog and outside the
+ * inert #root, because the terms and the setup dialogs are what such a start usually shows.
+ */
+export function StartupNotice() {
+    const { t } = useTranslation();
+    const { notices, dismiss } = useStartupNotices();
+    if (notices.length === 0) return null;
+    const lines = notices.map((id) => ({ id, text: t(TEXT_KEY[id]) }));
+    return createPortal(
+        <div style={{ zIndex: Z_INDEX.TOAST }} className="pointer-events-none fixed inset-x-0 top-4 flex justify-center px-4">
+            <LiveRegion message={lines.map(({ text }) => text).join(' ')} />
+            <BrandScope className="pointer-events-auto max-w-lg">
+                <div
+                    data-testid="startup-notice"
+                    className="flex items-start gap-3 rounded-card bg-card p-4 shadow-card animate-reveal motion-reduce:animate-none"
+                >
+                    <Info aria-hidden="true" className="h-5 w-5 shrink-0 text-muted" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                        {lines.map(({ id, text }) => (
+                            <p key={id} className="text-small text-secondary">{text}</p>
+                        ))}
+                    </div>
+                    <IconButton size="sm" variant="ghost" aria-label={t('common.dismiss')} icon={<X />} onClick={dismiss} />
+                </div>
+            </BrandScope>
+        </div>,
+        document.body,
+    );
+}

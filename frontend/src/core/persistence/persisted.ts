@@ -16,11 +16,23 @@ let prefs: Record<string, unknown> = {};
 let prefsReady = false;
 // Prefs reads started before the first success.
 let prefsAttempts = 0;
+// Whether to tell the user that the saved prefs cannot be read (see `prefsUnavailable`).
+let prefsHeld = false;
+const heldListeners = new Set<() => void>();
 const pending: Record<string, unknown> = {};
 // The newest value of every key written this run, sent or not. A later read may have
 // started before such a write reached the backend, so these stay on top of its answer.
 const localWrites: Record<string, unknown> = {};
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Keys whose written value is built from the saved one, or recorded by the app itself, not
+ * chosen by the user: the app-state bundle, the celebrated milestones and the first-sync
+ * mark. Written while the saved value was unknown they are incomplete, so the saved one wins.
+ */
+export const DERIVED_PREF_KEYS: ReadonlySet<string> = new Set([
+  'sakadesk-app-state', 'celebrated_milestones', 'first_sync_celebrated_at',
+]);
 
 // SD-FE-STATE-04: exponential backoff between failed flushes so a transient
 // backend hiccup (SQLite lock) doesn't drop write-once keys (tos_accepted_at,
@@ -90,10 +102,10 @@ export const PREFS_RETRY_MAX_MS = 5 * 60_000;
 export const PREFS_RETRY_MIN_GAP_MS = 5000;
 
 /**
- * Store a loaded prefs answer. The first one opens the write queue. A write held until then
- * was made without knowing the saved value, so the saved value wins; a held key the
- * backend does not have is kept and sent. On a later answer, what was written this run
- * stays on top (see `localWrites`).
+ * Store a loaded prefs answer. The first one opens the write queue: a value the user chose
+ * while the read was failing wins over the saved one and is sent; for a key of
+ * DERIVED_PREF_KEYS the saved value wins, unless the backend has none. On a later answer,
+ * what was written this run stays on top (see `localWrites`).
  */
 function acceptPrefs(loaded: Record<string, unknown>): void {
   if (prefsReady) {
@@ -102,13 +114,20 @@ function acceptPrefs(loaded: Record<string, unknown>): void {
   }
   let dropped = 0;
   for (const k of Object.keys(pending)) {
-    if (k in loaded) { delete pending[k]; delete localWrites[k]; dropped += 1; }
+    if (k in loaded && DERIVED_PREF_KEYS.has(k)) { delete pending[k]; delete localWrites[k]; dropped += 1; }
   }
   const held = Object.keys(pending).length;
   prefs = { ...loaded, ...pending };
   prefsReady = true;
+  setPrefsHeld(false);
   if (prefsAttempts > 1) clientLog('conv_hydrate_recovered', { kind: 'prefs', count: prefsAttempts, written: held, dropped });
   if (held > 0) armFlush(FLUSH_BASE_DELAY);
+}
+
+function setPrefsHeld(held: boolean): void {
+  if (prefsHeld === held) return;
+  prefsHeld = held;
+  heldListeners.forEach((fn) => fn());
 }
 
 /**
@@ -126,6 +145,8 @@ async function readPrefs(phase: 'start' | 'background', quiet = false): Promise<
     acceptPrefs(loaded as Record<string, unknown>);
   } catch (err) {
     if (!quiet) clientLog('conv_hydrate_retry', { kind: 'prefs', index: prefsAttempts, phase, ...failureFields(err) });
+    // From the second failure: a first one that heals half a second later is not worth a line.
+    if (!prefsReady && prefsAttempts >= 2) setPrefsHeld(true);
   }
   return prefsReady;
 }
@@ -289,6 +310,15 @@ export const persisted = {
     document.addEventListener('visibilitychange', onVisibility);
     schedule();
     return stop;
+  },
+  /** True while the saved prefs cannot be read (two reads or more failed, none succeeded): writes are held. */
+  prefsUnavailable(): boolean {
+    return prefsHeld;
+  },
+  /** Run `listener` whenever prefsUnavailable() changes. Returns an unsubscribe function. */
+  onPrefsUnavailableChange(listener: () => void): () => void {
+    heldListeners.add(listener);
+    return () => { heldListeners.delete(listener); };
   },
   getPref<T>(key: string, fallback: T): T {
     return (key in prefs ? (prefs[key] as T) : fallback);

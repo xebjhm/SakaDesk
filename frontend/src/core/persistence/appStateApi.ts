@@ -91,6 +91,11 @@ export const clearTranslations = () =>
   fetch(`${BASE}/translations/clear`, { method: 'POST' }).then((r) => {
     if (!r.ok) throw new Error(`clear translations failed: ${r.status}`);
   });
+/** The kinds of file the backend could not read and the user has not dismissed yet (`settings`, `app_state`, ...). */
+export const getSetAside = () => fetch(`${BASE}/set-aside`).then(j<{ kinds: string[] }>);
+/** The user has read these notices; rejects when the backend cannot remember that. */
+export const dismissSetAside = (kinds: readonly string[]): Promise<void> =>
+  fetch(`${BASE}/set-aside/dismiss`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kinds }) }).then(accepted);
 export const getMigrated = () => fetch(`${BASE}/migrate`).then(j<{ migrated: boolean }>);
 export const postMigrate = (dump: unknown): Promise<void> =>
   fetch(`${BASE}/migrate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dump) }).then(accepted);

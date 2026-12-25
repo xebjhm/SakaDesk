@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../__tests__/mocks/server';
@@ -8,6 +8,7 @@ import { AuthProvider } from './context/AuthContext';
 import { useAppStore } from '../store/appStore';
 import { persisted } from '../core/persistence/persisted';
 import { clientLog } from '../utils/clientLog';
+import i18n from '../i18n';
 
 vi.mock('../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../utils/clientLog')>()), clientLog: vi.fn() }));
 vi.mock('../core/layout', async (importOriginal) => ({
@@ -112,5 +113,21 @@ describe('App setup: the first sync', () => {
         await completeSetup(() => new HttpResponse(null, { status: 503 }));
         await expectOnlyTheSetupSync({ outcome: 'none', count: 0 });
         expect(clientLog).toHaveBeenCalledWith('sync_start_all_failed', { reason: 'http_503' });
+    });
+
+    it('refused: the dialog stays with the reason, and "try again" starts the same groups', async () => {
+        let refuse = true;
+        await completeSetup(() => (refuse
+            ? new HttpResponse(null, { status: 503 })
+            : HttpResponse.json({ sequence_id: 'seq1', results: {} })));
+        const dialog = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') });
+        expect(within(dialog).getByText(i18n.t('sync.failedToStart'))).toBeInTheDocument();
+        // The start guard is released just after the failure shows.
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'none', count: 0 }));
+
+        refuse = false;
+        await userEvent.click(within(dialog).getByRole('button', { name: i18n.t('common.retry') }));
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'all_complete', count: 1 }));
+        expect(requests).toEqual(['save settings', `start-all ${SERVICE} blocking`, `start-all ${SERVICE} blocking`]);
     });
 });

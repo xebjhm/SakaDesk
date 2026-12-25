@@ -14,6 +14,7 @@ import structlog
 
 from backend.services.output_dir_policy import deep_problem, lexical_problem
 from backend.services.service_utils import get_service_display_name, validate_service
+from backend.services.settings_store import memory_only_settings
 
 logger = structlog.get_logger(__name__)
 
@@ -28,7 +29,8 @@ _last_good_lock = threading.Lock()
 
 
 def _read_settings(settings_path: Path) -> Any:
-    with open(settings_path, "r", encoding="utf-8") as f:
+    # "-sig": as settings_store reads it, byte-order mark or not.
+    with open(settings_path, "r", encoding="utf-8-sig") as f:
         return json.load(f)
 
 
@@ -138,8 +140,13 @@ def output_dir_from_settings(settings_path: Path, default: Path) -> Path:
 
     A file that exists but cannot be read or parsed gives the last value read
     from it (else ``default``) and logs ``output_dir_settings_unreadable``
-    (``error_type``, ``fallback=last_good|default``; never a path).
+    (``error_type``, ``fallback=last_good|default``; never a path). While
+    ``settings_store`` keeps this run's settings in memory (a damaged file that
+    could not be moved), the folder comes from there, as it does for the sync.
     """
+    held = memory_only_settings(settings_path)
+    if held is not None:
+        return output_dir_value(held.get("output_dir"), default)
     key = str(settings_path)
     try:
         # inside the try: on Python 3.12 exists() re-raises a PermissionError

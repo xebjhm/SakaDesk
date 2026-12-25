@@ -246,6 +246,8 @@ export const handlers = [
   http.get('/api/app-state/conversation', () => HttpResponse.json({})),
   http.patch('/api/app-state/conversation', () => new HttpResponse(null, { status: 204 })),
   http.get('/api/app-state/migrate', () => HttpResponse.json({ migrated: true })),
+  // Every saved file could be read: no start-up notice.
+  http.get('/api/app-state/set-aside', () => HttpResponse.json({ kinds: [] })),
 
   // Read-state search copy (fire-and-forget)
   http.put('/api/read-states', () => new HttpResponse(null, { status: 204 })),

@@ -85,7 +85,7 @@ describe('a failed prefs read never unlocks writing', () => {
     expect(patches.map((p) => p.body)).toEqual([{ language: 'ja' }]);
   });
 
-  it('retries with backoff; a later success loads the saved values over writes held meanwhile', async () => {
+  it('retries with backoff; a later success loads the saved bundle over a held one', async () => {
     const { persisted, patches, log, delays } = await setup([{ status: 500 }, { status: 503 }, { status: 200, body: SAVED }]);
     await persisted.hydratePrefs();
     const onLoaded = vi.fn();
@@ -103,6 +103,39 @@ describe('a failed prefs read never unlocks writing', () => {
 
     await vi.advanceTimersByTimeAsync(300);
     expect(patches.map((p) => p.body)).toEqual([{ voice_volume: '0.4' }]);
+  });
+
+  it('a value the user changed meanwhile wins over the saved one, and is sent; the rest takes the saved values', async () => {
+    const saved = { ...SAVED, video_volume: '0.8', celebrated_milestones: { 'room🌸': ['m100'] }, first_sync_celebrated_at: '2024-01-01' };
+    const { persisted, patches, delays } = await setup([{ status: 500 }, { status: 200, body: saved }]);
+    await persisted.hydratePrefs();
+    cancels.push(persisted.retryPrefs(vi.fn()));
+    persisted.setPref('language', 'yue');
+    // Built on the empty cache by the app itself, not chosen: the saved values stay.
+    persisted.setPref('celebrated_milestones', {});
+    persisted.setPref('first_sync_celebrated_at', '2026-01-01');
+    await vi.advanceTimersByTimeAsync(delays[0]);
+    expect(persisted.getPref('language', 'en')).toBe('yue');
+    expect(persisted.getPref('video_volume', null)).toBe('0.8');
+    expect(persisted.getPref('celebrated_milestones', null)).toEqual(saved.celebrated_milestones);
+    expect(persisted.getPref('first_sync_celebrated_at', null)).toBe('2024-01-01');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(patches.map((p) => p.body)).toEqual([{ language: 'yue' }]);
+  });
+
+  it('is reported from the second failure until a read succeeds', async () => {
+    const { persisted, delays } = await setup([{ status: 500 }, { status: 500 }, { status: 200, body: SAVED }]);
+    const changed = vi.fn();
+    const unsubscribe = persisted.onPrefsUnavailableChange(changed);
+    await persisted.hydratePrefs();
+    cancels.push(persisted.retryPrefs(vi.fn()));
+    expect(persisted.prefsUnavailable()).toBe(false);
+    await vi.advanceTimersByTimeAsync(delays[0]);
+    expect(persisted.prefsUnavailable()).toBe(true);
+    await vi.advanceTimersByTimeAsync(delays[1]);
+    expect(persisted.prefsUnavailable()).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it('slows down after the schedule but never gives up: a much later read still opens writing', async () => {
