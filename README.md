@@ -159,9 +159,11 @@ This script will:
 Requires [Inno Setup 6](https://jrsoftware.org/isdl.php) installed.
 
 ```bash
-# Full build with installer
-uv run python scripts/verify_build.py --build
+# Full build with installer (Windows only, Python 3.12)
+uv run --python 3.12 python scripts/verify_build.py --build
 ```
+
+Or build the working copy directly, without the checks: `.\build.ps1`.
 
 Or use the Windows batch script:
 ```cmd
