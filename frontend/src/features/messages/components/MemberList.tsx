@@ -98,10 +98,12 @@ const SectionHeading: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 /**
  * `/api/content/groups`: legacy array, or object with groups + last_sync (the last sync that left
- * nothing out). `last_partial_sync` holds only the services whose latest sync left something out.
+ * nothing out). `last_partial_sync` holds only the services whose latest sync left something out,
+ * `given_up_files` only those with media files the service did not provide (how many).
  */
 type GroupsResponse = GroupInfo[] | {
     groups: GroupInfo[]; last_sync?: Record<string, string>; last_partial_sync?: Record<string, string>;
+    given_up_files?: Record<string, number>;
 };
 
 const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused }) => {
@@ -112,6 +114,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
     const [lastSyncMap, setLastSyncMap] = useState<Record<string, string>>({});
     const [partialSyncMap, setPartialSyncMap] = useState<Record<string, string>>({});
+    const [givenUpMap, setGivenUpMap] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
     // The last groups load failed for real (rejected / failed) while no list was
     // shown: render the error state with Retry, not "No conversations".
@@ -119,8 +122,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     // MessagesFeature stays mounted across a group switch, so this component is
     // not remounted: on an activeService change drop the previous service's list
     // and badges during render (before anything paints) and show the spinner until
-    // the new service's load answers. lastSyncMap and partialSyncMap are keyed by
-    // service and hold every service's time, so they stay.
+    // the new service's load answers. lastSyncMap, partialSyncMap and givenUpMap are
+    // keyed by service and hold every service's value, so they stay.
     const [shownService, setShownService] = useState(activeService);
     if (shownService !== activeService) {
         setShownService(activeService);
@@ -129,6 +132,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
         setLoading(true);
         setLoadError(false);
     }
+    const givenUpFiles = (activeService && givenUpMap[activeService]) || 0;
     const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null);
     const [viewer, setViewer] = useState<ProfileImagesByKind | null>(null);
 
@@ -206,6 +210,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
             if (!Array.isArray(data)) {
                 const partialSync = data.last_partial_sync ?? {};
                 setPartialSyncMap(prev => (shallowEqualRecord(prev, partialSync) ? prev : partialSync));
+                const givenUp = data.given_up_files ?? {};
+                setGivenUpMap(prev => (shallowEqualRecord(prev, givenUp) ? prev : givenUp));
             }
             checkUnread(groupList, replace);
         } else if (result.status === 'rejected' || result.status === 'failed') {
@@ -460,8 +466,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                 </div>
             </div>
 
-            {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. */}
-            <div className="flex-1 overflow-y-auto px-2 pb-16">
+            {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. pb-20: the pill has a second line. */}
+            <div className={`flex-1 overflow-y-auto px-2 ${givenUpFiles > 0 ? 'pb-20' : 'pb-16'}`}>
                 {loading ? (
                     <div className="flex flex-col items-center gap-2 p-6 text-center text-small text-secondary">
                         <Spinner size="md" tone="accent" decorative />
@@ -519,6 +525,11 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                                     : activeService && lastSyncMap[activeService]
                                     ? <LastSyncedLabel isoTime={lastSyncMap[activeService]} />
                                     : t('sync.notSynced')}
+                                {givenUpFiles > 0 && (
+                                    <span data-testid="sync-given-up" className="block">
+                                        {t('sync.givenUpFiles', { count: givenUpFiles })}
+                                    </span>
+                                )}
                             </span>
                             {onSyncNow && (
                                 <IconButton

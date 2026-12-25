@@ -239,6 +239,20 @@ class TestLoadSyncMetadata:
     def test_groups_say_nothing_of_a_partial_sync_when_there_is_none(self, tmp_path):
         assert "last_partial_sync" not in _collect_groups(tmp_path)
 
+    def test_groups_count_the_files_a_service_did_not_provide(self, tmp_path):
+        for name, meta in {
+            "日向坂46": {"given_up_files": 3},
+            "櫻坂46": {"last_sync": "2026-12-01T00:00:00Z"},
+        }.items():
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "sync_metadata.json").write_text(
+                json.dumps({"groups": {}, **meta}), encoding="utf-8"
+            )
+        assert _collect_groups(tmp_path)["given_up_files"] == {"hinatazaka46": 3}
+
+    def test_groups_do_not_mention_given_up_files_when_there_are_none(self, tmp_path):
+        assert "given_up_files" not in _collect_groups(tmp_path)
+
     def test_corrupt_metadata_skipped(self, tmp_path):
         service_dir = tmp_path / "日向坂46"
         service_dir.mkdir()

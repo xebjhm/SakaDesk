@@ -117,7 +117,9 @@ def get_output_dir() -> Path:
 
 
 def load_sync_metadata(
-    output_dir: Path, last_partial_sync: Optional[Dict[str, str]] = None
+    output_dir: Path,
+    last_partial_sync: Optional[Dict[str, str]] = None,
+    given_up_files: Optional[Dict[str, int]] = None,
 ) -> tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]], Dict[str, str]]:
     """
     Load sync_metadata.json from all service directories.
@@ -128,7 +130,8 @@ def load_sync_metadata(
         that left nothing out
     ``last_partial_sync``, when given, is filled in the same way: service_id ->
     ISO timestamp of the latest sync, only where that one left rooms or files
-    for the next sync.
+    for the next sync. ``given_up_files`` likewise: service_id -> number of media
+    files the service did not provide, only where there are any.
     """
     all_members: Dict[str, Dict[str, Any]] = {}
     all_server_groups: Dict[str, Dict[str, Any]] = {}
@@ -161,6 +164,10 @@ def load_sync_metadata(
                         service_id = get_service_identifier(service_dir.name)
                         if service_id:
                             last_partial_sync[service_id] = data["last_partial_sync"]
+                    if given_up_files is not None and data.get("given_up_files"):
+                        service_id = get_service_identifier(service_dir.name)
+                        if service_id:
+                            given_up_files[service_id] = int(data["given_up_files"])
             except Exception as e:
                 logger.warning(
                     "sync_metadata_unreadable",
@@ -364,8 +371,9 @@ def _collect_groups(output_dir: Path, service_filter: str | None = None) -> dict
     """
     # Load sync metadata for group status (source of truth)
     last_partial_sync: Dict[str, str] = {}
+    given_up_files: Dict[str, int] = {}
     sync_metadata, server_groups, last_sync_map = load_sync_metadata(
-        output_dir, last_partial_sync
+        output_dir, last_partial_sync, given_up_files
     )
 
     group_refs, matched_service = _list_group_refs(
@@ -485,6 +493,8 @@ def _collect_groups(output_dir: Path, service_filter: str | None = None) -> dict
     payload: Dict[str, Any] = {"groups": groups, "last_sync": last_sync_map}
     if last_partial_sync:  # absent means: no service's latest sync left anything out
         payload["last_partial_sync"] = last_partial_sync
+    if given_up_files:  # absent means: no such files in any service
+        payload["given_up_files"] = given_up_files
     return payload
 
 

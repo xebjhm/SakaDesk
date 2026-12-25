@@ -296,7 +296,8 @@ class SyncService:
         self.service_data_dir = (
             get_default_output_dir()
         )  # Will be updated in start_sync
-        self._profile_refreshed = False  # Only refresh nickname once per session
+        # True once a refresh gave a nickname: it is asked for once per session.
+        self._profile_refreshed = False
         self.config_dir = Path(".")
         self.running = False
         # self.metadata_file will be resolved dynamically now based on configured output_dir
@@ -387,7 +388,8 @@ class SyncService:
         """Load config: the stored session through ``session_store`` (WCM on Windows).
 
         ``{}`` when there is none or the read fails (``Config load error``,
-        ``error_type`` only)."""
+        ``error_type`` only). A store that cannot be opened still gives a sign-in
+        kept in memory (``session_store.open_store``)."""
         # Test mode uses fixtures
         if is_test_mode():
             from backend.fixtures.test_data import TEST_AUTH_CONFIG
@@ -396,7 +398,7 @@ class SyncService:
 
         try:
             token_data = await session_store.aload(
-                self._service, tm=get_token_manager()
+                self._service, tm=session_store.open_store(get_token_manager)
             )
             if token_data:
                 return token_data
@@ -416,11 +418,14 @@ class SyncService:
         settings = await self.load_app_settings()
         return output_dir_value(settings.get("output_dir"), get_default_output_dir())
 
-    async def load_metadata(self):
-        """Load sync metadata for quick checks (per-service location)."""
-        output_dir = await self.get_output_dir()
-        service_display = get_service_display_name(self._service)
-        metadata_file = output_dir / service_display / "sync_metadata.json"
+    async def load_metadata(self, metadata_file: Optional[Path] = None) -> Any:
+        """Load sync metadata: ``metadata_file``, or this service's file in the
+        output folder of the current settings. A run passes the file it saves to
+        (``self.metadata_file``): the folder may be changed while it runs."""
+        if metadata_file is None:
+            output_dir = await self.get_output_dir()
+            service_display = get_service_display_name(self._service)
+            metadata_file = output_dir / service_display / "sync_metadata.json"
 
         if metadata_file.exists():
             try:
@@ -467,6 +472,76 @@ class SyncService:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
             raise
+
+    async def _given_up_media(
+        self, manager: SyncManager
+    ) -> Optional[set[tuple[Any, Any, Any]]]:
+        """The media files pysaka stopped asking for and that are still missing, as
+        (group id, member id, message id).
+
+        None when that is not known: ``sync_state.json`` could not be read, or
+        reading the list failed. Never raises for either."""
+        try:
+            # An unreadable state looks empty, and empty is not "none given up".
+            if manager.sync_state_problem == "unreadable":
+                logger.warning(
+                    "given_up_media_unknown",
+                    service=self._service,
+                    reason="sync_state_unreadable",
+                )
+                return None
+            # Off the loop: it looks at the disk.
+            files = await asyncio.to_thread(manager.given_up_media)
+            return {
+                (f.get("group_id"), f.get("member_id"), f.get("message_id"))
+                for f in files
+            }
+        except Exception as e:
+            logger.warning(
+                "given_up_media_unknown",
+                service=self._service,
+                reason="count_failed",
+                error_type=type(e).__name__,
+            )
+            return None
+
+    def _set_given_up(
+        self, metadata: dict[str, Any], files: Optional[set[tuple[Any, Any, Any]]]
+    ) -> None:
+        """Note how many ``files`` there are as ``given_up_files`` (shown by the
+        member list).
+
+        No key means none; None (not known) keeps the last known number."""
+        if files is None:
+            return  # logged by _given_up_media
+        if files:
+            metadata["given_up_files"] = len(files)
+        else:
+            metadata.pop("given_up_files", None)
+        logger.info("given_up_media", service=self._service, count=len(files))
+
+    async def _refresh_given_up(self, manager: SyncManager) -> None:
+        """Count again at the end of Verify & fix, so the member list does not go
+        on naming files that are here now. Never fails that run."""
+        try:
+            metadata = await self.load_metadata(self.metadata_file)
+            if not metadata.get("given_up_files"):
+                # Also when the stored file could not be read (logged there): it
+                # is never written over.
+                logger.info(
+                    "given_up_media_recount_skipped",
+                    service=self._service,
+                    reason="nothing_noted",
+                )
+                return
+            self._set_given_up(metadata, await self._given_up_media(manager))
+            await self.save_metadata(metadata)
+        except Exception as e:
+            logger.warning(
+                "given_up_media_not_saved",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
 
     async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> None:
         """Save what phase 1 learned (room state, unread counts, member entries)
@@ -821,8 +896,21 @@ class SyncService:
 
     def _forget_session(self) -> None:
         """Delete the stored session and drop AuthService's copy. Blocking:
-        callers on the event loop run it through ``session_store.finish_off_loop``."""
-        session_store.delete(self._service, tm=get_token_manager())
+        callers on the event loop run it through ``session_store.finish_off_loop``.
+
+        A failed delete does not raise (``session_forget_failed``, ``error_type``
+        only): the caller goes on to report the expired session, which holds
+        whether or not the store let go of it."""
+        try:
+            session_store.delete(
+                self._service, tm=session_store.open_store(get_token_manager)
+            )
+        except Exception as e:
+            logger.warning(
+                "session_forget_failed",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
         self._invalidate_auth_cache()
 
     def _store_refreshed(
@@ -838,7 +926,7 @@ class SyncService:
             access_token,
             refresh_token,
             cookies,
-            tm=get_token_manager(),
+            tm=session_store.open_store(get_token_manager),
         )
         refresh_gate.note_saved()
         self._invalidate_auth_cache()
@@ -880,7 +968,9 @@ class SyncService:
         Part of :meth:`_authenticated_client`, which holds ``refresh_gate``. When
         the service cannot be asked (pysaka's ``ApiError``), a token that is
         still valid is used as it is; with an expired one the error propagates
-        and the run ends as a passing failure."""
+        and the run ends as a passing failure. After a refresh that failed, one
+        ``get_groups`` call checks the token: only ``SessionExpiredError``
+        deletes the stored session, an ``ApiError`` ends the run and keeps it."""
         try:
             await client.refresh_if_needed(session, min_seconds_remaining=300)
         except (SessionExpiredError, RefreshFailedError) as refresh_err:
@@ -890,15 +980,19 @@ class SyncService:
             )
             try:
                 test_groups = await client.get_groups(session, include_inactive=False)
-                if test_groups is not None:
-                    logger.info(
-                        "Token is still valid despite refresh failure - continuing",
-                        groups_found=len(test_groups),
-                    )
-                else:
-                    logger.error("Token verification failed - session is truly expired")
-                    await session_store.finish_off_loop(self._forget_session)
-                    raise SessionExpiredError("Session expired") from refresh_err
+                logger.info(
+                    "Token is still valid despite refresh failure - continuing",
+                    groups_found=len(test_groups),
+                )
+            except ApiError as unavailable:
+                # No answer about the session (refused, 5xx, 429): it is kept.
+                logger.warning(
+                    "sync_start_verification_unavailable",
+                    service=self._service,
+                    error_type=type(unavailable).__name__,
+                    status_code=getattr(unavailable, "status_code", None),
+                )
+                raise
             except SessionExpiredError:
                 logger.error("Token verification confirmed session is expired")
                 await session_store.finish_off_loop(self._forget_session)
@@ -1122,7 +1216,7 @@ class SyncService:
                 progress.set_completed(len(groups))
                 # Build task list
                 tasks = []
-                metadata = await self.load_metadata()
+                metadata = await self.load_metadata(self.metadata_file)
 
                 progress.start_phase(
                     "discovering", "Discovering", 1, len(groups), "group"
@@ -2156,6 +2250,10 @@ class SyncService:
                 # apart) so it always reaches 100 %; Verify & Fix repairs them.
                 downloaded = [0]
                 failed = [0]
+                # Without downloads nothing can fail, so nothing to compare.
+                given_up_before = (
+                    await self._given_up_media(self.manager) if media_queue else None
+                )
 
                 async def on_item(ok: bool) -> None:
                     if ok:
@@ -2256,8 +2354,14 @@ class SyncService:
                 # (``last_partial_sync``, shown by the member list), so nothing
                 # can show it as a full success.
                 now_iso = datetime.now(timezone.utc).isoformat()
-                if left_out_gids or failed[0]:
-                    left_out = {"rooms": len(left_out_gids), "files": failed[0]}
+                # A file given up in this run failed too, but no sync will ask for
+                # it again: it is not left for the next one. Not known: it counts.
+                given_up = await self._given_up_media(self.manager)
+                files_left = failed[0]
+                if given_up is not None and given_up_before is not None:
+                    files_left = max(0, failed[0] - len(given_up - given_up_before))
+                if left_out_gids or files_left:
+                    left_out = {"rooms": len(left_out_gids), "files": files_left}
                     logger.warning(
                         "sync_left_out",
                         service=self._service,
@@ -2270,6 +2374,9 @@ class SyncService:
                 else:
                     metadata.pop("last_partial_sync", None)
                     metadata["last_sync"] = now_iso
+                # Files pysaka gave up on hold nothing back, so the sync is
+                # complete; the member list still says how many there are.
+                self._set_given_up(metadata, given_up)
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and
@@ -2301,13 +2408,20 @@ class SyncService:
             # Cache user nickname so the frontend has it before rendering
             # messages.  First sync of the session uses refresh_profile to pick
             # up any nickname changes; subsequent syncs use get_profile (cached)
-            # since users rarely change nicknames mid-session.
+            # since users rarely change nicknames mid-session. A refresh that
+            # gave no nickname is asked for again by the next sync.
             try:
                 if not self._profile_refreshed:
                     from backend.api.profile import refresh_profile
 
-                    await refresh_profile(self._service)
-                    self._profile_refreshed = True
+                    # Failures are answered with a code, not raised.
+                    refreshed = await refresh_profile(self._service)
+                    self._profile_refreshed = bool(refreshed.nickname)
+                    logger.info(
+                        "sync_profile_refresh",
+                        service=self._service,
+                        outcome="ok" if self._profile_refreshed else refreshed.error,
+                    )
                 else:
                     from backend.api.profile import get_profile
 
@@ -2921,6 +3035,8 @@ class SyncService:
 
                 # Phase 2: per-group fresh timeline fetch + reconcile.
                 if totals["missing"] == 0:
+                    # The user may have put the files back.
+                    await self._refresh_given_up(manager)
                     progress.complete()
                     progress.set_result(totals)
                     return totals
@@ -2989,6 +3105,7 @@ class SyncService:
                         totals["failed"] += report["failed"]
                         totals["still_missing"] += report["still_missing"]
 
+            await self._refresh_given_up(manager)
             progress.complete()
             progress.set_result(totals)
             # Counts only: "unresolved_items" holds member names.
@@ -3005,6 +3122,13 @@ class SyncService:
             logger.warning("Verify cancelled", service=self._service)
             with contextlib.suppress(Exception):
                 progress.error("CANCELLED")
+            if repairing:
+                await self._refresh_given_up(manager)
+            raise
+        except Exception:
+            # For example a lost session: files may have been repaired before.
+            if repairing:
+                await self._refresh_given_up(manager)
             raise
         finally:
             if repairing:

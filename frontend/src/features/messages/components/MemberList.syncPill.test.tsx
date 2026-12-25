@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import i18n from '../../../i18n';
@@ -69,6 +69,32 @@ describe('MemberList last-synced label', () => {
         expect(await screen.findByText(partial('just now'))).toBeInTheDocument();
         expect(screen.queryByText('Not synced yet')).toBeNull();
         expect(screen.queryByText('Last synced 3d ago')).toBeNull();
+    });
+
+    it('files the service did not provide stay named beside a full sync, for the open service only', async () => {
+        const { rerender, tree } = mount();
+        await screen.findByText('Last synced just now');
+        expect(screen.queryByTestId('sync-given-up')).toBeNull();
+        const answer = (given_up_files?: Record<string, number>) => server.use(
+            http.get('/api/content/groups', () => HttpResponse.json({
+                groups: [], last_sync: { hinatazaka46: new Date(NOW.getTime() - 10_000).toISOString() },
+                ...(given_up_files ? { given_up_files } : {}),
+            })),
+        );
+        answer({ hinatazaka46: 3, sakurazaka46: 8 });
+        rerender(tree(false));
+        rerender(tree(true));
+        const note = await screen.findByTestId('sync-given-up');
+        expect(note).toHaveTextContent(i18n.t('sync.givenUpFiles', { count: 3 }));
+        expect(screen.getByTestId('sync-pill')).toContainElement(note);
+        expect(screen.getByText('Last synced just now')).toBeInTheDocument();
+        // The second line needs more room under the last row.
+        expect(screen.getByTestId('sync-pill').previousElementSibling).toHaveClass('pb-20');
+
+        answer();
+        rerender(tree(false));
+        rerender(tree(true));
+        await waitFor(() => expect(screen.queryByTestId('sync-given-up')).toBeNull());
     });
 
     it('does not tick while its feature is hidden, and reads afresh when shown', async () => {

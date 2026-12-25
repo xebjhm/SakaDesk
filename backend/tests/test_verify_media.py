@@ -520,3 +520,160 @@ async def test_a_repair_during_shutdown_asks_for_no_pass(tmp_path, monkeypatch):
         } in logs
     finally:
         recap_prep._reset_for_tests()
+
+
+# --- files pysaka gave up on, and a repair that finds one after all ---------------
+
+
+NOTED = json.dumps({"groups": {}, "given_up_files": 1})
+
+
+def _given_up(output_dir: Path, message_ids: list[int], stored: str) -> Path:
+    """Records of given-up pictures of member 20 in room 10, and the stored count."""
+    service_dir = output_dir / "日向坂46"
+    record = {
+        "reason": "http_404",
+        "tries": 5,
+        "last_try_at": "2026-12-10T00:00:00+00:00",
+        "given_up_at": "2026-12-10T00:00:00+00:00",
+        "media_type": "picture",
+        "timestamp": "2026-01-03T00:00:00Z",
+    }
+    state = {
+        "10_20": {
+            "last_message_id": 200,
+            "total_messages": 2,
+            "last_sync_ts": "2026-01-04T00:00:00Z",
+            "unavailable_media": {
+                str(i): {**record, "file": f"picture/{i}.jpg"} for i in message_ids
+            },
+        }
+    }
+    (service_dir / "sync_state.json").write_text(json.dumps(state), encoding="utf-8")
+    metadata = service_dir / "sync_metadata.json"
+    metadata.write_text(stored, encoding="utf-8")
+    return metadata
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("given_up", "left"), [([103, 104], 1), ([103], None)])
+async def test_a_repair_counts_the_given_up_files_again(
+    tmp_path, monkeypatch, given_up, left
+):
+    svc, _ = _repairable(tmp_path, monkeypatch)
+    before = {
+        "groups": {"10_20": {"name": "空野 ひかり"}},
+        "last_sync": "2026-12-11T00:00:00+00:00",
+        "given_up_files": len(given_up),
+    }
+    stored = _given_up(tmp_path / "out", given_up, json.dumps(before))
+    assert (await svc.verify_and_fix_media())["repaired"] == 1
+    after = json.loads(stored.read_text(encoding="utf-8"))
+    assert after.pop("given_up_files", None) == left
+    del before["given_up_files"]
+    assert after == before
+
+
+@pytest.mark.asyncio
+async def test_a_repair_never_replaces_an_unreadable_metadata_file(
+    tmp_path, monkeypatch
+):
+    svc, _ = _repairable(tmp_path, monkeypatch)
+    stored = _given_up(tmp_path / "out", [103], "{ not json")
+    assert (await svc.verify_and_fix_media())["repaired"] == 1
+    assert stored.read_text(encoding="utf-8") == "{ not json"
+
+
+@pytest.mark.asyncio
+async def test_a_count_that_cannot_be_saved_does_not_fail_the_repair(
+    tmp_path, monkeypatch
+):
+    from structlog.testing import capture_logs
+
+    svc, _ = _repairable(tmp_path, monkeypatch)
+    _given_up(tmp_path / "out", [103], NOTED)
+
+    async def refuse(metadata):
+        raise PermissionError("C:/Users/花子")
+
+    monkeypatch.setattr(svc, "save_metadata", refuse)
+    with capture_logs() as logs:
+        assert (await svc.verify_and_fix_media())["repaired"] == 1
+    (line,) = [e for e in logs if e["event"] == "given_up_media_not_saved"]
+    assert line["error_type"] == "PermissionError"
+    assert "花子" not in str(logs)
+
+
+@pytest.mark.asyncio
+async def test_files_the_user_put_back_are_not_counted_any_more(tmp_path, monkeypatch):
+    """Nothing is missing, so there is no repair step: the count still follows."""
+    svc, member_dir = _repairable(tmp_path, monkeypatch)
+    stored = _given_up(tmp_path / "out", [103], NOTED)
+    (member_dir / "picture" / "103.jpg").write_bytes(b"IMG")
+    assert (await svc.verify_and_fix_media())["missing"] == 0
+    assert "given_up_files" not in json.loads(stored.read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end", ["cancelled", "session_lost"])
+async def test_a_run_that_stops_after_a_repair_counts_again(tmp_path, monkeypatch, end):
+    import asyncio
+
+    from pysaka import SessionExpiredError, SyncManager
+
+    svc, member_dir = _repairable(tmp_path, monkeypatch)
+    stored = _given_up(tmp_path / "out", [103], NOTED)
+    error = asyncio.CancelledError if end == "cancelled" else SessionExpiredError
+    real = SyncManager.reconcile_member_media
+
+    async def repair_then_stop(self, *args, **kwargs):
+        await real(self, *args, **kwargs)
+        raise error()
+
+    monkeypatch.setattr(SyncManager, "reconcile_member_media", repair_then_stop)
+    with pytest.raises(error):
+        await svc.verify_and_fix_media()
+    assert (member_dir / "picture" / "103.jpg").exists()
+    assert "given_up_files" not in json.loads(stored.read_text(encoding="utf-8"))
+    assert svc.running is False
+
+
+@pytest.mark.asyncio
+async def test_the_recount_reads_the_file_it_writes(tmp_path, monkeypatch):
+    """The output folder is changed while Verify runs: the new folder's metadata
+    must not land in the old one, nor be changed."""
+    from pysaka import SyncManager
+
+    svc, _ = _repairable(tmp_path, monkeypatch)
+    stored = _given_up(tmp_path / "out", [103], NOTED)
+    other = tmp_path / "new" / "日向坂46" / "sync_metadata.json"
+    other.parent.mkdir(parents=True)
+    other_text = json.dumps({"groups": {"7_8": {}}, "given_up_files": 5})
+    other.write_text(other_text, encoding="utf-8")
+    real = SyncManager.reconcile_member_media
+
+    async def repair_and_move(self, *args, **kwargs):
+        report = await real(self, *args, **kwargs)
+        monkeypatch.setattr(
+            svc,
+            "load_app_settings",
+            _async({"output_dir": str(tmp_path / "new"), "is_configured": True}),
+        )
+        return report
+
+    monkeypatch.setattr(SyncManager, "reconcile_member_media", repair_and_move)
+    assert (await svc.verify_and_fix_media())["repaired"] == 1
+    assert json.loads(stored.read_text(encoding="utf-8")) == {"groups": {}}
+    assert other.read_text(encoding="utf-8") == other_text
+
+
+@pytest.mark.asyncio
+async def test_a_recount_with_nothing_noted_says_so(tmp_path, monkeypatch):
+    from structlog.testing import capture_logs
+
+    svc, _ = _repairable(tmp_path, monkeypatch)
+    _given_up(tmp_path / "out", [103], json.dumps({"groups": {}}))
+    with capture_logs() as logs:
+        assert (await svc.verify_and_fix_media())["repaired"] == 1
+    (line,) = [e for e in logs if e["event"] == "given_up_media_recount_skipped"]
+    assert line["reason"] == "nothing_noted"
