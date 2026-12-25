@@ -47,6 +47,12 @@ export interface BlogReaderProps {
     readingTerms?: string[];
 }
 
+/** Keyboard focus ring of a photo in the post (set on the sanitized `<img>`, not through the prose styles). */
+const PHOTO_FOCUS_CLASSES = [
+    'focus-visible:outline-none', 'focus-visible:ring-2', 'focus-visible:ring-accent',
+    'focus-visible:ring-offset-2', 'focus-visible:ring-offset-surface',
+];
+
 export const BlogReader: React.FC<BlogReaderProps> = ({
     content,
     member,
@@ -66,9 +72,10 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
     readingTerms,
 }) => {
     const blogContentRef = useRef<HTMLDivElement>(null);
-    // Aborts the in-flight translate-all POST when the blog changes, so a stale
-    // result can't be injected over a different blog.
-    const translateAbortRef = useRef<AbortController | null>(null);
+    const titleRef = useRef<HTMLHeadingElement>(null);
+    // Bumped by each translate-all and by every post or language change, so an answer still
+    // pending from before is not shown on another post or under another language.
+    const translateGen = useRef(0);
     const [blogPhotoIndex, setBlogPhotoIndex] = useState<number | null>(null);
     const [blogPhotoItems, setBlogPhotoItems] = useState<MediaViewerItem[]>([]);
 
@@ -136,20 +143,21 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
     const handleTranslateAll = async () => {
         if (!content || isTranslating) return;
 
-        // Supersede any prior in-flight translation and track this one so a blog
-        // change can abort it before it writes stale paragraphs over a new blog.
-        translateAbortRef.current?.abort();
-        const controller = new AbortController();
-        translateAbortRef.current = controller;
+        translateGen.current += 1;
+        const gen = translateGen.current;
+        const isCurrent = () => translateGen.current === gen;
 
         // Check cache first
         const cacheKey = `translation:blog:${blog.id}:${translationTargetLanguage}`;
         const cached = (await readCachedTranslation(cacheKey, 'blog')) ?? null;
+        // Another post or language is shown, or a newer click runs: nothing to show or pay for.
+        if (!isCurrent()) return;
         if (cached) {
             try {
                 const parsed = JSON.parse(cached);
                 if (Array.isArray(parsed)) {
                     setBlogTranslations(parsed);
+                    setTranslationError(null);  // an earlier failure would hide the translated state
                     return;
                 }
             } catch { /* invalid cache, re-translate */ }
@@ -172,7 +180,6 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                     paragraphs,
                     target_language: translationTargetLanguage,
                 }),
-                signal: controller.signal,
             });
             if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
@@ -181,20 +188,21 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                 throw err;
             }
             const data = await res.json();
-            if (controller.signal.aborted) return;  // blog changed mid-flight
             if (data.ok && data.translations) {
-                setBlogTranslations(data.translations);
-                setTranslationPartial(data.partial ?? false);
+                if (isCurrent()) {
+                    setBlogTranslations(data.translations);
+                    setTranslationPartial(data.partial ?? false);
+                }
+                // Kept even when no longer shown: it is paid for, and stored under its own key.
                 persisted.putTranslations({ [cacheKey]: JSON.stringify(data.translations) }).catch(() => {});
             } else {
                 throw new Error('Translation returned not ok');
             }
         } catch (e) {
-            // Aborted because the user navigated to another blog — not a failure.
-            if (controller.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')) return;
+            if (!isCurrent()) return;
             setTranslationError(t(aiErrorKey((e as Error & { code?: string })?.code)));
         } finally {
-            if (!controller.signal.aborted) setIsTranslating(false);
+            if (isCurrent()) setIsTranslating(false);
         }
     };
 
@@ -235,8 +243,40 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         }
     }, [searchQuery, matchedTerms, content, reducedMotion]);
 
-    // Clicks inside the post. An image opens the photo viewer. A link never navigates the app
-    // window: a web link opens in the browser (openExternal), anything else does nothing.
+    // Focus falls to <body> when the control that opened the post goes away with its screen: the
+    // post title takes it. Focus on a control (older / newer, the rail, a dialog) stays there.
+    const postShown = !loading && !error && !!content;
+    useEffect(() => {
+        if (!postShown) return;
+        if (document.activeElement && document.activeElement !== document.body) return;
+        titleRef.current?.focus({ preventScroll: true });
+    }, [postShown, blog.id]);
+
+    // Photos work from the keyboard: each is a named button with a tab stop. Set on the inserted
+    // copy (the sanitizer drops these attributes, and rebuilding the fragment for a new label would
+    // remove the inline translations). A link around a photo keeps its own tab stop: Enter on the link
+    // opens its page, Enter on the photo the viewer, as a click on the photo does. With no text of
+    // its own, the link is named by the photo's alt or its address, not by the photo's action.
+    const photoLabel = t('messageList.openPhoto');
+    useEffect(() => {
+        const container = blogContentRef.current;
+        if (!container || !postShown) return;
+        container.querySelectorAll('img').forEach((img) => {
+            if (!img.getAttribute('src')) return;
+            img.tabIndex = 0;
+            img.setAttribute('role', 'button');
+            img.setAttribute('aria-label', photoLabel);
+            img.classList.add(...PHOTO_FOCUS_CLASSES);
+            const link = img.closest('a');
+            if (link?.href && !link.textContent?.trim() && !link.hasAttribute('aria-label')) {
+                link.setAttribute('aria-label', img.alt.trim() || link.href);
+            }
+        });
+    }, [postFragment, postShown, photoLabel]);
+
+    // Clicks inside the post, and Enter / Space on a photo. An image opens the photo viewer. A link
+    // never navigates the app window: a web link opens in the browser (openExternal), anything
+    // else does nothing.
     useEffect(() => {
         const container = blogContentRef.current;
         if (!container || !content) return;
@@ -271,6 +311,13 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
             if (link) openExternal(link.getAttribute('href'), 'blog_post');
         };
 
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            if (!(e.target instanceof HTMLImageElement)) return;
+            e.preventDefault(); // Space would scroll the post
+            if (!e.repeat) openPhotoViewer(e.target);
+        };
+
         // A middle click would open the link in a new window.
         const handleAuxClick = (e: MouseEvent) => {
             if (e.button !== 1) return;
@@ -281,9 +328,11 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         };
 
         container.addEventListener('click', handleClick);
+        container.addEventListener('keydown', handleKeyDown);
         container.addEventListener('auxclick', handleAuxClick);
         return () => {
             container.removeEventListener('click', handleClick);
+            container.removeEventListener('keydown', handleKeyDown);
             container.removeEventListener('auxclick', handleAuxClick);
         };
     }, [content, blog.published_at]);
@@ -296,14 +345,14 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         if (translationsExpanded) loadLanguageFaces(translationTargetLanguage);
     }, [translationsExpanded, translationTargetLanguage]);
 
-    // Reset translations when blog changes
+    // Reset translations when the post or the translation language changes
     useEffect(() => {
-        translateAbortRef.current?.abort();  // cancel a translate-all still running for the old blog
+        translateGen.current += 1;  // a translate-all still running is for the old post or language
         setBlogTranslations([]);
         setIsTranslating(false);
         setTranslationPartial(false);
         setTranslationError(null);  // else a prior blog's error sticks on the new blog's button
-    }, [blog.id]);
+    }, [blog.id, translationTargetLanguage]);
 
     return (
         <div className="relative flex h-full min-h-0 flex-col">
@@ -352,7 +401,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                         {!loading && !error && content && (
                             <article className="mx-auto w-full max-w-2xl px-8 pb-24 pt-6">
                                 <header className="mb-8 flex flex-col gap-2">
-                                    <h1 lang="ja" className="phrase-break text-balance font-reading text-heading font-semibold text-primary">{content.meta.title}</h1>
+                                    <h1 ref={titleRef} tabIndex={-1} lang="ja" className="outline-none phrase-break text-balance font-reading text-heading font-semibold text-primary">{content.meta.title}</h1>
                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
                                         <button
                                             type="button"
