@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
-import { appSettingsStore, useSettings } from './useSettings'
+import { appSettingsStore, SETTINGS_READ_TIMEOUT_MS, SETTINGS_RETRY_DELAYS_MS, useSettings } from './useSettings'
 import { clientLog } from '../../utils/clientLog'
 import { getListSnapshot, rememberListSnapshot } from '../../features/messages/listSnapshotStore'
 
@@ -591,7 +591,7 @@ describe('useSettings – failed requests leave a breadcrumb', () => {
         const json = vi.fn(() => Promise.reject(new SyntaxError('内部エラー')))
         failing('GET', '/api/settings', () => Promise.resolve({ ok: false, status: 500, json }))
         renderHook(() => useSettings(true))
-        await waitFor(() => expect(json).toHaveBeenCalled())
+        await waitFor(() => expect(clientLog).toHaveBeenCalled())
         await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
         expect(vi.mocked(clientLog).mock.calls).toEqual([['poll_failed', { key: 'settings_load', error_code: 500 }]])
     })
@@ -617,5 +617,113 @@ describe('useSettings – the shared settings store', () => {
         expect(appSettingsStore.getState().appSettings?.auto_download_updates).toBe(true)
         unmount()
         expect(appSettingsStore.getState().appSettings).toBeNull()
+    })
+})
+
+describe('useSettings – a failed first read is repeated', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        mockSelectedServices.value = []
+        vi.useFakeTimers()
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    const unreachable = () => Promise.reject(new TypeError('ネットワーク'))
+
+    /** fetch whose settings reads answer with the replies in turn (the last one repeats); `reads()` counts them. */
+    function settingsReads(...replies: (() => Promise<unknown>)[]) {
+        const { impl } = buildFetch()
+        let reads = 0
+        vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) => {
+            if (input !== '/api/settings' || (init?.method ?? 'GET') !== 'GET') return impl(input, init)
+            reads += 1
+            return (replies[reads - 1] ?? replies[replies.length - 1])()
+        }))
+        return () => reads
+    }
+    const works = () => Promise.resolve({
+        ok: true, json: () => Promise.resolve({ output_dir: '/データ', auto_sync_enabled: true, sync_interval_minutes: 15, is_configured: true }),
+    })
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+    it('reads again by itself, and the settings are there', async () => {
+        const reads = settingsReads(unreachable, works)
+        const { result } = renderHook(() => useSettings(true))
+        await advance(0)
+        expect(result.current.appSettings).toBeNull()
+        expect(result.current.settingsReadFailed).toBe(true)
+        await advance(SETTINGS_RETRY_DELAYS_MS[0])
+        expect(reads()).toBe(2)
+        expect(result.current.appSettings?.output_dir).toBe('/データ')
+        expect(result.current.outputDirInput).toBe('/データ')
+        expect(result.current.settingsReadFailed).toBe(false)
+        expect(clientLog).toHaveBeenCalledWith('poll_retry', { key: 'settings_load', count: 1 })
+        await advance(600_000)
+        expect(reads()).toBe(2)
+    })
+
+    it('stops after the last delay; opening Settings reads again', async () => {
+        const reads = settingsReads(unreachable)
+        const { result } = renderHook(() => useSettings(true))
+        await advance(0)
+        for (const delay of SETTINGS_RETRY_DELAYS_MS) await advance(delay)
+        const bounded = SETTINGS_RETRY_DELAYS_MS.length + 1
+        expect(reads()).toBe(bounded)
+        expect(clientLog).toHaveBeenCalledWith('poll_gave_up', { key: 'settings_load', count: SETTINGS_RETRY_DELAYS_MS.length })
+        await advance(600_000)
+        expect(reads()).toBe(bounded)
+        await act(async () => { result.current.openSettingsModal() })
+        expect(reads()).toBe(bounded + 1)
+    })
+
+    it('an error body is not taken for settings, and opens no setup wizard', async () => {
+        settingsReads(() => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({ detail: '内部エラー' }) }))
+        const { result } = renderHook(() => useSettings(true))
+        await advance(0)
+        expect(result.current.appSettings).toBeNull()
+        expect(result.current.showSetupWizard).toBe(false)
+        expect(result.current.settingsReadFailed).toBe(true)
+    })
+
+    it('a new user still gets the setup wizard once a later read works', async () => {
+        settingsReads(unreachable, () => Promise.resolve({ ok: true, json: () => Promise.resolve({ output_dir: '', is_configured: false }) }))
+        const { result } = renderHook(() => useSettings(true))
+        await advance(0)
+        expect(result.current.showSetupWizard).toBe(false)
+        await advance(SETTINGS_RETRY_DELAYS_MS[0])
+        expect(result.current.showSetupWizard).toBe(true)
+    })
+
+    it('a save that works brings the settings and ends the re-reads', async () => {
+        const reads = settingsReads(unreachable)
+        const { result } = renderHook(() => useSettings(true))
+        await advance(0)
+        await act(async () => { await result.current.saveSettings({ ui_zoom: 110 }) })
+        expect(result.current.appSettings).not.toBeNull()
+        expect(result.current.settingsReadFailed).toBe(false)
+        await advance(600_000)
+        expect(reads()).toBe(1)
+    })
+
+    it('a read that never answers counts as failed after the time limit, and is repeated', async () => {
+        const reads = settingsReads(() => new Promise(() => {}), works)
+        const { result } = renderHook(() => useSettings(true))
+        await advance(SETTINGS_READ_TIMEOUT_MS - 1)
+        expect(result.current.settingsReadFailed).toBe(false)
+        await advance(1)
+        expect(result.current.settingsReadFailed).toBe(true)
+        expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'settings_load', error_type: 'timeout' })
+        await advance(SETTINGS_RETRY_DELAYS_MS[0])
+        expect(reads()).toBe(2)
+        expect(result.current.appSettings?.output_dir).toBe('/データ')
+    })
+
+    it('reads nothing more after unmount', async () => {
+        const reads = settingsReads(unreachable)
+        const { unmount } = renderHook(() => useSettings(true))
+        await advance(0)
+        unmount()
+        await advance(600_000)
+        expect(reads()).toBe(1)
     })
 })

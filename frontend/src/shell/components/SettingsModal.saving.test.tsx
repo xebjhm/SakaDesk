@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
 import { resetUpgradeStoreForTests } from '../../core/upgrade/upgradeStore';
 import { SettingsModal } from './SettingsModal';
+import { setStoredAiConfig } from './aiConfigCache';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { useAppStore } from '../../store/appStore';
 import { persisted } from '../../core/persistence/persisted';
@@ -129,6 +130,23 @@ describe('sync tab saving', () => {
         expect(screen.getByRole('radio', { name: /^Fixed Interval/ })).toBeChecked();
         fireEvent.change(screen.getByRole('combobox'), { target: { value: '30' } });
         expect(onSaveSettings).toHaveBeenCalledWith({ sync_interval_minutes: 30 });
+    });
+
+    it('the interval select shows the default 15 minutes, and 1 minute can be chosen', () => {
+        const { onSaveSettings } = renderModal({ ...base, sync_interval_minutes: 15 });
+        openTab('Sync');
+        const select = screen.getByRole('combobox');
+        expect(select).toHaveValue('15');
+        fireEvent.change(select, { target: { value: '1' } });
+        expect(onSaveSettings).toHaveBeenCalledWith({ sync_interval_minutes: 1 });
+    });
+
+    it('the interval select shows a saved value that is not one of the offered ones, in order', () => {
+        renderModal({ ...base, sync_interval_minutes: 45 });
+        openTab('Sync');
+        const select = screen.getByRole('combobox');
+        expect(select).toHaveValue('45');
+        expect(within(select).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['1', '5', '10', '15', '30', '45', '60']);
     });
 
     it('Tab from the checked sync radio leaves the group; Shift+Tab comes back to it', async () => {
@@ -410,6 +428,29 @@ describe('app settings save failures', () => {
     });
 });
 
+describe('autostart as Windows has it', () => {
+    const row = () => screen.getByRole('switch', { name: 'Start with Windows' }).closest('section') as HTMLElement;
+
+    it('turned off in Windows: a quiet line says so, not an error', () => {
+        renderModal({ ...base, autostart: false, autostart_problem: 'disabled_by_windows' });
+        expect(within(row()).getByText(i18n.t('settings.autostartOffInWindows'))).toBeInTheDocument();
+        expect(within(row()).queryByText(i18n.t('settings.saveFailed'))).toBeNull();
+        expect(within(row()).getByRole('switch')).not.toHaveAttribute('aria-invalid');
+    });
+
+    it.each(['not_registered', 'not_removed'] as const)('%s: the row says that the choice was not saved', (autostart_problem) => {
+        renderModal({ ...base, autostart_problem });
+        expect(within(row()).getByText(i18n.t('settings.saveFailed'))).toBeInTheDocument();
+        expect(within(row()).queryByText(i18n.t('settings.autostartOffInWindows'))).toBeNull();
+    });
+
+    it('no problem: neither line', () => {
+        renderModal({ ...base, autostart: true, autostart_problem: null });
+        expect(within(row()).queryByText(i18n.t('settings.saveFailed'))).toBeNull();
+        expect(within(row()).queryByText(i18n.t('settings.autostartOffInWindows'))).toBeNull();
+    });
+});
+
 describe('updates tab', () => {
     it('auto-download switch saves', () => {
         const { onSaveSettings } = renderModal();
@@ -428,6 +469,17 @@ describe('updates tab', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Check Now' }));
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(i18n.t('settings.upToDate')));
         expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_update_check', outcome: 'ok' });
+    });
+
+    it('a check without a version number says that nothing was found, not "up to date"', async () => {
+        fetchMock.mockImplementation(async (url: string) =>
+            url === '/api/version?force=true'
+                ? { ok: true, json: async () => ({ update_available: false, latest_version: null, error: null }) }
+                : { ok: false, json: async () => ({}) });
+        renderModal();
+        openTab('Updates');
+        fireEvent.click(screen.getByRole('button', { name: 'Check Now' }));
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(i18n.t('settings.updateCheckNothing')));
     });
 
     it('a check that finds an update shows the Download button (shared upgrade store)', async () => {
@@ -465,21 +517,37 @@ describe('AI tab', () => {
     const MASKED = 'AIza...xQ';
     type Outcome = 'ok' | 'refused' | 'reject';
 
-    /** Fake translation API: config, models, configure and clear-api-key, each ok / refused / rejected. */
-    function mockAi({ config = 'ok', models = 'ok', configure = 'ok', clear = 'ok', cacheClear = 'ok', test = { ok: true } as Record<string, unknown> | 'reject', hasKey = true, provider = 'gemini' as string | null }: {
+    /**
+     * Fake translation API: config, models, configure and clear-api-key, each ok / refused / rejected.
+     * An accepted change is stored field by field and read back. `keyLostWithProvider`: the key is
+     * gone once the provider is cleared. Returns the fake, for a test that wraps it.
+     */
+    function mockAi({ config = 'ok', models = 'ok', configure = 'ok', clear = 'ok', cacheClear = 'ok', test = { ok: true } as Record<string, unknown> | 'reject', hasKey = true, provider = 'gemini' as string | null, keyLostWithProvider = false }: {
         config?: Outcome; models?: Outcome; configure?: Outcome; clear?: Outcome; cacheClear?: Outcome;
-        test?: Record<string, unknown> | 'reject'; hasKey?: boolean; provider?: string | null;
+        test?: Record<string, unknown> | 'reject'; hasKey?: boolean; provider?: string | null; keyLostWithProvider?: boolean;
     } = {}) {
+        const stored = { provider, model: provider ? 'm1' : null, hasKey, target_language: null as string | null };
         const reply = (outcome: Outcome, body: unknown) => {
             if (outcome === 'reject') throw new Error(`offline ${KEY}`);
             return { ok: outcome === 'ok', json: async () => (outcome === 'ok' ? body : { detail: `bad ${KEY}` }) };
         };
-        fetchMock.mockImplementation(async (url: string) => {
+        const answer = async (url: string, init?: RequestInit) => {
             if (url === '/api/translation/config') {
-                return reply(config, { provider, model: provider ? 'm1' : null, has_api_key: hasKey, api_key_masked: hasKey ? MASKED : null, target_language: null });
+                return reply(config, {
+                    provider: stored.provider, model: stored.model, target_language: stored.target_language,
+                    has_api_key: stored.hasKey, api_key_masked: stored.hasKey ? MASKED : null,
+                });
             }
             if (url === '/api/translation/models') return reply(models, { gemini: [{ id: 'm1', label: 'Model 1' }, { id: 'm2', label: 'Model 2' }] });
-            if (url === '/api/translation/configure') return reply(configure, { ok: true });
+            if (url === '/api/translation/configure') {
+                const { api_key, ...fields } = JSON.parse(String(init?.body));
+                if (configure === 'ok') {
+                    Object.assign(stored, fields);
+                    if (api_key) stored.hasKey = true;
+                    else if (fields.provider === null && keyLostWithProvider) stored.hasKey = false;
+                }
+                return reply(configure, { ok: true });
+            }
             if (url === '/api/translation/clear-api-key') return reply(clear, { ok: true });
             if (url === '/api/app-state/translations/clear') return reply(cacheClear, {});
             if (url === '/api/translation/test-connection') {
@@ -487,7 +555,9 @@ describe('AI tab', () => {
                 return { ok: true, json: async () => test };
             }
             return { ok: false, json: async () => ({}) };
-        });
+        };
+        fetchMock.mockImplementation(answer);
+        return answer;
     }
 
     /** Open the AI tab and let both of its loads settle (no state update after the test). */
@@ -533,26 +603,147 @@ describe('AI tab', () => {
         renderModal();
         await openAi();
         fireEvent.change(screen.getByLabelText('Target Language'), { target: { value: 'zh-TW' } });
-        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: 'gemini', model: 'm1', api_key: null, target_language: 'zh-TW' }));
+        await waitFor(() => expect(configureBodies()).toContainEqual({ target_language: 'zh-TW' }));
         expect(useAppStore.getState().translationTargetLanguage).toBe('zh-TW');
 
         fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'm2' } });
-        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: 'gemini', model: 'm2', api_key: null, target_language: 'zh-TW' }));
+        await waitFor(() => expect(configureBodies()).toContainEqual({ model: 'm2' }));
 
         fireEvent.change(screen.getByLabelText('Provider'), { target: { value: '' } });
-        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: null, model: null, api_key: null, target_language: 'zh-TW' }));
+        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: null, model: null }));
         fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'gemini' } });
-        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: 'gemini', model: 'm1', api_key: null, target_language: 'zh-TW' }));
+        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: 'gemini', model: 'm1' }));
 
         const key = screen.getByLabelText('API Key');
         fireEvent.change(key, { target: { value: KEY } });
         fireEvent.blur(key);
-        await waitFor(() => expect(configureBodies()).toContainEqual({ provider: 'gemini', model: 'm1', api_key: KEY, target_language: 'zh-TW' }));
+        await waitFor(() => expect(configureBodies()).toContainEqual({ api_key: KEY }));
         await waitFor(() => expect(vi.mocked(clientLog).mock.calls.filter(([, f]) => f?.surface === 'settings_ai_save' && f.outcome === 'ok')).toHaveLength(5));
 
         // The saved key reads as stored once the field is cleared.
         fireEvent.change(key, { target: { value: '' } });
-        expect(screen.getByText('Saved securely in credential manager')).toBeInTheDocument();
+        expect(await screen.findByText('Saved securely in credential manager')).toBeInTheDocument();
+    });
+
+    it('a key that is gone after the provider was cleared is shown as missing, never as saved', async () => {
+        useAppStore.setState({ translationEnabled: true });
+        mockAi({ keyLostWithProvider: true });
+        renderModal();
+        await openAi();
+        expect(await screen.findByText('Saved securely in credential manager')).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Provider'), { target: { value: '' } });
+        fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'gemini' } });
+        expect(screen.queryByText('Saved securely in credential manager')).toBeNull();
+        expect(await screen.findByText(i18n.t('translation.settings.keyMissing'))).toBeInTheDocument();
+        expect(screen.queryByText('Saved securely in credential manager')).toBeNull();
+    });
+
+    it.each([['refused'], ['reject']] as const)('a %s change goes back to the stored values', async (outcome) => {
+        useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
+        mockAi({ configure: outcome });
+        renderModal();
+        await openAi();
+        fireEvent.change(await screen.findByLabelText('Target Language'), { target: { value: 'yue' } });
+        expect(await screen.findByText(i18n.t('translation.settings.saveFailed'))).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByLabelText('Target Language')).toHaveValue(''));
+        expect(useAppStore.getState().translationTargetLanguage).toBeNull();
+    });
+
+    it('a saved change that cannot be read back shows no values as stored; reading again brings them', async () => {
+        useAppStore.setState({ translationEnabled: true });
+        mockAi();
+        renderModal();
+        await openAi();
+        expect(await screen.findByText('Saved securely in credential manager')).toBeInTheDocument();
+        mockAi({ config: 'refused' });
+        fireEvent.change(screen.getByLabelText('Provider'), { target: { value: '' } });
+        expect(await screen.findByText(i18n.t('translation.settings.readFailed'))).toBeInTheDocument();
+        for (const name of ['Target Language', 'Provider', 'Model', 'API Key']) expect(screen.queryByLabelText(name)).toBeNull();
+        expect(screen.queryByText('Saved securely in credential manager')).toBeNull();
+        mockAi();
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('loading.retry') }));
+        // The key line is back too.
+        expect(await screen.findByText('Saved securely in credential manager')).toBeInTheDocument();
+    });
+
+    it('of two quick changes, a refused first one does not stay on screen or in force', async () => {
+        useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
+        const answer = mockAi();
+        let refuse = true;
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (url === '/api/translation/configure' && refuse) {
+                refuse = false;
+                return { ok: false, json: async () => ({}) };
+            }
+            return answer(url, init);
+        });
+        renderModal();
+        await openAi();
+        fireEvent.change(await screen.findByLabelText('Target Language'), { target: { value: 'yue' } });
+        fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'm2' } });
+        await waitFor(() => expect(screen.getByLabelText('Target Language')).toHaveValue(''));
+        expect(screen.getByLabelText('Model')).toHaveValue('m2');
+        expect(screen.getByText(i18n.t('translation.settings.saveFailed'))).toBeInTheDocument();
+        expect(useAppStore.getState().translationTargetLanguage).toBeNull();
+        expect(configureBodies()).toEqual([{ target_language: 'yue' }, { model: 'm2' }]);
+    });
+
+    it('opened again while a change is still being saved, the tab shows that change', async () => {
+        useAppStore.setState({ translationEnabled: true });
+        const answer = mockAi();
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (url === '/api/translation/configure') await held;
+            return answer(url, init);
+        });
+        renderModal();
+        await openAi();
+        fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'm2' } });
+        openTab('General');
+        openTab('AI');
+        await act(async () => { release(); });
+        await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('m2'));
+    });
+
+    it.each([['en', 'English'], ['zh-TW', '繁體中文'], ['ja', 'English']] as const)(
+        'with no target chosen, a %s interface shows the language in force: %s', async (language, label) => {
+            await i18n.changeLanguage(language);
+            useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
+            mockAi();
+            renderModal();
+            openTab(i18n.t('settings.tabAi'));
+            const select = await screen.findByLabelText(i18n.t('translation.settings.targetLanguage')) as HTMLSelectElement;
+            await waitFor(() => expect(select).toBeEnabled());
+            expect(select).toHaveValue('');
+            expect(select.selectedOptions[0]).toHaveTextContent(label);
+            await act(async () => { await i18n.changeLanguage('en'); });
+        },
+    );
+
+    it.each([['refused'], ['reject']] as const)('a %s config read says so in place of the controls; reading again brings them', async (outcome) => {
+        setStoredAiConfig(null);
+        useAppStore.setState({ translationEnabled: true });
+        mockAi({ config: outcome });
+        renderModal();
+        await openAi();
+        expect(await screen.findByText(i18n.t('translation.settings.readFailed'))).toBeInTheDocument();
+        for (const name of ['Target Language', 'Provider']) expect(screen.queryByLabelText(name)).toBeNull();
+        mockAi();
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('loading.retry') }));
+        await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('gemini'));
+        expect(screen.getByLabelText('Target Language')).toBeEnabled();
+        expect(screen.queryByText(i18n.t('translation.settings.readFailed'))).toBeNull();
+        expect(configureBodies()).toEqual([]);
+    });
+
+    it('says what is sent on both switches, also while they are off', async () => {
+        useAppStore.setState({ transcriptionEnabled: false, translationEnabled: false });
+        mockAi();
+        renderModal();
+        await openAi();
+        expect(screen.getByRole('switch', { name: 'Transcription' })).toHaveAccessibleDescription(i18n.t('settings.transcriptionDeviceDesc'));
+        expect(screen.getByRole('switch', { name: 'Translation' })).toHaveAccessibleDescription(i18n.t('translation.settings.titleDesc'));
     });
 
     it.each([['refused'], ['reject']] as const)('a %s key save shows an error, logs it, and never claims the key is saved', async (outcome) => {
