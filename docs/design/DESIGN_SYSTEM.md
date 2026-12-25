@@ -690,7 +690,8 @@ Every dialog renders through `Modal` (`design/primitives/Modal.tsx`) on the dial
   top dialog too, not only Tab. Dialogs, portaled menus and the lifted call render in `<body>`
   outside `#root` and stay usable; anything rendered inside `#root` (a toast) does not respond
   while a dialog is open, so it waits (`useAnyDialogOpen`): the settings error toast appears
-  once the dialogs close.
+  once the dialogs close. The start-up notice is the one message that does not wait (see
+  "Layering").
 - **Nested stacks:** dialogs stack in opening order (`dialogStack.ts`), even when a parent
   and a child open in the same render. Each level is `Z_INDEX.DIALOG` + depth ×
   `Z_INDEX.DIALOG_STEP`, the body scroll is locked while any dialog is open, and closing the
@@ -1048,6 +1049,22 @@ D2b replacements were rejected. Its values live in `design/tokens/blogFeed.ts`.
   is `text-muted` on the track (`hover:text-secondary`); the selected one is a raised white pill
   (`bg-pill shadow-segment`) in the oshi colour (`text-semantic-oshi`; the Favorite heart
   `text-semantic-oshi-solid`), for All as well, as in the original: the control is the 推 filter.
+- **Resting line** (`RecentPostsFeed`): while the backend says that blog checks are resting,
+  one line under the filter says so (`role="note"`, `text-small text-secondary`): a note, not
+  an alert, so no icon, no accent, no danger colour, no live region and no countdown. It has
+  one text per kind (the site is busy, the site cannot be reached, anything else) and, while
+  posts are listed, a second sentence that they stay listed. During a rest an empty feed shows
+  no empty text, under All and under Favorite, because an empty list proves nothing then; only
+  the "anything else" kind keeps a quiet Retry (`Button variant="secondary" size="sm"`), since
+  reading the stored list again can help there. When the rest ends while the feed is on
+  screen, the feed checks once by itself.
+- **A post whose time is not known** (`date_only` on the row: only its day came from the
+  site's list) shows that day as it is in Japan, with no time and no conversion to the local
+  time zone, and is grouped under that day, month and year. Every blog date goes through one
+  helper (`formatBlogRowDate` / `blogRowDate` in `utils/dateFormatters.ts`): the card, the
+  reader header, the timeline rail, the member timeline, the navigation footer and the photo
+  gallery. A blog search result carries no such mark, so a result at exactly 0:00:00 in Japan
+  is read as a day-only post (`blogSearchResultDate`).
 
 - **Timeline rail** (`TimelineRail`): the current post is a `bg-accent-strong` dot with
   `shadow-accent-beacon` (the strong colour glowing at 38 % / 25 %). After an 800 ms dwell the
@@ -1761,6 +1778,16 @@ stacked dialog, `POPOVER` 1000 (portaled menus, above any dialog) and `TOAST` 11
 everything, e.g. the settings error toast, which waits for open dialogs to close). No
 `z-[…]`, `z-40` or `z-50` classes; `z-10` / `z-20` stay for stacking inside one frame (sticky
 headers, viewer chrome).
+
+**The start-up notice** (`shell/components/StartupNotice.tsx`) is the exception to "a toast
+waits": one quiet card at the top centre of the window that says a saved file could not be read
+(settings, preferences and notes). A start like that usually opens on the terms or the setup
+dialog, so the card cannot wait for the dialogs to close. It is portaled to `<body>` at
+`Z_INDEX.TOAST`, outside the inert `#root`, in brand scope (`bg-card`, `shadow-card`,
+`text-small text-secondary`, an `Info` icon in `text-muted`: a note, with no danger colour), and
+its text is announced through `LiveRegion`. Above an open dialog it can be read and dismissed
+with the pointer; the keyboard reaches its Dismiss button only once the dialogs are closed,
+because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed.
 
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,
