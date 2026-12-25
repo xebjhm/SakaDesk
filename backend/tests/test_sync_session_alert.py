@@ -135,6 +135,7 @@ def _scheduler(authenticated: bool) -> AutoSyncScheduler:
         is_authenticated=AsyncMock(return_value=authenticated),
         launch=AsyncMock(),
         previous_error_code=lambda s: None,
+        is_selected=AsyncMock(return_value=True),
     )
 
 

@@ -112,29 +112,37 @@ async function statusBecomes(next: Record<string, unknown>, shown: string) {
   await waitFor(() => expect(screen.getByTestId('login-state')).toHaveTextContent(shown))
 }
 
+/** A lost login, and its dialog opened by the desktop "log in again" toast. */
 async function startLost() {
   start()
   prefsGate.resolve()
   statusGate.resolve()
+  await screen.findByTestId('layout-stub')
+  await waitFor(() => expect(screen.getByTestId('login-state')).toHaveTextContent('lost'))
+  act(() => { window.__sakadeskOpenLogin!(SVC) })
   return prompt()
 }
 
-// A lost login on a paid feature asks to sign in again, whichever start-up step ends last.
-describe('the "sign in again" prompt at start', () => {
-  it('appears when the sign-in status ends last', async () => {
+// Messages on disk stay readable without a login, whichever start-up step ends last.
+describe('a lost login at start does not cover Messages with a dialog', () => {
+  it('when the sign-in status ends last', async () => {
     start()
     prefsGate.resolve()
     await waitFor(() => expect(useAppStore.getState().activeService).toBe(SVC))
     statusGate.resolve()
-    expect(await prompt()).toBeInTheDocument()
+    expect(await screen.findByTestId('layout-stub')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('login-state')).toHaveTextContent('lost'))
+    await noDialog()
   })
 
-  it('appears when the saved choices end last', async () => {
+  it('when the saved choices end last', async () => {
     start()
     statusGate.resolve()
     await waitFor(() => expect(statusAnswered).toBe(1))
     prefsGate.resolve()
-    expect(await prompt()).toBeInTheDocument()
+    expect(await screen.findByTestId('layout-stub')).toBeInTheDocument()
+    expect(screen.getByTestId('login-state')).toHaveTextContent('lost')
+    await noDialog()
   })
 })
 
@@ -147,13 +155,13 @@ describe('one prompt per lost login', () => {
     await noDialog()
   })
 
-  it('returns after leaving the view and coming back', async () => {
+  it('stays closed after leaving the view and coming back', async () => {
     await press(await startLost(), 'common.cancel')
     await noDialog()
     act(() => { useAppStore.getState().setActiveFeature(SVC, 'blogs') })
     await noDialog()
     act(() => { useAppStore.getState().setActiveFeature(SVC, 'messages') })
-    expect(await prompt()).toBeInTheDocument()
+    await noDialog()
   })
 
   it('a sync that finds the same lost login while the dialog is open adds no second dialog', async () => {

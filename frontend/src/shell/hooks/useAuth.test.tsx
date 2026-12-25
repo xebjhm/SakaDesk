@@ -202,7 +202,21 @@ describe('useAuth', () => {
             expect(result.current.authCheckComplete).toBe(true)
         })
 
-        expect(result.current.isAuthenticated).toBe(false)
+        expect(result.current.isAuthenticated).toBe(false) // nobody is known to be signed in yet
         consoleSpy.mockRestore()
+    })
+
+    it('forgets a removed service: it is not a lost login', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.resolve({
+                services: { hinatazaka46: { authenticated: false, token_expired: true, session_expired: true } },
+            }),
+        }))
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await waitFor(() => expect(result.current.isServiceDisconnected('hinatazaka46')).toBe(true))
+        act(() => { result.current.forgetService('hinatazaka46') })
+        expect(result.current.isServiceDisconnected('hinatazaka46')).toBe(false)
+        expect(result.current.disconnectedServices).toEqual([])
     })
 })

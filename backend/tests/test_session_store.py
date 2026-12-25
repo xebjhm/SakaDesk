@@ -157,7 +157,9 @@ def test_save_failure_propagates(tm):
 
     tm.save_session = boom  # type: ignore[method-assign]
     with pytest.raises(OSError):
-        session_store.save(H, NEW, tm=tm)
+        session_store.save(H, NEW, tm=tm, login=True)
+    with pytest.raises(OSError):  # nothing to keep: no access token
+        session_store.save(H, None, tm=tm)
 
 
 # --- load corrections -------------------------------------------------------
@@ -586,7 +588,7 @@ def test_failing_first_write_propagates_and_remembers_nothing_new():
     tm = FailingSaves(fail_on=(2,))
     session_store.save(H, NEW, tm=tm)
     with pytest.raises(OSError):
-        session_store.save(H, NEWER, tm=tm)
+        session_store.save(H, NEWER, tm=tm, login=True)
     # The remembered session is still the earlier save: a read of it is not "stale".
     assert tm.data[H]["access_token"] == NEW
     with capture_logs() as logs:
@@ -952,3 +954,139 @@ def test_a_call_that_raises_still_ends_with_the_held_line(monkeypatch, tm):
         session_store.load(H, tm=tm)
     (line,) = _events(logs, "credential_store_stale")
     assert (line["count"], line["reason"]) == (2, "held")
+
+
+# --- a renewed session the store refuses --------------------------------------
+
+
+def _refused_renewal(tm: AlwaysFailingWrites) -> None:
+    """The store holds OLD (read by the app); the renewal to NEW is refused."""
+    tm.put(H, OLD)
+    session_store.load(H, tm=tm)
+    tm.failing = True
+    session_store.save(H, NEW, None, {"session": "新"}, tm=tm)
+
+
+def _token(session: Optional[dict]) -> Optional[str]:
+    return session["access_token"] if session else None
+
+
+def test_a_refused_renewal_is_kept_used_and_written_later():
+    tm = AlwaysFailingWrites()
+    with capture_logs() as logs:
+        _refused_renewal(tm)
+        for _ in range(3):
+            loaded = session_store.load(H, tm=tm)
+            assert _token(loaded) == NEW
+            assert loaded is not None and loaded["cookies"] == {"session": "新"}
+    assert tm.saves == [H] * 4  # the renewal, then once per read
+    (kept,) = _events(logs, "credential_save_kept_in_memory")
+    assert kept["log_level"] == "warning" and kept["error_type"] == "OSError"
+    _assert_no_secret(logs)
+
+    tm.failing = False
+    with capture_logs() as logs:
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    assert tm.data[H]["access_token"] == NEW
+    (recovered,) = _events(logs, "credential_write_recovered")
+    assert recovered["failures"] == 4
+    # Stored now: a store that is empty later means signed out, as ever.
+    tm.data.pop(H)
+    assert session_store.load(H, tm=tm) is None
+
+
+def test_two_refused_renewals_never_fall_back_to_the_first_token():
+    """The store still holds the token from two renewals ago. Its expiry is no
+    help here (the service can replace a token early), only its fingerprint."""
+    tm = AlwaysFailingWrites()
+    tm.put(H, NEWER)
+    session_store.load(H, tm=tm)
+    tm.failing = True
+    for token in (OLD, NEW):
+        session_store.save(H, token, tm=tm)
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+
+def test_a_refused_renewal_outlives_a_store_that_cannot_be_read():
+    tm = AlwaysFailingWrites()
+    _refused_renewal(tm)
+    tm.data.clear()  # pysaka answers None when the entry cannot be read
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+    def boom(group):
+        raise RuntimeError("store unavailable")
+
+    tm.load_session = boom  # type: ignore[method-assign]
+    with capture_logs() as logs:
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    (line,) = _events(logs, "credential_read_failed")
+    assert line["error_type"] == "RuntimeError"
+
+
+def test_a_refused_renewal_gives_way_to_a_newer_stored_session_and_to_a_delete():
+    tm = AlwaysFailingWrites()
+    _refused_renewal(tm)
+    tm.put(H, NEWER)  # e.g. a new login by the CLI
+    assert _token(session_store.load(H, tm=tm)) == NEWER
+
+    tm = AlwaysFailingWrites()
+    session_store._reset_for_tests()
+    _refused_renewal(tm)
+    session_store.delete(H, tm=tm)
+    assert session_store.load(H, tm=tm) is None
+
+
+def test_the_renewals_save_keeps_the_pair_the_store_refused(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.services import auth_service
+
+    tm = AlwaysFailingWrites()
+    tm.put(H, OLD)
+    tm.failing = True
+    monkeypatch.setattr(auth_service, "get_token_manager", lambda: tm)
+    svc = auth_service.AuthService()
+    svc._load_token_for_renewal(H)
+    client = SimpleNamespace(access_token=NEW, refresh_token=None, cookies={"s": "c"})
+    assert svc._save_refreshed(H, client) > 0  # type: ignore[arg-type]
+    assert svc._get_service_auth_status(H)["authenticated"] is True
+
+
+def test_a_failed_delete_keeps_the_renewed_session_that_only_memory_holds():
+    """The store still answers with the token it replaced; that one is used up."""
+    tm = AlwaysFailingWrites()
+    _refused_renewal(tm)
+    real_delete = tm.delete_session
+    tm.delete_session = lambda group: None  # type: ignore[method-assign]
+    with capture_logs() as logs:
+        session_store.delete(H, tm=tm)
+    assert _events(logs, "credential_delete_kept")
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+    tm.delete_session = real_delete  # type: ignore[method-assign]
+    session_store.delete(H, tm=tm)
+    assert session_store.load(H, tm=tm) is None
+
+
+def test_a_removed_service_refuses_a_late_renewal_until_the_next_login(tm):
+    session_store.save(H, NEW, tm=tm)
+    session_store.delete(H, tm=tm)
+    session_store.mark_removed(H)
+    with capture_logs() as logs:
+        session_store.save(H, NEWER, tm=tm)
+    (refused,) = _events(logs, "credential_save_refused")
+    assert refused["reason"] == "removed"
+    _assert_no_secret(logs)
+    assert session_store.load(H, tm=tm) is None
+
+    session_store.save(H, NEW, tm=tm, login=True)
+    session_store.save(H, NEWER, tm=tm)  # renewals are stored again
+    assert _token(session_store.load(H, tm=tm)) == NEWER
+
+
+def test_a_sign_in_by_another_program_ends_the_removed_mark(tm):
+    session_store.mark_removed(H)
+    tm.put(H, NEW)
+    assert _token(session_store.load(H, tm=tm)) == NEW
+    session_store.save(H, NEWER, tm=tm)
+    assert _token(session_store.load(H, tm=tm)) == NEWER

@@ -125,6 +125,24 @@ describe('login (D2d)', () => {
         expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'login', outcome: 'error', reason: 'failed' });
     });
 
+    it('says calmly that Google Chrome was not found, not that the login failed', async () => {
+        server.use(http.post('/api/auth/login', () => HttpResponse.json({ detail: 'chrome_not_found' }, { status: 503 })));
+        render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={vi.fn()} isFreshPrompt />);
+        await userEvent.click(screen.getByRole('button', { name: 'Connect Account' }));
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('login.chromeNotFound'));
+        expect(alert).not.toHaveTextContent(i18n.t('login.loginFailed'));
+        expect(alert).not.toHaveClass('text-status-danger');
+        expect(screen.getByRole('button', { name: 'Connect Account' })).toBeEnabled(); // it can be tried again
+    });
+
+    it('never shows the text of a request that failed', async () => {
+        server.use(http.post('/api/auth/login', () => HttpResponse.error()));
+        render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={vi.fn()} isFreshPrompt />);
+        await userEvent.click(screen.getByRole('button', { name: 'Connect Account' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(i18n.t('login.loginFailed'));
+    });
+
     it('logs the Yodel geo decision and a cancelled warning', async () => {
         server.use(http.get('/api/auth/geo-availability', () => HttpResponse.json({ blocked: true })));
         render(<LoginModal serviceId="yodel" featureId="messages" onClose={vi.fn()} onSuccess={vi.fn()} isFreshPrompt />);

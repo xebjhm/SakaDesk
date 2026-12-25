@@ -25,15 +25,31 @@ credential store returns right after a save:
   and the session is saved once more and read back again (``attempt`` 2,
   logged at info when it matches, at error when it still differs). When it
   still differs the remembered session is the truth for this run. A clean
-  first read-back logs at debug. Only the first write of a save may raise
-  (then nothing new is remembered); a failing retry write, or a failing
-  write-back during a stale correction, is logged and the remembered session
-  is kept and used.
+  first read-back logs at debug. Only the first write of a save may raise,
+  and only a login's (see below; then nothing new is remembered); a
+  failing retry write, or a failing write-back during a stale correction, is
+  logged and the remembered session is kept and used.
+- **Keeps a renewed session the store refused.** The service has already
+  replaced the old session, so unless the save is a ``login`` (which reports
+  the failure) a failing first write does not raise: ``credential_save_kept_in_memory`` (warning,
+  throttled like the write lines below), and the new session is remembered as
+  *unwritten*. Until a write of it succeeds, every :func:`load` that reads
+  nothing, one of the tokens it replaced or an older one tries the write
+  again and returns the remembered session. A read that raises returns it too
+  (``credential_read_failed``). It lives in memory only: when the app quits
+  before a write succeeded, that sign-in is gone. A :func:`delete` that
+  leaves an entry in the store keeps it too: that entry is one it replaced.
+- **Keeps a removed service removed.** After :func:`mark_removed` a save that
+  is not a ``login`` is refused (``credential_save_refused``, info, ``reason``
+  ``removed``), so a renewal that ends late cannot bring the sign-in back. A
+  login that was stored lifts the mark, and so does a load that finds a
+  session (another program signed in).
 - **Quiet while a write keeps failing.** Each renewal and each stale read
   still tries the write (it is the only way the session gets stored), but
-  ``credential_retry_write_failed``, ``credential_writeback_failed`` and
+  ``credential_save_kept_in_memory``, ``credential_retry_write_failed``,
+  ``credential_writeback_failed`` and
   ``credential_store_stale`` are each logged at most once per service and
-  event per :data:`WRITE_FAILURE_LOG_INTERVAL_S` (``failures`` for the two
+  event per :data:`WRITE_FAILURE_LOG_INTERVAL_S` (``failures`` for the three
   write lines, ``count`` for the stale line: the occurrences since that
   event's last line, this one included). The first occurrence of each event
   is always logged, and so is the first write of that service's session
@@ -198,9 +214,14 @@ class _Remembered:
     session: Dict[str, Any]
     saved_at: float  # time.monotonic() of the save, or of adopting a newer read
     adopted: bool = False  # True: remembered from a newer read, not saved here
+    unwritten: bool = False  # True: the store refused it, only memory holds it
+    # while unwritten: fingerprints of the tokens it replaced
+    replaced: frozenset[str] = frozenset()
 
 
 _remembered: Dict[str, _Remembered] = {}
+# Services the user removed in this run (``mark_removed``).
+_removed: set[str] = set()
 # Fingerprint of the access token this process last held per service (read
 # or saved), and the one it held before its last save. Fingerprints only:
 # they feed ``read_is`` and are never logged as a map.
@@ -257,6 +278,29 @@ def _forget(service: str) -> None:
     _previous_fp.pop(service, None)
 
 
+def _keep_unwritten(service: str, session: Dict[str, Any]) -> None:
+    """Remember a session the store refused to write (caller holds ``_LOCK``).
+
+    The token held before it, and those an earlier unwritten session replaced,
+    are kept as fingerprints: the store may still answer with any of them.
+    """
+    fp = _fingerprint(_token(session))
+    entry = _remembered.get(service)
+    replaced = set(entry.replaced) if entry is not None and entry.unwritten else set()
+    held_before = _held_fp.get(service)
+    if held_before != fp:
+        _previous_fp[service] = held_before
+        if held_before is not None:
+            replaced.add(held_before)
+    _remembered[service] = _Remembered(
+        copy.deepcopy(session),
+        time.monotonic(),
+        unwritten=True,
+        replaced=frozenset(replaced),
+    )
+    _held_fp[service] = fp
+
+
 def _readback_locked(tm: TokenManager, service: str) -> Any:
     """One read-back after a save; a raising store reads back as nothing.
 
@@ -281,8 +325,8 @@ def _save_verified_locked(
     """Save ``session``, remember it, read it back (and save once more on a mismatch).
 
     The caller holds ``_LOCK``. When the first write raises, the error
-    propagates: nothing was stored and nothing new is remembered (memory is
-    updated only after that write returned). When the retry write after a
+    propagates: nothing was stored and memory is unchanged (it is updated
+    only after that write returned). When the retry write after a
     mismatched read-back raises, it logs ``credential_retry_write_failed``
     (warning, ``service``, ``error_type``, ``failures``; throttled, see the
     module doc) and returns normally. A read-back
@@ -355,15 +399,19 @@ def save(
     cookies: Optional[Dict[Any, Any]] = None,
     *,
     tm: Optional[TokenManager] = None,
+    login: bool = False,
 ) -> None:
     """Save ``service``'s session, verify it by reading it back, remember it.
 
-    Logs ``credential_readback`` (see the module doc). Raises what the store's
-    first write raises; then nothing was stored and nothing new is
-    remembered. The read-back and the retry write never raise (a failing
-    retry logs ``credential_retry_write_failed`` and keeps the remembered
-    session). Ends with the held-back stale line when one is due, also when
-    it raises (see the module doc).
+    Logs ``credential_readback`` (see the module doc). When the store's first
+    write raises, the session is remembered and written later (see the module
+    doc). With ``login`` (new credentials from a sign-in), or without an access
+    token, that error is raised instead; then nothing new is remembered. The
+    read-back and the retry write never raise (a failing retry logs
+    ``credential_retry_write_failed`` and keeps the remembered session).
+    Refused for a removed service unless ``login`` (see the module doc). Ends
+    with the held-back stale line when one is due, also when it raises (see the
+    module doc).
     """
     manager = tm if tm is not None else get_token_manager()
     session = {
@@ -372,7 +420,29 @@ def save(
         "cookies": copy.deepcopy(cookies),
     }
     with _LOCK, _ending_with_held_stale(service):
-        _save_verified_locked(manager, service, session)
+        if service in _removed and not login:
+            logger.info("credential_save_refused", service=service, reason="removed")
+            return
+        try:
+            _save_verified_locked(manager, service, session)
+        except Exception as e:
+            if login or not access_token:
+                raise
+            _keep_unwritten(service, session)
+            _note_write_failed("credential_save_kept_in_memory", service, e)
+        _removed.discard(service)
+
+
+def _write_back(manager: TokenManager, service: str) -> Optional[Dict[str, Any]]:
+    """Write the remembered session once more and return a copy of it; a
+    failing write is logged only (caller holds ``_LOCK``)."""
+    try:
+        _save_verified_locked(
+            manager, service, copy.deepcopy(_remembered[service].session)
+        )
+    except Exception as e:
+        _note_write_failed("credential_writeback_failed", service, e)
+    return _copy(_remembered[service].session)
 
 
 def load(
@@ -384,10 +454,13 @@ def load(
     is returned. Otherwise:
 
     - the store returns nothing: ``None``, the remembered session is forgotten
-      and never written back (``credential_store_missing``, info);
+      and never written back (``credential_store_missing``, info). Not so for
+      an unwritten session (the store refused it, so it says nothing about
+      it): the write is tried again and a copy of it is returned;
     - the read is the token this process's last save replaced (``read_is``
-      ``previous``): it is stale whatever its expiry and is corrected like
-      an earlier-expiring read (below);
+      ``previous``), or one an unwritten session replaced: it is stale
+      whatever its expiry and is corrected like an earlier-expiring read
+      (below);
     - an expiry on either side does not parse: no correction, the read is
       returned (``credential_store_differs``, debug, ``reason``
       ``unparseable_expiry``);
@@ -403,13 +476,25 @@ def load(
       (``credential_store_adopted``, info).
 
     Always returns a copy. An error raised by the store's read propagates
-    and changes nothing remembered. Like :func:`save` and :func:`delete` it
-    ends with the held-back stale line when one is due (see the module doc).
+    and changes nothing remembered; with an unwritten session it is logged
+    (``credential_read_failed``) and a copy of that session is returned. Like
+    :func:`save` and :func:`delete` it ends with the held-back stale line when
+    one is due (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
     with _LOCK, _ending_with_held_stale(service):
-        read = manager.load_session(service)
         entry = _remembered.get(service)
+        try:
+            read = manager.load_session(service)
+        except Exception as e:
+            if entry is None or not entry.unwritten:
+                raise
+            logger.warning(
+                "credential_read_failed", service=service, error_type=type(e).__name__
+            )
+            return _copy(entry.session)
+        if read:
+            _removed.discard(service)
         if entry is None:
             _note_held(service, read)
             return _copy(read)
@@ -420,6 +505,8 @@ def load(
         since = round(time.monotonic() - entry.saved_at, 3)
         since_key = "seconds_since_adopt" if entry.adopted else "seconds_since_save"
         remembered_exp = _expiry(remembered_token)
+        if not read and entry.unwritten:
+            return _write_back(manager, service)
         if not read:
             logger.info(
                 "credential_store_missing",
@@ -441,7 +528,7 @@ def load(
             "has_cookies": bool(isinstance(read, dict) and read.get("cookies")),
         }
         read_is = _read_is(service, read_fp)
-        replaced = read_is == "previous"
+        replaced = read_is == "previous" or read_fp in entry.replaced
         if not replaced and (read_exp is None or remembered_exp is None):
             logger.debug(
                 "credential_store_differs", reason="unparseable_expiry", **fields
@@ -456,11 +543,7 @@ def load(
             count = _throttled(service, _STALE)
             if count is not None:
                 logger.warning(_STALE, read_is=read_is, count=count, **fields)
-            try:
-                _save_verified_locked(manager, service, copy.deepcopy(entry.session))
-            except Exception as e:
-                _note_write_failed("credential_writeback_failed", service, e)
-            return _copy(_remembered[service].session)
+            return _write_back(manager, service)
         logger.info("credential_store_adopted", **fields)
         _remembered[service] = _Remembered(
             copy.deepcopy(read), time.monotonic(), adopted=True
@@ -473,15 +556,39 @@ def delete(service: str, *, tm: Optional[TokenManager] = None) -> None:
     """Delete ``service``'s stored session and forget what was remembered for it.
 
     Raises what the store's delete raises; the remembered session is
-    forgotten either way. Ends with the held-back stale line when one is
-    due (see the module doc).
+    forgotten either way, except one that only memory holds while the store
+    still has an entry or cannot be read (``credential_delete_kept``, warning):
+    that entry is one the session replaced, so nothing may fall back to it.
+    Ends with the held-back stale line when one is due (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
     with _LOCK, _ending_with_held_stale(service):
         try:
             manager.delete_session(service)
         finally:
-            _forget(service)
+            entry = _remembered.get(service)
+            if (
+                entry is not None
+                and entry.unwritten
+                and _still_stored(manager, service)
+            ):
+                logger.warning("credential_delete_kept", service=service)
+            else:
+                _forget(service)
+
+
+def _still_stored(manager: TokenManager, service: str) -> bool:
+    """Whether the store holds an entry, or cannot say (caller holds ``_LOCK``)."""
+    try:
+        return bool(manager.load_session(service))
+    except Exception:
+        return True
+
+
+def mark_removed(service: str) -> None:
+    """Refuse every save of ``service`` until the next login (see the module doc)."""
+    with _LOCK:
+        _removed.add(service)
 
 
 async def aload(
@@ -540,6 +647,7 @@ def _reset_for_tests() -> None:
     """Forget everything remembered (test isolation)."""
     with _LOCK:
         _remembered.clear()
+        _removed.clear()
         _held_fp.clear()
         _previous_fp.clear()
         _write_failures.clear()

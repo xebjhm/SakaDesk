@@ -10,9 +10,12 @@ This ensures consistent behavior across CLI and GUI:
 import asyncio
 import collections
 import contextlib
+import sqlite3
 import threading
 import structlog
+from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, cast
+from urllib.parse import urlsplit
 import aiohttp
 from pysaka import (
     ApiError,
@@ -32,6 +35,7 @@ from backend.services.background_tasks import track_background_task
 from backend.services.platform import get_session_dir, is_dev_mode, is_test_mode
 from backend.services.service_utils import (
     get_all_services,
+    get_service_config,
     get_service_enum,
     validate_service,
 )
@@ -70,6 +74,17 @@ _PASSING_FAILURE = "Network error: ApiError"
 
 class LoginCancelledError(Exception):
     """A login whose attempt was cancelled before it opened a browser."""
+
+
+class ChromeNotFoundError(Exception):
+    """The sign-in could not open its window: Google Chrome is not installed."""
+
+
+def _is_chrome_missing(error: Exception) -> bool:
+    """Whether ``error`` is Playwright's "Chromium distribution 'chrome' is not
+    found". Playwright has no own error type for it; the text is never logged."""
+    text = str(error)
+    return "distribution 'chrome'" in text and "not found" in text
 
 
 def _region_is_blocked(country_code: Optional[str]) -> bool:
@@ -113,6 +128,8 @@ class AuthService:
         # answer 409 instead of propagating the cancellation; a cancellation
         # without a marker (shutdown, a superseding login) still propagates.
         self._cancelled: set[str] = set()
+        # Services signed in to in this run (``_unselected``).
+        self._signed_in: set[str] = set()
         # The frontend's id for the active login (``attempt``), when it sent one.
         self._active_login_attempt: Optional[str] = None
         # Attempts that already finished, so a late cancel answers False (the
@@ -317,6 +334,10 @@ class AuthService:
         Returns:
             If service is provided: dict with 'authenticated' key for that service.
             If service is None: dict with 'services' key containing status for all services.
+
+        A service that is not on the rail (:meth:`_unselected`) reads
+        ``{"authenticated": False}``: its stored session is neither read nor
+        renewed, so nothing syncs or renews it in the background.
         """
         logger.debug("Checking authentication status", service=service)
 
@@ -342,8 +363,12 @@ class AuthService:
                 }
             }
 
+        unselected = await self._unselected()
         if service:
             validate_service(service)
+            if self._get_group(service).value in unselected:
+                logger.debug("auth_status_not_selected", service=service)
+                return {"authenticated": False}
             # SD-BE-API-04: the keyring read happens inside _get_service_auth_status
             # (via _load_session_cached). Offload it so a cold read never blocks
             # the event loop; a warm cache hit returns almost immediately.
@@ -354,15 +379,42 @@ class AuthService:
         # be a WCM round-trip on a cold cache), keeping the polled endpoint off
         # the event loop.
         def _all_status() -> Dict[str, Any]:
-            return {s: self._get_service_auth_status(s) for s in get_all_services()}
+            return {
+                s: self._get_service_auth_status(s)
+                for s in get_all_services()
+                if s not in unselected
+            }
 
+        if unselected:
+            logger.debug("auth_status_not_selected", services=sorted(unselected))
         statuses = await asyncio.to_thread(_all_status)
         # Settle concurrently: each renewal is bounded by
         # STATUS_RENEW_TIMEOUT_SECONDS, so the loading screen waits for the
         # slowest one rather than the sum.
         names = list(statuses)
         settled = await asyncio.gather(*(self._settle(s, statuses[s]) for s in names))
-        return {"services": dict(zip(names, settled))}
+        by_service: Dict[str, Any] = dict(zip(names, settled))
+        return {
+            "services": {
+                s: by_service.get(s, {"authenticated": False})
+                for s in get_all_services()
+            }
+        }
+
+    async def _unselected(self) -> frozenset[str]:
+        """The services the user does not have on the rail.
+
+        Empty when the selection cannot be read, and while nothing is selected:
+        the first-launch picker comes after the first status read and needs the
+        real one. A service signed in to in this run counts as selected, because
+        the frontend may save its selection later than that.
+        """
+        from backend.services.memories.notify_scheduler import read_selected_services
+
+        selected = await read_selected_services()
+        if not selected:
+            return frozenset()
+        return frozenset(get_all_services()) - selected - self._signed_in
 
     async def _renew_and_report(
         self, service: str, rejected_token: Optional[str] = None
@@ -475,9 +527,12 @@ class AuthService:
         """Persist the credentials ``client`` just refreshed; return remaining seconds.
 
         Saves through ``session_store.save`` (read back and saved once more on a
-        mismatch, then remembered for this run). A successful refresh always
-        sets ``access_token`` (pysaka raises rather than returning success
-        without one), so narrow ``str | None`` to ``str`` here.
+        mismatch, then remembered for this run). When the credential store
+        refuses the write, the new session is kept in memory, used, and written
+        by a later read or renewal: the service has already replaced the old
+        one. A successful refresh always sets ``access_token`` (pysaka raises
+        rather than returning success without one), so narrow ``str | None``
+        to ``str`` here.
         """
         group = self._get_group(service)
         new_token = cast(str, client.access_token)
@@ -745,6 +800,8 @@ class AuthService:
         Raises:
             LoginCancelledError: ``attempt`` was cancelled before the login
                 registered; no browser was opened.
+            ChromeNotFoundError: Google Chrome is not installed, so no window
+                could be opened.
         """
         validate_service(service)
         group = self._get_group(service)
@@ -794,6 +851,7 @@ class AuthService:
                         "Login successful, credentials saved to TokenManager",
                         service=service,
                     )
+                    self._signed_in.add(group.value)
                     await session_alert.clear(service)
                     return True
 
@@ -805,6 +863,11 @@ class AuthService:
                 )
                 raise
             except Exception as e:
+                if _is_chrome_missing(e):
+                    logger.warning(
+                        "browser_login_failed", service=service, code="chrome_not_found"
+                    )
+                    raise ChromeNotFoundError() from None
                 logger.error(
                     "Login error", service=service, error_type=type(e).__name__
                 )
@@ -939,6 +1002,7 @@ class AuthService:
                 creds.get("refresh_token"),
                 creds.get("cookies"),
                 tm=get_token_manager(),
+                login=True,
             )
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
             # so the next status read reflects them instead of the stale entry.
@@ -992,6 +1056,10 @@ class AuthService:
         except TimeoutError:
             logger.warning("logout_gate_timeout", service=service)
             await session_store.finish_off_loop(self._delete_session, service, group)
+        await self._after_sign_out(service)
+
+    async def _after_sign_out(self, service: str) -> None:
+        """Drop the needs-login mark of ``service`` and the pending memories exports."""
         # A logged-out service must not keep reporting session_expired.
         await session_alert.clear(service)
 
@@ -1000,6 +1068,137 @@ class AuthService:
         held = len(exports.store)
         exports.store.clear()
         logger.info("logout_exports_cleared", count=held)
+
+    async def remove_service(self, service: str) -> bool:
+        """Stop ``service`` and delete its stored sign-in ("Remove service").
+
+        Cancels its browser login and its running or queued sync, then deletes
+        the stored session inside the service's ``refresh_gate`` and reads the
+        credential store back, because pysaka's delete reports no failure. Once
+        nothing is stored, no renewal may write the sign-in back until the next
+        login (``session_store.mark_removed``), a sync or blog backup that
+        started meanwhile is stopped, and what the sign-in browser keeps for it
+        is cleared (:meth:`_clear_browser_sign_in`). Backed-up files are not
+        touched.
+
+        Returns False when that could not be confirmed: a renewal kept the gate
+        past ``GATE_WAIT_SECONDS`` (nothing was deleted), or a sign-in is still
+        stored or cannot be read. The service then stays as it was, except that
+        its sync was cancelled; the next one runs as usual. Logs
+        ``service_remove`` (service, outcome ``removed`` | ``renewal_running`` |
+        ``still_stored`` | ``unverified`` | ``test_mode``).
+
+        Raises:
+            ValueError: ``service`` is not a known service.
+        """
+        validate_service(service)
+        if is_test_mode():
+            logger.info("service_remove", service=service, outcome="test_mode")
+            return True
+        from backend.services.blog_service import get_blog_backup_manager
+        from backend.services.sync_coordinator import get_coordinator
+
+        group = self._get_group(service)
+        service = group.value  # the id as every job and list spells it
+        await self.cancel_login(service)
+        await get_coordinator().cancel_service(service)
+        try:
+            async with refresh_gate.hold(service):
+                outcome = await session_store.finish_off_loop(
+                    self._delete_for_removal, service, group
+                )
+        except TimeoutError:
+            outcome = "renewal_running"
+        if outcome != "removed":
+            logger.warning("service_remove", service=service, outcome=outcome)
+            return False
+        self._signed_in.discard(service)
+        await self._after_sign_out(service)
+        await get_coordinator().cancel_service(service)
+        # Last: a sync that was still running may have started one.
+        get_blog_backup_manager().stop([service])
+        await self._clear_browser_sign_in(service)
+        logger.info("service_remove", service=service, outcome=outcome)
+        return True
+
+    def _delete_for_removal(self, service: str, group: Group) -> str:
+        """Delete the session, read the store back and, when nothing is left,
+        refuse later renewals. Blocking; the caller holds the service's gate.
+        Returns the outcome (see :meth:`remove_service`)."""
+        self._delete_session(service, group)
+        # pysaka cannot tell "no entry" from "could not read" yet: it answers
+        # None for both, so a store that refuses every call reads as removed.
+        try:
+            stored = session_store.load(service, tm=get_token_manager())
+        except Exception as e:
+            logger.warning(
+                "service_remove_read_failed",
+                service=service,
+                error_type=type(e).__name__,
+            )
+            return "unverified"
+        if stored:
+            return "still_stored"
+        session_store.mark_removed(service)
+        return "removed"
+
+    async def _clear_browser_sign_in(self, service: str) -> None:
+        """Clear what the shared sign-in browser profile keeps for ``service``.
+
+        Every service signs in through one profile, and the others still renew
+        through it, so only the cookies of ``service``'s own sites go. The
+        profile is never emptied: that no other service is signed in cannot be
+        known (pysaka answers "no entry" and "could not read" alike). Best
+        effort, never raises: the stored session is already deleted. Logs
+        ``sign_in_profile_clear`` (service, outcome ``cookies`` |
+        ``no_profile`` | ``skipped`` | ``failed``).
+        """
+        if self._browser_lock.locked():
+            # Another service's sign-in window is using the profile.
+            logger.info(
+                "sign_in_profile_clear",
+                service=service,
+                outcome="skipped",
+                reason="login_open",
+            )
+            return
+        async with self._browser_lock:
+            try:
+                outcome = await session_store.finish_off_loop(
+                    self._clear_profile_files, service
+                )
+            except Exception as e:
+                logger.warning(
+                    "sign_in_profile_clear",
+                    service=service,
+                    outcome="failed",
+                    error_type=type(e).__name__,
+                )
+                return
+        logger.info("sign_in_profile_clear", service=service, outcome=outcome)
+
+    def _clear_profile_files(self, service: str) -> str:
+        """The blocking part of :meth:`_clear_browser_sign_in`; returns its outcome."""
+        profile = Path(self._session_dir)
+        config = get_service_config(service)
+        hosts = {
+            host
+            for key in ("auth_url", "api_base")
+            if (host := urlsplit(str(config[key])).hostname)
+        }
+        names = sorted(hosts | {f".{host}" for host in hosts})
+        # Chrome keeps the cookies under Network; older profiles beside it.
+        found = False
+        for relative in ("Default/Network/Cookies", "Default/Cookies"):
+            database = profile / relative
+            if not database.is_file():
+                continue
+            found = True
+            with contextlib.closing(sqlite3.connect(database, timeout=2)) as c, c:
+                c.executemany(
+                    "DELETE FROM cookies WHERE host_key = ?", [(n,) for n in names]
+                )
+        return "cookies" if found else "no_profile"
 
     def _get_token_remaining_seconds(self, token: str) -> float:
         """Get seconds remaining until token expires. Uses shared pysaka utility."""

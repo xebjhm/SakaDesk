@@ -129,10 +129,10 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
     ``suppressed``, ``next_in_s``).
 
 Selected groups (spec 1.2, Memories follow the active services): the backend
-has no list of its own of the groups the fan shows. The auto-sync scheduler
-and the message toasts run for every authenticated group, and removing a group
-from the rail only drops it from the frontend's persisted store, keeping its
-login and archive. So the scheduler reads that store's ``state.selectedServices``
+has no list of its own of the groups the fan shows. Removing a group from the
+rail deletes its login (``AuthService.remove_service``) and drops it from the
+frontend's persisted store, but its archive stays, and so does the login of a
+group removed before that was so. So the scheduler reads that store's ``state.selectedServices``
 from the ``sakadesk-app-state`` pref (:func:`read_selected_services`, in a
 thread). When the pref is missing or unreadable it falls back to every group
 (``memories_notify_selected_fallback``, debug, with ``reason``). A group with

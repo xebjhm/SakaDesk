@@ -103,6 +103,12 @@ test.describe('app dialogs', () => {
     // The fresh-login prompt is dismissed with Maybe Later; auth is answered here, never by the real login.
     await page.route('**/api/auth/**', (route) => route.abort('blockedbyclient'))
     await page.route((url) => url.pathname === '/api/auth/status', (route) => route.fulfill({ json: { services: {} } }))
+    const removed: Array<string | null> = []
+    await page.route((url) => url.pathname === '/api/auth/remove', (route) => {
+      const service = new URL(route.request().url()).searchParams.get('service')
+      removed.push(service)
+      return route.fulfill({ json: { status: 'ok', service } })
+    })
     await openHome(page)
     await page.getByRole('button', { name: 'Add Service' }).click()
     await expect(page.getByRole('heading', { name: 'Add Service' })).toBeVisible()
@@ -117,11 +123,22 @@ test.describe('app dialogs', () => {
 
     await rail.getByRole('button', { name: '櫻坂46', exact: true }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Remove Service' }).click()
+    // Remove asks first: Cancel keeps the group, Remove takes it off the rail.
+    const confirm = page.getByRole('dialog', { name: 'Remove 櫻坂46?' })
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(rail.getByRole('button', { name: '櫻坂46', exact: true })).toBeVisible()
+    expect(removed).toEqual([])
+    await rail.getByRole('button', { name: '櫻坂46', exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Remove Service' }).click()
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(rail.getByRole('button', { name: '櫻坂46', exact: true })).toHaveCount(0)
 
     await rail.getByRole('button', { name: '日向坂46', exact: true }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Remove Service' }).click()
+    await page.getByRole('dialog', { name: 'Remove 日向坂46?' }).getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Welcome to SakaDesk' })).toBeVisible()
+    expect(removed).toEqual(['sakurazaka46', 'hinatazaka46'])
   })
 
   test('Ctrl+K opens search, a query shows results, Escape closes it', async ({ page }) => {

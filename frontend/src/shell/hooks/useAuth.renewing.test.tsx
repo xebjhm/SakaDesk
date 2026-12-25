@@ -141,17 +141,31 @@ describe('useAuth: a service whose renewal will be retried', () => {
         expect(fetches.statusCalls()).toBe(after)
     })
 
-    it('marks the service when the re-check reads session_expired', async () => {
-        const fetches = stubStatuses(renewing(), dead())
+    it('marks the service when the re-check reads session_expired, and keeps checking slowly', async () => {
+        // Offline at start, never connected in this run: the backend may still recover it.
+        const fetches = stubStatuses(renewing(), dead(), dead(), dead(), dead(), authenticated())
         const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
         await flush()
         expect(result.current.isServiceDisconnected(SVC)).toBe(false)
         await advance(65_000)
         expect(result.current.isServiceDisconnected(SVC)).toBe(true)
         expect(result.current.disconnectedServices).toEqual([SVC])
-        const after = fetches.statusCalls()
-        await advance(30 * 60_000)
-        expect(fetches.statusCalls()).toBe(after)
+        expect(fetches.statusCalls()).toBe(2)
+        await advance(609_999)
+        expect(fetches.statusCalls()).toBe(2)
+        await advance(1)
+        expect(fetches.statusCalls()).toBe(3)
+        await advance(610_000)
+        expect(fetches.statusCalls()).toBe(4)
+        await advance(1_219_999)
+        expect(fetches.statusCalls()).toBe(4)
+        await advance(1)
+        expect(fetches.statusCalls()).toBe(5)
+        await advance(1_220_000) // bounded: the last delay repeats
+        expect(fetches.statusCalls()).toBe(6)
+        expect(result.current.isServiceConnected(SVC)).toBe(true)
+        await advance(60 * 60_000)
+        expect(fetches.statusCalls()).toBe(6)
     })
 
     it('clears a dead mark when a later status reads authenticated', async () => {
@@ -293,7 +307,7 @@ describe('useAuth: a failed re-check while one group renews', () => {
         expect(recheckFailed()).toHaveLength(1)
     })
 
-    it('a rejected check started any other way still ends signed out', async () => {
+    it('a rejected check the user started keeps the signed-in state too', async () => {
         stubBoth({ [OTHER]: authenticated() }, new Error('offline'))
         const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
         await flush()
@@ -301,18 +315,68 @@ describe('useAuth: a failed re-check while one group renews', () => {
         await act(async () => {
             expect(await result.current.checkAuth()).toBeNull()
         })
-        expect(result.current.isAuthenticated).toBe(false)
-        expect(recheckFailed()).toEqual([])
+        expect(result.current.isAuthenticated).toBe(true)
+        expect(result.current.isServiceConnected(OTHER)).toBe(true)
+        expect(recheckFailed()).toEqual([['auth_recheck_failed', { reason: 'check_failed' }]])
     })
 
-    it('a rejected check on the window becoming visible ends signed out, unlike the timer\'s re-check', async () => {
+    it('a rejected check on the window becoming visible keeps the signed-in state', async () => {
         stubBoth({ [OTHER]: authenticated(), [SVC]: renewing() }, new Error('offline'))
         const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
         await flush()
         expect(result.current.isAuthenticated).toBe(true)
         setVisibility('visible')
         await flush()
+        expect(result.current.isAuthenticated).toBe(true)
+        expect(recheckFailed()).toEqual([['auth_recheck_failed', { reason: 'check_failed' }]])
+    })
+})
+
+describe('useAuth: a failed login check at launch', () => {
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        vi.useRealTimers()
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    })
+
+    it('is tried again by itself with a bounded back-off, then signs in and stops', async () => {
+        const down = new Error('offline')
+        const fetches = stubStatuses(down, down, down, down, down, down, authenticated())
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        expect(result.current.authCheckComplete).toBe(true)
         expect(result.current.isAuthenticated).toBe(false)
-        expect(recheckFailed()).toEqual([])
+        let calls = 1
+        for (const delay of [5_000, 15_000, 60_000, 300_000, 300_000]) {
+            await advance(delay - 1)
+            expect(fetches.statusCalls()).toBe(calls)
+            await advance(1)
+            calls += 1
+            expect(fetches.statusCalls()).toBe(calls)
+        }
+        expect(result.current.isAuthenticated).toBe(false)
+        await advance(300_000)
+        expect(result.current.isAuthenticated).toBe(true)
+        expect(result.current.isServiceConnected(SVC)).toBe(true)
+        await advance(10 * 60_000)
+        expect(fetches.statusCalls()).toBe(7)
+    })
+
+    it('is tried again when the window becomes visible', async () => {
+        const fetches = stubStatuses(new Error('offline'), authenticated())
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        setVisibility('hidden')
+        await flush()
+        expect(fetches.statusCalls()).toBe(1)
+        setVisibility('visible')
+        await flush()
+        expect(result.current.isServiceConnected(SVC)).toBe(true)
+        expect(fetches.statusCalls()).toBe(2)
     })
 })

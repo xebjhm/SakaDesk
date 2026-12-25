@@ -8,6 +8,8 @@ the backend so syncing continues while the window is hidden in the tray.
 Decision order for each tick (the first match is the logged ``reason``):
 ``shutting_down`` -> ``disabled`` -> ``not_configured`` -> ``sequence_active``
 (a first-launch / start-all sequence is running in the sync coordinator) ->
+``not_selected`` (the service is not on the rail: removed, or never added; when
+the selection cannot be read every service counts as selected) ->
 ``session_expired`` (not authenticated and session_alert says a new login is
 needed) / ``not_authenticated`` -> launch (``started`` / ``queued`` / ``already_running`` /
 ``already_queued`` / ``shutting_down`` from
@@ -62,10 +64,12 @@ REASON_NOT_CONFIGURED = "not_configured"
 REASON_NOT_AUTHENTICATED = "not_authenticated"
 REASON_SESSION_EXPIRED = "session_expired"
 REASON_SEQUENCE_ACTIVE = "sequence_active"
+REASON_NOT_SELECTED = "not_selected"
 
 SleepFn = Callable[[float], Awaitable[Any]]
 LoadSettingsFn = Callable[[], Awaitable[Mapping[str, Any]]]
 IsAuthenticatedFn = Callable[[str], Awaitable[bool]]
+IsSelectedFn = Callable[[str], Awaitable[bool]]
 LaunchFn = Callable[..., Awaitable[str]]
 PreviousErrorCodeFn = Callable[[str], Optional[str]]
 
@@ -91,6 +95,27 @@ async def _default_is_authenticated(service: str) -> bool:
 
     status = await auth_service.get_status(service)
     return bool(status.get("authenticated"))
+
+
+async def _default_is_selected(service: str) -> bool:
+    """True when the service is on the rail, or when that cannot be read."""
+    from backend.services.memories.notify_scheduler import read_selected_services
+
+    selected = await read_selected_services()
+    return selected is None or service in selected
+
+
+async def selected_services() -> list[str]:
+    """Every service on the rail; all of them when that cannot be read.
+
+    An empty rail gives none: there is nothing to work on. (The sign-in status
+    reads every service then, so the first screen can show the real state.)
+    """
+    from backend.services.memories.notify_scheduler import read_selected_services
+    from backend.services.service_utils import get_all_services
+
+    selected = await read_selected_services()
+    return [s for s in get_all_services() if selected is None or s in selected]
 
 
 def _default_previous_error_code(service: str) -> Optional[str]:
@@ -129,6 +154,7 @@ class AutoSyncScheduler:
         launch: LaunchFn = launch_sync,
         previous_error_code: PreviousErrorCodeFn = _default_previous_error_code,
         sequence_active: SequenceActiveFn = _default_sequence_active,
+        is_selected: IsSelectedFn = _default_is_selected,
     ) -> None:
         self._services = list(services)
         self._sleep = sleep
@@ -137,6 +163,7 @@ class AutoSyncScheduler:
         self._launch = launch
         self._previous_error_code = previous_error_code
         self._sequence_active = sequence_active
+        self._is_selected = is_selected
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._wake_events: dict[str, asyncio.Event] = {}
 
@@ -205,6 +232,8 @@ class AutoSyncScheduler:
             return REASON_NOT_CONFIGURED
         if self._sequence_active():
             return REASON_SEQUENCE_ACTIVE
+        if not await self._is_selected(service):
+            return REASON_NOT_SELECTED
         if not await self._is_authenticated(service):
             from backend.services import session_alert
 
