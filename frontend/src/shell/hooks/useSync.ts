@@ -173,8 +173,16 @@ interface SyncProgressResponse {
     speed_unit?: string;
     detail?: string;
     detail_extra?: string;
+    /** Machine-readable detail ("scanning_history"), worded by `getSyncDetail`. */
+    detail_code?: string | null;
     error_code?: string;
     result?: SyncProgress['result'];
+}
+
+/** The job ended because the service's session is gone (the user must log in again). */
+function isSessionError(data: SyncProgressResponse): boolean {
+    return data.error_code === 'session_expired' || data.detail === 'SESSION_EXPIRED'
+        || data.error_code === 'refresh_failed' || data.detail === 'REFRESH_FAILED';
 }
 
 /** `GET /api/sync/queue` body: the backend sync queue (spec 2026-11-10 S1). */
@@ -351,6 +359,7 @@ export function useSync({
         let failures = 0;
 
         const declareLostConnection = () => {
+            delete expectedKindRef.current[service];
             const blocking = !!blockingRef.current[service];
             setServiceProgress(prev => ({
                 ...prev,
@@ -429,13 +438,14 @@ export function useSync({
                     setSyncVersion(v => v + 1);
                     if (service === currentActiveService) refreshUserProfile(service);
                 } else if (
-                    data.state === 'complete'
+                    (data.state === 'complete' || (data.state === 'error' && !isSessionError(data)))
                     && expectedKindRef.current[service]
                     && data.job_kind
                     && data.job_kind !== expectedKindRef.current[service]
                 ) {
                     // Another job of this service (e.g. the sync a queued verify
-                    // waits behind) ended: keep waiting for ours.
+                    // waits behind) ended or failed: keep waiting for ours. A lost
+                    // session is handled below instead: ours cannot run without a login.
                     updateProgress({ state: 'queued', phase: 'queued', queue_position: 1 });
                     if (isPollingRef.current[service]) setTimeout(check, 1000);
                 } else if (data.state === 'complete') {
@@ -484,7 +494,8 @@ export function useSync({
                         // SD-FE-GAP-B-08: never let an unknown machine sentinel
                         // reach the running-state detail line verbatim.
                         detail: friendlySyncDetail(data.detail, i18n.t('sync.processing')),
-                        detail_extra: data.detail_extra
+                        detail_extra: data.detail_extra,
+                        detail_code: data.detail_code ?? null,
                     });
                     // SD-FE-GAP-B-08: stop re-scheduling once cancelled (the
                     // cancel path clears this flag) so the poller can't revive a
@@ -545,6 +556,7 @@ export function useSync({
                     useAppStore.getState().removeInitialSyncService(service);
                     if (blocking && service === currentActiveService) setShowSyncModal(false);
                 } else {
+                    delete expectedKindRef.current[service];
                     updateProgress({ state: 'error', detail: data.detail || i18n.t('sync.unknownError') });
                     isPollingRef.current[service] = false;
                     blockingRef.current[service] = false;
@@ -686,12 +698,14 @@ export function useSync({
                 if (isAlreadyRunning(response.status, data)) {
                     pollSyncProgress(targetService, true);
                 } else {
+                    delete expectedKindRef.current[targetService];
                     const errorProgress: SyncProgress = { state: 'error', detail: data.detail || i18n.t('sync.failedToStart') };
                     setServiceProgress(prev => ({ ...prev, [targetService]: errorProgress }));
                     if (targetService === activeServiceRef.current) setActiveProgress(errorProgress);
                 }
             }
         } catch {
+            delete expectedKindRef.current[targetService];
             const errorProgress: SyncProgress = { state: 'error', detail: i18n.t('sync.failedToStart') };
             setServiceProgress(prev => ({ ...prev, [targetService]: errorProgress }));
             if (targetService === activeServiceRef.current) setActiveProgress(errorProgress);

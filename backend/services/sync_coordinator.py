@@ -32,9 +32,11 @@ from __future__ import annotations
 
 import asyncio
 import time
+import traceback
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Coroutine, Iterable, Optional
 
 import structlog
@@ -44,6 +46,25 @@ from backend.services.background_tasks import track_background_task
 from backend.services.shutdown_state import is_shutting_down
 
 logger = structlog.get_logger(__name__)
+
+
+def error_origin(exc: BaseException) -> str:
+    """Where ``exc`` was raised, for a log line: ``<file name>:<line>:<function>``.
+
+    When that is library code, the innermost frame of SakaDesk or pysaka follows
+    after `` < ``. ``""`` without a traceback. Stands in for ``exc_info``, whose
+    text can hold a path (with the Windows user name) or message content; this
+    never does.
+    """
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return ""
+    own = [f for f in frames if {"backend", "pysaka"} & set(Path(f.filename).parts)]
+    shown = [frames[-1]]
+    if own and own[-1] is not frames[-1]:
+        shown.append(own[-1])
+    return " < ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in shown)
+
 
 # Order of a sequence (user decision, 2026-11-10): 乃木坂46, 櫻坂46, 日向坂46, Yodel.
 SERVICE_SYNC_ORDER: tuple[str, ...] = (
@@ -460,7 +481,7 @@ class SyncCoordinator:
                 "sync_sequence_end_hook_failed",
                 sequence_id=seq.id,
                 error_type=type(e).__name__,
-                exc_info=True,
+                origin=error_origin(e),
             )
 
     # --- cancel / stop ---------------------------------------------------
@@ -626,7 +647,7 @@ class SyncCoordinator:
                     service=job.service,
                     kind=job.kind,
                     error_type=type(e).__name__,
-                    exc_info=True,
+                    origin=error_origin(e),
                 )
                 self._progress.get(job.service).error(
                     "Sync could not start", code="start_failed"

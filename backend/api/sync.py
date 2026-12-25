@@ -17,6 +17,7 @@ from backend.services.sync_coordinator import (
     KIND_VERIFY,
     RESULT_ALREADY_RUNNING,
     RESULT_SHUTTING_DOWN,
+    error_origin,
     get_coordinator,
 )
 from backend.services.sync_launcher import launch
@@ -67,7 +68,7 @@ async def run_sync_task(service: str, include_inactive: bool, force_resync: bool
             service=service,
             reason="unexpected",
             error_type=type(e).__name__,
-            exc_info=True,
+            origin=error_origin(e),
         )
         progress.error(str(e))
     else:
@@ -87,7 +88,7 @@ async def run_sync_task(service: str, include_inactive: bool, force_resync: bool
                 "session_alert_clear_failed",
                 service=service,
                 error_type=type(e).__name__,
-                exc_info=True,
+                origin=error_origin(e),
             )
     finally:
         # New messages change the tray tooltip's unread total. Scheduled in the
@@ -116,7 +117,7 @@ async def run_verify_task(service: str):
             service=service,
             reason="unexpected",
             error_type=type(e).__name__,
-            exc_info=True,
+            origin=error_origin(e),
         )
         progress.error(str(e))
 
@@ -287,7 +288,11 @@ async def check_new(service: str = Query(..., description="Service to check")):
         new_msgs = await sync_service.check_new_messages()
         return {"new_messages": new_msgs}
     except Exception as e:
-        logger.error("Failed to check for new messages", service=service, error=str(e))
+        logger.error(
+            "Failed to check for new messages",
+            service=service,
+            error_type=type(e).__name__,
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -314,6 +319,6 @@ async def sync_older(
             service=service,
             group_id=group_id,
             member_id=member_id,
-            error=str(e),
+            error_type=type(e).__name__,
         )
         raise HTTPException(status_code=500, detail="An internal error occurred")

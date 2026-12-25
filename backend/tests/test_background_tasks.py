@@ -13,8 +13,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from structlog.testing import capture_logs
 
 from backend.services import background_tasks as bt
+from backend.services import refresh_gate
 
 
 @pytest.mark.asyncio
@@ -199,3 +201,35 @@ async def test_drain_background_tasks_waits_for_already_finishing_task():
     assert task.done()
     assert not task.cancelled()
     assert bt._background_tasks == set()
+
+
+def test_the_drain_outlasts_a_cancelled_session_renewal():
+    assert bt.DRAIN_TIMEOUT_SECONDS > refresh_gate.RENEWAL_CANCEL_GRACE_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_drain_ends_at_its_bound_and_counts_what_still_runs():
+    """A task that ignores its cancellation cannot hold the shutdown."""
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def stubborn() -> None:
+        started.set()
+        while not release.is_set():
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                pass
+
+    task = bt.track_background_task(stubborn(), name="stubborn")
+    await started.wait()
+    try:
+        with capture_logs() as logs:
+            drain = asyncio.ensure_future(bt.drain_background_tasks(timeout=0.05))
+            done, _ = await asyncio.wait({drain}, timeout=5)
+        assert done
+        (line,) = [e for e in logs if e["event"] == "drain_background_tasks.timed_out"]
+        assert line["outstanding"] == 1 and line["timeout"] == 0.05
+    finally:
+        release.set()
+        await task

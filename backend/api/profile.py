@@ -13,6 +13,7 @@ from pysaka import Client
 from pysaka.credentials import get_token_manager
 from backend.services import session_store
 
+from backend.services.auth_service import renew_through_gate
 from backend.services.platform import get_session_dir
 from backend.services.service_utils import get_service_enum, validate_service
 from backend.services.settings_store import (
@@ -70,6 +71,7 @@ async def get_profile(service: str):
             cookies=session_data.get("cookies"),
             auth_dir=str(get_session_dir()),
         )
+        renew_through_gate(client, service)
 
         async with aiohttp.ClientSession() as session:
             profile = await client.get_profile(session)

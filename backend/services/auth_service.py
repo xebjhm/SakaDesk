@@ -15,6 +15,7 @@ import structlog
 from typing import Any, Callable, Dict, Mapping, Optional, cast
 import aiohttp
 from pysaka import (
+    ApiError,
     BrowserAuth,
     Group,
     Client,
@@ -62,6 +63,11 @@ _ATTEMPT_MEMORY = 32
 _MISSING = object()
 
 
+# The text of a renewal that could not be done just now. pysaka's own form for a
+# failed request: it says nothing about signing in again.
+_PASSING_FAILURE = "Network error: ApiError"
+
+
 class LoginCancelledError(Exception):
     """A login whose attempt was cancelled before it opened a browser."""
 
@@ -73,6 +79,24 @@ def _region_is_blocked(country_code: Optional[str]) -> bool:
     if not country_code:
         return False
     return country_code.upper() != "JP"
+
+
+def renew_through_gate(client: Client, service: str) -> Client:
+    """Make ``client`` renew through ``AuthService.renew_for_client``; return it.
+
+    pysaka calls ``client.refresh_access_token`` itself on a 401 and keeps the
+    result in memory only, so every client that talks to a service must be
+    passed through here. Never bind a client that is used while its caller holds
+    ``refresh_gate`` (the gate is not reentrant).
+    """
+
+    async def refresh_access_token(session: aiohttp.ClientSession) -> bool:
+        from backend.api.auth import auth_service  # local: it imports this module
+
+        return await auth_service.renew_for_client(service, client)
+
+    client.refresh_access_token = refresh_access_token  # type: ignore[method-assign]
+    return client
 
 
 class AuthService:
@@ -340,14 +364,20 @@ class AuthService:
         settled = await asyncio.gather(*(self._settle(s, statuses[s]) for s in names))
         return {"services": dict(zip(names, settled))}
 
-    async def _renew_and_report(self, service: str) -> str:
+    async def _renew_and_report(
+        self, service: str, rejected_token: Optional[str] = None
+    ) -> str:
         """``renew_expired`` plus the ``session_alert`` report its outcome calls for.
 
         ``dead`` / ``no_cookies`` report ``expired``; ``refresh_failed`` reports
         ``refresh_failed`` (a mark on the second strike). Runs to completion
-        even when the status call that started it stopped waiting.
+        even when the call that started it stopped waiting. ``rejected_token``
+        is passed on to ``renew_expired``.
         """
-        outcome = await self.renew_expired(service)
+        if rejected_token is None:
+            outcome = await self.renew_expired(service)
+        else:
+            outcome = await self.renew_expired(service, rejected_token)
         if outcome in ("dead", "no_cookies"):
             await session_alert.report(service, "expired")
         elif outcome == "refresh_failed":
@@ -458,19 +488,32 @@ class AuthService:
             client.cookies,
             tm=get_token_manager(),
         )
+        refresh_gate.note_saved()
         # SD-BE-API-04: refresh rotated the stored token; invalidate the cache so
         # status reads pick up the new (longer-lived) one.
         self._invalidate_session_cache(group.value)
         return self._get_token_remaining_seconds(new_token)
 
-    async def renew_expired(self, service: str) -> str:
+    async def renew_expired(
+        self, service: str, rejected_token: Optional[str] = None
+    ) -> str:
         """Renew ``service``'s expired token with its session cookie, single-flight.
+
+        ``rejected_token`` is a token the server just answered 401 to: while it
+        is still the stored one it is renewed even if its own expiry has not
+        passed; once another caller stored a different one, only that token's
+        expiry counts. With it, the cooldown and a ``refresh_failed`` mark block
+        a renewal only, not a caller that finds a newer stored token: they are
+        applied after waiting at the gate and reading the store. An ``expired``
+        mark always blocks.
 
         Returns ``ok`` (renewed and saved), ``not_expired`` (another caller renewed
         it while we waited, or the stored token is not expired), ``no_cookies``,
-        ``dead`` (SessionExpiredError), ``refresh_failed`` (RefreshFailedError or
-        a ``False`` refresh), ``error`` (anything else, e.g. offline or a gate
-        timeout) or ``skipped`` (``session_alert.renew_block_reason``: an
+        ``dead`` (SessionExpiredError), ``refresh_failed`` (RefreshFailedError,
+        a ``False`` refresh, or a refused token that has not expired and has no
+        cookie to renew it with), ``error`` (anything else, e.g. pysaka's
+        ``ApiError`` while the service cannot be reached, or a gate timeout) or
+        ``skipped`` (``session_alert.renew_block_reason``: an
         ``expired`` mark, a ``refresh_failed`` mark before its slow retry, or the
         retry cooldown; checked before and again right after acquiring the gate,
         so a caller that waited behind a failed refresh does not refresh again).
@@ -481,15 +524,22 @@ class AuthService:
         ``session_renew`` (with ``reason`` when skipped, ``after_wait`` when the
         re-check skipped, ``mark_kept`` for an unproven marked retry) and
         ``session_renew_retry`` when a marked service is retried; never raises.
-        Cancellation propagates (a refreshed save still finishes first).
+        Cancellation propagates (a running refresh and save get a bounded time to
+        finish first, ``refresh_gate.finish_on_cancel``).
         """
+
+        def blocked(reason: Optional[str]) -> bool:
+            return reason is not None and (
+                rejected_token is None or reason == "marked_expired"
+            )
+
         reason = session_alert.renew_block_reason(service)
-        if reason is not None:
+        if blocked(reason):
             logger.info(
                 "session_renew", service=service, outcome="skipped", reason=reason
             )
             return "skipped"
-        if session_alert.needs_login(service):
+        if reason is None and session_alert.needs_login(service):
             logger.info(
                 "session_renew_retry",
                 service=service,
@@ -499,7 +549,18 @@ class AuthService:
             async with refresh_gate.hold(service):
                 # Another caller may have failed while we waited at the gate.
                 reason = session_alert.renew_block_reason(service)
-                if reason is not None:
+                data: Optional[dict] = None
+                due = expired = False
+                if not blocked(reason):
+                    data, expired = await asyncio.to_thread(
+                        self._load_token_for_renewal, service
+                    )
+                    rejected = (
+                        rejected_token is not None
+                        and (data or {}).get("access_token") == rejected_token
+                    )
+                    due = bool(data) and (expired or rejected)
+                if blocked(reason) or (due and reason is not None):
                     logger.info(
                         "session_renew",
                         service=service,
@@ -508,27 +569,15 @@ class AuthService:
                         after_wait=True,
                     )
                     return "skipped"
-                data, expired = await asyncio.to_thread(
-                    self._load_token_for_renewal, service
-                )
-                if not data or not expired:
+                if not data or not due:
                     outcome = "not_expired"
                 elif not data.get("cookies"):
-                    outcome = "no_cookies"
+                    # Refused although not expired: other requests may still
+                    # accept the token, so this alone does not end the session.
+                    outcome = "no_cookies" if expired else "refresh_failed"
                 else:
-                    client = Client(
-                        group=self._get_group(service),
-                        access_token=data["access_token"],
-                        cookies=data.get("cookies"),
-                        auth_dir=self._session_dir,
-                    )
-                    async with aiohttp.ClientSession() as session:
-                        refreshed = await client.refresh_access_token(session)
-                    if refreshed:
-                        await self._save_refreshed_uncancellable(service, client)
-                        outcome = "ok"
-                    else:
-                        outcome = "refresh_failed"
+                    refreshed, _ = await self._refresh_and_save(service, data)
+                    outcome = "ok" if refreshed else "refresh_failed"
         except SessionExpiredError:
             outcome = "dead"
         except RefreshFailedError:
@@ -542,8 +591,9 @@ class AuthService:
             await session_alert.clear(service)
         elif outcome == "not_expired" and session_alert.needs_login(service):
             # No refresh ran, so nothing proves the session alive: keep the
-            # mark and wait for the next slow retry.
-            session_alert.note_renew_failure(service)
+            # mark and wait for the next slow retry (when this was one).
+            if reason is None:
+                session_alert.note_renew_failure(service)
             logger.info(
                 "session_renew", service=service, outcome=outcome, mark_kept=True
             )
@@ -554,6 +604,112 @@ class AuthService:
             session_alert.note_renew_failure(service)
         logger.info("session_renew", service=service, outcome=outcome)
         return outcome
+
+    async def renew_for_client(self, service: str, client: Client) -> bool:
+        """Renew ``service`` for ``client``, whose token the server refused.
+
+        pysaka asks for this on a 401, and also once when the first page of a
+        room's timeline failed for another reason (e.g. 403 or 404).
+
+        Goes through ``_renew_and_report`` (gate, save, ``session_alert``), then
+        gives ``client`` the stored token and cookies: the ones just renewed, or
+        the ones another caller renewed while ``client`` held older ones. The
+        renewal runs as a tracked task awaited through ``asyncio.shield``, so
+        cancelling this call never cuts it off after the server rotated the
+        cookie.
+
+        Returns True when ``client`` may repeat its request. Otherwise raises
+        what pysaka's own refresh raises: ``SessionExpiredError`` for a dead
+        session (or an ``expired`` mark); ``RefreshFailedError`` for a refused
+        renewal (or a ``refresh_failed`` mark) and when no session is stored any
+        more; ``ApiError`` when nothing was learned about the session (the
+        service could not be reached, the cooldown, a store that cannot be
+        read), so a sync ends as a passing failure and no strike is counted.
+        Logs ``session_renew_client`` (``service``, ``outcome``, and
+        ``adopted``: whether ``client`` got a different token).
+        """
+        rejected = client.access_token
+        outcome = await asyncio.shield(
+            track_background_task(
+                self._renew_and_report(service, rejected), name="session_renew_client"
+            )
+        )
+        if outcome in ("ok", "not_expired"):
+            try:
+                stored = await session_store.aload(
+                    self._get_group(service).value, tm=get_token_manager()
+                )
+            except Exception as e:
+                logger.warning(
+                    "session_renew_client",
+                    service=service,
+                    outcome="store_unreadable",
+                    adopted=False,
+                    error_type=type(e).__name__,
+                )
+                raise ApiError(_PASSING_FAILURE) from e
+            token = (stored or {}).get("access_token")
+            if stored and token:
+                client.cookies = stored.get("cookies")
+                client.refresh_token = stored.get("refresh_token")
+                await client.update_token(token)
+                logger.info(
+                    "session_renew_client",
+                    service=service,
+                    outcome=outcome,
+                    adopted=token != rejected,
+                )
+                return True
+            outcome = "no_session"  # e.g. logged out meanwhile
+        logger.warning(
+            "session_renew_client", service=service, outcome=outcome, adopted=False
+        )
+        # The texts are pysaka's: some routes pass them on as their ``error``.
+        if (
+            outcome in ("dead", "no_cookies")
+            or session_alert.mark_kind(service) == "expired"
+        ):
+            raise SessionExpiredError(
+                "Your session has been invalidated. "
+                "This usually happens when you log in from another browser."
+            )
+        if outcome in ("error", "skipped") and not session_alert.needs_login(service):
+            raise ApiError(_PASSING_FAILURE)
+        raise RefreshFailedError(
+            "All token refresh attempts failed unexpectedly. "
+            "Please log in again to continue using the service."
+        )
+
+    async def _refresh_and_save(
+        self, service: str, data: Mapping[str, Any]
+    ) -> tuple[bool, float]:
+        """Refresh the stored session ``data`` and save the result.
+
+        The caller holds ``refresh_gate``. A cancellation waits a bounded time
+        for both steps (``refresh_gate.finish_on_cancel``). Uses pysaka's web
+        profile (session cookie, then the headless browser). Returns whether it
+        refreshed and the new token's remaining seconds (0 when it did not);
+        what the refresh or the save raises propagates.
+        """
+        return await refresh_gate.finish_on_cancel(
+            service, self._refresh_then_save(service, data)
+        )
+
+    async def _refresh_then_save(
+        self, service: str, data: Mapping[str, Any]
+    ) -> tuple[bool, float]:
+        """The two steps of ``_refresh_and_save``; call that instead."""
+        client = Client(
+            group=self._get_group(service),
+            access_token=data["access_token"],
+            cookies=data.get("cookies"),
+            auth_dir=self._session_dir,
+        )
+        async with aiohttp.ClientSession() as session:
+            refreshed = await client.refresh_access_token(session)
+        if not refreshed:
+            return False, 0.0
+        return True, await self._save_refreshed_uncancellable(service, client)
 
     async def _save_refreshed_uncancellable(
         self, service: str, client: Client
@@ -876,9 +1032,13 @@ class AuthService:
         ``False`` refresh starts the cooldown and reports ``refresh_failed``; any
         other error starts the cooldown. A refresh that worked calls
         ``session_alert.clear``.
+
+        The check and the refresh run as a tracked task awaited through
+        ``asyncio.shield`` (``_refresh_when_due``), like the renewal after a
+        401: cancelling this call (the app quits) leaves them running, and the
+        shutdown drain waits for them.
         """
         validate_service(service)
-        group = self._get_group(service)
 
         logger.debug(
             "refresh_if_needed called",
@@ -893,6 +1053,19 @@ class AuthService:
                 "status": "test_mode",
             }
 
+        return cast(
+            Dict[Any, Any],
+            await asyncio.shield(
+                track_background_task(
+                    self._refresh_when_due(service, threshold_minutes),
+                    name="session_renew_timer",
+                )
+            ),
+        )
+
+    async def _refresh_when_due(self, service: str, threshold_minutes: int) -> dict:
+        """The body of ``refresh_if_needed`` (same result), inside the gate."""
+        group = self._get_group(service)
         try:
             async with refresh_gate.hold(service):
                 # Re-read inside the gate: a waiter must see a token another
@@ -953,46 +1126,34 @@ class AuthService:
                     remaining_seconds=round(remaining_seconds),
                 )
 
-                # Proper API-based refresh via Client.refresh_access_token()
-                # using the web request profile (cookie/session refresh with
-                # headless-browser fallback).
-                client = Client(
-                    group=group,
-                    access_token=token,
-                    cookies=token_data.get("cookies"),
-                    auth_dir=self._session_dir,
+                refresh_success, new_remaining = await self._refresh_and_save(
+                    service, token_data
                 )
 
-                async with aiohttp.ClientSession() as session:
-                    refresh_success = await client.refresh_access_token(session)
-
-                    if refresh_success:
-                        new_remaining = await asyncio.to_thread(
-                            self._save_refreshed, service, client
-                        )
-                        await session_alert.clear(service)
-                        logger.info(
-                            "Token refreshed successfully via API",
-                            service=service,
-                            new_remaining_seconds=round(new_remaining),
-                        )
-                        return {
-                            "refreshed": True,
-                            "remaining_seconds": new_remaining,
-                            "status": "refreshed",
-                        }
-                    else:
-                        logger.warning(
-                            "API-based refresh failed, session may require re-login",
-                            service=service,
-                        )
-                        session_alert.note_renew_failure(service)
-                        await session_alert.report(service, "refresh_failed")
-                        return {
-                            "refreshed": False,
-                            "remaining_seconds": remaining_seconds,
-                            "status": "refresh_failed",
-                        }
+                if refresh_success:
+                    await session_alert.clear(service)
+                    logger.info(
+                        "Token refreshed successfully via API",
+                        service=service,
+                        new_remaining_seconds=round(new_remaining),
+                    )
+                    return {
+                        "refreshed": True,
+                        "remaining_seconds": new_remaining,
+                        "status": "refreshed",
+                    }
+                else:
+                    logger.warning(
+                        "API-based refresh failed, session may require re-login",
+                        service=service,
+                    )
+                    session_alert.note_renew_failure(service)
+                    await session_alert.report(service, "refresh_failed")
+                    return {
+                        "refreshed": False,
+                        "remaining_seconds": remaining_seconds,
+                        "status": "refresh_failed",
+                    }
 
         except SessionExpiredError:
             logger.warning(

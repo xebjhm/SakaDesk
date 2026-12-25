@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { useSync } from './useSync'
 import { clientLog } from '../../utils/clientLog'
 import i18n from '../../i18n'
+import { getSyncDetail } from '../../utils/syncFormatters'
 import { resetSyncProgressStore, setServiceProgress, useSyncProgressStore } from '../syncProgressStore'
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }))
@@ -788,6 +789,74 @@ describe('useSync', () => {
             expect(useSyncProgressStore.getState().byService['hinatazaka46']?.state).toBe('complete')
             expect(result.current.showSyncModal).toBe(true)
         }, 15000)
+
+        /** Answers the progress reads with `steps` in order (the last one repeats). */
+        const stubSteps = (steps: unknown[], verify: unknown = reply({ status: 'queued', position: 1 })) => {
+            let i = 0
+            vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+                const url = String(input)
+                if (url.includes('/api/sync/verify')) return verify
+                if (url.includes('/api/sync/progress')) return reply(steps[Math.min(i++, steps.length - 1)])
+                return reply({})
+            }))
+        }
+        const progressOf = (service: string) => useSyncProgressStore.getState().byService[service]
+
+        it('a verify queued behind a sync that fails keeps waiting for its own result', async () => {
+            stubSteps([
+                { state: 'error', job_kind: 'sync', detail: 'boom' },
+                { state: 'complete', job_kind: 'verify', completed: 2, total: 2, result: { members: 1, checked: 3, missing: 0, repaired: 0, failed: 0, still_missing: 0 } },
+            ])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('queued'))
+            expect(result.current.showSyncModal).toBe(true)
+            await waitFor(() => expect(progressOf('hinatazaka46')?.result).toBeTruthy(), { timeout: 8000 })
+            expect(result.current.showSyncModal).toBe(true)
+        }, 15000)
+
+        it.each([
+            ['its own error', { state: 'error', job_kind: 'verify', detail: 'boom' }, null],
+            ['an error with no job kind', { state: 'error', detail: 'boom' }, null],
+            ['a lost session of the sync before it', { state: 'error', job_kind: 'sync', error_code: 'session_expired' }, 'hinatazaka46'],
+        ])('a waiting verify ends on %s', async (_name, step, expired) => {
+            stubSteps([step])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('error'))
+            await waitFor(() => expect(result.current.showSyncModal).toBe(false))
+            expect(result.current.isPolling('hinatazaka46')).toBe(false)
+            expect(result.current.sessionExpiredService).toBe(expired)
+        })
+
+        it('a refused verify does not make the next sync look like another job', async () => {
+            stubSteps([{ state: 'complete', job_kind: 'sync', completed: 1, total: 1 }], reply({ detail: 'refused' }, 503))
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('complete'))
+        })
+
+        it('a verify ended by an unknown state does not make the next sync look like another job', async () => {
+            stubSteps([
+                { state: 'unheard-of', job_kind: 'verify', detail: 'boom' },
+                { state: 'complete', job_kind: 'sync', completed: 1, total: 1 },
+            ])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('error'))
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('complete'))
+        })
+
+        it('the first full history scan reaches the user as its localised line', async () => {
+            stubSteps([{ state: 'running', phase: 'syncing', job_kind: 'sync', completed: 0, total: 4, detail: '架空の部屋🌸', detail_code: 'scanning_history' }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.detail).toBe('架空の部屋🌸'))
+            const line = getSyncDetail(progressOf('hinatazaka46')!, (key) => i18n.t(key), '')
+            expect(line).toBe(`${i18n.t('sync.scanningHistory')} · 架空の部屋🌸`)
+        })
 
         it('a sequence that disappears from the backend is reported as lost, not complete', async () => {
             let reads = 0
