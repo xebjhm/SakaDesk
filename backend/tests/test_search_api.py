@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.services.search_service import SearchQueryError
 
 client = TestClient(app)
 
@@ -172,6 +173,16 @@ class TestSearchEndpoint:
         assert response.status_code == 200
         call_kwargs = svc.search.call_args[1]
         assert call_kwargs["content_type"] == "blogs"
+
+    @patch("backend.api.search.get_search_service")
+    def test_a_failed_query_is_an_error_not_an_empty_answer(self, mock_get_svc):
+        """The dialog tells "search failed" from "no results" by the status."""
+        svc = _mock_search_service()
+        svc.search = AsyncMock(side_effect=SearchQueryError("message_page"))
+        mock_get_svc.return_value = svc
+        response = client.get("/api/search", params={"q": "ライブ ありがとう"})
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Search failed", "code": "search_failed"}
 
 
 class TestSearchStatus:

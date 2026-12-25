@@ -5,22 +5,37 @@ import json
 import multiprocessing
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime, timezone
 from html import escape as _html_escape, unescape
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import (
+    Any,
+    Awaitable,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Tuple,
+)
 
 import jaconv
 import structlog
+from pysaka.utils import sanitize_name
 
+from backend.services import app_state
 from backend.services.platform import get_app_data_dir
-from backend.services.path_resolver import get_output_dir
+from backend.services.path_resolver import find_folder_by_id, get_output_dir
 from backend.services.safe_paths import (
     blog_date,
     blog_folder_or_none,
+    is_int_id,
     member_folder_or_none,
 )
 from backend.services.service_utils import (
@@ -29,6 +44,7 @@ from backend.services.service_utils import (
 )
 from backend.services.message_visibility import is_hidden_message
 from backend.services.shutdown_state import is_shutting_down
+from backend.services.unread_summary import READ_STATE_KEY_PREFIX, _stored_state
 
 logger = structlog.get_logger(__name__)
 
@@ -76,6 +92,179 @@ def _like_contains(text: str) -> str:
     """
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+class SearchQueryError(Exception):
+    """A search cannot be answered: a query failed in SQLite, or the index is
+    unfinished after a failed build. The answer is unknown, not empty."""
+
+
+_BUILD_RETRY_FIRST_S = 60.0
+"""Seconds an automatic full build waits after a first failure: it may be a passing one."""
+
+_BUILD_RETRY_AFTER_S = 600.0
+"""The same from the second failure in a row on."""
+
+_DISCARD_INTERVAL_S = 600.0
+"""Seconds between two automatic replacements of a damaged index file."""
+
+_STATES_LOST_KEY = "read_states_lost"
+"""``search_meta`` key: this file was made without all read states of the one before it.
+
+While it is set (for the life of the file), the unread filter hides every room
+without a ``read_states`` row; otherwise such a room counts as read. A room gets
+its row back from :func:`_read_states_from_app_state` or when its chat is next saved.
+"""
+
+
+def _sqlite_code(e: Optional[BaseException]) -> int:
+    """The primary SQLite result code of *e*; 0 when it has none."""
+    return (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF
+
+
+def _error_codes(e: BaseException) -> Dict[str, Any]:
+    """What a log may say about *e*: its type and SQLite code, never its text."""
+    return {
+        "error_type": type(e).__name__,
+        "code": getattr(e, "sqlite_errorname", None),
+    }
+
+
+def _is_damage(e: BaseException) -> bool:
+    """Whether *e*, or the error it was raised from, says the index file is damaged."""
+    damage = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+    return _sqlite_code(e) in damage or _sqlite_code(e.__cause__) in damage
+
+
+def _fetch_all(
+    conn: sqlite3.Connection, sql: str, params: List[Any], stage: str
+) -> List[Any]:
+    """Every row of a search query.
+
+    A failure is logged as ``search_query_failed`` (*stage* and error codes only:
+    SQLite's own message can quote the query) and raised as :class:`SearchQueryError`.
+    """
+    try:
+        return conn.execute(sql, params).fetchall()
+    except Exception as e:
+        logger.warning("search_query_failed", stage=stage, **_error_codes(e))
+        raise SearchQueryError(stage) from e
+
+
+def _find_archive_folder(base: Path, folder_id: Any, name: Any) -> Optional[Path]:
+    """The ``<id> <name>`` folder of a room or member in *base*, or ``None``.
+
+    The folder the SDK names for *name* wins; otherwise (the room was renamed)
+    the one carrying *folder_id*, as ``path_resolver`` finds it. Raises
+    ``OSError`` when the system refuses to look, which is not a missing folder.
+    """
+    try:
+        named = base / f"{folder_id} {sanitize_name(str(name or ''))}"
+        if named.is_dir():
+            return named
+        return find_folder_by_id(base, folder_id)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _archive_folder(base: Path, folder_id: Any, name: Any) -> Optional[Path]:
+    """:func:`_find_archive_folder`, with ``None`` also for a refused look."""
+    try:
+        return _find_archive_folder(base, folder_id, name)
+    except OSError:
+        return None
+
+
+def _folder_label(folder: Path, folder_id: Any) -> str:
+    """The name part of an ``<id> <name>`` folder."""
+    return folder.name.removeprefix(f"{folder_id} ")
+
+
+def _use_current_folder_names(results: List[Dict[str, Any]], output_dir: Path) -> None:
+    """Give message results the names their folders have on disk now, in place.
+
+    The dialog builds a chat's path from ``group_name`` and ``member_name``, and
+    a room renamed since it was indexed has moved. A name whose folder is not
+    found stays as indexed (counted as ``search_result_folder_missing``).
+    """
+    current: Dict[Tuple[Any, ...], Tuple[str, str]] = {}
+    missing = 0
+    for r in results:
+        if r.get("result_type") != "message":
+            continue
+        gid, mid = r["group_id"], r["member_id"]
+        stored = (r["group_name"], r["member_name"])
+        key = (r["service"], gid, mid, *stored)
+        if key not in current:
+            messages_dir = (
+                output_dir / get_service_display_name(r["service"]) / "messages"
+            )
+            group_name, member_name = stored
+            group_dir = _archive_folder(messages_dir, gid, group_name)
+            member_dir = None
+            if group_dir is not None:
+                group_name = _folder_label(group_dir, gid)
+                member_dir = _archive_folder(group_dir, mid, member_name)
+            if member_dir is None:
+                missing += 1
+            else:
+                member_name = _folder_label(member_dir, mid)
+            current[key] = (group_name, member_name)
+        r["group_name"], r["member_name"] = current[key]
+    renamed = sum(1 for key, names in current.items() if key[3:] != names)
+    if renamed:
+        logger.info("search_result_names_refreshed", count=renamed)
+    if missing:
+        logger.info("search_result_folder_missing", count=missing)
+
+
+_READ_STATE_COLUMNS = (
+    "service, group_id, member_id, last_read_id, read_count, revealed_ids, updated_at"
+)
+_READ_STATE_PATH_RE = re.compile(r"([^/]+)/messages/(\d+)\s[^/]*(?:/(\d+)\s.*)?")
+
+
+def _read_states_from_app_state() -> List[Tuple[Any, ...]]:
+    """``read_states`` rows made from the read states the app itself keeps. Blocking.
+
+    ``read_states`` is only the search copy; the chats read and write the
+    ``app_state`` rows ``read_state_<folder path>``. A path names the room and the
+    member (member 0 for a group chat), as in the frontend's ``parseReadStatePath``.
+    Two paths of one room (it was renamed) give one row: the higher read position
+    and the revealed ids of both. Never raises: a room left out here stays hidden
+    by the unread filter.
+    """
+    merged: Dict[Tuple[str, int, int], Tuple[int, set[int]]] = {}
+    skipped = 0
+    try:
+        stored = app_state.get_all_conversations()
+    except Exception as e:
+        logger.warning("search_read_states_refill_failed", error_type=type(e).__name__)
+        return []
+    now = datetime.now(timezone.utc).isoformat()
+    for key in stored:
+        if not key.startswith(READ_STATE_KEY_PREFIX):
+            continue
+        rel = key.removeprefix(READ_STATE_KEY_PREFIX)
+        path = _READ_STATE_PATH_RE.fullmatch(rel)
+        service = get_service_identifier(path[1]) if path else None
+        state = _stored_state(stored, rel)
+        if path is None or service is None or state is None:
+            skipped += 1
+            continue
+        last_read, revealed = state["lastReadId"], state["revealedIds"]
+        ids = revealed if isinstance(revealed, list) else []
+        room = (service, int(path[2]), int(path[3] or 0))
+        known_last, known_ids = merged.get(room, (0, set()))
+        merged[room] = (
+            max(known_last, last_read if is_int_id(last_read) else 0),
+            known_ids | {i for i in ids if is_int_id(i)},
+        )
+    logger.info("search_read_states_refilled", count=len(merged), skipped=skipped)
+    return [
+        (*room, last_read, 0, json.dumps(sorted(ids)), now)
+        for room, (last_read, ids) in merged.items()
+    ]
 
 
 _ALIASES_PATH = Path(__file__).parent.parent / "data" / "search_aliases.json"
@@ -238,6 +427,139 @@ def _normalize_with_readings_standalone(kakasi_inst: Any, text: str) -> str:
     return "".join(parts)
 
 
+def _count_skip(skipped: Dict[str, int], what: str, reason: str) -> None:
+    """Count one thing an index worker left out, as ``<what>:<reason>``.
+
+    The parent logs the counts (:func:`_log_skips`): a spawned worker has no
+    structlog setup. *reason* is an error type or a code, never a name or path.
+    """
+    key = f"{what}:{reason}"
+    skipped[key] = skipped.get(key, 0) + 1
+
+
+class _IndexStats(tuple[int, int]):
+    """The two counts an index worker returns, plus *skipped*: what it left out
+    (:func:`_count_skip`), and *unread*: the members to index again (message updates
+    only). Attributes, so the counts still unpack as a pair; they survive the
+    pickling back from the worker process.
+    """
+
+    skipped: Dict[str, int]
+    unread: List[Tuple[Any, Any]]
+
+
+def _index_stats(
+    first: int,
+    second: int,
+    skipped: Dict[str, int],
+    unread: Iterable[Tuple[Any, Any]] = (),
+) -> _IndexStats:
+    stats = _IndexStats((first, second))
+    stats.skipped = skipped
+    stats.unread = list(unread)
+    return stats
+
+
+class IndexedCount(int):
+    """What ``SearchService.index_members`` returns: the number of messages indexed.
+
+    *unread* holds the ``(group_id, member_id)`` of members whose messages could
+    not be read this time, so their index update is still owed.
+    """
+
+    unread: frozenset[Tuple[Any, Any]] = frozenset()
+
+
+def _log_skips(job: str, stats: Tuple[int, int]) -> None:
+    """Log what the worker of *stats* left out, if anything (parent process only)."""
+    skipped: Dict[str, int] = getattr(stats, "skipped", {})
+    if skipped:
+        logger.warning(
+            "search_index_skipped",
+            job=job,
+            count=sum(skipped.values()),
+            reasons=dict(skipped),
+        )
+
+
+def _read_json_object(
+    path: Path, what: str, skipped: Dict[str, int]
+) -> Optional[Dict[str, Any]]:
+    """The JSON object in *path*; ``None``, counted in *skipped*, if it cannot be read."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as e:
+        _count_skip(skipped, what, type(e).__name__)
+        return None
+    if not isinstance(data, dict):
+        _count_skip(skipped, what, "not_an_object")
+        return None
+    return data
+
+
+def _message_rows(
+    data: Dict[str, Any], skipped: Dict[str, int]
+) -> Iterator[Dict[str, Any]]:
+    """The message objects of one ``messages.json`` that can be indexed.
+
+    One without an ``int`` id, or with a value SQLite cannot store, is counted
+    and left out: its insert would fail and take the whole build with it.
+    """
+    messages = data.get("messages", [])
+    if not isinstance(messages, list):
+        _count_skip(skipped, "messages_file", "not_a_list")
+        return
+    for msg in messages:
+        if (
+            isinstance(msg, dict)
+            and is_int_id(msg.get("id"))
+            and isinstance(msg.get("content"), (str, type(None)))
+            and not any(
+                isinstance(msg.get(k), (dict, list)) for k in ("timestamp", "type")
+            )
+        ):
+            yield msg
+        else:
+            _count_skip(skipped, "message", "bad_record")
+
+
+def _read_blog_post(
+    path: Path, entry: Dict[str, Any], skipped: Dict[str, int]
+) -> Optional[Dict[str, Any]]:
+    """One ``blog.json``; ``None``, counted in *skipped*, if it cannot be indexed.
+
+    *entry* is its line in the blog index, which stands in for a missing title or url.
+    """
+    data = _read_json_object(path, "blog_file", skipped)
+    if data is None:
+        return None
+    meta, content = data.get("meta", {}), data.get("content", {})
+    if (
+        isinstance(meta, dict)
+        and isinstance(content, dict)
+        and isinstance(content.get("html", ""), str)
+        and all(
+            isinstance(meta.get(key, entry.get(key)), (str, type(None)))
+            for key in ("title", "url")
+        )
+    ):
+        return data
+    _count_skip(skipped, "blog_file", "bad_record")
+    return None
+
+
+def _normalize_or_keep(
+    kakasi_inst: Any, text: str, what: str, skipped: Dict[str, int]
+) -> str:
+    """The reading of *text*; *text* itself, with the failure counted, if that fails."""
+    try:
+        return _normalize_with_readings_standalone(kakasi_inst, text)
+    except Exception as e:
+        _count_skip(skipped, what, type(e).__name__)
+        return text
+
+
 def _build_full_index_process(db_path_str: str, output_dir_str: str) -> int:
     """:func:`_build_full_index_process_stats` returning only the message count."""
     return _build_full_index_process_stats(db_path_str, output_dir_str)[0]
@@ -245,14 +567,16 @@ def _build_full_index_process(db_path_str: str, output_dir_str: str) -> int:
 
 def _build_full_index_process_stats(
     db_path_str: str, output_dir_str: str
-) -> tuple[int, int]:
+) -> _IndexStats:
     """Full message + blog index build. Runs in a **separate process** so
     pykakasi CPU work cannot hold the main process's GIL.
 
     Opens its own SQLite connection (WAL mode) and pykakasi instance.
-    Returns ``(messages indexed, blog index entries refused)``. The refused
-    count is for the parent to log: a spawned worker has no structlog setup,
-    so anything it logs is lost.
+    Returns ``(messages indexed, blog index entries refused)`` with what could
+    not be read as ``.skipped`` (:class:`_IndexStats`). An unreadable file does
+    not make the build unfinished: one bad file would otherwise rebuild the whole
+    index for ever. The parent logs both, as a spawned worker has no structlog
+    setup.
     """
     import pykakasi
 
@@ -261,7 +585,9 @@ def _build_full_index_process_stats(
     output_dir = Path(output_dir_str)
 
     if not output_dir.exists():
-        return 0, 0
+        return _index_stats(0, 0, {})
+
+    skipped: Dict[str, int] = {}
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
@@ -273,8 +599,11 @@ def _build_full_index_process_stats(
     # Full rebuild-over-existing: clear stale rows so INSERT OR REPLACE cannot
     # leave orphaned FTS entries (belt-and-suspenders alongside
     # recursive_triggers=ON, which also fires the delete triggers on replace).
+    # The completion marker goes in the same transaction: if this build is cut
+    # short, the next search or sync sees an unfinished index and builds again.
     conn.execute("DELETE FROM search_messages")
     conn.execute("DELETE FROM search_blogs")
+    conn.execute("DELETE FROM search_meta WHERE key = 'last_full_build'")
     conn.commit()
 
     count = 0
@@ -320,24 +649,19 @@ def _build_full_index_process_stats(
                 if not msg_file.exists():
                     continue
 
-                try:
-                    with open(msg_file, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                except Exception:
+                data = _read_json_object(msg_file, "messages_file", skipped)
+                if data is None:
                     continue
 
-                for msg in data.get("messages", []):
+                for msg in _message_rows(data, skipped):
                     if is_hidden_message(msg):
                         continue
                     content = msg.get("content")
                     if content is None:
                         continue
-                    try:
-                        normalized = _normalize_with_readings_standalone(
-                            kakasi, content
-                        )
-                    except Exception:
-                        normalized = content
+                    normalized = _normalize_or_keep(
+                        kakasi, content, "message_reading", skipped
+                    )
                     batch.append(
                         (
                             msg.get("id"),
@@ -377,7 +701,9 @@ def _build_full_index_process_stats(
         batch.clear()
 
     # Blog index
-    blog_count, blogs_refused = _build_blog_index_process(conn, kakasi, output_dir)
+    blog_count, blogs_refused = _build_blog_index_process(
+        conn, kakasi, output_dir, skipped
+    )
 
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(
@@ -394,18 +720,20 @@ def _build_full_index_process_stats(
     )
     conn.commit()
     conn.close()
-    return count, blogs_refused
+    return _index_stats(count, blogs_refused, skipped)
 
 
 def _build_blog_index_process(
     conn: sqlite3.Connection,
     kakasi_inst: Any,
     output_dir: Path,
+    skipped: Dict[str, int],
 ) -> tuple[int, int]:
     """Blog index build inside the worker process (called by _build_full_index_process_stats).
 
     Returns ``(blogs indexed, index entries refused as unsafe folder names)``;
-    it logs nothing about the refusals (the parent does).
+    it logs nothing about the refusals (the parent does). What cannot be read
+    is counted in *skipped*.
     """
     refused = 0
     count = 0
@@ -427,10 +755,8 @@ def _build_blog_index_process(
         if not index_file.exists():
             continue
 
-        try:
-            with open(index_file, "r", encoding="utf-8") as f:
-                index_data = json.load(f)
-        except Exception:
+        index_data = _read_json_object(index_file, "blog_index", skipped)
+        if index_data is None:
             continue
 
         for member_id_str, member_info in index_data.get("members", {}).items():
@@ -460,10 +786,8 @@ def _build_blog_index_process(
                 if not blog_json_path.exists():
                     continue
 
-                try:
-                    with open(blog_json_path, "r", encoding="utf-8") as f:
-                        blog_data = json.load(f)
-                except Exception:
+                blog_data = _read_blog_post(blog_json_path, entry, skipped)
+                if blog_data is None:
                     continue
 
                 meta = blog_data.get("meta", {})
@@ -471,11 +795,11 @@ def _build_blog_index_process(
                 title = meta.get("title", entry.get("title", ""))
                 blog_url = meta.get("url", entry.get("url", ""))
                 plain_content = _strip_html(html_content)
-                content_normalized = _normalize_with_readings_standalone(
-                    kakasi_inst, plain_content
+                content_normalized = _normalize_or_keep(
+                    kakasi_inst, plain_content, "blog_reading", skipped
                 )
                 title_normalized = (
-                    _normalize_with_readings_standalone(kakasi_inst, title)
+                    _normalize_or_keep(kakasi_inst, title, "blog_reading", skipped)
                     if title
                     else ""
                 )
@@ -531,11 +855,12 @@ def _index_blogs_for_service_process(
 
 def _index_blogs_for_service_process_stats(
     db_path_str: str, output_dir_str: str, service: str
-) -> tuple[int, int]:
+) -> _IndexStats:
     """Incremental blog index for one service. Runs in a separate process.
 
-    Returns ``(blogs indexed, index entries refused as unsafe folder names)``;
-    the parent logs the refusals (a spawned worker has no structlog setup).
+    Returns ``(blogs indexed, index entries refused as unsafe folder names)``
+    with what could not be read as ``.skipped`` (:class:`_IndexStats`).
+    The parent logs both (a spawned worker has no structlog setup).
     """
     import pykakasi
 
@@ -544,7 +869,7 @@ def _index_blogs_for_service_process_stats(
     output_dir = Path(output_dir_str)
 
     if not output_dir.exists():
-        return 0, 0
+        return _index_stats(0, 0, {})
 
     # Find the service display directory
     service_dir = None
@@ -557,18 +882,17 @@ def _index_blogs_for_service_process_stats(
             except Exception:
                 continue
     if not service_dir:
-        return 0, 0
+        return _index_stats(0, 0, {})
 
     blogs_dir = service_dir / "blogs"
     index_path = blogs_dir / "index.json"
     if not blogs_dir.is_dir() or not index_path.exists():
-        return 0, 0
+        return _index_stats(0, 0, {})
 
-    try:
-        with open(index_path, "r", encoding="utf-8") as f:
-            index_data = json.load(f)
-    except Exception:
-        return 0, 0
+    skipped: Dict[str, int] = {}
+    index_data = _read_json_object(index_path, "blog_index", skipped)
+    if index_data is None:
+        return _index_stats(0, 0, skipped)
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
@@ -622,10 +946,8 @@ def _index_blogs_for_service_process_stats(
             if not blog_json_path.exists():
                 continue
 
-            try:
-                with open(blog_json_path, "r", encoding="utf-8") as f:
-                    blog_data = json.load(f)
-            except Exception:
+            blog_data = _read_blog_post(blog_json_path, entry, skipped)
+            if blog_data is None:
                 continue
 
             html_content = blog_data.get("content", {}).get("html", "")
@@ -636,11 +958,13 @@ def _index_blogs_for_service_process_stats(
             title = meta.get("title", entry.get("title", ""))
             blog_url = meta.get("url", entry.get("url", ""))
             plain_content = _strip_html(html_content)
-            content_normalized = _normalize_with_readings_standalone(
-                kakasi, plain_content
+            content_normalized = _normalize_or_keep(
+                kakasi, plain_content, "blog_reading", skipped
             )
             title_normalized = (
-                _normalize_with_readings_standalone(kakasi, title) if title else ""
+                _normalize_or_keep(kakasi, title, "blog_reading", skipped)
+                if title
+                else ""
             )
 
             batch.append(
@@ -681,7 +1005,7 @@ def _index_blogs_for_service_process_stats(
         total += len(batch)
 
     conn.close()
-    return total, refused
+    return _index_stats(total, refused, skipped)
 
 
 def _index_members_process(
@@ -703,10 +1027,15 @@ def _index_members_process_stats(
     members_json: str,
     service: str,
     full_scan_json: str = "[]",
-) -> tuple[int, int]:
+) -> _IndexStats:
     """Incremental message index for changed members. Runs in a separate process.
 
-    Returns ``(indexed, hidden_purged)``.
+    Returns ``(indexed, hidden_purged)``; ``.skipped`` (:class:`_IndexStats`)
+    counts rooms whose folder or file is missing and what could not be read.
+    ``.unread`` lists the ``(group_id, member_id)`` of members to try again: all of
+    them when the output folder is missing (an unplugged drive), else those whose
+    ``messages.json`` is locked or broken. A member without a folder or file is
+    only counted: there is nothing to come back for.
 
     *members_json* is a JSON-encoded list of ``[group_dict, member_dict]`` pairs
     (dicts cannot be passed directly to a process pool, but JSON strings can).
@@ -719,6 +1048,9 @@ def _index_members_process_stats(
     indexed for messages that are now hidden (withdrawn after indexing) are
     deleted, so search matches the chat; ``hidden_purged`` counts them.
     Hidden messages are never indexed.
+
+    Folders are found by id (:func:`_archive_folder`), rows carry the folder's
+    names, and a member's older rows are renamed when their folder was.
     """
     import pykakasi
 
@@ -726,10 +1058,15 @@ def _index_members_process_stats(
     db_path = Path(db_path_str)
     output_dir = Path(output_dir_str)
 
-    if not output_dir.exists():
-        return 0, 0
-
     members: list[list] = json.loads(members_json)
+    if not output_dir.exists():
+        return _index_stats(
+            0,
+            0,
+            {"output_folder:missing": 1},
+            [(group.get("id"), member.get("id")) for group, member in members],
+        )
+
     full_scan: set[tuple[Any, Any]] = {
         (pair[0], pair[1]) for pair in json.loads(full_scan_json)
     }
@@ -743,18 +1080,24 @@ def _index_members_process_stats(
     conn.executescript(_SCHEMA_SQL)
     _migrate_add_type_column(conn)
 
-    # Batch query: max indexed message_id per member
+    # Batch query: max indexed message_id and the names in use, per member
     max_indexed_ids: dict[tuple, int] = {}
+    indexed_names: dict[tuple, set[tuple[str, str]]] = {}
     for row in conn.execute(
-        "SELECT group_id, member_id, MAX(message_id) FROM search_messages "
+        "SELECT group_id, member_id, MAX(message_id), MIN(group_name), "
+        "MIN(member_name), MAX(group_name), MAX(member_name) FROM search_messages "
         "WHERE service = ? GROUP BY group_id, member_id",
         (service,),
     ):
         max_indexed_ids[(row[0], row[1])] = row[2]
+        indexed_names[(row[0], row[1])] = {(row[3], row[4]), (row[5], row[6])}
 
+    messages_dir = output_dir / service_display / "messages"
     count = 0
     purged = 0
     batch: list[Tuple[Any, ...]] = []
+    skipped: Dict[str, int] = {}
+    unread: list[Tuple[Any, Any]] = []
 
     for group_dict, member_dict in members:
         gid = group_dict.get("id")
@@ -778,39 +1121,52 @@ def _index_members_process_stats(
             max_indexed_id = max_indexed_ids.get((gid, mid), 0)
             already_indexed = set()
 
-        msg_file = (
-            output_dir
-            / service_display
-            / "messages"
-            / f"{gid} {g_name}"
-            / f"{mid} {m_name}"
-            / "messages.json"
-        )
-        if not msg_file.exists():
-            continue
-
         try:
-            with open(msg_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
+            group_dir = _find_archive_folder(messages_dir, gid, g_name)
+            member_dir = (
+                _find_archive_folder(group_dir, mid, m_name) if group_dir else None
+            )
+        except OSError as e:
+            _count_skip(skipped, "room", type(e).__name__)
+            unread.append((gid, mid))
+            continue
+        if group_dir is None or member_dir is None:
+            _count_skip(skipped, "room", "folder_missing")
+            continue
+        g_name = _folder_label(group_dir, gid)
+        m_name = _folder_label(member_dir, mid)
+        if indexed_names.get((gid, mid), {(g_name, m_name)}) != {(g_name, m_name)}:
+            conn.execute(
+                "UPDATE search_messages SET group_name = ?, member_name = ? "
+                "WHERE service = ? AND group_id = ? AND member_id = ?",
+                (g_name, m_name, service, gid, mid),
+            )
+            conn.commit()
+
+        msg_file = member_dir / "messages.json"
+        if not msg_file.exists():
+            _count_skip(skipped, "room", "file_missing")
             continue
 
-        for msg in data.get("messages", []):
+        data = _read_json_object(msg_file, "messages_file", skipped)
+        if data is None or not isinstance(data.get("messages", []), list):
+            unread.append((gid, mid))
+        if data is None:
+            continue
+
+        for msg in _message_rows(data, skipped):
             if is_hidden_message(msg):
                 # already_indexed is only filled for full-scan members.
                 if msg.get("id") in already_indexed:
                     purge_ids.append(msg.get("id"))
                 continue
-            msg_id = msg.get("id")
-            if msg_id is None or msg_id <= max_indexed_id or msg_id in already_indexed:
+            msg_id = msg["id"]
+            if msg_id <= max_indexed_id or msg_id in already_indexed:
                 continue
             content = msg.get("content")
             if content is None:
                 continue
-            try:
-                normalized = _normalize_with_readings_standalone(kakasi, content)
-            except Exception:
-                normalized = content
+            normalized = _normalize_or_keep(kakasi, content, "message_reading", skipped)
             batch.append(
                 (
                     msg_id,
@@ -868,7 +1224,7 @@ def _index_members_process_stats(
     )
     conn.commit()
     conn.close()
-    return count, purged
+    return _index_stats(count, purged, skipped, unread)
 
 
 class SearchService:
@@ -893,13 +1249,82 @@ class SearchService:
         # under its own GIL and cannot block the event loop. It starts by
         # spawn on every platform (Windows' only method): forking this
         # multi-threaded process can deadlock the child.
-        self._build_executor = ProcessPoolExecutor(
-            max_workers=1, mp_context=multiprocessing.get_context("spawn")
-        )
+        self._build_executor = self._new_build_pool()
+        # Guards the build pool against shutdown (another thread): once _closed
+        # is set, no job is submitted and no new pool may appear.
+        self._pool_lock = threading.Lock()
+        self._closed = False
+        # The last full build that failed (monotonic time; None after a good one).
+        self._build_failed_at: Optional[float] = None
+        self._build_failures = 0
+        # The index file is damaged: the next build replaces it first.
+        self._damaged = False
+        self._discarded_at: Optional[float] = None
+        # Services a full build was started for because they had no rows.
+        self._missing_tried: set[str] = set()
         # Legacy alias kept for any code that still references _executor
         self._executor = self._write_executor
         self._kakasi: Any = None
+        self._kakasi_lock = threading.Lock()
         self._aliases: Dict[str, Any] = self._load_aliases()
+
+    # ------------------------------------------------------------------
+    # Build worker pool
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _new_build_pool() -> ProcessPoolExecutor:
+        return ProcessPoolExecutor(
+            max_workers=1, mp_context=multiprocessing.get_context("spawn")
+        )
+
+    def _replace_broken_pool(self, broken: ProcessPoolExecutor) -> bool:
+        """Swap *broken* for a new pool; ``False`` (nothing swapped) once shutting down.
+
+        A job that broke together with others finds the pool already swapped.
+        """
+        with self._pool_lock:
+            if self._closed or is_shutting_down():
+                logger.info("search_build_pool_not_replaced", reason="shutting_down")
+                return False
+            if self._build_executor is broken:
+                broken.shutdown(wait=False)
+                self._build_executor = self._new_build_pool()
+                logger.warning("search_build_pool_replaced")
+            return True
+
+    async def _run_in_build_pool(
+        self, func: Callable[..., _IndexStats], *args: Any
+    ) -> _IndexStats:
+        """Run an index job in the worker process.
+
+        A pool whose worker died refuses every later job, so it is replaced and
+        the job is tried once more (index jobs are safe to repeat). A second
+        ``BrokenProcessPool`` is raised, and so is any job once closed.
+        """
+        pool = self._build_executor
+        try:
+            return await self._submit_build_job(func, *args)
+        except BrokenProcessPool:
+            if not self._replace_broken_pool(pool):
+                raise
+        return await self._submit_build_job(func, *args)
+
+    def _submit_build_job(
+        self, func: Callable[..., _IndexStats], *args: Any
+    ) -> Awaitable[_IndexStats]:
+        """Submit to the build pool, unless shutdown has already listed its workers.
+
+        The submit starts the worker process, so holding the lock over both
+        means shutdown sees every worker there will ever be.
+        """
+        with self._pool_lock:
+            if self._closed:
+                logger.info("search_index_job_refused", reason="closed")
+                raise RuntimeError("search service is closed")
+            return asyncio.get_running_loop().run_in_executor(
+                self._build_executor, func, *args
+            )
 
     # ------------------------------------------------------------------
     # Connection
@@ -908,12 +1333,25 @@ class SearchService:
     def _get_conn(self) -> sqlite3.Connection:
         """Get the write connection (used by write executor only)."""
         if self._conn is None:
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
-            self._conn = sqlite3.connect(str(self._db_path))
-            _configure_connection(self._conn)
-            self._conn.executescript(_SCHEMA_SQL)
-            _migrate_add_type_column(self._conn)
+            self._conn = self._open_conn()
         return self._conn
+
+    def _open_conn(self, path: Optional[Path] = None) -> sqlite3.Connection:
+        """A new connection to the index (or to *path*), ready for use.
+
+        One that cannot be set up is closed.
+        """
+        path = path or self._db_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path))
+        try:
+            _configure_connection(conn)
+            conn.executescript(_SCHEMA_SQL)
+            _migrate_add_type_column(conn)
+        except BaseException:
+            conn.close()
+            raise
+        return conn
 
     def _get_read_conn(self) -> sqlite3.Connection:
         """Get the read connection (used by read executor only).
@@ -922,11 +1360,7 @@ class SearchService:
         writes.  SQLite WAL mode allows concurrent readers.
         """
         if self._read_conn is None:
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
-            self._read_conn = sqlite3.connect(str(self._db_path))
-            _configure_connection(self._read_conn)
-            self._read_conn.executescript(_SCHEMA_SQL)
-            _migrate_add_type_column(self._read_conn)
+            self._read_conn = self._open_conn()
         return self._read_conn
 
     # ------------------------------------------------------------------
@@ -934,12 +1368,20 @@ class SearchService:
     # ------------------------------------------------------------------
 
     def _get_kakasi(self) -> Any:
-        if self._kakasi is None:
-            import pykakasi
+        with self._kakasi_lock:
+            if self._kakasi is None:
+                import pykakasi
 
-            self._kakasi = pykakasi.kakasi()
-            logger.info("pykakasi initialized")
-        return self._kakasi
+                self._kakasi = pykakasi.kakasi()
+                logger.info("pykakasi initialized")
+            return self._kakasi
+
+    def _warm_dictionary(self) -> None:
+        """Load the dictionary ahead of the first search (read executor)."""
+        try:
+            self._get_kakasi()
+        except Exception as e:
+            logger.warning("search_dictionary_failed", error_type=type(e).__name__)
 
     # ------------------------------------------------------------------
     # Text normalization
@@ -1278,7 +1720,24 @@ class SearchService:
         1. Match in content body (delegated to ``_make_snippet``)
         2. Match in title with ``<mark>`` highlighting
         3. First *max_len* chars of content as fallback
+
+        With several words, a body (else a title) holding any of them gives a
+        window of *max_len* characters around the earliest match. It marks the
+        first occurrence of each word inside that window; a word further away
+        is not marked.
         """
+        words = query.split()
+        if len(words) > 1:
+            for text, normalized in (
+                (content, content_normalized),
+                (title, title_normalized),
+            ):
+                snippet = self._make_multi_word_snippet(
+                    text, words, normalized, max_len=max_len
+                )
+                if "<mark" in snippet:
+                    return snippet
+
         normalized_query = self._normalize_query(query)
         is_romaji = _is_romaji(query)
 
@@ -1333,6 +1792,27 @@ class SearchService:
     # Blog search (sync, runs in executor)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _fts_word(
+        word: str, literal_columns: str, all_columns: str, exact_only: bool
+    ) -> str:
+        """The FTS5 expression for one word, the same rule for messages and blogs.
+
+        *exact_only* looks for the literal text in *literal_columns*. Otherwise
+        the kana-folded word is looked up in *all_columns*, and a Latin word
+        also as typed: folding turns "music" into kana, which English text
+        never holds.
+        """
+        literal = f"{{{literal_columns}}}: {_fts_phrase(word.lower())}"
+        if exact_only:
+            return literal
+        reading = (
+            f"{{{all_columns}}}: {_fts_phrase(SearchService._normalize_query(word))}"
+        )
+        if _is_romaji(word) and len(word) >= 3:
+            return f"({literal} OR {reading})"
+        return reading
+
     def _search_blogs_sync(
         self,
         query: str,
@@ -1351,6 +1831,9 @@ class SearchService:
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Search indexed blog content. Returns ``(results, total_count)``.
 
+        Every word of *query* must appear in the post, in its title or its text.
+        Raises :class:`SearchQueryError` when a query fails.
+
         When *raw_rows_only* is True, returns lightweight dicts without
         snippet computation (used by the merged "all" code path to defer
         expensive work until after pagination).
@@ -1361,7 +1844,10 @@ class SearchService:
         # refactor to pass the connection as a parameter instead.
         conn = self._get_read_conn()
 
-        normalized_query = self._normalize_query(query)
+        # As in message search: several words are ANDed, one is taken as typed.
+        words = query.split()
+        if len(words) <= 1:
+            words = [query]
 
         # --- Filter clauses ---
         filter_clauses: list[str] = []
@@ -1406,15 +1892,17 @@ class SearchService:
         # --- Build query ---
         all_params: list[Any] = []
 
-        if len(normalized_query) >= 3:
-            # FTS5 MATCH — every term is one escaped phrase string
-            if exact_only:
-                match_expr = f"{{title content}}: {_fts_phrase(query.lower())}"
-            else:
-                match_expr = (
-                    "{title title_normalized content content_normalized}: "
-                    + _fts_phrase(normalized_query)
+        if all(len(self._normalize_query(w)) >= 3 for w in words):
+            # FTS5 MATCH — every word is one escaped phrase string
+            match_expr = " AND ".join(
+                self._fts_word(
+                    w,
+                    "title content",
+                    "title title_normalized content content_normalized",
+                    exact_only,
                 )
+                for w in words
+            )
             data_sql = (
                 "SELECT b.blog_id, b.title, b.title_normalized, b.content, "
                 "b.content_normalized, b.service, b.member_id, b.member_name, "
@@ -1427,28 +1915,24 @@ class SearchService:
             all_params.append(match_expr)
             all_params.extend(filter_params)
         else:
-            # LIKE fallback
+            # LIKE fallback: each word must match (AND)
             like_clauses: list[str] = []
-            if exact_only:
-                like_clauses.append(
-                    "(b.title LIKE ? ESCAPE '\\' OR b.content LIKE ? ESCAPE '\\')"
-                )
-                all_params.extend([_like_contains(query), _like_contains(query)])
-            else:
-                like_clauses.append(
-                    "(b.title LIKE ? ESCAPE '\\' "
-                    "OR b.title_normalized LIKE ? ESCAPE '\\' "
-                    "OR b.content LIKE ? ESCAPE '\\' "
-                    "OR b.content_normalized LIKE ? ESCAPE '\\')"
-                )
-                all_params.extend(
-                    [
-                        _like_contains(query),
-                        _like_contains(normalized_query),
-                        _like_contains(query),
-                        _like_contains(normalized_query),
-                    ]
-                )
+            for w in words:
+                literal = _like_contains(w)
+                if exact_only:
+                    like_clauses.append(
+                        "(b.title LIKE ? ESCAPE '\\' OR b.content LIKE ? ESCAPE '\\')"
+                    )
+                    all_params.extend([literal, literal])
+                else:
+                    reading = _like_contains(self._normalize_query(w))
+                    like_clauses.append(
+                        "(b.title LIKE ? ESCAPE '\\' "
+                        "OR b.title_normalized LIKE ? ESCAPE '\\' "
+                        "OR b.content LIKE ? ESCAPE '\\' "
+                        "OR b.content_normalized LIKE ? ESCAPE '\\')"
+                    )
+                    all_params.extend([literal, reading, literal, reading])
             all_params.extend(filter_params)
             data_sql = (
                 "SELECT b.blog_id, b.title, b.title_normalized, b.content, "
@@ -1461,12 +1945,7 @@ class SearchService:
 
         # --- Count ---
         count_sql = f"SELECT COUNT(*) FROM ({data_sql})"
-        try:
-            row = conn.execute(count_sql, list(all_params)).fetchone()
-            total_count = row[0] if row else 0
-        except Exception as e:
-            logger.warning("Blog search count query failed", error=str(e))
-            total_count = 0
+        [(total_count,)] = _fetch_all(conn, count_sql, list(all_params), "blog_count")
 
         # --- Paginated results ---
         if limit > 0:
@@ -1477,11 +1956,7 @@ class SearchService:
             page_sql = data_sql
             page_params = list(all_params)
 
-        try:
-            rows = conn.execute(page_sql, page_params).fetchall()
-        except Exception as e:
-            logger.warning("Blog search query failed", error=str(e))
-            rows = []
+        rows = _fetch_all(conn, page_sql, page_params, "blog_page")
 
         # --- Build results ---
         results: list[Dict[str, Any]] = []
@@ -1492,8 +1967,10 @@ class SearchService:
             content_norm = r[4] or ""
 
             # Determine match_type for ordering (exact > reading)
-            query_lower = query.lower()
-            has_exact = query_lower in title.lower() or query_lower in content.lower()
+            lower_title, lower_content = title.lower(), content.lower()
+            has_exact = all(
+                w.lower() in lower_title or w.lower() in lower_content for w in words
+            )
             blog_match_type = "exact" if has_exact else "reading"
 
             if raw_rows_only:
@@ -1662,6 +2139,11 @@ class SearchService:
         content_type: str = "all",
         conn: Optional[sqlite3.Connection] = None,
     ) -> Dict[str, Any]:
+        """One page of results; raises :class:`SearchQueryError` when a query fails.
+
+        An "all" search fails as a whole when either half does: half an answer
+        would read as "nothing found" for the other half.
+        """
         conn = conn or self._get_conn()
 
         # --- Blog-only short circuit ---
@@ -1778,20 +2260,20 @@ class SearchService:
             # reveal across services/groups and un-hide a colliding id elsewhere.
             # Scope each reveal set by its (service, group_id).
             revealed_by_scope: Dict[Tuple[str, int], set[int]] = {}
-            try:
-                rs_rows = conn.execute(
-                    "SELECT service, group_id, revealed_ids FROM read_states "
-                    "WHERE revealed_ids != '[]'"
-                ).fetchall()
-                for svc_id, gid, rids_json in rs_rows:
-                    try:
-                        ids = json.loads(rids_json)
-                    except Exception:
-                        continue
-                    if ids:
-                        revealed_by_scope.setdefault((svc_id, gid), set()).update(ids)
-            except Exception:
-                pass
+            rs_rows = _fetch_all(
+                conn,
+                "SELECT service, group_id, revealed_ids FROM read_states "
+                "WHERE revealed_ids != '[]'",
+                [],
+                "revealed_ids",
+            )
+            for svc_id, gid, rids_json in rs_rows:
+                try:
+                    ids = json.loads(rids_json)
+                except Exception:
+                    continue
+                if ids:
+                    revealed_by_scope.setdefault((svc_id, gid), set()).update(ids)
             if revealed_by_scope:
                 reveal_parts: list[str] = []
                 for (svc_id, gid), ids in revealed_by_scope.items():
@@ -1803,15 +2285,21 @@ class SearchService:
                     filter_params.append(svc_id)
                     filter_params.append(gid)
                     filter_params.extend(list(ids))
-                filter_clauses.append(
-                    "(rs.last_read_id IS NULL "
-                    "OR m.message_id <= rs.last_read_id "
-                    f"OR {' OR '.join(reveal_parts)})"
-                )
+                revealed_sql = f" OR {' OR '.join(reveal_parts)}"
             else:
-                filter_clauses.append(
-                    "(rs.last_read_id IS NULL OR m.message_id <= rs.last_read_id)"
-                )
+                revealed_sql = ""
+            # A room without a row counts as read, except when rows were lost
+            # with a damaged file: then nothing says that it was read.
+            lost = _fetch_all(
+                conn,
+                "SELECT 1 FROM search_meta WHERE key = ?",
+                [_STATES_LOST_KEY],
+                "read_states_lost",
+            )
+            no_row_sql = "" if lost else "rs.last_read_id IS NULL OR "
+            filter_clauses.append(
+                f"({no_row_sql}m.message_id <= rs.last_read_id{revealed_sql})"
+            )
 
         filter_sql = ""
         if filter_clauses:
@@ -1825,33 +2313,19 @@ class SearchService:
             # Use normalized length for FTS5 check — romaji "suki" normalizes to "すき" (2 chars)
             use_fts = all(len(self._normalize_query(w)) >= 3 for w in words)
             if use_fts:
-                match_parts = []
-                for w in words:
-                    norm_w = self._normalize_query(w)
-                    if exact_only:
-                        # Exact match only -- literal substring match in original
-                        # text, NOT Levenshtein fuzzy search. Skips
-                        # pronunciation/reading-based matching via
-                        # pykakasi-normalized kana column.
-                        match_parts.append(f"{{content}}: {_fts_phrase(w.lower())}")
-                    elif _is_romaji(w) and len(w) >= 3:
-                        # Search both English content and reading
-                        match_parts.append(
-                            f"({{content}}: {_fts_phrase(w.lower())} OR "
-                            f"{{content content_normalized}}: {_fts_phrase(norm_w)})"
-                        )
-                    else:
-                        match_parts.append(
-                            f"{{content content_normalized}}: {_fts_phrase(norm_w)}"
-                        )
-                match_expr = " AND ".join(match_parts)
+                match_expr = " AND ".join(
+                    self._fts_word(
+                        w, "content", "content content_normalized", exact_only
+                    )
+                    for w in words
+                )
                 data_sql = (
                     "SELECT m.message_id, m.content, m.content_normalized, "
                     "m.service, m.group_id, m.group_name, m.member_id, m.member_name, "
                     "m.timestamp, m.type, 0 as match_type "
                     "FROM search_fts f "
                     "JOIN search_messages m ON f.rowid = m.rowid "
-                    f"{unread_join_sql}"
+                    f"{unread_join_sql} "
                     f"WHERE search_fts MATCH ? {filter_sql} "
                     "ORDER BY m.timestamp DESC"
                 )
@@ -2000,22 +2474,14 @@ class SearchService:
 
         # --- Execute with count + pagination ---
         count_sql = f"SELECT COUNT(*) FROM ({data_sql})"
-        count_params = list(all_params)
-        try:
-            row = conn.execute(count_sql, count_params).fetchone()
-            total_count = row[0] if row else 0
-        except Exception as e:
-            logger.warning("Search count query failed", error=str(e))
-            total_count = 0
+        [(total_count,)] = _fetch_all(
+            conn, count_sql, list(all_params), "message_count"
+        )
 
         page_sql = f"{data_sql} LIMIT ? OFFSET ?"
         page_params = list(all_params) + [limit, offset]
 
-        try:
-            rows = conn.execute(page_sql, page_params).fetchall()
-        except Exception as e:
-            logger.warning("Search query failed", error=str(e))
-            rows = []
+        rows = _fetch_all(conn, page_sql, page_params, "message_page")
 
         # --- Build results ---
         first_term = words[0] if is_multi_word else query
@@ -2068,11 +2534,7 @@ class SearchService:
             )
 
             # 2. Fetch ALL lightweight message rows (raw DB tuples)
-            try:
-                all_msg_rows = conn.execute(data_sql, list(all_params)).fetchall()
-            except Exception as e:
-                logger.warning("Search full query failed for merge", error=str(e))
-                all_msg_rows = rows  # fall back to paginated results
+            all_msg_rows = _fetch_all(conn, data_sql, list(all_params), "message_all")
 
             # 3. Build unified lightweight sort list:
             #    (match_type_int, sort_timestamp, source_type, raw_data)
@@ -2779,19 +3241,28 @@ class SearchService:
         return total
 
     def _get_status_sync(self) -> Dict[str, Any]:
-        conn = self._get_read_conn()
-        row = conn.execute("SELECT COUNT(*) FROM search_messages").fetchone()
-        indexed_count = row[0] if row else 0
+        """Index counts and whether a build runs.
 
-        row = conn.execute("SELECT COUNT(*) FROM search_blogs").fetchone()
-        blog_indexed_count = row[0] if row else 0
-
+        An index that cannot be read counts as empty (logged), so the dialog
+        still learns that a build has ended.
+        """
+        indexed_count = blog_indexed_count = 0
         last_build = None
-        row = conn.execute(
-            "SELECT value FROM search_meta WHERE key = 'last_full_build'"
-        ).fetchone()
-        if row:
-            last_build = row[0]
+        try:
+            conn = self._get_read_conn()
+            row = conn.execute("SELECT COUNT(*) FROM search_messages").fetchone()
+            indexed_count = row[0] if row else 0
+
+            row = conn.execute("SELECT COUNT(*) FROM search_blogs").fetchone()
+            blog_indexed_count = row[0] if row else 0
+
+            row = conn.execute(
+                "SELECT value FROM search_meta WHERE key = 'last_full_build'"
+            ).fetchone()
+            if row:
+                last_build = row[0]
+        except sqlite3.Error as e:
+            logger.warning("search_status_unreadable", **_error_codes(e))
 
         db_size = 0
         if self._db_path.exists():
@@ -2810,16 +3281,124 @@ class SearchService:
 
         The read connection is created with ``check_same_thread=True`` on the
         read-executor thread, so it must be closed there — closing it from the
-        write executor (as ``_clear_db_sync`` runs) raises
-        ``sqlite3.ProgrammingError``.  ``rebuild`` submits this to the read
-        executor before clearing the DB.
+        write executor raises
+        ``sqlite3.ProgrammingError``.  :meth:`_replace_index_sync` calls it first.
         """
         if self._read_conn is not None:
             self._read_conn.close()
             self._read_conn = None
 
+    def _replace_index_sync(self) -> Tuple[int, bool]:
+        """Put an empty index file in place of the current one, keeping ``read_states``.
+
+        Returns how many read states the new file has, and whether they are all
+        that the old one had. Runs on the read executor and waits for the write
+        executor, so neither connection can be reopened on the old file meanwhile.
+        """
+        self._close_read_conn_sync()
+        return self._write_executor.submit(self._replace_index_file_sync).result()
+
+    def _replace_index_file_sync(self) -> Tuple[int, bool]:
+        """The write executor's half of :meth:`_replace_index_sync`.
+
+        The new file is complete before it takes the old one's place, so an
+        error on the way leaves the old file, with its read states, where it is.
+        """
+        rows, complete = self._read_old_states_sync()
+        refill = [] if complete else _read_states_from_app_state()
+        new_path = self._db_path.with_name(self._db_path.name + ".new")
+        for suffix in ("", "-wal", "-shm"):
+            new_path.with_name(new_path.name + suffix).unlink(missing_ok=True)
+        conn = self._open_conn(new_path)
+        try:
+            # IGNORE: a row out of a damaged table may break a constraint.
+            # The app's own state comes last and wins.
+            for verb, states in (("IGNORE", rows), ("REPLACE", refill)):
+                conn.executemany(
+                    f"INSERT OR {verb} INTO read_states ({_READ_STATE_COLUMNS}) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    states,
+                )
+            if not complete:
+                conn.execute(
+                    "INSERT INTO search_meta (key, value) VALUES (?, ?)",
+                    (_STATES_LOST_KEY, datetime.now(timezone.utc).isoformat()),
+                )
+            conn.commit()
+            kept = conn.execute("SELECT COUNT(*) FROM read_states").fetchone()[0]
+            self._merge_log(conn)
+        finally:
+            conn.close()
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+        for suffix in ("-wal", "-shm"):
+            # First: a leftover log of the old file must not meet the new one.
+            self._db_path.with_name(self._db_path.name + suffix).unlink(missing_ok=True)
+        new_path.replace(self._db_path)
+        return kept, complete
+
+    @staticmethod
+    def _merge_log(conn: sqlite3.Connection) -> None:
+        """Move everything *conn* has written into the main file, or raise.
+
+        Only the main file takes the old index's place. ``close()`` merges the log
+        too, but says nothing when that fails (a full disk).
+        """
+        try:
+            busy, in_log, merged = conn.execute(
+                "PRAGMA wal_checkpoint(TRUNCATE)"
+            ).fetchone()
+            if busy or in_log != merged:
+                raise sqlite3.OperationalError("the log was not merged")
+        except sqlite3.Error as e:
+            logger.warning(
+                "search_index_replace_postponed",
+                reason="log_not_merged",
+                **_error_codes(e),
+            )
+            raise
+
+    def _read_old_states_sync(self) -> Tuple[List[Any], bool]:
+        """The ``read_states`` rows of the current file, and whether that is all of them.
+
+        Rows read before damage was met are kept. An error that does not prove
+        anything about the file (locked, I/O) is raised: the file must stay.
+        """
+        rows: List[Any] = []
+        if not self._db_path.exists():
+            return rows, False
+        conn = sqlite3.connect(str(self._db_path))
+        try:
+            conn.text_factory = lambda raw: raw.decode("utf-8", "replace")
+            for row in conn.execute(f"SELECT {_READ_STATE_COLUMNS} FROM read_states"):
+                rows.append(row)
+            lost = conn.execute(
+                "SELECT 1 FROM search_meta WHERE key = ?", (_STATES_LOST_KEY,)
+            ).fetchone()
+            complete = lost is None
+        except sqlite3.Error as e:
+            # SQLITE_ERROR: there is no such table, so nothing to keep.
+            if not _is_damage(e) and _sqlite_code(e) != sqlite3.SQLITE_ERROR:
+                logger.warning(
+                    "search_index_replace_postponed",
+                    reason="read_states_unreadable",
+                    **_error_codes(e),
+                )
+                raise
+            logger.warning("search_read_states_lost", kept=len(rows), **_error_codes(e))
+            complete = False
+        finally:
+            conn.close()
+        # Any other type of last_read_id would compare as "everything is read".
+        usable = [row for row in rows if is_int_id(row[3])]
+        return usable, complete and len(usable) == len(rows)
+
     def _clear_db_sync(self) -> None:
-        """Close connections and delete the DB file. Used before rebuild.
+        """Close connections and delete the DB file, read states included.
+
+        The app does not call this: :meth:`rebuild` and a damaged index go
+        through :meth:`_replace_index_sync`, which keeps the read states.
 
         The write connection (``_conn``) is closed here on the write executor,
         which is where this method runs.  The read connection is normally
@@ -3030,23 +3609,121 @@ class SearchService:
     def _needs_build(self) -> bool:
         """Check if the index needs a full build (missing DB or incomplete previous build).
 
-        Uses a separate short-lived connection to avoid thread-affinity issues
-        with the main ``_conn`` (which lives in the executor thread).
+        Blocking (opens a short-lived connection of its own): the event loop
+        uses :meth:`_check_needs_build`. A locked file says nothing about the
+        index, so it is no reason to rebuild.
         """
         if not self._db_path.exists():
             return True
         try:
             conn = sqlite3.connect(str(self._db_path))
-            _configure_connection(conn)
             try:
+                _configure_connection(conn)
                 row = conn.execute(
                     "SELECT value FROM search_meta WHERE key = 'last_full_build'"
                 ).fetchone()
                 return row is None
             finally:
                 conn.close()
-        except Exception:
+        except Exception as e:
+            if _sqlite_code(e) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                logger.info("search_index_check_busy")
+                return False
+            if _is_damage(e):
+                self._note_damage()
             return True
+
+    async def _check_needs_build(self) -> bool:
+        """:meth:`_needs_build` off the event loop; ``False`` once shutting down."""
+        if is_shutting_down():
+            return False
+        if self._damaged:
+            return True
+        return await asyncio.wrap_future(self._read_executor.submit(self._needs_build))
+
+    def _build_retry_in(self) -> float:
+        """Seconds until an automatic full build may start.
+
+        It waits after a failed one (longer from the second in a row on), and a
+        damaged file waits until the last replacement is old enough.
+        """
+        now = time.monotonic()
+        wait = 0.0
+        if self._build_failed_at is not None:
+            pause = (
+                _BUILD_RETRY_FIRST_S
+                if self._build_failures <= 1
+                else _BUILD_RETRY_AFTER_S
+            )
+            wait = self._build_failed_at + pause - now
+        if self._damaged and self._discarded_at is not None:
+            wait = max(wait, self._discarded_at + _DISCARD_INTERVAL_S - now)
+        return max(0.0, wait)
+
+    def _note_build_failure(self) -> None:
+        self._build_failures += 1
+        self._build_failed_at = time.monotonic()
+        # The retry after the pause may cover these services.
+        self._missing_tried.clear()
+
+    def _start_build(self, trigger: str) -> bool:
+        """Start an automatic full build in the background, if one may start.
+
+        A full build empties the index first, so one that keeps failing must not
+        be started by every search and sync: after a failure it waits
+        :meth:`_build_retry_in` seconds. A rebuild the user asks for (:meth:`rebuild`)
+        does not come through here. C1c: never spawn a NEW writer once shutdown
+        has begun -- it would still be writing search_index.db after
+        quiesce_writers()/data_lock.release().
+        """
+        if self._building or self._build_lock.locked() or is_shutting_down():
+            return False
+        retry_in = self._build_retry_in()
+        if retry_in > 0:
+            logger.info(
+                "search_build_skipped",
+                trigger=trigger,
+                reason="recent_failure",
+                failures=self._build_failures,
+                retry_in_s=round(retry_in),
+            )
+            return False
+        logger.info("search_build_started", trigger=trigger)
+        asyncio.create_task(self._build_in_background())
+        return True
+
+    def _note_damage(self) -> None:
+        """Remember that a read found the index file damaged (any thread).
+
+        The next build then replaces the file. Damage found again soon after a
+        replacement counts as a failed build, and the next replacement waits.
+        """
+        if self._building:
+            return
+        known = self._damaged
+        self._damaged = True
+        again = (
+            self._discarded_at is not None
+            and time.monotonic() - self._discarded_at < _DISCARD_INTERVAL_S
+        )
+        logger.warning("search_index_damaged", again=again)
+        if again and not known:
+            self._note_build_failure()
+
+    async def _discard_damaged_index(self) -> None:
+        """Replace the damaged file before a build (:meth:`_replace_index_sync`)."""
+        loop = asyncio.get_running_loop()
+        kept, complete = await loop.run_in_executor(
+            self._read_executor, self._replace_index_sync
+        )
+        self._damaged = False
+        self._discarded_at = time.monotonic()
+        logger.warning(
+            "search_index_discarded",
+            reason="damaged",
+            read_states=kept,
+            read_states_complete=complete,
+        )
 
     async def search(
         self,
@@ -3066,31 +3743,39 @@ class SearchService:
         date_to: Optional[str] = None,
         content_type: str = "all",
     ) -> Dict[str, Any]:
+        """Search the index; raises :class:`SearchQueryError` when a query fails.
+
+        Message results carry the names their folders have on disk now. While
+        the index is unfinished the answer has ``is_building``; when its last
+        build failed and the next one has to wait, the search fails instead of
+        passing part of the index off as everything.
+        """
         # Failsafe: if the full build never completed, trigger one.
         # Unlike before, we still return partial results via the read
         # executor (which uses a separate connection, not blocked by writes).
-        # C1c: never spawn a NEW writer once shutdown has begun -- an
-        # untracked task created here would still be running (and writing
-        # search_index.db) after quiesce_writers()/data_lock.release().
-        if self._needs_build() and not self._building and not is_shutting_down():
-            logger.info(
-                "Full index missing at search time, triggering background build (failsafe)"
-            )
-            asyncio.create_task(self.build_full_index())
+        needs_build = await self._check_needs_build()
+        if (
+            needs_build
+            and not self._start_build("search")
+            and not self._building
+            and self._build_retry_in() > 0
+        ):
+            raise SearchQueryError("index_unfinished")
+        building_answer: Dict[str, Any] = {
+            "query": query,
+            "normalized_query": "",
+            "total_count": 0,
+            "results": [],
+            "has_more": False,
+            "is_building": True,
+        }
         # If the DB doesn't exist at all yet, return empty immediately
         if not self._db_path.exists():
-            return {
-                "query": query,
-                "normalized_query": "",
-                "total_count": 0,
-                "results": [],
-                "has_more": False,
-                "is_building": True,
-            }
+            return building_answer
         loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(
-            self._read_executor,
-            lambda: self._search_sync(
+
+        def run() -> Dict[str, Any]:
+            found = self._search_sync(
                 query,
                 service,
                 group_id,
@@ -3106,9 +3791,22 @@ class SearchService:
                 date_to=date_to,
                 content_type=content_type,
                 conn=self._get_read_conn(),
-            ),
-        )
-        if self._building:
+            )
+            _use_current_folder_names(found["results"], get_output_dir())
+            return found
+
+        try:
+            result = await loop.run_in_executor(self._read_executor, run)
+        except (SearchQueryError, sqlite3.Error) as e:
+            if _is_damage(e):
+                self._note_damage()
+                if self._building or self._start_build("damaged_index"):
+                    return building_answer
+            if isinstance(e, SearchQueryError):
+                raise
+            logger.warning("search_query_failed", stage="open", **_error_codes(e))
+            raise SearchQueryError("open") from e
+        if self._building or needs_build:
             result["is_building"] = True
         return result
 
@@ -3119,24 +3817,46 @@ class SearchService:
             return 0
         async with self._build_lock:
             self._building = True
-            loop = asyncio.get_running_loop()
-            output_dir = get_output_dir()
             try:
-                count, refused = await loop.run_in_executor(
-                    self._build_executor,
+                if self._damaged:
+                    await self._discard_damaged_index()
+                stats = await self._run_in_build_pool(
                     _build_full_index_process_stats,
                     str(self._db_path),
-                    str(output_dir),
+                    str(get_output_dir()),
                 )
+                count, refused = stats
                 if refused:
                     logger.warning("search_blog_path_refused", count=refused)
+                _log_skips("full", stats)
+                self._build_failed_at = None
+                self._build_failures = 0
                 logger.info("Full search index built (process)", count=count)
                 return count
             except Exception as e:
-                logger.error("Full index build failed", error=str(e))
+                if self._closed or is_shutting_down():
+                    # Shutdown ends the worker on purpose; the next start rebuilds.
+                    logger.info("search_build_interrupted", reason="shutting_down")
+                    raise
+                if _is_damage(e):
+                    self._damaged = True
+                self._note_build_failure()
+                logger.error(
+                    "Full index build failed",
+                    failures=self._build_failures,
+                    **_error_codes(e),
+                )
                 raise
             finally:
                 self._building = False
+
+    async def _build_in_background(self) -> None:
+        """An automatic build: its failure is logged and remembered, not raised."""
+        try:
+            await self.build_full_index()
+        except Exception:
+            # build_full_index has logged it.
+            pass
 
     async def index_members(
         self,
@@ -3144,21 +3864,20 @@ class SearchService:
         service: str,
         *,
         full_member_scan: Iterable[Tuple[int, int]] = (),
-    ) -> int:
+    ) -> IndexedCount:
         """Incremental message index in a separate **process** (own GIL).
 
         Members whose ``(group_id, member_id)`` is in *full_member_scan* skip
         the max-message-id watermark and index every message not yet present
         (for messages merged in below the watermark, e.g. backfill); their
         rows for messages withdrawn since indexing are removed. Returns the
-        number of messages indexed.
+        number of messages indexed; its ``unread`` names the members that could not
+        be read and are still to be indexed (:class:`IndexedCount`).
         """
-        loop = asyncio.get_running_loop()
         output_dir = get_output_dir()
         # Serialize member dicts to JSON for cross-process transfer
         members_json = json.dumps([[g, m] for g, m in members])
-        count, purged = await loop.run_in_executor(
-            self._build_executor,
+        stats = await self._run_in_build_pool(
             _index_members_process_stats,
             str(self._db_path),
             str(output_dir),
@@ -3166,6 +3885,8 @@ class SearchService:
             service,
             json.dumps([[g, m] for g, m in full_member_scan]),
         )
+        count, purged = stats
+        _log_skips("messages", stats)
         logger.info(
             "Incremental index update (process)",
             service=service,
@@ -3173,29 +3894,26 @@ class SearchService:
             hidden_purged=purged,
         )
         # Primary trigger: if a full build has never completed (fresh install),
-        # run one now in the background. C1c: not during shutdown (see above).
-        if (
-            self._needs_build()
-            and not self._build_lock.locked()
-            and not is_shutting_down()
-        ):
-            logger.info("No full index found, triggering background build")
-            asyncio.create_task(self.build_full_index())
-        return count
+        # run one now in the background.
+        if await self._check_needs_build():
+            self._start_build("index_members")
+        indexed = IndexedCount(count)
+        indexed.unread = frozenset(getattr(stats, "unread", ()))
+        return indexed
 
     async def index_blogs_for_service(self, service: str) -> int:
         """Incremental blog index in a separate **process** (own GIL)."""
-        loop = asyncio.get_running_loop()
         output_dir = get_output_dir()
-        count, refused = await loop.run_in_executor(
-            self._build_executor,
+        stats = await self._run_in_build_pool(
             _index_blogs_for_service_process_stats,
             str(self._db_path),
             str(output_dir),
             service,
         )
+        count, refused = stats
         if refused:
             logger.warning("search_blog_path_refused", count=refused)
+        _log_skips("blogs", stats)
         logger.info("Blog index updated (process)", service=service, new_blogs=count)
         return count
 
@@ -3204,13 +3922,13 @@ class SearchService:
         return await loop.run_in_executor(self._read_executor, self._get_status_sync)
 
     async def rebuild(self) -> None:
+        """Start the index over with an empty file (read states are kept)."""
         loop = asyncio.get_running_loop()
-        # Close the read connection on its OWNING thread (the read executor);
+        # The read connection is closed on its OWNING thread (the read executor);
         # closing it from the write executor raises sqlite3.ProgrammingError
         # and permanently breaks rebuild for the session (SVC-I4).
-        await loop.run_in_executor(self._read_executor, self._close_read_conn_sync)
-        # Close the write connection and delete DB on the write executor.
-        await loop.run_in_executor(self._executor, self._clear_db_sync)
+        await loop.run_in_executor(self._read_executor, self._replace_index_sync)
+        self._damaged = False
         # Rebuild in process pool
         await self.build_full_index()
 
@@ -3256,16 +3974,21 @@ class SearchService:
         result = await loop.run_in_executor(self._read_executor, self._get_members_sync)
         if self._building:
             result["is_building"] = True
-        # Check for unindexed services and trigger rebuild if needed
+        # Check for unindexed services and trigger rebuild if needed. A service
+        # still without rows after a build has nothing to index: no second try.
         missing = await loop.run_in_executor(
             self._read_executor, self._check_missing_services_sync
         )
-        if missing and not self._building and not is_shutting_down():
+        if missing - self._missing_tried:
+            if self._start_build("unindexed_services"):
+                self._missing_tried |= missing
+        elif missing:
             logger.info(
-                "Found unindexed services, triggering rebuild",
-                missing=list(missing),
+                "search_build_skipped",
+                trigger="unindexed_services",
+                reason="already_tried",
+                count=len(missing),
             )
-            asyncio.create_task(self.build_full_index())
         return result
 
 
@@ -3277,13 +4000,14 @@ _search_service: Optional[SearchService] = None
 
 
 def get_search_service() -> SearchService:
+    """The shared service. Cheap: the reading dictionary loads on the read thread."""
     global _search_service
     if _search_service is None:
         db_path = get_app_data_dir() / "search_index.db"
         _search_service = SearchService(db_path)
-        # Pre-initialize pykakasi so the first index/search call doesn't
-        # pay the multi-second dictionary-load cost on a hot path.
-        _search_service._get_kakasi()
+        # Every caller is on an event loop, and the load takes seconds. The read
+        # thread is the one that uses the dictionary (snippets).
+        _search_service._read_executor.submit(_search_service._warm_dictionary)
     return _search_service
 
 
@@ -3299,6 +4023,10 @@ def shutdown_search_service() -> None:
     global _search_service
     if _search_service is not None:
         logger.info("search_service_shutdown_start")
+        # From here a dead build pool is no longer replaced, so this is the last one.
+        with _search_service._pool_lock:
+            _search_service._closed = True
+            build_pool = _search_service._build_executor
         try:
             # wait=True: a submitted write (e.g. an in-flight read-state
             # upsert) must actually finish before we consider this writer
@@ -3312,15 +4040,14 @@ def shutdown_search_service() -> None:
         except Exception:
             pass
         try:
-            _search_service._build_executor.shutdown(wait=False, cancel_futures=True)
+            # Listed first: shutdown() sets the pool's _processes to None.
+            procs = list((getattr(build_pool, "_processes", None) or {}).values())
+            build_pool.shutdown(wait=False, cancel_futures=True)
             # ProcessPoolExecutor spawns real child processes that survive
             # shutdown(wait=False). Force-terminate them so they don't hold
             # file handles open (which blocks the uninstaller on Windows) --
             # and, for the write barrier, so the build subprocess (which
             # writes search_index.db) is confirmed dead, not just signalled.
-            procs = list(
-                getattr(_search_service._build_executor, "_processes", {}).values()
-            )
             for proc in procs:
                 if proc.is_alive():
                     logger.debug("terminating_build_worker", pid=proc.pid)
@@ -3339,8 +4066,8 @@ def shutdown_search_service() -> None:
                                 "build_worker_still_alive_after_kill",
                                 pid=proc.pid,
                             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error("search_build_worker_stop_failed", error_type=type(e).__name__)
         try:
             if _search_service._conn is not None:
                 _search_service._conn.close()

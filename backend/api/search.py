@@ -1,7 +1,8 @@
 """Search API endpoints for fuzzy message search."""
 
 from fastapi import APIRouter, HTTPException, Query
-from backend.services.search_service import get_search_service
+from backend.api.errors import CodedHTTPException
+from backend.services.search_service import SearchQueryError, get_search_service
 
 router = APIRouter()
 
@@ -69,22 +70,26 @@ async def search_messages(
                     )
 
     svc = get_search_service()
-    return await svc.search(
-        q,
-        service,
-        group_id,
-        member_id,
-        limit,
-        offset,
-        services=services_list,
-        member_ids=member_ids_list,
-        member_filters=member_filters_list,
-        exact_only=exact_only,
-        exclude_unread=exclude_unread,
-        date_from=date_from,
-        date_to=date_to,
-        content_type=content_type,
-    )
+    try:
+        return await svc.search(
+            q,
+            service,
+            group_id,
+            member_id,
+            limit,
+            offset,
+            services=services_list,
+            member_ids=member_ids_list,
+            member_filters=member_filters_list,
+            exact_only=exact_only,
+            exclude_unread=exclude_unread,
+            date_from=date_from,
+            date_to=date_to,
+            content_type=content_type,
+        )
+    except SearchQueryError:
+        # Already logged with its codes; the dialog shows its error state, not "no results".
+        raise CodedHTTPException(500, "search_failed", "Search failed")
 
 
 @router.get("/status")

@@ -57,11 +57,19 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   const [blogSyncInProgress, setBlogSyncInProgress] = useState(false);
   // Bumped when index build completes — triggers search re-execution
   const [searchGeneration, setSearchGeneration] = useState(0);
+  // Bumped when a search reports a build that nothing polls yet — restarts the status poll
+  const [statusPollRun, setStatusPollRun] = useState(0);
 
   // ─── Refs ──────────────────────────────────────────────────────────────────
   const inputRef = useRef<HTMLInputElement>(null!);
   const listRef = useRef<HTMLDivElement>(null!);
+  // A build was reported and its end not seen yet.
   const wasBuilding = useRef(false);
+  // A status check is in flight or scheduled.
+  const statusPolling = useRef(false);
+  // The search was already repeated for this query after a build ended. One repeat only: a search that
+  // reports a new build every time would otherwise repeat it for ever.
+  const rebuiltRerunDone = useRef(false);
   const listId = useId();
   // The running query's controller: a newer query (or closing) aborts it; load-more reads it to drop
   // results of a query that was replaced meanwhile.
@@ -100,13 +108,14 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
 
   useImperativeHandle(ref, () => ({ open, close, isOpen }), [open, close, isOpen]);
 
-  // ─── Check search index status when modal opens ──────────────────────────
+  // ─── Poll the index status on opening, and while a build is reported ───────
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    statusPolling.current = true;
     const checkStatus = () => {
       fetch('/api/search/status')
-        .then(res => res.json())
+        .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
         .then(data => {
           if (cancelled) { logDialogLoad('search_status', 'cancelled'); return; }
           const building = data.is_building ?? false;
@@ -116,19 +125,31 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
             setTimeout(checkStatus, 3000);
             return;
           }
+          statusPolling.current = false;
           logDialogLoad('search_status', 'ok');
           if (wasBuilding.current) {
             // Build just finished — re-trigger search
             wasBuilding.current = false;
-            setSearchGeneration(g => g + 1);
+            if (!rebuiltRerunDone.current) {
+              rebuiltRerunDone.current = true;
+              setSearchGeneration(g => g + 1);
+            }
           }
         })
-        // The banner keeps its last state; the poll stops until the dialog reopens.
-        .catch(() => logDialogLoad('search_status', 'error'));
+        .catch(() => {
+          logDialogLoad('search_status', 'error');
+          if (cancelled) return;
+          // The banner keeps its last state. While a build is known to run, keep asking for its end.
+          if (wasBuilding.current) setTimeout(() => { if (!cancelled) checkStatus(); }, 3000);
+          else statusPolling.current = false;
+        });
     };
     checkStatus();
-    return () => { cancelled = true; };
-  }, [isOpen]);
+    return () => {
+      cancelled = true;
+      statusPolling.current = false;
+    };
+  }, [isOpen, statusPollRun]);
 
   // ─── Poll blog backup status when modal is open ────────────────────────────
   useEffect(() => {
@@ -188,6 +209,11 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     return params.toString();
   }, [selectedFilters, exactOnly, includeUnread, dateRange, contentType]);
 
+  // A new query or filter may be repeated again after a build.
+  useEffect(() => {
+    rebuiltRerunDone.current = false;
+  }, [isOpen, query, buildFilterParams]);
+
   // ─── API call with debounce ────────────────────────────────────────────────
   useEffect(() => {
     if (!query.trim() || isComposing) {
@@ -219,6 +245,10 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
         // Show building banner if index is still being built, but
         // still render whatever partial results the backend returned.
         setIsIndexBuilding(!!data.is_building);
+        if (data.is_building) {
+          wasBuilding.current = true;
+          if (!statusPolling.current) setStatusPollRun((n) => n + 1);
+        }
         setResults(data.results);
         logDialogLoad('search', 'ok', data.results.length);
         setTotalCount(data.total_count);
