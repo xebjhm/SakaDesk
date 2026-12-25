@@ -3,10 +3,10 @@ backend/services/blog_service.py:remote-blog-identifiers-as-path-segments).
 
 The blog index is written by the blog sync, and an index left by an older
 version may hold a hostile blog id or member name. Search builds
-``blogs / <member> / <date>_<id> / blog.json`` from it at four places; none may
-open a file outside the blogs folder or index its text. A refused entry is
-skipped and counted in one ``search_blog_path_refused`` event that carries no
-name, id or path.
+``blogs / <member> / <date>_<id> / blog.json`` from it in the full build and in
+the blog update; neither may open a file outside the blogs folder or index its
+text. A refused entry is skipped and counted in one ``search_blog_path_refused``
+event that carries no name, id or path.
 """
 
 from __future__ import annotations
@@ -154,21 +154,9 @@ def _run_service_process(out: Path, db: Path, service: SearchService) -> None:
         service._build_executor.shutdown()
 
 
-def _run_build_sync(out: Path, db: Path, service: SearchService) -> None:
-    with patch("backend.services.search_service.get_output_dir", return_value=out):
-        service._build_blog_index_sync()
-
-
-def _run_service_sync(out: Path, db: Path, service: SearchService) -> None:
-    with patch("backend.services.search_service.get_output_dir", return_value=out):
-        service._index_blogs_for_service_sync(_SERVICE_ID)
-
-
 _RUNNERS = {
     "build_full_process": _run_build_full_process,
     "service_process": _run_service_process,
-    "build_sync": _run_build_sync,
-    "service_sync": _run_service_sync,
 }
 
 

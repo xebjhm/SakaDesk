@@ -3,15 +3,12 @@
 Tests the search pipeline end-to-end using real SQLite databases in temp
 directories.  Covers:
     - Schema creation (_init_db_sync via _get_conn / _get_read_conn)
-    - Message indexing (_index_members_sync, _build_full_index_sync)
-    - Blog indexing (_build_blog_index_sync, _index_blogs_for_service_sync)
+    - Message and blog indexing (the worker functions, run in this process)
     - Search query execution (_search_sync)
     - Incremental indexing (max-indexed-ID boundary)
     - Read states (upsert / batch upsert / get_all)
     - Status tracking (_get_status_sync)
-    - Clear / rebuild (_clear_db_sync)
-    - Process-level picklable functions (_build_full_index_process,
-      _index_members_process, _index_blogs_for_service_process)
+    - Rebuild (rebuild)
 
 Does NOT modify the existing test_search_service_units.py.
 """
@@ -23,12 +20,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services import search_service as ss
 from backend.services.search_service import (
     SearchService,
     _SCHEMA_SQL,
-    _build_full_index_process,
-    _index_blogs_for_service_process,
-    _index_members_process,
+    _build_blog_index_process,
+    _build_full_index_process_stats,
+    _index_blogs_for_service_process_stats,
+    _index_members_process_stats,
 )
 
 
@@ -219,9 +218,65 @@ def _write_blog_json(path: Path, title: str, html: str, url: str) -> None:
         json.dump(data, f, ensure_ascii=False)
 
 
-def _mock_normalize(text: str) -> str:
-    """Trivial normalization stub — returns text unchanged."""
-    return text
+# =====================================================================
+# The index workers, run in this process with a fake dictionary
+# =====================================================================
+
+
+def _fake_pykakasi() -> MagicMock:
+    """A pykakasi module whose readings only fold katakana to hiragana."""
+    module = MagicMock()
+    module.kakasi.return_value.convert.side_effect = lambda text: [
+        {"orig": text, "hira": _kata_to_hira(text)}
+    ]
+    return module
+
+
+def _build_full_index_process(*args: str) -> int:
+    """The full-build worker; returns only the message count."""
+    return _build_full_index_process_stats(*args)[0]
+
+
+def _index_members_process(*args: str) -> int:
+    """The message-update worker; returns only the indexed count."""
+    return _index_members_process_stats(*args)[0]
+
+
+def _index_blogs_for_service_process(*args: str) -> int:
+    """The blog-update worker; returns only the indexed count."""
+    return _index_blogs_for_service_process_stats(*args)[0]
+
+
+def _worker_args(service: SearchService) -> tuple[str, str]:
+    """The paths a worker of *service* gets (``get_output_dir`` is patched)."""
+    service._db_path.parent.mkdir(parents=True, exist_ok=True)
+    return str(service._db_path), str(ss.get_output_dir())
+
+
+def _build_full(service: SearchService) -> int:
+    with patch.dict("sys.modules", {"pykakasi": _fake_pykakasi()}):
+        return _build_full_index_process(*_worker_args(service))
+
+
+def _index_members(service: SearchService, members: list) -> int:
+    with patch.dict("sys.modules", {"pykakasi": _fake_pykakasi()}):
+        return _index_members_process(
+            *_worker_args(service), json.dumps(members), _SERVICE_ID
+        )
+
+
+def _index_blogs(service: SearchService) -> int:
+    with patch.dict("sys.modules", {"pykakasi": _fake_pykakasi()}):
+        return _index_blogs_for_service_process(*_worker_args(service), _SERVICE_ID)
+
+
+def _build_blogs(service: SearchService) -> int:
+    """The blog half of a full build; returns the number of blogs indexed."""
+    kakasi = _fake_pykakasi().kakasi()
+    count, _refused = _build_blog_index_process(
+        service._get_conn(), kakasi, ss.get_output_dir(), {}
+    )
+    return count
 
 
 # =====================================================================
@@ -328,9 +383,9 @@ class TestDatabaseOperations:
 
 
 class TestMessageIndexing:
-    """Test _index_members_sync and _build_full_index_sync."""
+    """Test the message update and the full build."""
 
-    def test_index_members_sync_inserts_messages(
+    def test_index_members_inserts_messages(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
@@ -339,14 +394,14 @@ class TestMessageIndexing:
             members = [
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
-            count = service._index_members_sync(members, _SERVICE_ID)
+            count = _index_members(service, members)
 
         assert count == 3
         conn = service._get_conn()
         rows = conn.execute("SELECT COUNT(*) FROM search_messages").fetchone()
         assert rows[0] == 3
 
-    def test_index_members_sync_stores_correct_data(
+    def test_index_members_stores_correct_data(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
@@ -355,7 +410,7 @@ class TestMessageIndexing:
             members = [
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
-            service._index_members_sync(members, _SERVICE_ID)
+            _index_members(service, members)
 
         conn = service._get_conn()
         row = conn.execute(
@@ -371,7 +426,7 @@ class TestMessageIndexing:
         assert row[5] == "田中美久"
         assert "こんにちは" in row[6]
 
-    def test_index_members_sync_multiple_members(
+    def test_index_members_multiple_members(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
@@ -385,31 +440,31 @@ class TestMessageIndexing:
                 ),
                 ({"id": 2, "name": "別グループ"}, {"id": 300, "name": "空野ひかり"}),
             ]
-            count = service._index_members_sync(members, _SERVICE_ID)
+            count = _index_members(service, members)
 
         # 3 + 2 + 1 = 6 total messages
         assert count == 6
 
-    def test_build_full_index_sync_indexes_all(
+    def test_build_full_index_indexes_all(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            count = service._build_full_index_sync()
+            count = _build_full(service)
 
         assert count == 6  # 3 + 2 + 1 messages across all members
         conn = service._get_conn()
         row = conn.execute("SELECT COUNT(*) FROM search_messages").fetchone()
         assert row[0] == 6
 
-    def test_build_full_index_sync_sets_metadata(
+    def test_build_full_index_sets_metadata(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         conn = service._get_conn()
         row = conn.execute(
@@ -424,17 +479,17 @@ class TestMessageIndexing:
         assert row is not None
         assert row[0] == "6"
 
-    def test_build_full_index_sync_nonexistent_output_returns_zero(
+    def test_build_full_index_nonexistent_output_returns_zero(
         self, service: SearchService, tmp_path: Path
     ):
         missing = tmp_path / "nonexistent"
         with patch(
             "backend.services.search_service.get_output_dir", return_value=missing
         ):
-            count = service._build_full_index_sync()
+            count = _build_full(service)
         assert count == 0
 
-    def test_index_members_sync_records_incremental_meta(
+    def test_index_members_records_incremental_meta(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
@@ -443,7 +498,7 @@ class TestMessageIndexing:
             members = [
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
-            service._index_members_sync(members, _SERVICE_ID)
+            _index_members(service, members)
 
         conn = service._get_conn()
         row = conn.execute(
@@ -465,7 +520,7 @@ class TestMessageIndexing:
                     {"id": 888, "name": "誰か"},
                 ),
             ]
-            count = service._index_members_sync(members, _SERVICE_ID)
+            count = _index_members(service, members)
         assert count == 0
 
 
@@ -475,7 +530,7 @@ class TestMessageIndexing:
 
 
 class TestIncrementalIndexing:
-    """Verify that _index_members_sync only indexes messages with IDs
+    """Verify that an update only indexes messages with IDs
     greater than the previously indexed max."""
 
     def test_second_run_indexes_only_new_messages(
@@ -488,11 +543,11 @@ class TestIncrementalIndexing:
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
             # First run: index 3 messages (ids 1, 2, 3)
-            first = service._index_members_sync(members, _SERVICE_ID)
+            first = _index_members(service, members)
             assert first == 3
 
             # Second run: same data, nothing new
-            second = service._index_members_sync(members, _SERVICE_ID)
+            second = _index_members(service, members)
             assert second == 0
 
     def test_incremental_picks_up_new_messages(
@@ -513,7 +568,7 @@ class TestIncrementalIndexing:
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
             # Index original 3 messages
-            service._index_members_sync(members, _SERVICE_ID)
+            _index_members(service, members)
 
             # Add a new message with a higher ID
             with open(msg_file, "r", encoding="utf-8") as f:
@@ -528,7 +583,7 @@ class TestIncrementalIndexing:
             with open(msg_file, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False)
 
-            second = service._index_members_sync(members, _SERVICE_ID)
+            second = _index_members(service, members)
 
         assert second == 1
         conn = service._get_conn()
@@ -542,13 +597,13 @@ class TestIncrementalIndexing:
 
 
 class TestBlogIndexing:
-    """Test _build_blog_index_sync and _index_blogs_for_service_sync."""
+    """Test the blog half of a full build and the blog update."""
 
-    def test_build_blog_index_sync(self, service: SearchService, output_dir: Path):
+    def test_build_blog_index(self, service: SearchService, output_dir: Path):
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            count = service._build_blog_index_sync()
+            count = _build_blogs(service)
 
         assert count == 1
         conn = service._get_conn()
@@ -563,35 +618,33 @@ class TestBlogIndexing:
         assert row[4] == "ブログテスト"
         assert "ライブのリハーサル" in row[5]
 
-    def test_index_blogs_for_service_sync(
-        self, service: SearchService, output_dir: Path
-    ):
+    def test_index_blogs_for_service(self, service: SearchService, output_dir: Path):
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            count = service._index_blogs_for_service_sync(_SERVICE_ID)
+            count = _index_blogs(service)
 
         assert count == 1
 
-    def test_index_blogs_for_service_sync_skips_already_indexed(
+    def test_index_blogs_for_service_skips_already_indexed(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            first = service._index_blogs_for_service_sync(_SERVICE_ID)
-            second = service._index_blogs_for_service_sync(_SERVICE_ID)
+            first = _index_blogs(service)
+            second = _index_blogs(service)
 
         assert first == 1
         assert second == 0
 
-    def test_build_full_index_sync_includes_blogs(
+    def test_build_full_index_includes_blogs(
         self, service: SearchService, output_dir: Path
     ):
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         conn = service._get_conn()
         row = conn.execute(
@@ -600,22 +653,12 @@ class TestBlogIndexing:
         assert row is not None
         assert int(row[0]) >= 1
 
-    def test_build_blog_index_nonexistent_output_returns_zero(
-        self, service: SearchService, tmp_path: Path
-    ):
-        missing = tmp_path / "nonexistent"
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=missing
-        ):
-            count = service._build_blog_index_sync()
-        assert count == 0
-
     def test_blog_strips_html(self, service: SearchService, output_dir: Path):
         """Verify that HTML tags are stripped from blog content before indexing."""
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_blog_index_sync()
+            _build_blogs(service)
 
         conn = service._get_conn()
         row = conn.execute(
@@ -640,7 +683,7 @@ class TestSearchSync:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
         self.svc = service
         self.output_dir = output_dir
 
@@ -728,7 +771,7 @@ class TestSearchSync:
             "backend.services.search_service.get_output_dir",
             return_value=self.output_dir,
         ):
-            self.svc._build_full_index_sync()
+            _build_full(self.svc)
         multi = self.svc._search_sync(
             "こんにちは ライブ",
             None,
@@ -1045,7 +1088,7 @@ class TestStatusTracking:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         status = service._get_status_sync()
         assert status["indexed_count"] == 6
@@ -1066,7 +1109,7 @@ class TestStatusTracking:
             members = [
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
-            service._index_members_sync(members, _SERVICE_ID)
+            _index_members(service, members)
 
         status = service._get_status_sync()
         assert status["indexed_count"] == 3
@@ -1074,53 +1117,12 @@ class TestStatusTracking:
 
 
 # =====================================================================
-# 8. Clear / rebuild
+# 8. Rebuild
 # =====================================================================
 
 
-class TestClearDb:
-    """Test _clear_db_sync."""
-
-    def test_clear_removes_database_file(
-        self, service: SearchService, db_path: Path, output_dir: Path
-    ):
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=output_dir
-        ):
-            service._build_full_index_sync()
-
-        assert db_path.exists()
-        service._clear_db_sync()
-        assert not db_path.exists()
-
-    def test_clear_resets_connections(self, service: SearchService, output_dir: Path):
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=output_dir
-        ):
-            service._build_full_index_sync()
-
-        service._clear_db_sync()
-        assert service._conn is None
-        assert service._read_conn is None
-
-    def test_clear_on_nonexistent_db_no_error(self, service: SearchService):
-        # Should not raise even if the DB was never created
-        service._clear_db_sync()
-
-    def test_rebuild_after_clear(
-        self, service: SearchService, db_path: Path, output_dir: Path
-    ):
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=output_dir
-        ):
-            service._build_full_index_sync()
-            service._clear_db_sync()
-            assert not db_path.exists()
-
-            # Rebuild
-            count = service._build_full_index_sync()
-        assert count == 6
-        assert db_path.exists()
+class TestRebuild:
+    """Test rebuild()."""
 
     @pytest.mark.asyncio
     async def test_rebuild_after_search_closes_read_conn_cross_thread(
@@ -1135,11 +1137,9 @@ class TestClearDb:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            # Build on the write executor so _conn is owned by the same thread
-            # that _clear_db_sync later runs on (matches production).
-            await loop.run_in_executor(
-                service._write_executor, service._build_full_index_sync
-            )
+            # Opened on its own thread, as a saved read state does.
+            await loop.run_in_executor(service._write_executor, service._get_conn)
+            _build_full(service)
             # Run a real search so _read_conn is opened on the read executor.
             result = await service.search("ライブ", content_type="messages", limit=50)
         assert result["total_count"] >= 1
@@ -1147,7 +1147,13 @@ class TestClearDb:
 
         # Patch the heavy process build; we only exercise the connection
         # teardown/threading, not the full reindex.
-        with patch.object(service, "build_full_index", new=AsyncMock(return_value=0)):
+        with (
+            patch(
+                "backend.services.search_service.get_output_dir",
+                return_value=output_dir,
+            ),
+            patch.object(service, "build_full_index", new=AsyncMock(return_value=0)),
+        ):
             # Before the fix this raised sqlite3.ProgrammingError from the
             # write executor closing a read-executor-owned connection.
             await service.rebuild()
@@ -1207,7 +1213,7 @@ class TestFtsGhostRows:
                     }
                 ],
             )
-            service._build_full_index_sync()
+            _build_full(service)
             conn = service._get_conn()
             assert self._fts_match_count(conn, "GHOSTMARK") == 1
 
@@ -1222,7 +1228,7 @@ class TestFtsGhostRows:
                     }
                 ],
             )
-            service._build_full_index_sync()
+            _build_full(service)
             conn = service._get_conn()
 
         # New content is findable; stale content leaves NO ghost FTS row.
@@ -1247,7 +1253,7 @@ class TestNeedsBuild:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
         assert service._needs_build() is False
 
     def test_needs_build_after_incremental_only(
@@ -1260,15 +1266,7 @@ class TestNeedsBuild:
             members = [
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
             ]
-            service._index_members_sync(members, _SERVICE_ID)
-        assert service._needs_build() is True
-
-    def test_needs_build_after_clear(self, service: SearchService, output_dir: Path):
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=output_dir
-        ):
-            service._build_full_index_sync()
-        service._clear_db_sync()
+            _index_members(service, members)
         assert service._needs_build() is True
 
 
@@ -1549,7 +1547,7 @@ class TestFts5Integration:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         conn = service._get_conn()
         # FTS5 trigram search for a substring
@@ -1562,7 +1560,7 @@ class TestFts5Integration:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_blog_index_sync()
+            _build_blogs(service)
 
         conn = service._get_conn()
         rows = conn.execute(
@@ -1619,7 +1617,7 @@ class TestTagIsGroupChat:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         conn = service._get_conn()
         results = [
@@ -1649,7 +1647,7 @@ class TestGetMembers:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         result = service._get_members_sync()
         assert "members" in result
@@ -1668,7 +1666,7 @@ class TestGetMembers:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
 
         result = service._get_members_sync()
         for svc in result["services"]:
@@ -1690,7 +1688,7 @@ class TestExcludeUnreadFilter:
         with patch(
             "backend.services.search_service.get_output_dir", return_value=output_dir
         ):
-            service._build_full_index_sync()
+            _build_full(service)
         self.svc = service
 
     def test_exclude_unread_hides_unread_messages(self):
@@ -1945,25 +1943,6 @@ class TestHiddenMessagesNotIndexed:
         finally:
             conn.close()
 
-    def test_index_members_sync_skips_hidden(
-        self, service: SearchService, with_hidden: Path, db_path: Path
-    ):
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=with_hidden
-        ):
-            count = service._index_members_sync([self.MEMBER], _SERVICE_ID)
-        assert count == 2
-        assert self._indexed_ids(db_path) == {1, 2}
-
-    def test_build_full_index_sync_skips_hidden(
-        self, service: SearchService, with_hidden: Path, db_path: Path
-    ):
-        with patch(
-            "backend.services.search_service.get_output_dir", return_value=with_hidden
-        ):
-            service._build_full_index_sync()
-        assert self._indexed_ids(db_path) == {1, 2}
-
     def _mock_pykakasi(self) -> MagicMock:
         mock_module = MagicMock()
         mock_module.kakasi.return_value.convert.side_effect = lambda text: [
@@ -1994,14 +1973,13 @@ class TestHiddenMessagesNotIndexed:
         assert count == 2
         assert self._indexed_ids(db_path) == {1, 2}
 
-    def test_full_member_scan_purges_rows_withdrawn_since_indexing(
-        self, output_dir: Path, db_path: Path
+    @pytest.mark.parametrize("full", [False, True])
+    def test_an_update_purges_rows_withdrawn_since_indexing(
+        self, output_dir: Path, db_path: Path, full: bool
     ):
-        """A message indexed while published and withdrawn later is removed
-        (with its FTS entry) when the member is fully scanned, so search
-        matches the chat; other members' rows are untouched."""
-        from backend.services.search_service import _index_members_process_stats
-
+        """A message indexed while published and withdrawn later is removed,
+        with its FTS entry and its text in the file, by any update of its
+        member, so search matches the chat; other members' rows are untouched."""
         db_path.parent.mkdir(parents=True, exist_ok=True)
         member_file = (
             output_dir
@@ -2011,9 +1989,17 @@ class TestHiddenMessagesNotIndexed:
             / "100 田中美久"
             / "messages.json"
         )
+        withdrawn_text = "お昼ごはんを食べました".encode()
         members = [
             list(self.MEMBER),
             [{"id": 1, "name": "テストグループ"}, {"id": 200, "name": "東雲恵美"}],
+        ]
+        update = [
+            str(db_path),
+            str(output_dir),
+            json.dumps(members[:1]),
+            _SERVICE_ID,
+            *([json.dumps([[1, 100]])] if full else []),
         ]
         with patch.dict("sys.modules", {"pykakasi": self._mock_pykakasi()}):
             _index_members_process(
@@ -2022,6 +2008,7 @@ class TestHiddenMessagesNotIndexed:
             assert self._indexed_ids(db_path) == {1, 2, 3}
             # Message 2 was indexed with the fixture's original text.
             assert self._fts_matches(db_path, "お昼ごはん") == 1
+            assert withdrawn_text in db_path.read_bytes()
             _write_messages_json(
                 member_file,
                 [
@@ -2035,21 +2022,12 @@ class TestHiddenMessagesNotIndexed:
                     {"id": 3, "content": "おやすみ", "timestamp": "t3"},
                 ],
             )
-            # Incremental (no full scan): nothing is purged.
-            assert _index_members_process_stats(
-                str(db_path), str(output_dir), json.dumps(members[:1]), _SERVICE_ID
-            ) == (0, 0)
-            assert self._indexed_ids(db_path) == {1, 2, 3}
-            assert _index_members_process_stats(
-                str(db_path),
-                str(output_dir),
-                json.dumps(members[:1]),
-                _SERVICE_ID,
-                json.dumps([[1, 100]]),
-            ) == (0, 1)
+            assert _index_members_process_stats(*update) == (0, 1)
+            # Nothing is left to remove the next time.
+            assert _index_members_process_stats(*update) == (0, 0)
         assert self._indexed_ids(db_path) == {1, 3}
-        # The purge removed the FTS entry of the originally indexed text too.
         assert self._fts_matches(db_path, "お昼ごはん") == 0
+        assert withdrawn_text not in db_path.read_bytes()
         conn = sqlite3.connect(str(db_path))
         try:
             other = conn.execute(

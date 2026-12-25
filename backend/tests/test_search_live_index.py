@@ -1,11 +1,11 @@
 """Search through the code the app runs: the worker functions fill the index and
 ``SearchService.search`` reads it (audit 2026-12-25, SRCH-1 2 3 4 6 11 12 13 14 17).
 
-``test_search_service_core.py`` builds its index with the older ``_sync``
-methods, which the app never calls. Here ``pykakasi`` is a fake that folds
-katakana to hiragana, and the worker functions run in this process.
+Here ``pykakasi`` is a fake that folds katakana to hiragana, and the worker
+functions run in this process.
 """
 
+import asyncio
 import json
 import os
 import pickle
@@ -1228,3 +1228,562 @@ async def test_a_second_replacement_passes_the_mark_on(threaded, out, app_reads)
         ).fetchone()
     finally:
         conn.close()
+
+
+# ── SRCH-9: a room without a read position is unread ─────────────────
+
+
+def _index_files(svc: ss.SearchService) -> list[Path]:
+    return [
+        svc._db_path.with_name(svc._db_path.name + end) for end in ("", "-wal", "-shm")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_room_that_was_never_opened_is_unread(svc, out, app_reads):
+    _three_rooms(out)
+    _build(svc, out)
+    await svc.upsert_read_state(SERVICE, 1, 58, 2, 2, [])
+
+    assert await _shown(svc) == {1, 2}
+    assert (await svc.search("こんにちは"))["total_count"] == 6
+
+
+@pytest.mark.asyncio
+async def test_a_room_the_app_knows_as_read_needs_no_row_of_its_own(
+    svc, out, app_reads
+):
+    _three_rooms(out)
+    _build(svc, out)
+    app_reads(f"{ROOM}/{MEMBER}", 1)
+    app_reads("2 みんなの部屋", 4)
+    # The search copy's own row stays as it is.
+    await svc.upsert_read_state(SERVICE, 1, 58, 2, 2, [])
+
+    assert await _shown(svc) == {1, 2, 4}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("emptied", [False, True])
+async def test_an_index_file_that_is_gone_shows_nothing_unread(
+    threaded, out, app_reads, emptied
+):
+    svc = threaded
+    _three_rooms(out)
+    _build(svc, out)
+    app_reads(f"{ROOM}/{MEMBER}", 1, (3,))
+    assert await _shown(svc) == {1, 3}
+    svc._read_executor.submit(svc._close_read_conn_sync).result()
+    svc._write_executor.submit(svc._conn.close).result()
+    svc._conn = None
+    for path in _index_files(svc):
+        path.unlink(missing_ok=True)
+    if emptied:
+        svc._db_path.touch()
+        svc._read_states_filled = False  # the next start of the app
+        await svc.build_full_index()
+    else:
+        assert (await svc.search("こんにちは"))["is_building"] is True
+        await asyncio.sleep(0)  # the build takes its lock
+        await _build_end(svc)
+
+    assert await _shown(svc) == {1, 3}
+    assert (await svc.search("こんにちは"))["total_count"] == 6
+
+
+@pytest.mark.asyncio
+async def test_read_states_that_cannot_be_read_now_are_asked_for_again(
+    svc, out, app_reads, monkeypatch
+):
+    _three_rooms(out)
+    _build(svc, out)
+    app_reads(f"{ROOM}/{MEMBER}", 1)
+    with monkeypatch.context() as m:
+        m.setattr(
+            app_state, "get_all_conversations", MagicMock(side_effect=OSError("locked"))
+        )
+        assert await _shown(svc) == set()
+
+    assert await _shown(svc) == {1}
+
+
+# ── TEST-5: a failure reaches the UI as a code ───────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_build_is_told_as_a_code(threaded, out, monkeypatch):
+    svc = threaded
+    _unfinished_index(svc, out)
+    status = await svc.get_status()
+    assert (status["detail_code"], status["retry_in_s"]) == (None, None)
+    with monkeypatch.context() as m:
+        _failing_build(m, lambda: OSError("full"))
+        await svc.search("こんにちは")
+        await _build_end(svc)
+
+        with pytest.raises(ss.SearchQueryError) as failure:
+            await svc.search("こんにちは")
+        assert failure.value.code == ss.SEARCH_INDEX_WAITING
+        status = await svc.get_status()
+        assert status["is_building"] is False
+        assert status["detail_code"] == ss.SEARCH_INDEX_WAITING
+        assert 0 < status["retry_in_s"] <= ss._BUILD_RETRY_FIRST_S
+
+    await svc.build_full_index()
+
+    status = await svc.get_status()
+    assert (status["detail_code"], status["retry_in_s"]) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_query_has_its_own_code(svc, out):
+    _write_room(out, ROOM, MEMBER, {1: "こんにちは🌸"})
+    _build(svc, out)
+    # Opens the read connection: opening one later would create the table anew.
+    assert (await svc.search("こんにちは"))["total_count"] == 1
+    conn = sqlite3.connect(str(svc._db_path))
+    conn.execute("DROP TABLE search_fts")
+    conn.commit()
+    conn.close()
+
+    with pytest.raises(ss.SearchQueryError) as failure:
+        await svc.search("こんにちは")
+
+    assert failure.value.code == ss.SEARCH_FAILED
+
+
+@pytest.mark.asyncio
+async def test_a_build_or_rebuild_during_a_build_changes_nothing(
+    threaded, out, monkeypatch
+):
+    svc = threaded
+    _write_room(out, ROOM, MEMBER, {1: "こんにちは🌸"})
+    started, go_on = threading.Event(), threading.Event()
+    worker = ss._build_full_index_process_stats
+    runs: list[int] = []
+
+    def slow(*args):
+        runs.append(1)
+        started.set()
+        assert go_on.wait(10)
+        return worker(*args)
+
+    monkeypatch.setattr(ss, "_build_full_index_process_stats", slow)
+    running = asyncio.create_task(svc.build_full_index())
+    try:
+        assert await asyncio.to_thread(started.wait, 10)
+        assert (await svc.get_status())["is_building"] is True
+        assert await svc.build_full_index() == 0
+        with capture_logs() as logs:
+            await svc.rebuild()
+    finally:
+        go_on.set()
+    assert await running == 1
+
+    (skip,) = [e for e in logs if e["event"] == "search_rebuild_skipped"]
+    assert skip["reason"] == "building"
+    assert len(runs) == 1
+    assert (await svc.search("こんにちは"))["total_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_rebuild_that_cannot_replace_the_file_leaves_a_working_index(
+    threaded, out, monkeypatch
+):
+    svc = threaded
+    _write_room(out, ROOM, MEMBER, {1: "こんにちは🌸"})
+    _build(svc, out)
+
+    with monkeypatch.context() as m:
+        m.setattr(svc, "_open_conn", MagicMock(side_effect=OSError("disk full")))
+        with capture_logs() as logs, pytest.raises(OSError):
+            await svc.rebuild()
+
+    (entry,) = [e for e in logs if e["event"] == "search_rebuild_failed"]
+    assert entry["error_type"] == "OSError"
+    status = await svc.get_status()
+    assert status["is_building"] is False
+    # The index that was there still answers, so no build is owed or announced.
+    assert (status["detail_code"], status["retry_in_s"]) == (None, None)
+    assert (await svc.search("こんにちは"))["total_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_rebuild_without_the_output_folder_keeps_the_index(threaded, out):
+    svc = threaded
+    _write_room(out, ROOM, MEMBER, {1: "こんにちは🌸"})
+    _build(svc, out)
+    out.rename(out.with_name("unplugged"))
+
+    with capture_logs() as logs:
+        await svc.rebuild()
+
+    (skip,) = [e for e in logs if e["event"] == "search_rebuild_skipped"]
+    assert skip["reason"] == "output_folder_missing"
+    assert svc._building is False
+    assert (await svc.search("こんにちは"))["total_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_rebuild_waits_for_a_running_update(threaded, out, monkeypatch):
+    svc = threaded
+    _write_room(out, ROOM, MEMBER, {1: "こんにちは🌸"})
+    _build(svc, out)
+    started, go_on = threading.Event(), threading.Event()
+    order: list[str] = []
+    update, replace = ss._index_members_process_stats, svc._replace_index_file_sync
+
+    def slow_update(*args):
+        started.set()
+        assert go_on.wait(10)
+        stats = update(*args)
+        order.append("update")
+        return stats
+
+    def recorded_replace():
+        order.append("replace")
+        return replace()
+
+    monkeypatch.setattr(ss, "_index_members_process_stats", slow_update)
+    monkeypatch.setattr(svc, "_replace_index_file_sync", recorded_replace)
+    room = ({"id": 1, "name": "空野 ひかり"}, {"id": 58, "name": "空野 ひかり"})
+    updating = asyncio.create_task(svc.index_members([room], SERVICE))
+    try:
+        assert await asyncio.to_thread(started.wait, 10)
+        rebuilding = asyncio.create_task(svc.rebuild())
+        await asyncio.sleep(0.05)
+        assert order == []
+        assert (await svc.get_status())["is_building"] is True
+    finally:
+        go_on.set()
+    await updating
+    await rebuilding
+
+    assert order == ["update", "replace"]
+    assert (await svc.search("こんにちは"))["total_count"] == 1
+
+
+# ── SRCH-7: a withdrawn message leaves the index, and its text the file ──
+
+WITHDRAWN = "鱗粉蝶のはなし"
+# The end of the text's first trigram. FTS5 stores a term without the start it shares
+# with the one before it; no other text here shares its first character.
+WITHDRAWN_TRIGRAM = "鱗粉蝶".encode()[2:]
+
+
+@pytest.fixture()
+def sqlite_keeps_deleted_bytes(monkeypatch) -> None:
+    """New connections start with ``secure_delete`` off, as some builds of SQLite do.
+
+    The setting belongs to the connection, and Linux distributions turn it on by
+    default: here the code under test has to turn it on itself.
+    """
+    connect = sqlite3.connect
+
+    def plain(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.execute("PRAGMA secure_delete=OFF")
+        return conn
+
+    monkeypatch.setattr(ss.sqlite3, "connect", plain)
+
+
+def _withdraw(out: Path, message_id: int = 2, room: str = ROOM) -> None:
+    """Mark one message of the room as withdrawn, as a sync does."""
+    path = out / DISPLAY / "messages" / room / MEMBER / "messages.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for msg in data["messages"]:
+        if msg["id"] == message_id:
+            msg["state"] = "canceled"
+    _write_json(path, data)
+
+
+def _trigram_kept(svc: ss.SearchService) -> bool:
+    """Whether the full-text index's own data still has the withdrawn text's trigram."""
+    conn = sqlite3.connect(str(svc._db_path))
+    try:
+        blocks = conn.execute("SELECT block FROM search_fts_data").fetchall()
+    finally:
+        conn.close()
+    return any(WITHDRAWN_TRIGRAM in bytes(block) for (block,) in blocks)
+
+
+def _assert_text_gone(svc: ss.SearchService) -> None:
+    files = [path.read_bytes() for path in _index_files(svc)[:2] if path.exists()]
+    assert not any(WITHDRAWN.encode() in data for data in files)
+    assert not any(WITHDRAWN_TRIGRAM in data for data in files)
+
+
+def _meta(svc: ss.SearchService, key: str) -> bool:
+    conn = sqlite3.connect(str(svc._db_path))
+    try:
+        row = conn.execute("SELECT 1 FROM search_meta WHERE key = ?", (key,)).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
+def _room_with_a_message_to_withdraw(svc: ss.SearchService, out: Path) -> None:
+    _write_room(out, ROOM, MEMBER, {1: "こんにちは🌸", 2: WITHDRAWN, 3: "おやすみ"})
+    _build(svc, out)
+    assert _trigram_kept(svc)
+
+
+def _as_an_older_version_left_it(svc: ss.SearchService) -> None:
+    """No record of a clean-up, and a rename that left a second copy of each text."""
+    conn = sqlite3.connect(str(svc._db_path))
+    ss._configure_connection(conn)
+    conn.execute("DELETE FROM search_meta WHERE key = ?", (ss._WITHDRAWN_CLEAN_KEY,))
+    conn.execute("DROP TRIGGER search_au")
+    narrow = "UPDATE OF content, content_normalized"
+    assert narrow in ss._UPDATE_TRIGGER_SQL
+    conn.execute(ss._UPDATE_TRIGGER_SQL.replace(narrow, "UPDATE"))
+    conn.execute("UPDATE search_messages SET group_name = group_name")
+    conn.commit()
+    conn.close()
+
+
+async def _cleanup_end(svc: ss.SearchService) -> None:
+    for _ in range(500):
+        if not svc._cleanup_running:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("the clean-up did not end")
+
+
+@pytest.mark.parametrize("has_secure_delete", [True, False])
+def test_an_update_leaves_nothing_of_a_withdrawn_text_in_the_file(
+    svc, out, monkeypatch, sqlite_keeps_deleted_bytes, has_secure_delete
+):
+    if not has_secure_delete:
+        monkeypatch.setattr(ss.sqlite3, "sqlite_version_info", (3, 41, 2))
+    elif sqlite3.sqlite_version_info < (3, 42, 0):
+        pytest.skip("this SQLite has no FTS5 secure-delete")
+    _room_with_a_message_to_withdraw(svc, out)
+    _withdraw(out)
+    # The app's own connection: with it open, the worker's close merges no log.
+    held = sqlite3.connect(str(svc._db_path))
+    try:
+        assert held.execute("SELECT count(*) FROM search_messages").fetchone() == (3,)
+        members = json.dumps([[{"id": 1, "name": "空"}, {"id": 58, "name": "空"}]])
+        stats = ss._index_members_process_stats(
+            str(svc._db_path), str(out), members, SERVICE
+        )
+        assert stats == (0, 1)
+        _assert_text_gone(svc)
+        assert held.execute("SELECT count(*) FROM search_messages").fetchone() == (2,)
+    finally:
+        held.close()
+    assert not _trigram_kept(svc)
+    assert _meta(svc, ss._WITHDRAWN_CLEAN_KEY)
+    reason = {"purge:secure_delete_unavailable": 1}
+    assert stats.skipped == ({} if has_secure_delete else reason)
+
+
+def test_a_full_build_over_an_old_index_keeps_no_withdrawn_text(
+    svc, out, sqlite_keeps_deleted_bytes
+):
+    _room_with_a_message_to_withdraw(svc, out)
+    _withdraw(out)
+
+    _build(svc, out)
+
+    assert not _trigram_kept(svc)
+    _assert_text_gone(svc)
+
+
+@pytest.mark.asyncio
+async def test_a_room_that_no_longer_syncs_is_cleaned_once(
+    threaded, out, monkeypatch, sqlite_keeps_deleted_bytes
+):
+    svc = threaded
+    _room_with_a_message_to_withdraw(svc, out)
+    _withdraw(out)
+    _as_an_older_version_left_it(svc)
+    runs: list[int] = []
+    worker = ss._clean_withdrawn_process_stats
+
+    def counted(*args):
+        runs.append(1)
+        return worker(*args)
+
+    monkeypatch.setattr(ss, "_clean_withdrawn_process_stats", counted)
+
+    with capture_logs() as logs:
+        await svc.search("こんにちは")
+        await _cleanup_end(svc)
+
+    (done,) = [e for e in logs if e["event"] == "search_withdrawn_cleanup_finished"]
+    assert (done["hidden_purged"], done["recorded"]) == (1, True)
+    assert "鱗粉蝶" not in json.dumps(logs, ensure_ascii=False, default=str)
+    assert (await svc.search("鱗粉蝶"))["total_count"] == 0
+    assert (await svc.search("こんにちは"))["total_count"] == 1
+    assert not _trigram_kept(svc)
+    _assert_text_gone(svc)
+    # Recorded in the file: the next start of the app does not do it again.
+    svc._withdrawn_done = False
+    await svc.search("こんにちは")
+    await _cleanup_end(svc)
+    assert svc._withdrawn_done is True
+    assert len(runs) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_room_the_cleanup_cannot_read_is_tried_once_per_start(
+    threaded, out, monkeypatch, sqlite_keeps_deleted_bytes
+):
+    svc = threaded
+    _room_with_a_message_to_withdraw(svc, out)
+    broken = (
+        out / DISPLAY / "messages" / "3 海野 なぎ" / "60 海野 なぎ" / "messages.json"
+    )
+    _write_room(out, "3 海野 なぎ", "60 海野 なぎ", {6: "おはよう", 7: "ひるやすみ"})
+    _build(svc, out)
+    _as_an_older_version_left_it(svc)
+    _withdraw(out)
+    good = json.loads(broken.read_text(encoding="utf-8"))
+    broken.write_text("{", encoding="utf-8")
+    runs: list[int] = []
+    read: list[Path] = []
+    worker, read_json = ss._clean_withdrawn_process_stats, ss._read_json_object
+
+    def counted(*args):
+        runs.append(1)
+        return worker(*args)
+
+    def recorded_read(path, what, skipped):
+        read.append(path)
+        return read_json(path, what, skipped)
+
+    monkeypatch.setattr(ss, "_clean_withdrawn_process_stats", counted)
+    monkeypatch.setattr(ss, "_read_json_object", recorded_read)
+
+    async def search_and_wait() -> None:
+        await svc.search("こんにちは")
+        await _cleanup_end(svc)
+
+    def next_start() -> None:
+        svc._withdrawn_done = False
+        svc._cleanup_not_before = 0.0
+        read.clear()
+
+    with capture_logs() as logs:
+        await search_and_wait()
+        # No timer brings it back within this run either.
+        svc._cleanup_not_before = 0.0
+        await search_and_wait()
+    (done,) = [e for e in logs if e["event"] == "search_withdrawn_cleanup_finished"]
+    assert (done["hidden_purged"], done["recorded"]) == (1, True)
+    assert done["unread_rooms"] == 1
+    assert "海野" not in json.dumps(logs, ensure_ascii=False, default=str)
+    assert (len(runs), len(read)) == (1, 2)
+    assert _meta(svc, ss._WITHDRAWN_CLEAN_KEY)
+    _assert_text_gone(svc)
+
+    # Still broken at the next start: only that room is read, and nothing is merged.
+    next_start()
+    merge = MagicMock(side_effect=ss._merge_fts)
+    monkeypatch.setattr(ss, "_merge_fts", merge)
+    await search_and_wait()
+    await search_and_wait()
+    assert (len(runs), read) == (2, [broken])
+    merge.assert_not_called()
+
+    # Readable again, with a withdrawn message.
+    good["messages"][1]["state"] = "canceled"
+    _write_json(broken, good)
+    next_start()
+    await search_and_wait()
+    assert (len(runs), read) == (3, [broken])
+    assert (await svc.search("ひるやすみ"))["total_count"] == 0
+    assert (await svc.search("おはよう"))["total_count"] == 1
+    assert not _meta(svc, ss._WITHDRAWN_UNREAD_KEY)
+
+    next_start()
+    await search_and_wait()
+    assert len(runs) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_cleanup_without_the_output_folder_is_not_recorded(threaded, out):
+    svc = threaded
+    _room_with_a_message_to_withdraw(svc, out)
+    _as_an_older_version_left_it(svc)
+    out.rename(out.with_name("unplugged"))
+
+    await svc.search("こんにちは")
+    await _cleanup_end(svc)
+
+    assert not _meta(svc, ss._WITHDRAWN_CLEAN_KEY)
+    assert svc._cleanup_not_before > time.monotonic()
+
+
+@pytest.mark.asyncio
+async def test_quitting_during_a_cleanup_or_rebuild_is_not_a_failure(
+    threaded, out, monkeypatch
+):
+    svc = threaded
+    _room_with_a_message_to_withdraw(svc, out)
+    _as_an_older_version_left_it(svc)
+
+    def quit_now(*_args):
+        shutdown_state.begin_shutdown()
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr(ss, "_clean_withdrawn_process_stats", quit_now)
+    with capture_logs() as logs:
+        await svc.search("こんにちは")
+        await _cleanup_end(svc)
+    shutdown_state.reset_for_tests()
+    monkeypatch.setattr(svc, "_open_conn", quit_now)
+    with capture_logs() as more, pytest.raises(RuntimeError):
+        await svc.rebuild()
+
+    events = [e["event"] for e in logs + more]
+    assert "search_withdrawn_cleanup_interrupted" in events
+    assert "search_rebuild_interrupted" in events
+    assert "search_withdrawn_cleanup_failed" not in events
+    assert "search_rebuild_failed" not in events
+    assert svc._build_failures == 0
+    assert not _meta(svc, ss._WITHDRAWN_CLEAN_KEY)
+
+
+def test_a_renamed_room_keeps_no_old_copy_of_a_text_withdrawn_later(
+    svc, out, sqlite_keeps_deleted_bytes
+):
+    _room_with_a_message_to_withdraw(svc, out)
+    renamed = "1 空野 ひかり とてもながいあたらしいなまえ"
+    messages = out / DISPLAY / "messages"
+    (messages / ROOM).rename(messages / renamed)
+    group, member = {"id": 1, "name": renamed[2:]}, {"id": 58, "name": "空野 ひかり"}
+    _index_room(svc, out, group, member)
+    assert _names(svc) == {(renamed[2:], "空野 ひかり")}
+
+    _withdraw(out, room=renamed)
+    _index_room(svc, out, group, member)
+
+    _assert_text_gone(svc)
+
+
+@pytest.mark.asyncio
+async def test_a_message_withdrawn_after_the_cleanup_leaves_nothing_either(
+    threaded, out, sqlite_keeps_deleted_bytes
+):
+    """Its entry still carries the mark of the rename in the older version."""
+    svc = threaded
+    _room_with_a_message_to_withdraw(svc, out)
+    _as_an_older_version_left_it(svc)
+    await svc.search("こんにちは")
+    await _cleanup_end(svc)
+    assert _meta(svc, ss._WITHDRAWN_CLEAN_KEY)
+    assert (await svc.search("鱗粉蝶", content_type="messages"))["total_count"] == 1
+    _withdraw(out)
+
+    await svc.index_members(
+        [({"id": 1, "name": "空野 ひかり"}, {"id": 58, "name": "空野 ひかり"})], SERVICE
+    )
+
+    assert not _trigram_kept(svc)
+    _assert_text_gone(svc)
+    assert _meta(svc, ss._WITHDRAWN_CLEAN_KEY)
+    assert (await svc.search("こんにちは"))["total_count"] == 1

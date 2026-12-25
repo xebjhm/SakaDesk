@@ -1,8 +1,16 @@
 """Search API endpoints for fuzzy message search."""
 
+import asyncio
+from collections.abc import Awaitable
+
 from fastapi import APIRouter, HTTPException, Query
 from backend.api.errors import CodedHTTPException
-from backend.services.search_service import SearchQueryError, get_search_service
+from backend.services.background_tasks import track_background_task
+from backend.services.search_service import (
+    SEARCH_INDEX_WAITING,
+    SearchQueryError,
+    get_search_service,
+)
 
 router = APIRouter()
 
@@ -87,9 +95,11 @@ async def search_messages(
             date_to=date_to,
             content_type=content_type,
         )
-    except SearchQueryError:
+    except SearchQueryError as e:
         # Already logged with its codes; the dialog shows its error state, not "no results".
-        raise CodedHTTPException(500, "search_failed", "Search failed")
+        if e.code == SEARCH_INDEX_WAITING:
+            raise CodedHTTPException(503, e.code, "Search index is not ready")
+        raise CodedHTTPException(500, e.code, "Search failed")
 
 
 @router.get("/status")
@@ -98,10 +108,21 @@ async def search_status():
     return await svc.get_status()
 
 
+async def _finish_rebuild(rebuild: Awaitable[None]) -> None:
+    try:
+        await rebuild
+    except Exception:
+        # The service has logged it, and /status says that the build waits.
+        pass
+
+
 @router.post("/rebuild")
 async def rebuild_index():
+    """Start a rebuild and answer at once; ``/status`` follows it."""
     svc = get_search_service()
-    await svc.rebuild()
+    track_background_task(_finish_rebuild(svc.rebuild()), name="search_rebuild")
+    # Let it begin, so that a status check right after this already sees it.
+    await asyncio.sleep(0)
     return {"status": "started"}
 
 
