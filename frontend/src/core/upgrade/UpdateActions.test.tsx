@@ -64,9 +64,11 @@ describe('UpdateActions (Settings → Updates)', () => {
     });
 
     it('shows the error and retries (cancel, then start)', async () => {
-        useUpgradeStore.setState({ versionInfo: INFO, status: { state: 'error', progress: 0, error: 'boom', version: '0.4.2' } });
+        useUpgradeStore.setState({ versionInfo: INFO, status: { state: 'error', progress: 0, error: 'C:\\Users\\空野ひかり', error_code: 'download_failed', version: '0.4.2' } });
         render(<UpdateActions />);
-        expect(screen.getByText('Upgrade failed: boom')).toBeInTheDocument();
+        expect(screen.getByText(i18n.t('update.errorDownload'))).toBeInTheDocument();
+        // Whatever text comes with it is never shown.
+        expect(screen.queryByText(/空野ひかり/)).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
         await waitFor(() => expect(calls.slice(-2)).toEqual(['POST /api/version/upgrade/cancel', 'POST /api/version/upgrade/start']));
     });
@@ -83,7 +85,7 @@ describe('UpdateActions (Settings → Updates)', () => {
     it('explains an unverified update in the user\'s language instead of the backend text', () => {
         useUpgradeStore.setState({
             versionInfo: INFO,
-            status: { state: 'error', progress: 0, error: 'The update could not be verified', error_code: 'not_verified', version: '0.4.2' },
+            status: { state: 'error', progress: 0, error_code: 'not_verified', version: '0.4.2' },
         });
         render(<UpdateActions />);
         expect(screen.getByText('This update could not be verified, so it was not installed. Try again later.')).toBeInTheDocument();
@@ -94,7 +96,7 @@ describe('UpdateActions (Settings → Updates)', () => {
     it('keeps the install failure code from the backend', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({
             ok: true,
-            json: async () => ({ success: false, error: 'The update could not be verified', error_code: 'not_verified' }),
+            json: async () => ({ success: false, error_code: 'not_verified' }),
         }) as Response));
         useUpgradeStore.setState({ versionInfo: INFO, status: { state: 'ready', progress: 100, error: null, version: '0.4.2' } });
         render(<UpdateActions />);

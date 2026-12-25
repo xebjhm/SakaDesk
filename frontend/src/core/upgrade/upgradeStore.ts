@@ -16,18 +16,31 @@ export interface VersionInfo {
     update_available: boolean;
     release_url: string | null;
     release_notes: string | null;
-    /** Set when the check itself failed; the other fields then describe the last release seen. */
+    /**
+     * A code, set when the check itself failed; the other fields then describe the last release seen.
+     * Null together with a null `latest_version`: GitHub answered, but named no usable version.
+     */
     error: string | null;
     upgrade_supported: boolean;
+}
+
+/** Something about an earlier update that is said once (`install_unfinished`). */
+export interface UpgradeNotice {
+    code: string;
+    /** The version that update was for. */
+    version: string;
 }
 
 export interface UpgradeStatus {
     state: 'idle' | 'downloading' | 'ready' | 'launching' | 'error';
     progress: number;
-    error: string | null;
-    /** A failure the UI explains itself (`not_verified`); absent or null otherwise. */
+    /** No longer sent by the backend and never shown: `error_code` says what went wrong. */
+    error?: string | null;
+    /** Why the state is `error`; `upgradeErrorKey` has the wording. */
     error_code?: string | null;
     version: string | null;
+    /** Only in the backend's answer; the store keeps it in `notice`. */
+    notice?: UpgradeNotice | null;
 }
 
 export type UpgradeStage = 'hidden' | 'available' | 'downloading' | 'ready' | 'launching' | 'error';
@@ -38,12 +51,14 @@ export type CheckResult = VersionInfo | null;
 interface UpgradeState {
     versionInfo: VersionInfo | null;
     status: UpgradeStatus | null;
+    /** The last update did not finish; kept until the user closes the notice. */
+    notice: UpgradeNotice | null;
     /** The user skipped this latest version (rail icon hidden; Settings still offers it). */
     dismissed: boolean;
     /** Auto-download already ran, the user cancelled, or an earlier download was taken over, this app session. */
     autoDownloadTriggered: boolean;
     checkVersion: (force?: boolean) => Promise<CheckResult>;
-    /** Page start: take over a download, finished installer or error the backend already has. Never rejects. */
+    /** Page start: take over a notice, download, finished installer or error the backend already has. Never rejects. */
     resumeStatus: () => Promise<void>;
     startDownload: () => Promise<void>;
     install: () => Promise<void>;
@@ -55,6 +70,9 @@ interface UpgradeState {
     /** Clear the error, then start the download again. */
     retry: () => Promise<void>;
     markAutoDownloadTriggered: () => void;
+    /** The notice is on screen: the backend will not give it again. */
+    noticeSeen: () => Promise<void>;
+    closeNotice: () => void;
 }
 
 const POLL_MS = 500;
@@ -64,7 +82,7 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 const FAILED_CHECK_RETRY_MS = 5 * 60 * 1000;
 let recheckTimer: ReturnType<typeof setTimeout> | null = null;
 
-type RequestKey = 'version_check' | 'upgrade_status' | 'upgrade_start' | 'upgrade_install' | 'upgrade_cancel';
+type RequestKey = 'version_check' | 'upgrade_status' | 'upgrade_start' | 'upgrade_install' | 'upgrade_cancel' | 'upgrade_notice_seen';
 
 /** One `poll_failed` breadcrumb for a failed request. Codes only: never the backend's error text. */
 function logFailed(key: RequestKey, fields: ClientLogFields) {
@@ -134,9 +152,9 @@ async function requestCancel(): Promise<boolean> {
     return false;
 }
 
-function failed(error: string | null, progress = 0, errorCode: string | null = null): UpgradeStatus {
+function failed(errorCode: string | null, progress = 0): UpgradeStatus {
     const version = useUpgradeStore.getState().status?.version ?? null;
-    return { state: 'error', progress, error, error_code: errorCode, version };
+    return { state: 'error', progress, error_code: errorCode, version };
 }
 
 /** The stage to show. Settings passes `ignoreDismissed` so a skipped version can still be installed there. */
@@ -150,13 +168,35 @@ export function upgradeStage(
     return 'hidden';
 }
 
+/** Backend codes (backend/api/version.py) with wording of their own; the text must be true for each. */
+const ERROR_KEYS = new Map([
+    ['not_verified', 'update.notVerified'],
+    ['download_failed', 'update.errorDownload'],
+    ['no_space', 'update.errorNoSpace'],
+    ['timeout', 'update.errorOffline'],
+    ['offline', 'update.errorOffline'],
+    ['installer_unavailable', 'update.errorUnavailable'],
+    ['no_version', 'update.errorUnavailable'],
+    ['no_release', 'update.errorUnavailable'],
+    ['github_error', 'update.errorUnavailable'],
+    ['rate_limited', 'update.errorUnavailable'],
+    ['launch_failed', 'update.errorLaunch'],
+    ['installer_missing', 'update.errorLaunch'],
+]);
+
+/** i18n key that explains an upgrade failure; one general line for any other code, or none. */
+export function upgradeErrorKey(code?: string | null): string {
+    return ERROR_KEYS.get(code ?? '') ?? 'update.errorGeneral';
+}
+
 /**
- * i18n key for an upgrade failure the UI explains in the user's language, or null to show
- * "Upgrade failed:" plus the backend text. `not_verified`: the release or the installer
- * did not match the signed manifest (backend/api/version.py).
+ * i18n key for the outcome of a manual check, or null when an update was found (the update
+ * itself is then on offer). An answer without a version number is not "up to date".
  */
-export function upgradeErrorKey(code?: string | null): string | null {
-    return code === 'not_verified' ? 'update.notVerified' : null;
+export function updateCheckKey(result: CheckResult): string | null {
+    if (!result) return 'settings.updateCheckFailed';
+    if (result.update_available) return null;
+    return result.latest_version === null ? 'settings.updateCheckNothing' : 'settings.upToDate';
 }
 
 /** Open the GitHub release page (platforms without in-place upgrade). */
@@ -167,6 +207,7 @@ export function openReleasePage(url: string | null | undefined) {
 export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
     versionInfo: null,
     status: null,
+    notice: null,
     dismissed: false,
     autoDownloadTriggered: false,
 
@@ -202,6 +243,7 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
     resumeStatus: async () => {
         if (get().status) return;
         const status = await readStatus();
+        if (status?.notice) set({ notice: status.notice });
         // Idle means nothing to take over; a status set meanwhile (a click) is newer than this read.
         if (!status || status.state === 'idle' || get().status) return;
         // A download already ran: closing its error must not make auto-download start another one.
@@ -214,17 +256,25 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
             const res = await fetch('/api/version/upgrade/start', { method: 'POST' });
             const data = await res.json();
             if (data.success) {
-                setStatus({ state: 'downloading', progress: 0, error: null, version: data.version });
+                setStatus({ state: 'downloading', progress: 0, version: data.version });
             } else if (data.error_code === 'already_downloading') {
                 // Not a failure: follow the download that is already running (after a page
                 // reload or a double click). Reading its status also starts the polling.
                 console.warn('[upgrade] Start refused: attaching to the running download');
                 const version = get().status?.version ?? null;
-                setStatus({ state: 'downloading', progress: get().status?.progress ?? 0, error: null, version });
+                setStatus({ state: 'downloading', progress: get().status?.progress ?? 0, version });
                 await pollStatus();
+            } else if (data.error_code === 'cancelled') {
+                // The user's own cancel reached the backend first: nothing failed.
+                console.debug('[upgrade] Start given up: cancelled');
+            } else if (data.error_code === 'up_to_date') {
+                // The release on offer is gone: drop the offer instead of showing a failure.
+                console.debug('[upgrade] Start refused: nothing newer');
+                setStatus(null);
+                await get().checkVersion();
             } else {
                 logFailed('upgrade_start', { error_code: res.status, reason: 'refused' });
-                setStatus(failed(data.error ?? null, 0, data.error_code ?? null));
+                setStatus(failed(data.error_code ?? null));
             }
         } catch (err) {
             logFailed('upgrade_start', { error_type: breadcrumbCode(err) });
@@ -238,13 +288,13 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
             const data = await res.json();
             if (data.success) {
                 const prev = get().status;
-                setStatus(prev ? { ...prev, state: 'launching' } : { state: 'launching', progress: 100, error: null, version: null });
+                setStatus(prev ? { ...prev, state: 'launching' } : { state: 'launching', progress: 100, version: null });
                 // Close the window after a short delay to let the installer start.
                 // The backend also exits after ~2 seconds as a fallback.
                 setTimeout(() => window.close(), 1500);
             } else {
                 logFailed('upgrade_install', { error_code: res.status, reason: 'refused' });
-                setStatus(failed(data.error ?? null, 100, data.error_code ?? null));
+                setStatus(failed(data.error_code ?? null, 100));
             }
         } catch (err) {
             logFailed('upgrade_install', { error_type: breadcrumbCode(err) });
@@ -284,6 +334,17 @@ export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
     },
 
     markAutoDownloadTriggered: () => set({ autoDownloadTriggered: true }),
+
+    noticeSeen: async () => {
+        try {
+            const res = await fetch('/api/version/upgrade/notice/seen', { method: 'POST' });
+            if (!res.ok) logFailed('upgrade_notice_seen', { error_code: res.status });
+        } catch (err) {
+            logFailed('upgrade_notice_seen', { error_type: breadcrumbCode(err) });
+        }
+    },
+
+    closeNotice: () => set({ notice: null }),
 }));
 
 /** Test helper: back to the initial state with no poll running. */
@@ -292,5 +353,5 @@ export function resetUpgradeStoreForTests() {
     pollTimer = null;
     clearRecheck();
     statusReadFailing = false;
-    useUpgradeStore.setState({ versionInfo: null, status: null, dismissed: false, autoDownloadTriggered: false });
+    useUpgradeStore.setState({ versionInfo: null, status: null, notice: null, dismissed: false, autoDownloadTriggered: false });
 }

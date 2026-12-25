@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 import { UpgradeIcon } from './UpgradeIcon';
 import { resetUpgradeStoreForTests, useUpgradeStore } from '../upgrade/upgradeStore';
+import { persisted } from '../persistence/persisted';
 import { appSettingsStore, useSettings } from '../../shell/hooks/useSettings';
 import { useAppStore } from '../../store/appStore';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
@@ -106,7 +107,7 @@ describe('UpgradeIcon error tooltip (security Plan E)', () => {
     it('uses the translated message for an unverified update', async () => {
         await i18n.changeLanguage('en');
         useUpgradeStore.setState({
-            status: { state: 'error', progress: 0, error: 'The update could not be verified', error_code: 'not_verified', version: '0.4.1' },
+            status: { state: 'error', progress: 0, error_code: 'not_verified', version: '0.4.1' },
         });
         render(<UpgradeIcon />);
         // Let the icon's own mount-time fetches settle inside act.
@@ -204,5 +205,150 @@ describe('UpgradeIcon after a page reload', () => {
         await reloadWith({ state: 'ready', progress: 100, error: null, version: '0.4.1' }, true);
         expect(screen.getByTitle(i18n.t('update.readyToInstall', { version: '0.4.1' }))).toBeInTheDocument();
         expect(starts()).toBe(0);
+    });
+});
+
+describe('UpgradeIcon asks before it acts', () => {
+    let calls: Call[];
+    const posts = () => calls.filter((c) => c.method === 'POST').map((c) => c.url);
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    beforeEach(async () => {
+        calls = [];
+        await i18n.changeLanguage('en');
+        resetUpgradeStoreForTests();
+        vi.stubGlobal('fetch', mockBackend(calls));
+    });
+    afterEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        resetUpgradeStoreForTests();
+        // The × of the available stage saves the skipped version, which outlives the store: without
+        // this the icon stays hidden for 0.4.1 in every later test.
+        persisted.setPref('dismissed_update', null);
+    });
+
+    it('ready: says that SakaDesk closes, and installs only after a yes', async () => {
+        const install = vi.fn(async () => {});
+        const original = useUpgradeStore.getState().install;
+        useUpgradeStore.setState({ install, status: { state: 'ready', progress: 100, version: '0.4.1' } });
+        try {
+            render(<UpgradeIcon />);
+            await settle();
+            const icon = screen.getByTitle(i18n.t('update.readyToInstall', { version: '0.4.1' }));
+            fireEvent.click(icon);
+            expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('update.installHint'));
+            expect(install).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }));
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(install).not.toHaveBeenCalled();
+            fireEvent.click(icon);
+            fireEvent.click(screen.getByRole('button', { name: i18n.t('update.installNow') }));
+            expect(install).toHaveBeenCalledTimes(1);
+        } finally {
+            useUpgradeStore.setState({ install: original });
+        }
+    });
+
+    it('error: a click explains the failure and offers to try again', async () => {
+        useUpgradeStore.setState({ status: { state: 'error', progress: 0, error_code: 'no_space', version: '0.4.1' } });
+        render(<UpgradeIcon />);
+        await settle();
+        fireEvent.click(screen.getByTitle(i18n.t('update.errorNoSpace')));
+        expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('update.errorNoSpace'));
+        expect(posts()).toEqual([]);
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('update.retry') }));
+        await waitFor(() => expect(posts()).toEqual(['/api/version/upgrade/cancel', '/api/version/upgrade/start']));
+    });
+
+    it.each([
+        ['available', null, 'update.skipVersion'],
+        ['downloading', { state: 'downloading', progress: 40, version: '0.4.1' }, 'update.cancelDownload'],
+        ['error', { state: 'error', progress: 0, error_code: 'timeout', version: '0.4.1' }, 'common.cancel'],
+    ] as const)('%s: the small × can be reached with the keyboard', async (_stage, status, label) => {
+        useUpgradeStore.setState({ status });
+        render(<UpgradeIcon />);
+        const dismiss = await screen.findByRole('button', { name: i18n.t(label) });
+        await settle();
+        // `display: none` until hover kept it out of the tab order (jsdom applies no Tailwind CSS).
+        expect(dismiss).not.toHaveClass('hidden');
+        expect(dismiss).toHaveClass('focus-visible:opacity-100');
+        expect(dismiss).not.toHaveAttribute('tabindex', '-1');
+        fireEvent.click(dismiss);
+        await settle();
+    });
+});
+
+describe('the notice after an update that did not finish', () => {
+    const NOTICE = { code: 'install_unfinished', version: '0.4.1' };
+    const SEEN = '/api/version/upgrade/notice/seen';
+    let calls: Call[];
+    const posts = () => calls.filter((c) => c.method === 'POST').map((c) => c.url);
+
+    beforeEach(async () => {
+        calls = [];
+        await i18n.changeLanguage('en');
+        resetUpgradeStoreForTests();
+        const backend = mockBackend(calls);
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            const res = await backend(url, init);
+            if (url === '/api/version') {
+                const info = { ...(await res.json()), release_url: 'https://github.com/xebjhm/SakaDesk/releases/tag/v0.4.1' };
+                return { ok: true, json: async () => info } as Response;
+            }
+            if (url !== '/api/version/upgrade/status') return res;
+            const seen = calls.some((c) => c.url === SEEN);
+            return { ok: true, json: async () => ({ ...(await res.json()), notice: seen ? null : NOTICE }) } as Response;
+        }));
+    });
+    afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetUpgradeStoreForTests(); });
+
+    const text = () => i18n.t('update.unfinished', { version: '0.4.1' });
+
+    it('is shown, reported as seen once, and stays until it is closed', async () => {
+        render(<UpgradeIcon />);
+        const card = await screen.findByTestId('update-notice');
+        expect(card).toHaveTextContent(text());
+        // The icon appears after the version check; the card must not be mounted anew by that.
+        await screen.findByTitle(/v0\.4\.1/);
+        expect(posts()).toEqual([SEEN]);
+        expect(screen.getByTestId('update-notice')).toBe(card);
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('common.close') }));
+        expect(screen.queryByTestId('update-notice')).toBeNull();
+        await act(async () => { await useUpgradeStore.getState().resumeStatus(); });
+        expect(screen.queryByTestId('update-notice')).toBeNull();
+    });
+
+    it('in a window started hidden, counts as seen only once the window is opened', async () => {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        try {
+            render(<UpgradeIcon />);
+            await screen.findByTestId('update-notice');
+            await screen.findByTitle(/v0\.4\.1/);
+            expect(posts()).toEqual([]);
+            visibility.mockReturnValue('visible');
+            fireEvent(document, new Event('visibilitychange'));
+            await waitFor(() => expect(posts()).toEqual([SEEN]));
+            fireEvent(document, new Event('visibilitychange'));
+            expect(posts()).toEqual([SEEN]);
+            expect(screen.getByTestId('update-notice')).toBeInTheDocument();
+        } finally {
+            visibility.mockRestore();
+        }
+    });
+
+    it('tries again without discarding the finished download', async () => {
+        render(<UpgradeIcon />);
+        await screen.findByTestId('update-notice');
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('update.retry') }));
+        await waitFor(() => expect(posts()).toEqual([SEEN, '/api/version/upgrade/start']));
+        expect(screen.queryByTestId('update-notice')).toBeNull();
+    });
+
+    it('offers the download page', async () => {
+        const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+        render(<UpgradeIcon />);
+        fireEvent.click(await screen.findByRole('button', { name: i18n.t('update.openReleasePage') }));
+        expect(open).toHaveBeenCalledWith('https://github.com/xebjhm/SakaDesk/releases/tag/v0.4.1', '_blank');
+        open.mockRestore();
     });
 });

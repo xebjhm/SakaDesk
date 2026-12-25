@@ -289,10 +289,9 @@ async def lifespan(app: FastAPI):
     global _stop_deadline
     _stop_deadline = None
     # --- Startup ---
-    # Remove leftover upgrade files from a previous cancelled/failed upgrade
-    from backend.services.upgrade_service import cleanup_upgrade_files
-
-    cleanup_upgrade_files()
+    # Notice an update that did not finish; keep a finished download of a newer
+    # version and remove every other leftover upgrade file.
+    version.settle_previous_upgrade()
 
     # Let desktop threads (the tray) schedule coroutines on this loop.
     from backend.services import desktop_bridge
@@ -405,6 +404,7 @@ async def lifespan(app: FastAPI):
     from backend.services.auto_sync_scheduler import (
         AutoSyncScheduler,
         scheduler_allowed_in_env,
+        selected_services,
     )
     from backend.services.service_utils import get_all_services
 
@@ -431,8 +431,13 @@ async def lifespan(app: FastAPI):
 
     recap_prep_started = False
     stop_prepared_wake: Callable[[], None] | None = None
+    # The preparation jobs below work on the groups on the rail only (a removed
+    # group's files stay as they are); a group added later joins each of
+    # them with its first sync.
+    job_services = await selected_services() if scheduler_allowed_in_env() else []
     if scheduler_allowed_in_env():
-        recap_prep.start(get_all_services())
+        logger.info("startup_jobs_services", services=job_services)
+        recap_prep.start(job_services)
         recap_prep_started = True
         # A pass that ends prepared wakes the notifier, whose tick then reads
         # the answer itself (the listener never raises into the pass).
@@ -443,8 +448,8 @@ async def lifespan(app: FastAPI):
     # Thumbnail pre-generation (idle, throttled; stopped via _writer_stops above).
     # The face worker and its start-up feed (spec §6.5), same env gate.
     if scheduler_allowed_in_env():
-        media_pregen.start(get_all_services())
-        await _start_face_worker(get_all_services())
+        media_pregen.start(job_services)
+        await _start_face_worker(job_services)
     else:
         logger.info("media_pregen_skipped", reason="env")
         logger.info("faces_worker_skipped", reason="env")
@@ -550,7 +555,8 @@ async def lifespan(app: FastAPI):
 
 
 async def _deferred_blog_backup():
-    """Auto-resume blog backup if enabled but not triggered by sync."""
+    """Auto-resume blog backup of the selected groups if enabled but not
+    triggered by sync."""
     await asyncio.sleep(60)  # Wait long enough for sync to finish and enqueue
     try:
         from backend.services.settings_store import load_config
@@ -572,13 +578,17 @@ async def _deferred_blog_backup():
         from pysaka.credentials import get_token_manager
         from pysaka import Group
         from backend.services import session_store
+        from backend.services.auto_sync_scheduler import selected_services
 
         manager = get_blog_backup_manager()
         tm = get_token_manager()
+        selected = await selected_services()
         services = [
             g.value
             for g in Group
-            if await session_store.aload(g.value, tm=tm) and _is_blog_supported(g.value)
+            if g.value in selected
+            and await session_store.aload(g.value, tm=tm)
+            and _is_blog_supported(g.value)
         ]
         if services:
             # start() skips services already running (e.g. frontend toggle)

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useUpgradeStore, upgradeStage, resetUpgradeStoreForTests, type VersionInfo } from './upgradeStore';
+import {
+    useUpgradeStore, upgradeStage, upgradeErrorKey, updateCheckKey, resetUpgradeStoreForTests, type VersionInfo,
+} from './upgradeStore';
 import { clientLog } from '../../utils/clientLog';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -8,7 +10,7 @@ const KNOWN: VersionInfo = {
     current_version: '0.4.1', latest_version: '0.4.2', update_available: true,
     release_url: null, release_notes: null, error: null, upgrade_supported: true,
 };
-const RUNNING = { state: 'downloading', progress: 30, error: null, error_code: null, version: '0.4.2' };
+const RUNNING = { state: 'downloading', progress: 30, error_code: null, version: '0.4.2' };
 
 let answers: Record<string, unknown>;
 /** Bodies of refused (500) requests: any URL without an answer. */
@@ -39,13 +41,13 @@ afterEach(() => {
 
 describe('checkVersion when the backend could not check (200 with error)', () => {
     it('reports the failure and still offers an update that is already known', async () => {
-        answers['/api/version?force=true'] = { ...KNOWN, error: 'Request timed out' };
+        answers['/api/version?force=true'] = { ...KNOWN, error: 'timeout' };
         expect(await useUpgradeStore.getState().checkVersion(true)).toBeNull();
         expect(upgradeStage(useUpgradeStore.getState())).toBe('available');
     });
 
     it('checks again after 5 minutes, and stops once a check succeeds', async () => {
-        answers['/api/version'] = { ...KNOWN, latest_version: null, update_available: false, error: 'Failed to check' };
+        answers['/api/version'] = { ...KNOWN, latest_version: null, update_available: false, error: 'check_failed' };
         await useUpgradeStore.getState().checkVersion();
         answers['/api/version'] = KNOWN;
         await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1);
@@ -58,7 +60,7 @@ describe('checkVersion when the backend could not check (200 with error)', () =>
     });
 
     it('two failed checks in a row leave one re-check, not two', async () => {
-        answers['/api/version'] = { ...KNOWN, error: 'Failed to check' };
+        answers['/api/version'] = { ...KNOWN, error: 'check_failed' };
         await useUpgradeStore.getState().checkVersion();
         await useUpgradeStore.getState().checkVersion();
         expect(vi.getTimerCount()).toBe(1);
@@ -70,7 +72,7 @@ describe('checkVersion when the backend could not check (200 with error)', () =>
 
 describe('startDownload while a download is already running', () => {
     it('attaches to the running download and keeps following it', async () => {
-        answers['/api/version/upgrade/start'] = { success: false, error: 'Upgrade already in progress', error_code: 'already_downloading' };
+        answers['/api/version/upgrade/start'] = { success: false, error_code: 'already_downloading' };
         answers['/api/version/upgrade/status'] = RUNNING;
         await useUpgradeStore.getState().startDownload();
         expect(useUpgradeStore.getState().status).toEqual(RUNNING);
@@ -81,9 +83,25 @@ describe('startDownload while a download is already running', () => {
     });
 
     it('still shows any other refusal as a failure', async () => {
-        answers['/api/version/upgrade/start'] = { success: false, error: 'No version available' };
+        answers['/api/version/upgrade/start'] = { success: false, error_code: 'no_version' };
         await useUpgradeStore.getState().startDownload();
-        expect(useUpgradeStore.getState().status).toMatchObject({ state: 'error', error: 'No version available' });
+        expect(useUpgradeStore.getState().status).toMatchObject({ state: 'error', error_code: 'no_version' });
+    });
+});
+
+describe('startDownload refusals that are not failures', () => {
+    it('the user cancelled while the start was still looking the version up', async () => {
+        answers['/api/version/upgrade/start'] = { success: false, error_code: 'cancelled' };
+        await useUpgradeStore.getState().startDownload();
+        expect(useUpgradeStore.getState().status).toBeNull();
+    });
+
+    it('nothing newer any more: the offer goes away', async () => {
+        useUpgradeStore.setState({ versionInfo: KNOWN });
+        answers['/api/version/upgrade/start'] = { success: false, error_code: 'up_to_date' };
+        answers['/api/version'] = { ...KNOWN, latest_version: '0.4.1', update_available: false };
+        await useUpgradeStore.getState().startDownload();
+        expect(upgradeStage(useUpgradeStore.getState())).toBe('hidden');
     });
 });
 
@@ -148,5 +166,50 @@ describe('failed requests leave a breadcrumb with codes only', () => {
         delete answers['/api/version/upgrade/status'];
         await vi.advanceTimersByTimeAsync(5000);
         expect(logged()).toEqual([['poll_failed', { key: 'upgrade_status', error_code: 500 }]]);
+    });
+});
+describe('upgradeErrorKey', () => {
+    it.each([
+        ['not_verified', 'update.notVerified'],
+        ['download_failed', 'update.errorDownload'],
+        ['no_space', 'update.errorNoSpace'],
+        ['timeout', 'update.errorOffline'],
+        ['offline', 'update.errorOffline'],
+        ['prepare_failed', 'update.errorGeneral'],
+        ['check_failed', 'update.errorGeneral'],
+        ['installer_unavailable', 'update.errorUnavailable'],
+        ['rate_limited', 'update.errorUnavailable'],
+        ['launch_failed', 'update.errorLaunch'],
+        ['some_new_code', 'update.errorGeneral'],
+        [null, 'update.errorGeneral'],
+        [undefined, 'update.errorGeneral'],
+    ])('%s -> %s', (code, key) => {
+        expect(upgradeErrorKey(code)).toBe(key);
+    });
+});
+
+describe('updateCheckKey (a manual check in Settings)', () => {
+    const NONE = { ...KNOWN, update_available: false };
+    it('says "up to date" only when the answer named a version', () => {
+        expect(updateCheckKey({ ...NONE, latest_version: '0.4.1' })).toBe('settings.upToDate');
+        expect(updateCheckKey({ ...NONE, latest_version: null })).toBe('settings.updateCheckNothing');
+    });
+    it('a failed check says so; a found update needs no line', () => {
+        expect(updateCheckKey(null)).toBe('settings.updateCheckFailed');
+        expect(updateCheckKey(KNOWN)).toBeNull();
+    });
+});
+
+describe('the notice after an update that did not finish', () => {
+    it('is taken over while the backend is idle, and a refused "seen" leaves a breadcrumb', async () => {
+        const notice = { code: 'install_unfinished', version: '0.4.2' };
+        answers['/api/version/upgrade/status'] = { ...RUNNING, state: 'idle', version: null, notice };
+        await useUpgradeStore.getState().resumeStatus();
+        expect(useUpgradeStore.getState()).toMatchObject({ notice, status: null, autoDownloadTriggered: false });
+        await useUpgradeStore.getState().noticeSeen();
+        expect(vi.mocked(clientLog).mock.calls).toEqual([['poll_failed', { key: 'upgrade_notice_seen', error_code: 500 }]]);
+        expect(useUpgradeStore.getState().notice).toEqual(notice);
+        useUpgradeStore.getState().closeNotice();
+        expect(useUpgradeStore.getState().notice).toBeNull();
     });
 });
