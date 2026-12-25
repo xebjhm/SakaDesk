@@ -327,6 +327,7 @@
     "incompleteDetail": "足りない分は、次回の同期でもう一度試します。",
     "leftOutRooms": "保存しきれなかったトークルーム: {{count}}",
     "leftOutFiles": "保存できなかったファイル: {{count}}",
+    "givenUpFiles": "サービスから受け取れなかったファイル: {{count}}",
     "scanningMedia": "足りないメディアを探しています..."
   },
   "about": {
@@ -913,6 +914,7 @@
     "diskUsageComputedAt": "計算日時: {{time}}",
     "diskUsageCalculating": "計算中…",
     "sessionRenewing": "セッションを更新しています",
+    "sessionUnreadable": "いまはログイン情報を読み取れません",
     "diskUsageFailed": "計算できませんでした"
   },
   "memories": {

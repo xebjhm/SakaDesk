@@ -327,6 +327,7 @@
     "incompleteDetail": "还缺的部分，下次同步会再试。",
     "leftOutRooms": "没存完整的聊天室：{{count}}",
     "leftOutFiles": "没保存到的文件：{{count}}",
+    "givenUpFiles": "无法从服务端获取的文件：{{count}}",
     "scanningMedia": "正在查找缺少的媒体..."
   },
   "about": {
@@ -913,6 +914,7 @@
     "diskUsageComputedAt": "计算于 {{time}}",
     "diskUsageCalculating": "正在计算…",
     "sessionRenewing": "正在更新会话",
+    "sessionUnreadable": "目前读不到登录信息",
     "diskUsageFailed": "无法计算"
   },
   "memories": {
