@@ -5,8 +5,10 @@
     "no_model": "尚未選擇模型。請到「設定 → AI」選擇。",
     "invalid_key": "API 金鑰遭拒。請到「設定 → AI」確認或重新輸入。",
     "wrong_provider": "辨識需要使用 Gemini。請到「設定 → AI」切換為 Gemini。",
-    "rate_limit": "已達速率上限。請稍候再試。",
+    "rate_limit": "已達 AI 服務的使用上限。請稍候再試；如果還是不行，可能是今天的額度用完了。",
+    "daily_limit": "已達 AI 服務的每日上限。上限重設後就能再用。",
     "unavailable": "AI 服務暫時無法使用。請稍後再試。",
+    "provider_error": "AI 服務那邊出了點問題。請過一會兒再試。",
     "timeout": "請求逾時。請再試一次。",
     "network": "無法連線到 AI 服務。請檢查你的網路連線。",
     "model_not_found": "所選模型無法使用。請到「設定 → AI」改選其他模型。",
@@ -123,6 +125,7 @@
     "closeToTrayDesc": "關閉視窗後 SakaDesk 會在背景繼續同步",
     "autostart": "開機時自動啟動",
     "autostartDesc": "登入 Windows 時直接在系統匣啟動",
+    "autostartOffInWindows": "已在 Windows 裡關閉。可以到 Windows「設定」→「應用程式」→「啟動」重新開啟。",
     "notifications": "通知",
     "notificationsDesc": "成員傳來新訊息時顯示 Windows 通知",
     "notificationsHideContent": "通知不顯示訊息內容",
@@ -156,9 +159,10 @@
     "upToDate": "已是最新版本",
     "updateCheckFailed": "檢查失敗",
     "transcriptionDevice": "語音轉文字",
+    "transcriptionDeviceDesc": "把語音轉成文字。使用時，那則語音或影片會連同成員和團體的名字一起送到 Google；影片是整個檔案一起送，包含畫面。",
     "aiProvider": "AI 服務商",
     "resetDefaults": "重設為預設值",
-    "resetConfirm": "要將設定重設為預設值嗎？資料夾、已儲存的 API 金鑰與語言會保留。",
+    "resetConfirm": "要將設定重設為預設值嗎？資料夾、介面語言，以及 AI 的服務提供者、模型和已儲存的 API 金鑰會保留。",
     "saveFailed": "無法儲存此設定，請再試一次。",
     "outputDirError": {
       "invalid": "無法使用此資料夾，請選擇其他資料夾。",
@@ -181,7 +185,9 @@
     "transcriptionGpuDesc": "需要 NVIDIA GPU（CUDA），速度更快",
     "transcriptionGpuTesting": "測試 GPU 中...",
     "transcriptionGpuSuccess": "GPU 可用且運作正常",
-    "transcriptionGpuFailed": "GPU 測試失敗"
+    "transcriptionGpuFailed": "GPU 測試失敗",
+    "readFailed": "現在讀不到你的設定",
+    "updateCheckNothing": "這次沒有查到更新資訊，請稍後再試。"
   },
   "call": {
     "incoming": "來電中…",
@@ -232,7 +238,8 @@
     "waitingSlow": "正在開啟登入視窗…",
     "waitingVerySlow": "請在開啟的瀏覽器視窗中完成登入。你可以隨時取消。",
     "finishing": "即將完成…",
-    "cancelling": "正在取消…"
+    "cancelling": "正在取消…",
+    "chromeNotFound": "登入時會開一個 Google Chrome 視窗，但這台電腦找不到 Chrome。請先安裝 Google Chrome，再試一次。"
   },
   "tos": {
     "title": "服務條款",
@@ -282,6 +289,7 @@
     "download": "下載",
     "syncing": "同步中...",
     "lastSynced": "上次同步: {{time}}",
+    "lastSyncedPartial": "上次同步: {{time}}（有一部分留到下次）",
     "notSynced": "尚未同步",
     "syncNow": "立即同步",
     "syncingService": "正在同步 {{service}} ({{current}}/{{total}})",
@@ -304,7 +312,23 @@
     "queuedDetail": "等待其他同步完成（排第 {{position}} 位）",
     "filesFailed": "· {{count}} 個失敗",
     "preparing": "正在準備同步…",
-    "preparingVerySlow": "正在檢查新訊息。訊息多時會花一點時間。"
+    "preparingVerySlow": "正在檢查新訊息。訊息多時會花一點時間。",
+    "stoppedTitle": "已停止同步",
+    "stoppedDetail": "到目前為止存下來的都會保留。",
+    "failedTitle": "同步沒有完成",
+    "failedGeneral": "中途出了點問題，可以再試一次。",
+    "failedNetwork": "連線中斷了。請檢查網路後再試一次。",
+    "failedServer": "服務那邊現在回應不太正常，請過一會兒再試。",
+    "failedBusy": "服務現在比較忙，請過一會兒再試。",
+    "failedStorage": "磁碟空間不夠，有些檔案沒能存下來。請清出一些空間後再試一次。",
+    "failedNoFolder": "請先到設定選擇輸出資料夾。",
+    "failedSomeGroups": "{{total}} 個服務裡有 {{failed}} 個沒有完成，其他的都完成了。",
+    "failedSomeGroupsLeftOut": "{{total}} 個服務裡有 {{failed}} 個沒有完成。其他的同步好了，但有一部分留到下次。",
+    "incompleteTitle": "已同步，有一部分留到下次",
+    "incompleteDetail": "還缺的部分，下次同步會再試。",
+    "leftOutRooms": "沒存完整的聊天室：{{count}}",
+    "leftOutFiles": "沒存到的檔案：{{count}}",
+    "scanningMedia": "正在找缺少的媒體..."
   },
   "about": {
     "title": "關於",
@@ -358,7 +382,15 @@
     "installHint": "SakaDesk 會關閉，安裝完成後自動重新開啟。",
     "retry": "重試",
     "openReleasePage": "開啟下載頁面",
-    "notVerified": "無法驗證這個更新，所以沒有安裝。請稍後再試。"
+    "notVerified": "無法驗證這個更新，所以沒有安裝。請稍後再試。",
+    "unfinished": "v{{version}} 的更新沒有完成，所以 SakaDesk 還是原本的版本。想再試的時候，隨時可以再更新一次。",
+    "errorTitle": "這次更新沒能進行",
+    "errorDownload": "更新檔沒能下載下來。請檢查網路連線後再試一次。",
+    "errorNoSpace": "磁碟空間不夠放更新檔。請清出一些空間後再試一次。",
+    "errorOffline": "沒辦法查詢更新。請檢查網路連線後再試一次。",
+    "errorUnavailable": "現在暫時拿不到更新檔，請稍後再試。",
+    "errorLaunch": "安裝程式沒能啟動。SakaDesk 還是照常可以用，你可以再試一次。",
+    "errorGeneral": "更新沒有完成，請稍後再試。"
   },
   "memberList": {
     "title": "聊天",
@@ -507,7 +539,12 @@
     "addService": "新增服務",
     "serviceDisconnected": "{{name}}，工作階段已過期 - 選取即可重新登入",
     "moveUp": "上移",
-    "moveDown": "下移"
+    "moveDown": "下移",
+    "removeTitle": "要移除 {{name}} 嗎？",
+    "removeMessage": "SakaDesk 會停止同步 {{name}}，並刪掉這台電腦上存的登入資訊。已經備份的內容都會留在原處。之後再加回 {{name}} 時，需要重新登入。",
+    "removeConfirm": "移除",
+    "removeFailedTitle": "{{name}} 還沒能移除",
+    "removeFailedMessage": "沒辦法確認 {{name}} 是否已經移除，所以先保留在清單裡。請稍後再試一次。"
   },
   "search": {
     "memberCount": "{{count}} 位成員",
@@ -516,6 +553,7 @@
     "placeholderBlogs": "搜尋 Blog...",
     "noResults": "找不到結果",
     "noResultsHint": "請嘗試其他搜尋詞",
+    "noResultsUnreadHint": "還沒讀的訊息不在搜尋範圍內。想一起搜尋的話，請在篩選裡開啟「{{option}}」。",
     "resultCount": "{{count}} 筆結果",
     "resultCountPartial": "顯示 {{shown}} / {{total}} 筆結果",
     "loadMore": "載入更多結果",
@@ -543,7 +581,9 @@
     "enableFullBackup": "啟用完整備份",
     "official": "官方",
     "buildingHint": "搜尋索引仍在建立中，結果可能不完整。",
-    "resultsLabel": "搜尋結果"
+    "resultsLabel": "搜尋結果",
+    "indexWaiting": "搜尋索引沒有建完，過一會兒會再試一次。",
+    "rebuildIndex": "重建索引"
   },
   "media": {
     "title": "媒體",
@@ -631,6 +671,12 @@
     "postsFrom": "顯示範圍",
     "feedLoadFailed": "無法載入文章",
     "postLoadFailed": "無法載入這篇文章",
+    "membersLoadFailed": "無法載入成員清單",
+    "otherMembers": "其他成員",
+    "restingBusy": "Blog 網站好像有點忙，過一段時間會再看看有沒有新文章。",
+    "restingOffline": "現在連不上 Blog 網站，過一段時間會再看看有沒有新文章。",
+    "restingErrors": "Blog 的更新檢查目前先暫停，過一段時間會再看看有沒有新文章。",
+    "restingStored": "先前找到的文章會照常列在這裡。",
     "loadingPost": "正在載入文章...",
     "olderPost": "較早的文章",
     "newerPost": "較新的文章",
@@ -684,6 +730,7 @@
     "noSpeech": "沒有語音內容",
     "clickToJump": "點擊跳轉",
     "failed": "辨識失敗",
+    "notSaved": "這段文字沒能存下來，重新啟動後可能會不見。",
     "cc": "字幕",
     "rerun": "重新辨識",
     "lowConfidence": "信賴度低（{{pct}}%）"
@@ -696,6 +743,7 @@
     "translatedPartial": "✓ 已翻譯 (部分)",
     "settings": {
       "title": "翻譯",
+      "titleDesc": "翻譯訊息和 Blog 文章。使用時，那段文字會連同成員和團體的名字一起送到 Google。",
       "provider": "服務提供者",
       "model": "模型",
       "apiKey": "API 金鑰",
@@ -717,7 +765,8 @@
       "savedSecurely": "已安全儲存在憑證管理員中",
       "saveFailed": "無法儲存 AI 設定，請再試一次。",
       "clearApiKeyFailed": "無法清除 API 金鑰，請再試一次。",
-      "keyMissing": "尚未儲存 API 金鑰，翻譯無法使用。請在上方輸入金鑰。"
+      "keyMissing": "尚未儲存 API 金鑰，翻譯無法使用。請在上方輸入金鑰。",
+      "readFailed": "現在讀不到 AI 設定，請稍後再試一次。"
     },
     "error": {
       "noProvider": "請在設定中配置翻譯服務提供者",
@@ -1667,5 +1716,14 @@
     "body": "SakaDesk 發生未預期的錯誤。您的資料安全無虞，只是畫面無法顯示。",
     "retry": "再試一次",
     "report": "回報問題"
+  },
+  "startupNotice": {
+    "settingsSetAside": "設定讀不出來，所以 SakaDesk 先用預設值啟動。原本的檔案有留著，已備份的訊息和照片也都還在原處。如果你之前改過輸出資料夾，請再選一次。",
+    "settingsNotKept": "設定讀不出來，所以 SakaDesk 目前先用預設值。在設定裡改的東西，關掉 SakaDesk 後可能留不下來。已備份的訊息和照片都還在原處。如果你之前改過輸出資料夾，請再選一次。",
+    "appStateSetAside": "偏好設定、已讀位置和便條讀不出來，所以 SakaDesk 重新開了一份紀錄。原本的檔案沒有刪掉，有留著；已備份的訊息和照片都沒有動到。",
+    "appStatePartial": "偏好設定、已讀位置或便條有一部分沒能接回來，其餘的都還在。原本的檔案沒有刪掉，有留著；已備份的訊息和照片都沒有動到。",
+    "appStateNotKept": "現在讀不到偏好設定、已讀位置和便條，SakaDesk 下次啟動時會再試一次。在那之前改的東西不會留下來，新的便條也存不了。",
+    "appStateCopyMissing": "先前留著的偏好設定、已讀位置和便條檔案找不到了，裡面的內容可能沒有全部接回來。已備份的訊息和照片都沒有動到。",
+    "preferencesHeld": "現在讀不到之前存的偏好設定，SakaDesk 會繼續再試。在那之前改的東西，有一部分可能留不下來。"
   }
 }

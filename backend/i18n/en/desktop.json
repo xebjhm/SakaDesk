@@ -1,0 +1,9 @@
+{
+  "still_closing": "SakaDesk is not ready yet. Please wait a moment, then open it again.",
+  "notice_title": "SakaDesk notice",
+  "crash": "SakaDesk ran into a problem and had to stop. Please open it again. If this keeps happening, the log folder has the details.",
+  "open_logs": "Open log folder",
+  "webview2_missing": "SakaDesk needs Microsoft Edge WebView2 to show its window, and this PC does not have it yet. Install it from Microsoft's page, then open SakaDesk again.",
+  "webview2_get": "Open Microsoft's page",
+  "close": "Close"
+}
