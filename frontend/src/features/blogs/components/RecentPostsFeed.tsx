@@ -1,6 +1,6 @@
 // frontend/src/features/blogs/components/RecentPostsFeed.tsx
 // Latest posts of the active service: the group's expressive orbs behind a frosted header and a card grid.
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { AlertCircle, Heart, Newspaper, Users } from 'lucide-react';
 import type { RecentPost } from '../../../types';
 import { BlogCard } from './BlogCard';
@@ -17,10 +17,14 @@ interface RecentPostsFeedProps {
     loading: boolean;
     error: string | null;
     syncing?: boolean;
+    /** The last background sync failed: with no post to show, that is a failure, not an empty feed. */
+    syncFailed?: boolean;
     knownPostIds?: Set<string>;
     onSelectPost: (post: RecentPost) => void;
     onMemberSelect: () => void;
     onRetry: () => void;
+    /** The post the user just came back from: its card takes the focus the reader left. */
+    focusPostId?: string;
     serviceId?: string | null;
 }
 
@@ -63,10 +67,12 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
     loading,
     error,
     syncing = false,
+    syncFailed = false,
     knownPostIds,
     onSelectPost,
     onMemberSelect,
     onRetry,
+    focusPostId,
     serviceId = null,
 }) => {
     // Use serviceId even if empty string - the store handles it gracefully
@@ -76,8 +82,21 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
     const setBlogSelectionMode = useAppStore((state) => state.setBlogSelectionMode);
     const heroIndices = useMemo(() => getHeroIndices(posts.length), [posts.length]);
     const { t } = useTranslation();
+    const failed = error !== null || (syncFailed && !syncing && posts.length === 0);
 
     const scrollerRef = useRef<HTMLDivElement>(null);
+
+    // Back in the reader leaves focus on <body> (its button is gone): once the cards are there, the
+    // opened post takes it, and scrolls into view. Focus the user has put elsewhere stays there.
+    const returnCardRef = useRef<HTMLDivElement>(null);
+    const returnedToRef = useRef<string | undefined>(undefined);
+    const cardsShown = !loading && !failed && posts.length > 0;
+    useEffect(() => {
+        if (!cardsShown || focusPostId === undefined || returnedToRef.current === focusPostId) return;
+        returnedToRef.current = focusPostId;
+        if (document.activeElement && document.activeElement !== document.body) return;
+        returnCardRef.current?.querySelector('button')?.focus();
+    }, [cardsShown, focusPostId]);
 
     const handleModeChange = (mode: BlogSelectionMode) => {
         // Clicking the pill that is already active changes nothing: keep the reader's place.
@@ -140,7 +159,7 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
             <div ref={scrollerRef} data-testid="feed-scroller" className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
                 {loading && <StatusBlock kind="loading" variant="block" surface="blog_feed" label={t('blogs.loadingPosts')} labelVisibility="always" />}
 
-                {error && !loading && (
+                {failed && !loading && (
                     <StatusBlock
                         kind="error"
                         variant="block"
@@ -153,7 +172,7 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
                     />
                 )}
 
-                {!loading && !error && posts.length > 0 && (
+                {cardsShown && (
                     <div className="grid auto-rows-fr grid-flow-dense grid-cols-2 gap-4 p-6 min-[641px]:grid-cols-3 min-[641px]:gap-5 min-[901px]:grid-cols-4 min-[1201px]:grid-cols-5 min-[1201px]:gap-6">
                         {posts.map((post, index) => {
                             const isHero = heroIndices.has(index);
@@ -164,6 +183,7 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
                             return (
                                 <div
                                     key={post.id}
+                                    ref={post.id === focusPostId ? returnCardRef : undefined}
                                     className={cn('animate-reveal motion-reduce:animate-none', isHero && 'col-span-2 row-span-2')}
                                     style={{ animationDelay: `${delay}ms` }}
                                 >
@@ -179,11 +199,11 @@ export const RecentPostsFeed: React.FC<RecentPostsFeedProps> = ({
                 )}
 
                 {/* First sync: no posts yet and the background sync is running */}
-                {!loading && !error && posts.length === 0 && syncing && (
+                {!loading && !failed && posts.length === 0 && syncing && (
                     <StatusBlock kind="loading" variant="fill" surface="blog_feed" label={t('blogs.syncingBlogs')} labelVisibility="always" slowHint={t('blogs.firstSyncHint')} verySlowHint={t('blogs.firstSyncHint')} />
                 )}
 
-                {!loading && !error && posts.length === 0 && !syncing && (
+                {!loading && !failed && posts.length === 0 && !syncing && (
                     <StatusBlock
                         kind="empty"
                         variant="block"

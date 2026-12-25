@@ -140,4 +140,44 @@ describe('RecentPostsFeed', () => {
         const { container } = render(<RecentPostsFeed {...props({ posts: [] })} />);
         expect(container.querySelector('svg.text-semantic-oshi')).not.toBeNull();
     });
+
+    it('shows a failed first sync as a failure with Retry, never as an empty feed (BLOG-14)', () => {
+        const p = props({ posts: [], syncFailed: true });
+        const { rerender } = render(<RecentPostsFeed {...p} />);
+        expect(screen.getByRole('alert')).toHaveTextContent('Blog posts could not be loaded');
+        expect(screen.queryByText('No blog posts found')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(p.onRetry).toHaveBeenCalledTimes(1);
+        rerender(<RecentPostsFeed {...p} syncing />); // the retried sync is running
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('keeps the stored posts on screen when a sync fails (BLOG-14)', () => {
+        render(<RecentPostsFeed {...props({ syncFailed: true })} />);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('button', { name: /春の日記 3/ })).toBeInTheDocument();
+    });
+
+    it('gives focus to the card of the post the user came back from, once the cards are there (BLOG-17)', () => {
+        const p = props({ focusPostId: 'p3', loading: true });
+        const { rerender } = render(<RecentPostsFeed {...p} />);
+        expect(document.body).toHaveFocus();
+        rerender(<RecentPostsFeed {...p} loading={false} />);
+        const card = screen.getByRole('button', { name: /春の日記 3/ });
+        expect(card).toHaveFocus();
+        // Only once: a refresh of the feed does not pull focus back.
+        card.blur();
+        rerender(<RecentPostsFeed {...p} loading />);
+        rerender(<RecentPostsFeed {...p} loading={false} />);
+        expect(document.body).toHaveFocus();
+    });
+
+    it('leaves focus alone when the user already put it elsewhere (BLOG-17)', () => {
+        const p = props({ focusPostId: 'p3', loading: true });
+        const { rerender } = render(<RecentPostsFeed {...p} />);
+        const all = screen.getByRole('button', { name: 'All' });
+        all.focus();
+        rerender(<RecentPostsFeed {...p} loading={false} />);
+        expect(all).toHaveFocus();
+    });
 });
