@@ -290,7 +290,7 @@ async def get_recent_posts(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to fetch recent blog posts", service=service, error=str(e))
+        logger.error("blog_recent_failed", service=service, error_type=type(e).__name__)
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -307,7 +307,9 @@ async def get_blog_members(service: str = Query(...)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to fetch blog members", service=service, error=str(e))
+        logger.error(
+            "blog_members_failed", service=service, error_type=type(e).__name__
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -328,7 +330,9 @@ async def get_members_with_thumbnails(service: str = Query(...)):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(
-            "Failed to fetch members with thumbnails", service=service, error=str(e)
+            "blog_members_with_thumbnails_failed",
+            service=service,
+            error_type=type(e).__name__,
         )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
@@ -403,10 +407,10 @@ async def get_blog_list(service: str = Query(...), member_id: str = Query(...)):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(
-            "Failed to fetch blog list",
+            "blog_list_failed",
             service=service,
             member_id=member_id,
-            error=str(e),
+            error_type=type(e).__name__,
         )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
@@ -472,10 +476,10 @@ async def get_blog_content(service: str = Query(...), blog_id: str = Query(...))
         )
     except Exception as e:
         logger.error(
-            "Failed to fetch blog content",
+            "blog_content_failed",
             service=service,
             blog_id=blog_id,
-            error=str(e),
+            error_type=type(e).__name__,
         )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
@@ -494,7 +498,9 @@ async def get_cache_size(service: str = Query(...)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to get cache size", service=service, error=str(e))
+        logger.error(
+            "blog_cache_size_failed", service=service, error_type=type(e).__name__
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -508,7 +514,9 @@ async def get_cache_stats(service: str = Query(...)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to get cache stats", service=service, error=str(e))
+        logger.error(
+            "blog_cache_stats_failed", service=service, error_type=type(e).__name__
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -522,7 +530,9 @@ async def clear_cache(service: str = Query(...)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to clear blog cache", service=service, error=str(e))
+        logger.error(
+            "blog_cache_clear_failed", service=service, error_type=type(e).__name__
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -548,7 +558,11 @@ async def start_blog_backup(services: List[str] = Query(...)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to start blog backup", services=services, error=str(e))
+        logger.error(
+            "blog_backup_start_failed",
+            services=services,
+            error_type=type(e).__name__,
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -567,7 +581,11 @@ async def stop_blog_backup(services: Optional[List[str]] = Query(None)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to stop blog backup", services=services, error=str(e))
+        logger.error(
+            "blog_backup_stop_failed",
+            services=services,
+            error_type=type(e).__name__,
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -584,7 +602,9 @@ async def sync_blog_metadata(service: str = Query(...)):
 
     Returns:
         Stats about the sync operation. Answers 502 when every member's sync
-        failed (nothing was scanned, ``last_sync`` is not stamped).
+        failed, the site listed no member, or the site is stood down after it
+        asked for fewer requests or kept failing (``last_sync`` is not
+        stamped).
     """
     try:
         validate_service(service)
@@ -609,7 +629,9 @@ async def sync_blog_metadata(service: str = Query(...)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error("Failed to sync blog metadata", service=service, error=str(e))
+        logger.error(
+            "blog_metadata_sync_failed", service=service, error_type=type(e).__name__
+        )
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
@@ -762,21 +784,11 @@ async def serve_blog_image(
 
     # Resolve the blog's cache directory via service
     index = await blog_service.load_blog_index(service)
-    blog_meta = None
-    member_name = None
-    for _mid, member_data in index.get("members", {}).items():
-        for blog in blog_service_module._readable_blogs(
-            service, "image", member_data.get("blogs", [])
-        ):
-            if blog["id"] == blog_id:
-                blog_meta = blog
-                member_name = member_data.get("name", "")
-                break
-        if blog_meta:
-            break
-
-    if not blog_meta or member_name is None:
+    found = blog_service_module._find_blog(service, "image", index, blog_id)
+    if found is None:
         raise HTTPException(status_code=404, detail="Blog not found")
+    _member_id, member_data, blog_meta = found
+    member_name = member_data.get("name", "")
 
     date = blog_date(blog_meta["published_at"])
     try:
