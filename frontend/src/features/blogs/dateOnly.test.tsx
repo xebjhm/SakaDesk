@@ -177,7 +177,11 @@ describe('the day-only mark on the way into the reader', () => {
     const openPhoto = async (container: HTMLElement) => {
         await screen.findByRole('heading', { level: 1 });
         expect(container.querySelector('time')).toHaveTextContent(/^January 1, 2025$/);
-        fireEvent.click(container.querySelector('article img')!);
+        // The heading only proves the commit; the reader's click listener is added by an effect that
+        // React may run later. The effect that makes the photo a named button belongs to the same
+        // commit here, and React runs a commit's effects in one go: once the name is there, so is
+        // the listener.
+        fireEvent.click(await screen.findByRole('button', { name: i18n.t('messageList.openPhoto') }));
         return viewer.items.map((i) => i.timestamp);
     };
 
