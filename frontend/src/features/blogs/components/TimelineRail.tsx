@@ -11,6 +11,7 @@ import { fisheyeIndex, fisheyePosition, ZOOM_CONFIG } from './fisheye';
 
 interface TimelineRailProps {
     blogs: BlogMeta[];
+    /** The shown post's place in `blogs`; -1 when it is not among them: no dot and no count then. */
     currentIndex: number;
     onSelect: (index: number) => void;
 }
@@ -218,10 +219,12 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
             })}
 
             {/* Current post: e4e4118's dot in the strong accent with a soft beacon glow. */}
-            <div
-                className="absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-pill bg-accent-strong shadow-accent-beacon transition-[top] duration-lens ease-in-out motion-reduce:transition-none"
-                style={{ top: getYFromIndex(currentIndex, railRef.current) }}
-            />
+            {currentIndex >= 0 && (
+                <div
+                    className="absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-pill bg-accent-strong shadow-accent-beacon transition-[top] duration-lens ease-in-out motion-reduce:transition-none"
+                    style={{ top: getYFromIndex(currentIndex, railRef.current) }}
+                />
+            )}
 
             {/* Hover ring and card */}
             {hoverInfo && hovered && (
@@ -263,9 +266,11 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
             )}
 
             {/* Position, counted from the oldest post */}
-            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-caption font-medium tabular-nums text-muted">
-                {blogs.length - currentIndex}/{blogs.length}
-            </div>
+            {currentIndex >= 0 && (
+                <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-caption font-medium tabular-nums text-muted">
+                    {blogs.length - currentIndex}/{blogs.length}
+                </div>
+            )}
         </div>
     );
 };

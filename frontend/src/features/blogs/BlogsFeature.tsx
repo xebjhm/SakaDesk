@@ -5,6 +5,7 @@ import { getBlogMembersWithThumbnails, getBlogList, getBlogContent, getRecentPos
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { FadeOnChange } from '../../core/layout/FadeOnChange';
+import { getMemberByBlogId, toGroupId } from '../../data/memberData';
 import { logBlogLoad } from './blogLog';
 import { BlogSyncError, readBlogRest } from './resting';
 import { useBlogRest } from './hooks';
@@ -15,7 +16,35 @@ import { BlogPhotoGalleryModal } from './components/BlogPhotoGalleryModal';
 type ViewState =
     // `focusPostId`: the feed card to focus after the reader's Back.
     | { view: 'recent'; focusPostId?: string }
-    | { view: 'reader'; blog: BlogMeta; member: BlogMember; content: BlogContentResponse | null; fromView: 'recent' | 'timeline'; openedPostId?: string; searchQuery?: string; matchedTerms?: string[]; readingTerms?: string[] };
+    | { view: 'reader'; blog: BlogMeta; member: BlogMember; content: BlogContentResponse | null; fromView: 'recent' | 'timeline'; openedPostId?: string; searchQuery?: string; matchedTerms?: string[]; readingTerms?: string[];
+        /** The post could not be loaded before the reader opened (from search): it shows the failure, and asks again only on Retry. */
+        loadFailed?: boolean };
+type ReaderState = Extract<ViewState, { view: 'reader' }>;
+
+/** The list entry of a post known only by its loaded content (opened from search). */
+const blogOfContent = ({ meta }: BlogContentResponse): BlogMeta => ({
+    id: String(meta.id),
+    title: meta.title,
+    published_at: meta.published_at,
+    date_only: meta.date_only,
+    url: meta.url,
+    thumbnail: null,
+    cached: true,
+});
+
+/** The reader with its post loaded. What a failed open from search left unknown is filled in from the post. */
+const withContent = (reader: ReaderState, content: BlogContentResponse): ReaderState => ({
+    ...reader,
+    content,
+    blog: reader.blog.published_at ? reader.blog : blogOfContent(content),
+    member: reader.member.name ? reader.member : { ...reader.member, name: content.meta.member_name },
+});
+
+/** A member's posts for older / newer and the rail. `stale`: the feed has applied posts since, so a new one may be missing. */
+interface MemberPosts {
+    blogs: BlogMeta[];
+    stale: boolean;
+}
 
 // Stable empty array to avoid creating new references
 const EMPTY_FAVORITES: string[] = [];
@@ -73,7 +102,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     const [recentPosts, setRecentPosts] = useState<RecentPost[]>([]);
 
     // Cache states for navigation
-    const [memberBlogsCache, setMemberBlogsCache] = useState<Map<string, BlogMeta[]>>(new Map());
+    const [memberBlogsCache, setMemberBlogsCache] = useState<Map<string, MemberPosts>>(new Map());
     const [contentCache, setContentCache] = useState<Map<string, BlogContentResponse>>(new Map());
 
     // UI states
@@ -100,6 +129,18 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     const [membersReloadKey, setMembersReloadKey] = useState(0);
     const [timelineReloadKey, setTimelineReloadKey] = useState(0);
 
+    // Member lists asked for ("group|member") since the feed last applied posts. A new set starts a
+    // new round: each list is asked for again on the next visit, and answers of older rounds are dropped.
+    const askedMemberListsRef = React.useRef<Set<string>>(new Set());
+    const expireMemberLists = useCallback(() => {
+        askedMemberListsRef.current = new Set();
+        setMemberBlogsCache(cache => {
+            const expired = new Map<string, MemberPosts>();
+            cache.forEach((list, id) => expired.set(id, { ...list, stale: true }));
+            return expired;
+        });
+    }, []);
+
     // Refs for values read inside effects that should not trigger re-runs
     const recentPostsRef = React.useRef(recentPosts);
     recentPostsRef.current = recentPosts;
@@ -110,6 +151,11 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     // The group on screen, read when an answer arrives: another group's answer is dropped.
     const activeServiceRef = React.useRef(activeService);
     activeServiceRef.current = activeService;
+    // The view on screen, read when the answer for a search result's post arrives.
+    const viewStateRef = React.useRef(viewState);
+    viewStateRef.current = viewState;
+    // Counts the posts opened from search: only the last one is still waited for.
+    const searchOpenRef = React.useRef(0);
 
     // Reset to recent view when service changes
     useEffect(() => {
@@ -121,6 +167,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
         setRecentPosts(cached);
         knownPostIdsRef.current = new Set(cached.map(p => p.id));
         setMemberBlogsCache(new Map());
+        askedMemberListsRef.current = new Set();
         setContentCache(new Map());
         setError(null);
         setMembersWithThumbnails([]);
@@ -148,29 +195,32 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     useEffect(() => {
         if (!targetBlog || !activeService || targetBlog.service !== activeService) return;
 
+        searchOpenRef.current += 1;
+        const searchOpen = searchOpenRef.current;
+        const readingId = () => (viewStateRef.current.view === 'reader' ? viewStateRef.current.blog.id : null);
+        const readingAtStart = readingId();
+        // Another group, a newer search result, or a post opened meanwhile: that one stays, and this
+        // answer, post or failure, is dropped. Not a cleanup flag: clearing the target below re-runs
+        // this effect.
+        const isSuperseded = () => {
+            const reading = readingId();
+            return activeServiceRef.current !== activeService || searchOpenRef.current !== searchOpen
+                || (reading !== null && reading !== readingAtStart);
+        };
+
         const openTargetBlog = async () => {
             try {
                 const content = await getBlogContent(activeService, targetBlog.blogId);
-                // Not a cleanup flag: clearing the target below re-runs this effect.
-                if (activeServiceRef.current !== activeService) {
+                if (isSuperseded()) {
                     logBlogLoad('search_open', 'cancelled');
                     return;
                 }
-                const meta = content.meta;
                 setViewState({
                     view: 'reader',
-                    blog: {
-                        id: String(meta.id),
-                        title: meta.title,
-                        published_at: meta.published_at,
-                        date_only: meta.date_only,
-                        url: meta.url,
-                        thumbnail: null,
-                        cached: true,
-                    },
+                    blog: blogOfContent(content),
                     member: {
                         id: String(targetBlog.memberId),
-                        name: meta.member_name,
+                        name: content.meta.member_name,
                     },
                     content,
                     fromView: 'recent',
@@ -180,7 +230,40 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 });
                 logBlogLoad('search_open', 'ok');
             } catch {
-                logBlogLoad('search_open', activeServiceRef.current === activeService ? 'error' : 'cancelled');
+                if (isSuperseded()) {
+                    logBlogLoad('search_open', 'cancelled');
+                    return;
+                }
+                logBlogLoad('search_open', 'error');
+                // The same post, already on screen in full: it stays readable.
+                const shown = viewStateRef.current;
+                if (shown.view === 'reader' && shown.blog.id === targetBlog.blogId && shown.content) return;
+                // The reader shows the failure with Retry, as for a post from the list. The search
+                // result brings only ids: the rest comes from the feed or the member data, if there.
+                const memberId = String(targetBlog.memberId);
+                const listed = recentPostsRef.current.find(p => p.id === targetBlog.blogId);
+                setViewState({
+                    view: 'reader',
+                    blog: {
+                        id: targetBlog.blogId,
+                        title: listed?.title ?? '',
+                        published_at: listed?.published_at ?? '',
+                        date_only: listed?.date_only,
+                        url: listed?.url ?? '',
+                        thumbnail: null,
+                        cached: false,
+                    },
+                    member: {
+                        id: memberId,
+                        name: listed?.member_name ?? getMemberByBlogId(memberId, toGroupId(activeService))?.nameKanji ?? '',
+                    },
+                    content: null,
+                    fromView: 'recent',
+                    searchQuery: targetBlog.searchQuery,
+                    matchedTerms: targetBlog.matchedTerms,
+                    readingTerms: targetBlog.readingTerms,
+                    loadFailed: true,
+                });
             }
         };
 
@@ -216,6 +299,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 }
                 setRecentPosts(res.posts);
                 setBlogRecentPosts(activeService, res.posts);
+                expireMemberLists();
                 // Mark all fetched posts as known (no animation on initial load)
                 knownPostIdsRef.current = new Set(res.posts.map(p => p.id));
                 // Only a rest is taken from here: the sync that runs beside this load may have
@@ -230,7 +314,8 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                     return;
                 }
                 logBlogLoad('recent', 'error');
-                if (!hasCached) setError(LOAD_FAILED);
+                // The sync beside this load may have brought posts by now: they stay in view.
+                if (!hasCached && recentPostsRef.current.length === 0) setError(LOAD_FAILED);
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -238,10 +323,12 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
 
         return () => {
             cancelled = true;
-            // `loading` is shared with the reader: end this wait here, before the next effect starts its own.
+            // `loading` and `error` are shared with the reader: end this wait and take the feed's
+            // failure away here, before the next effect starts its own.
             setLoading(false);
+            setError(null);
         };
-    }, [viewState.view, activeService, selectionMode, favoritesKey, recentReloadKey, applyRest]);
+    }, [viewState.view, activeService, selectionMode, favoritesKey, recentReloadKey, applyRest, expireMemberLists]);
 
     // Auto-sync blog metadata when entering recent view
     // Runs in background, shows subtle indicator, then refreshes posts
@@ -276,6 +363,9 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 }
                 setRecentPosts(res.posts);
                 setBlogRecentPosts(serviceAtStart, res.posts);
+                expireMemberLists();
+                // An earlier failure of the feed's own load would hide these posts.
+                setError(null);
                 applyRest(readBlogRest(res) ?? null);
                 // Don't update knownPostIdsRef here — new posts will animate
                 logBlogLoad('sync', 'ok', res.posts.length);
@@ -299,7 +389,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
         return () => {
             cancelled = true;
         };
-    }, [activeService, viewState.view, syncReloadKey, applyRest]); // Only re-sync when service or view changes, on Retry, or when a rest ends
+    }, [activeService, viewState.view, syncReloadKey, applyRest, expireMemberLists]); // Only re-sync when service or view changes, on Retry, or when a rest ends
 
     // Pre-fetch members when service is connected (for instant modal open)
     // This runs once when the service changes, not when modal opens
@@ -417,47 +507,41 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     const contentCacheRef = React.useRef(contentCache);
     contentCacheRef.current = contentCache;
 
-    // Member lists being fetched ("group|member"), to prevent duplicate requests
-    const fetchingMemberBlogsRef = React.useRef<Set<string>>(new Set());
-
     // Load member's blog list when entering reader view (for navigation)
     useEffect(() => {
         if (viewState.view !== 'reader' || !activeService) return;
 
         const memberId = viewState.member.id;
 
-        // Check cache first (via ref)
-        if (memberBlogsCacheRef.current.has(memberId)) return;
-
-        // Check if already fetching
+        // Asked once per round: the answer is in the cache, or still on its way
         const fetchKey = `${activeService}|${memberId}`;
-        if (fetchingMemberBlogsRef.current.has(fetchKey)) {
-            logBlogLoad('nav_list', 'in_flight');
+        const asked = askedMemberListsRef.current;
+        if (asked.has(fetchKey)) {
+            if (memberBlogsCacheRef.current.get(memberId)?.stale !== false) logBlogLoad('nav_list', 'in_flight');
             return;
         }
-        fetchingMemberBlogsRef.current.add(fetchKey);
+        asked.add(fetchKey);
 
         // Fetch and cache
         getBlogList(activeService, memberId)
             .then(res => {
-                // The cache is keyed by member only and belongs to the group on screen.
-                if (activeServiceRef.current !== activeService) {
+                // The cache is keyed by member only and belongs to the group on screen. An answer
+                // from before the feed's newest posts may lack one of them.
+                if (activeServiceRef.current !== activeService || askedMemberListsRef.current !== asked) {
                     logBlogLoad('nav_list', 'cancelled');
                     return;
                 }
                 setMemberBlogsCache(cache => {
                     const newCache = new Map(cache);
-                    newCache.set(memberId, res.blogs);
+                    newCache.set(memberId, { blogs: res.blogs, stale: false });
                     return newCache;
                 });
                 logBlogLoad('nav_list', 'ok', res.blogs.length);
             })
             .catch(() => {
-                // Older/newer and the rail just stay hidden.
+                // Older/newer and the rail stay as they are (hidden without a list); the next post asks again.
+                asked.delete(fetchKey);
                 logBlogLoad('nav_list', activeServiceRef.current === activeService ? 'error' : 'cancelled');
-            })
-            .finally(() => {
-                fetchingMemberBlogsRef.current.delete(fetchKey);
             });
     }, [viewState, activeService]);
 
@@ -469,6 +553,10 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
         contentServiceRef.current = activeService;
         if (groupChanged) return;
         if (viewState.view !== 'reader' || !activeService || viewState.content) return;
+        if (viewState.loadFailed) {
+            setError(LOAD_FAILED);
+            return () => setError(null);
+        }
 
         const blogId = viewState.blog.id;
         // SD-FE-CORE-01: capture the service too, and abort applying results if
@@ -477,9 +565,6 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
         // into blog B's view, nor cause B's real content to be discarded.
         const serviceAtStart = activeService;
         let cancelled = false;
-        // True once this fetch's content is applied: applying it re-runs this effect (cleanup
-        // sets `cancelled`), and the spinner must still stop.
-        let applied = false;
 
         // Check content cache first (via ref)
         const cachedContent = contentCacheRef.current.get(blogId);
@@ -488,7 +573,7 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 // Guard by blog id, not just !prev.content, so a cache hit can't
                 // land in a different blog's reader view.
                 prev.view === 'reader' && prev.blog.id === blogId && !prev.content
-                    ? { ...prev, content: cachedContent }
+                    ? withContent(prev, cachedContent)
                     : prev
             );
             logBlogLoad('content', 'cache_hit');
@@ -518,10 +603,9 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                     // Only apply when we're still looking at THIS blog — a stale
                     // slow response can otherwise overwrite the current blog.
                     prev.view === 'reader' && prev.blog.id === blogId && !prev.content
-                        ? { ...prev, content }
+                        ? withContent(prev, content)
                         : prev
                 );
-                applied = true;
                 logBlogLoad('content', 'ok');
             })
             .catch(() => {
@@ -533,10 +617,16 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
                 setError(LOAD_FAILED);
             })
             .finally(() => {
-                if (!cancelled || applied) setLoading(false);
+                if (!cancelled) setLoading(false);
             });
 
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+            // End this wait, and take this post's failure away, here: the next post may need no load
+            // of its own (cached, or opened from search with its content) that would reset them.
+            setLoading(false);
+            setError(null);
+        };
     }, [viewState, activeService]);
 
     // Handle navigation within reader (prev/next/jump)
@@ -650,15 +740,17 @@ export const BlogsFeature: React.FC<BlogsFeatureProps> = ({ blogBackupEnabled = 
     // re-runs the content effect.
     const handleReaderRetry = () => {
         setError(null);
-        setViewState(prev => (prev.view === 'reader' ? { ...prev, content: null } : prev));
+        setViewState(prev => (prev.view === 'reader' ? { ...prev, content: null, loadFailed: false } : prev));
     };
 
     // Get current member's blogs and current index for navigation
     const getMemberBlogsNavigation = () => {
         if (viewState.view !== 'reader') return { memberBlogs: [], currentIndex: -1 };
-        const memberBlogs = memberBlogsCache.get(viewState.member.id) || [];
-        const currentIndex = memberBlogs.findIndex(b => b.id === viewState.blog.id);
-        return { memberBlogs, currentIndex };
+        const list = memberBlogsCache.get(viewState.member.id);
+        const currentIndex = list ? list.blogs.findIndex(b => b.id === viewState.blog.id) : -1;
+        // An older list without this post does not say the post is unlisted: wait for the new list.
+        if (!list || (currentIndex === -1 && list.stale)) return { memberBlogs: [], currentIndex: -1 };
+        return { memberBlogs: list.blogs, currentIndex };
     };
 
     // Feed ↔ reader and every post change fade in (FadeOnChange: no remount, none with reduced motion).

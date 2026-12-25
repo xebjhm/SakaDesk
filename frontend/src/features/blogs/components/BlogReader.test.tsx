@@ -611,3 +611,31 @@ describe('BlogReader links', () => {
         expect(open).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('BlogReader with a post that is not in the member\'s list', () => {
+    const listed = (id: string) => ({ id, title: `春の日記 ${id} 🌸`, published_at: '2026-11-03T09:00:00Z', url: '', thumbnail: null, cached: true });
+
+    it('offers no older / newer and no position while it fails, and both once it is loaded and listed', () => {
+        const onNavigate = vi.fn();
+        const failed = props({
+            content: null, error: 'load_failed', onNavigate, currentIndex: -1, memberBlogs: [listed('143'), listed('141')],
+        });
+        const { rerender } = render(<BlogReader {...failed} />);
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Older post/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Newer post/ })).toBeNull();
+        expect(screen.queryByText(/^\d+\/\d+$/)).toBeNull();
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        expect(onNavigate).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: 'Back to latest blogs' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+        rerender(<BlogReader {...failed} content={CONTENT} error={null} currentIndex={1} memberBlogs={[listed('143'), listed('142'), listed('141')]} />);
+        expect(screen.getByText('2/3')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Older post/ }));
+        expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ id: '141' }));
+        fireEvent.click(screen.getByRole('button', { name: /Newer post/ }));
+        expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ id: '143' }));
+    });
+});

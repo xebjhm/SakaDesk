@@ -16,6 +16,8 @@ vi.mock('./api', () => ({
     getMemberThumbnailUrl: vi.fn(() => ''),
 }));
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+// The photo viewer is out of scope here: a stand-in shows that it opened.
+vi.mock('../../core/media/PhotoDetailModal', () => ({ MediaViewerModal: () => <div data-testid="photo-viewer" /> }));
 
 const CONTENT = {
     meta: { id: '142', member_name: '春野 ひなた', title: '春の日記 42 🌸', published_at: '2026-11-03T09:00:00Z', url: '' },
@@ -390,6 +392,340 @@ describe('BlogsFeature late answers, reader and filter (BLOG-4)', () => {
         await act(async () => { prefetch.resolve({ service: 'sakurazaka46', members: [{ id: '8801', name: '桜庭 みお', thumbnail: null }] }); });
         expect(within(dialog).getByText('桜庭 みお')).toBeInTheDocument();
         expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+});
+
+describe('BlogsFeature reader and the shared loading state', () => {
+    const meta = (id: string) => ({ id, title: `春の日記 ${id} 🌸`, published_at: `2026-11-0${Number(id) - 140}T09:00:00Z`, url: '', thumbnail: null, cached: true });
+    const post = (id: string) => ({ ...meta(id), member_id: '9901', member_name: '春野 ひなた' });
+    const contentOf = (id: string, html = '<p>はれ🌸</p>') => ({ meta: { ...meta(id), member_name: '春野 ひなた' }, content: { html }, images: [] });
+    const heading = (id: string) => ({ level: 1, name: `春の日記 ${id} 🌸` });
+    const spinners = () => screen.queryAllByText(i18n.t('blogs.loadingPost'));
+    beforeEach(() => { useAppStore.setState({ blogSelectionModes: {}, favorites: {} }); });
+
+    describe('a post opened from search before the first feed answer', () => {
+        const openFromSearch = async () => {
+            vi.mocked(api.getRecentPosts).mockReturnValue(held<never>().promise);
+            vi.mocked(api.getBlogContent).mockResolvedValue(contentOf('142',
+                '<p>はれ<img src="/api/blogs/image?service=hinatazaka46&blog_id=142&filename=img_0.jpg"><a href="https://example.com/more">もっと見る</a></p>'));
+            useAppStore.setState({ targetBlog: { blogId: '142', service: 'hinatazaka46', memberId: 9901, searchQuery: 'はれ' } });
+            render(<BlogsFeature />);
+            return screen.findByRole('button', { name: i18n.t('messageList.openPhoto') });
+        };
+
+        it.each([
+            ['a click', (photo: HTMLElement) => fireEvent.click(photo)],
+            ['Enter', (photo: HTMLElement) => fireEvent.keyDown(photo, { key: 'Enter' })],
+        ])('opens the viewer from its photo with %s', async (_name, use) => {
+            const photo = await openFromSearch();
+            expect(screen.queryByTestId('photo-viewer')).toBeNull();
+            use(photo);
+            expect(screen.getByTestId('photo-viewer')).toBeInTheDocument();
+        });
+
+        it('opens its link outside the app window', async () => {
+            const open = vi.spyOn(window, 'open').mockReturnValue(null);
+            try {
+                await openFromSearch();
+                // False: the app's handler stopped the window from following the link.
+                expect(fireEvent.click(screen.getByRole('link', { name: 'もっと見る' }))).toBe(false);
+                expect(open).toHaveBeenCalledWith('https://example.com/more', '_blank', 'noopener,noreferrer');
+            } finally {
+                open.mockRestore();
+            }
+        });
+    });
+
+    it.each(['answer', 'failure'])('shows an already loaded post at once when a slower one is left for it, and drops the late %s', async (kind) => {
+        const slow = held<ReturnType<typeof contentOf>>();
+        vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post('142')] });
+        vi.mocked(api.getBlogList).mockResolvedValue({ member_id: '9901', member_name: '春野 ひなた', blogs: [meta('142'), meta('141')] });
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '141' ? slow.promise : Promise.resolve(contentOf(id))));
+        render(<BlogsFeature />);
+        fireEvent.click(await screen.findByRole('button', { name: /春の日記 142/ }));
+        await screen.findByRole('heading', heading('142'));
+        fireEvent.click(await screen.findByRole('button', { name: /Older post/ }));
+        await waitFor(() => expect(spinners()).not.toHaveLength(0));
+        fireEvent.click(await screen.findByRole('button', { name: /Newer post/ }));
+        expect(await screen.findByRole('heading', heading('142'))).toBeInTheDocument();
+        expect(spinners()).toHaveLength(0);
+
+        await act(async () => {
+            if (kind === 'answer') slow.resolve(contentOf('141'));
+            else slow.reject(new Error('Failed to fetch blog content: 500'));
+        });
+        expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'content', outcome: 'cancelled' });
+        expect(screen.getByRole('heading', heading('142'))).toBeInTheDocument();
+        expect(spinners()).toHaveLength(0);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(api.getBlogContent).toHaveBeenCalledTimes(2); // 142 came from the cache the second time
+    });
+
+    it('leaves a post\'s failure with that post, and asks for it again on return', async () => {
+        vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post('142')] });
+        vi.mocked(api.getBlogList).mockResolvedValue({ member_id: '9901', member_name: '春野 ひなた', blogs: [meta('142'), meta('141')] });
+        let failing = true;
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '141' && failing
+            ? Promise.reject(new Error('Failed to fetch blog content: 500'))
+            : Promise.resolve(contentOf(id))));
+        render(<BlogsFeature />);
+        fireEvent.click(await screen.findByRole('button', { name: /春の日記 142/ }));
+        await screen.findByRole('heading', heading('142'));
+        fireEvent.click(await screen.findByRole('button', { name: /Older post/ }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('blogs.postLoadFailed'));
+        fireEvent.click(screen.getByRole('button', { name: /Newer post/ }));
+        expect(await screen.findByRole('heading', heading('142'))).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+
+        failing = false;
+        fireEvent.click(screen.getByRole('button', { name: /Older post/ }));
+        expect(await screen.findByRole('heading', heading('141'))).toBeInTheDocument();
+        expect(vi.mocked(api.getBlogContent).mock.calls.map(([, id]) => id)).toEqual(['142', '141', '141']);
+    });
+
+    it.each(['post', 'feed'])('shows a post opened from search after the %s on screen failed to load', async (failed) => {
+        if (failed === 'post') vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post('142')] });
+        else vi.mocked(api.getRecentPosts).mockRejectedValue(new Error('Failed to fetch recent posts: 500'));
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '142'
+            ? Promise.reject(new Error('Failed to fetch blog content: 500'))
+            : Promise.resolve(contentOf(id))));
+        render(<BlogsFeature />);
+        if (failed === 'post') fireEvent.click(await screen.findByRole('button', { name: /春の日記 142/ }));
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('blog_load', { target: failed === 'post' ? 'content' : 'recent', outcome: 'error' }));
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        act(() => { useAppStore.setState({ targetBlog: { blogId: '141', service: 'hinatazaka46', memberId: 9901, searchQuery: 'はれ' } }); });
+        expect(await screen.findByRole('heading', heading('141'))).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('shows a post opened from search while another post is still loading', async () => {
+        vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post('142')] });
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '142' ? held<never>().promise : Promise.resolve(contentOf(id))));
+        render(<BlogsFeature />);
+        fireEvent.click(await screen.findByRole('button', { name: /春の日記 142/ }));
+        await waitFor(() => expect(spinners()).not.toHaveLength(0));
+        act(() => { useAppStore.setState({ targetBlog: { blogId: '141', service: 'hinatazaka46', memberId: 9901, searchQuery: 'はれ' } }); });
+        expect(await screen.findByRole('heading', heading('141'))).toBeInTheDocument();
+        expect(spinners()).toHaveLength(0);
+    });
+});
+
+describe('BlogsFeature post from search that cannot be loaded', () => {
+    const TITLE = '春の日記 42 🌸';
+    const post = (id: string, title: string) => ({ id, title, published_at: '2026-11-03T09:00:00Z', url: '', thumbnail: null, member_id: '9901', member_name: '春野 ひなた' });
+    const openFromSearch = () => act(() => {
+        useAppStore.setState({ targetBlog: { blogId: '142', service: 'hinatazaka46', memberId: 9901, searchQuery: '春' } });
+    });
+    beforeEach(() => { useAppStore.setState({ blogSelectionModes: {}, favorites: {} }); });
+
+    it.each([502, 404])('shows the failure with Retry for a %s, and Retry loads the post', async (status) => {
+        vi.mocked(api.getBlogContent).mockRejectedValue(new Error(`Failed to fetch blog content: ${status}`));
+        const { container } = render(<BlogsFeature />);
+        openFromSearch();
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('blogs.postLoadFailed')));
+        expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'search_open', outcome: 'error' });
+        expect(api.getBlogContent).toHaveBeenCalledTimes(1); // asked again by Retry only
+        // Neither the title nor the name is known here: no empty button stands in for them.
+        screen.getAllByRole('button').forEach((button) => expect(button).toHaveAccessibleName());
+
+        vi.mocked(api.getBlogContent).mockResolvedValue(CONTENT);
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByRole('heading', { level: 1, name: TITLE })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(api.getBlogContent).toHaveBeenCalledTimes(2);
+        expect(api.getBlogContent).toHaveBeenLastCalledWith('hinatazaka46', '142');
+        // Breadcrumb and header both have the name now, and the search term is still marked.
+        expect(screen.getAllByRole('button', { name: /春野/ })).toHaveLength(2);
+        expect(container.querySelector('mark.search-highlight')).toHaveTextContent('春');
+    });
+
+    it('keeps the post on screen when it is chosen in search again and that request fails', async () => {
+        render(<BlogsFeature />);
+        openFromSearch();
+        await screen.findByRole('heading', { level: 1, name: TITLE });
+        const again = held<never>();
+        vi.mocked(api.getBlogContent).mockReturnValue(again.promise);
+        openFromSearch();
+        await act(async () => { again.reject(new Error('Failed to fetch blog content: 502')); });
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'search_open', outcome: 'error' }));
+        expect(screen.getByRole('heading', { level: 1, name: TITLE })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('names the post in the breadcrumb when the feed knows it', async () => {
+        vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post('142', TITLE)] });
+        vi.mocked(api.getBlogContent).mockRejectedValue(new Error('Failed to fetch blog content: 502'));
+        render(<BlogsFeature />);
+        await screen.findByRole('button', { name: /春の日記 42/ });
+        openFromSearch();
+        expect(await screen.findByText(i18n.t('blogs.postLoadFailed'))).toBeInTheDocument();
+        expect(screen.getByText(TITLE)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /春野/ })).toBeInTheDocument();
+    });
+
+    it('leaves a post opened meanwhile alone when the failure comes late', async () => {
+        const late = held<never>();
+        vi.mocked(api.getRecentPosts).mockResolvedValue({ service: 'hinatazaka46', posts: [post('141', '夏の日記 🌻')] });
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '142'
+            ? late.promise
+            : Promise.resolve({ ...CONTENT, meta: { ...CONTENT.meta, id: '141', title: '夏の日記 🌻' } })));
+        render(<BlogsFeature />);
+        const card = await screen.findByRole('button', { name: /夏の日記/ });
+        openFromSearch();
+        fireEvent.click(card);
+        await screen.findByRole('heading', { level: 1, name: '夏の日記 🌻' });
+        await act(async () => { late.reject(new Error('Failed to fetch blog content: 502')); });
+        expect(screen.getByRole('heading', { level: 1, name: '夏の日記 🌻' })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'search_open', outcome: 'cancelled' });
+    });
+});
+
+describe('BlogsFeature late answers of search results', () => {
+    const title = (id: string) => `春の日記 ${id} 🌸`;
+    const contentOf = (id: string) => ({ ...CONTENT, meta: { ...CONTENT.meta, id, title: title(id) } });
+    const heading = (id: string) => ({ level: 1, name: title(id) });
+    const openFromSearch = (blogId: string) => act(() => {
+        useAppStore.setState({ targetBlog: { blogId, service: 'hinatazaka46', memberId: 9901, searchQuery: '春' } });
+    });
+    beforeEach(() => { useAppStore.setState({ blogSelectionModes: {}, favorites: {} }); });
+
+    // Result 142 is slow; 141 is opened before its answer.
+    it.each(['the feed', 'search'])('keeps a post opened meanwhile from %s when the first result loads late', async (from) => {
+        const slow = held<typeof CONTENT>();
+        vi.mocked(api.getRecentPosts).mockResolvedValue({
+            service: 'hinatazaka46',
+            posts: [{ id: '141', title: title('141'), published_at: '2026-11-01T09:00:00Z', url: '', thumbnail: null, member_id: '9901', member_name: '春野 ひなた' }],
+        });
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '142' ? slow.promise : Promise.resolve(contentOf(id))));
+        render(<BlogsFeature />);
+        const card = await screen.findByRole('button', { name: /春の日記 141/ });
+        openFromSearch('142');
+        if (from === 'search') openFromSearch('141');
+        else fireEvent.click(card);
+        await screen.findByRole('heading', heading('141'));
+        await act(async () => { slow.resolve(contentOf('142')); });
+        expect(screen.getByRole('heading', heading('141'))).toBeInTheDocument();
+        expect(screen.queryByRole('heading', heading('142'))).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'search_open', outcome: 'cancelled' });
+    });
+
+    it('waits for the newer result alone when the older one answers first', async () => {
+        const older = held<typeof CONTENT>();
+        const newer = held<typeof CONTENT>();
+        vi.mocked(api.getBlogContent).mockImplementation((_service, id) => (id === '142' ? older.promise : newer.promise));
+        render(<BlogsFeature />);
+        openFromSearch('142');
+        openFromSearch('141');
+        await act(async () => { older.resolve(contentOf('142')); });
+        expect(screen.queryByRole('heading', heading('142'))).toBeNull();
+        await act(async () => { newer.resolve(contentOf('141')); });
+        expect(await screen.findByRole('heading', heading('141'))).toBeInTheDocument();
+    });
+});
+
+describe('BlogsFeature a new post beside a member list read earlier', () => {
+    const meta = (id: string) => ({ id, title: `春の日記 ${id} 🌸`, published_at: `2026-11-0${Number(id) - 140}T09:00:00Z`, url: '', thumbnail: null, cached: true });
+    const list = (...ids: string[]) => ({ member_id: '9901', member_name: '春野 ひなた', blogs: ids.map(meta) });
+    const heading = (id: string) => ({ level: 1, name: `春の日記 ${id} 🌸` });
+    const older = () => screen.queryByRole('button', { name: /Older post/ });
+    const openCard = async (id: string) => { fireEvent.click(await screen.findByRole('button', { name: new RegExp(`春の日記 ${id}`) })); };
+    const back = () => { fireEvent.click(screen.getByRole('button', { name: 'Back to latest blogs' })); };
+    let stored: string[];
+
+    beforeEach(() => {
+        useAppStore.setState({ blogSelectionModes: {}, favorites: {} });
+        stored = ['142', '141'];
+        vi.mocked(api.getRecentPosts).mockImplementation(async () => ({
+            service: 'hinatazaka46', posts: stored.map((id) => ({ ...meta(id), member_id: '9901', member_name: '春野 ひなた' })),
+        }));
+        vi.mocked(api.getBlogList).mockImplementation(async () => list(...stored));
+        vi.mocked(api.getBlogContent).mockImplementation(async (_service, id) => ({ ...CONTENT, meta: { ...CONTENT.meta, id, title: meta(id).title } }));
+        // The second sync, after the first Back, brings post 143.
+        const synced = { status: 'ok', service: 'hinatazaka46', total_members: 1, total_blogs: 2, last_sync: '' };
+        vi.mocked(api.syncBlogMetadata).mockResolvedValueOnce(synced).mockImplementation(async () => {
+            stored = ['143', '142', '141'];
+            return synced;
+        });
+    });
+
+    it('has its position, and Older post leads to the post read before', async () => {
+        render(<BlogsFeature />);
+        await openCard('142');
+        expect(await screen.findByText('2/2')).toBeInTheDocument();
+        back();
+        await openCard('143');
+        expect(await screen.findByText('3/3')).toBeInTheDocument();
+        fireEvent.click(older()!);
+        expect(await screen.findByRole('heading', heading('142'))).toBeInTheDocument();
+        expect(screen.getByText('2/3')).toBeInTheDocument();
+        expect(api.getBlogList).toHaveBeenCalledTimes(2); // once per visit from the feed, not per post
+    });
+
+    it('while the list is read again, keeps the navigation of a listed post and shows none for the new one', async () => {
+        const again = held<ReturnType<typeof list>>();
+        render(<BlogsFeature />);
+        await openCard('142');
+        await screen.findByText('2/2');
+        vi.mocked(api.getBlogList).mockReturnValue(again.promise);
+        back();
+        await screen.findByRole('button', { name: /春の日記 143/ });
+        await openCard('142');
+        expect(older()).toBeInTheDocument();
+        back();
+        await openCard('143');
+        await screen.findByRole('heading', heading('143'));
+        expect(older()).toBeNull();
+        expect(screen.queryByTestId('timeline-rail')).toBeNull();
+        await act(async () => { again.resolve(list('143', '142', '141')); });
+        expect(await screen.findByText('3/3')).toBeInTheDocument();
+        expect(older()).toBeInTheDocument();
+    });
+
+    it('drops a list asked for before the new post came', async () => {
+        const early = held<ReturnType<typeof list>>();
+        vi.mocked(api.getBlogList).mockReturnValueOnce(early.promise);
+        render(<BlogsFeature />);
+        await openCard('142');
+        await waitFor(() => expect(api.getBlogList).toHaveBeenCalledTimes(1));
+        back();
+        await openCard('143');
+        await screen.findByText('3/3');
+        await act(async () => { early.resolve(list('142', '141')); });
+        expect(screen.getByText('3/3')).toBeInTheDocument();
+        expect(clientLog).toHaveBeenCalledWith('blog_load', { target: 'nav_list', outcome: 'cancelled' });
+    });
+});
+
+describe('BlogsFeature feed load that fails beside a working sync', () => {
+    const post = { id: '142', title: '春の日記 42 🌸', published_at: '2026-11-03T09:00:00Z', url: '', thumbnail: null, member_id: '9901', member_name: '春野 ひなた' };
+    const failure = () => new Error('Failed to fetch recent posts: 500');
+    const synced = { status: 'ok', service: 'hinatazaka46', total_members: 1, total_blogs: 1, last_sync: '' };
+    beforeEach(() => { useAppStore.setState({ blogSelectionModes: {}, favorites: {} }); });
+
+    it.each(['before', 'after'])('shows the posts of the sync when the load fails %s it', async (when) => {
+        const load = held<Awaited<ReturnType<typeof api.getRecentPosts>>>();
+        const sync = held<typeof synced>();
+        vi.mocked(api.getRecentPosts).mockReturnValueOnce(load.promise).mockResolvedValue({ service: 'hinatazaka46', posts: [post] });
+        vi.mocked(api.syncBlogMetadata).mockReturnValue(sync.promise);
+        // The timeout only lets every promise step of the answer run before `act` applies them.
+        const settle = (answer: () => void) => act(async () => {
+            answer();
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+        });
+        const failLoad = () => settle(() => load.reject(failure()));
+        const finishSync = () => settle(() => sync.resolve(synced));
+        render(<BlogsFeature />);
+        if (when === 'before') {
+            await failLoad();
+            expect(screen.getByRole('alert')).toBeInTheDocument();
+            await finishSync();
+        } else {
+            await finishSync();
+            await failLoad();
+        }
+        expect(screen.getByRole('button', { name: /春の日記 42/ })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 });
 

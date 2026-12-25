@@ -185,7 +185,8 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
 
     // Navigation helpers (index 0 = newest, higher index = older)
     // "Prev" goes to older posts (higher index), "Next" goes to newer posts (lower index)
-    const prevBlog = currentIndex < memberBlogs.length - 1 ? memberBlogs[currentIndex + 1] : null;
+    // A post that is not in the member's list (index -1) has no neighbours.
+    const prevBlog = currentIndex >= 0 && currentIndex < memberBlogs.length - 1 ? memberBlogs[currentIndex + 1] : null;
     const nextBlog = currentIndex > 0 ? memberBlogs[currentIndex - 1] : null;
 
     const handlePrev = () => prevBlog && onNavigate(prevBlog);
@@ -258,10 +259,11 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
 
     // Clicks inside the post, and Enter / Space on a photo. An image opens the photo viewer. A link
     // never navigates the app window: a web link opens in the browser (openExternal), anything
-    // else does nothing.
+    // else does nothing. Attached whenever the post is shown: its content can arrive while the
+    // spinner still stands in for the body.
     useEffect(() => {
         const container = blogContentRef.current;
-        if (!container || !content) return;
+        if (!container || !postShown) return;
 
         const openPhotoViewer = (img: HTMLImageElement) => {
             const imgSrc = img.src;
@@ -317,7 +319,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
             container.removeEventListener('keydown', handleKeyDown);
             container.removeEventListener('auxclick', handleAuxClick);
         };
-    }, [content, photoTimestamp]);
+    }, [content, postShown, photoTimestamp]);
 
     // Inject translations into the blog DOM (immersive, per paragraph) while expanded.
     useInlineBlogTranslations(blogContentRef, blogTranslations, translationsExpanded, translationTargetLanguage);
@@ -348,16 +350,19 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                     icon={<ChevronLeft className="h-4 w-4" />}
                     onClick={onBack}
                 />
-                <button
-                    type="button"
-                    onClick={onMemberClick}
-                    lang="ja"
-                    className="rounded-pill px-2 py-1 font-semibold text-accent-strong transition-colors duration-fast ease-standard hover:bg-accent-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                    {getMemberNameKanji(member.name, groupId)}
-                </button>
-                <span aria-hidden="true" className="text-muted">/</span>
-                <span lang="ja" className="min-w-0 truncate px-1 text-secondary">{blog.title}</span>
+                {/* Name and title can both be unknown when a post opened from search failed to load. */}
+                {member.name && (
+                    <button
+                        type="button"
+                        onClick={onMemberClick}
+                        lang="ja"
+                        className="rounded-pill px-2 py-1 font-semibold text-accent-strong transition-colors duration-fast ease-standard hover:bg-accent-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                        {getMemberNameKanji(member.name, groupId)}
+                    </button>
+                )}
+                {member.name && blog.title && <span aria-hidden="true" className="text-muted">/</span>}
+                {blog.title && <span lang="ja" className="min-w-0 truncate px-1 text-secondary">{blog.title}</span>}
             </div>
 
             <div className="relative flex min-h-0 flex-1">
