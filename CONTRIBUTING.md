@@ -256,14 +256,15 @@ build: add mypy type checking to CI pipeline
 For complex changes:
 
 ```bash
-git commit -m "feat(sync): add randomized sync intervals
+git commit -m "feat(sync): adapt the sync interval to member activity
 
-Implement adaptive sync frequency based on member activity patterns.
-This helps avoid detection by varying the sync timing.
+Check more often at the hours a member usually posts and less often
+otherwise, so new messages arrive sooner without asking the service
+more than needed.
 
 - Add activity-based multiplier
 - Add time-of-day adjustment
-- Add random jitter (±20%)
+- Add random jitter (±20%) so installs do not all ask at the same second
 
 Closes #45"
 ```

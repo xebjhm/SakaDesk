@@ -16,6 +16,7 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 - **Unread message management** with read state persistence
 - **Virtual scrolling** for efficient display of 10k+ messages
 - **Voice message playback** for audio content
+- **Transcription and translation (optional)** — turn a voice message or a video into text, or translate a message or a blog post. Both stay off until you add your own Google Gemini API key; see [What leaves your PC](#what-leaves-your-pc)
 - **Incoming calls** — an unheard voice message rings like a phone call in the chat, or in a small bottom-right window while the app is in the background
 - **Favorites and sent letters** management
 - **Calendar navigation** for browsing messages by date
@@ -32,6 +33,18 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 - **Secure credential storage** using platform-native keyring
 - **Settings management** (output folder, auto-sync interval, blog backup status)
 - **Diagnostics panel** for debugging and log access
+
+## What leaves your PC
+
+Your messages and files stay on your computer, and the app collects no usage data. This is what it does send:
+
+- **Your sign-in** is kept by Windows Credential Manager and is sent only to the service it belongs to. Syncing talks to that service; blogs are read from the groups' official sites.
+- **Updates**: the app asks GitHub whether a newer release exists, and fetches the installer from GitHub when you choose to update.
+- **Transcription and translation** are optional and run only after you add your own Google Gemini API key. Each time you use one, that one item goes to Google, together with the member's and group's names: the voice message or the whole video file for a transcript; the text for a translation.
+- **Signing in to Yodel**: Yodel works in Japan only, so before the sign-in window opens the app asks `ipwho.is` which country your connection comes from, to warn you first. That lookup shows your IP address to ipwho.is and sends nothing else.
+- **Report Issue** opens a GitHub page in your browser, filled in with what you wrote and a few technical details. GitHub issues are public; nothing is posted until you submit that page yourself.
+
+Memories and the year recap are worked out on your PC and send nothing.
 
 ## Architecture
 
@@ -255,7 +268,7 @@ Application data is stored in:
 Settings include:
 - Output folder for synchronized messages
 - Auto-sync enable/disable
-- Sync interval (1, 5, 10, 30, 60 minutes)
+- Sync interval (1, 5, 10, 15, 30, 60 minutes)
 
 ## API Documentation
 
