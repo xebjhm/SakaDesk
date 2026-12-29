@@ -150,7 +150,7 @@ const GroupChip: React.FC<{ serviceId: string }> = ({ serviceId }) => (
 );
 
 /** Frame size of the dialog, the same with and without settings. */
-const SETTINGS_FRAME = 'h-[600px] max-h-[90vh] max-w-3xl';
+const SETTINGS_FRAME = 'h-[600px] max-h-[min(90vh,100%)] max-w-3xl';
 
 /** The Settings dialog. Without settings it shows that they are being read, or could not be, in place of the controls. */
 export const SettingsModal: React.FC<SettingsModalProps> = ({ appSettings, readFailed = false, onReadAgain, ...rest }) => {

@@ -33,6 +33,13 @@ describe('SettingsModal layout', () => {
         expect(screen.getByText('Sync Mode')).toBeInTheDocument();
     });
 
+    it('is never taller than the space the backdrop leaves', () => {
+        renderModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveClass('max-h-[min(90vh,100%)]');
+        expect(dialog).not.toHaveClass('max-h-full');
+    });
+
     it('has one primary button (Save) and the close button closes', async () => {
         const { onClose } = renderModal();
         const primaries = screen.getAllByRole('button').filter((b) => b.className.includes('bg-accent-gradient') && !b.getAttribute('role'));

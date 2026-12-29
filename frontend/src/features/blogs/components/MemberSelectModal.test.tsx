@@ -30,6 +30,15 @@ function renderModal(over: Partial<React.ComponentProps<typeof MemberSelectModal
     return props;
 }
 
+describe('MemberSelectModal frame', () => {
+    it('is never taller than the space the backdrop leaves', () => {
+        renderModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveClass('max-h-[min(85vh,100%)]');
+        expect(dialog).not.toHaveClass('max-h-full');
+    });
+});
+
 describe('MemberSelectModal thumbnails', () => {
     const withThumb = [{ id: '9901', name: '春野 ひなた', thumbnail: 'x.jpg' }];
 

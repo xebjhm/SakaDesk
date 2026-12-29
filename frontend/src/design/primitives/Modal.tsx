@@ -54,7 +54,7 @@ export interface ModalProps {
      */
     dismissible?: boolean;
     initialFocusRef?: React.RefObject<HTMLElement>;
-    /** Frame classes (width, height). */
+    /** Frame classes (width, height). An own max height replaces `max-h-full`: write it as `max-h-[min(<value>,100%)]`, so the dialog stays inside the backdrop's content box, which is shorter while the start-up notice shows. */
     className?: string;
     /** Standard body classes (padding). */
     bodyClassName?: string;
@@ -129,8 +129,15 @@ const OpenModal: React.FC<ModalProps> = ({
                 placement === 'top' ? 'items-start' : 'items-center',
                 tone === 'viewer' ? 'bg-viewer-scrim p-0' : 'bg-scrim',
             )}
-            // 15vh from the top for the command-palette placement (an inline value: arbitrary padding classes are guarded).
-            style={placement === 'top' ? { zIndex, paddingTop: '15vh' } : { zIndex }}
+            // The top padding of a sheet dialog (inline values: arbitrary padding classes are guarded). Standard placement:
+            // 1rem, as p-4, below the start-up notice while it shows (`--sd-notice-inset`, set by StartupNotice; 0px without it).
+            // Command-palette placement: 15vh from the top, or 1rem below the notice when that is lower. The viewer stays full-bleed.
+            style={tone === 'viewer' ? { zIndex } : {
+                zIndex,
+                paddingTop: placement === 'top'
+                    ? 'max(15vh, calc(var(--sd-notice-inset, 0px) + 1rem))'
+                    : 'calc(var(--sd-notice-inset, 0px) + 1rem)',
+            }}
             onMouseDown={startPress}
             onClick={clickOutside}
         >

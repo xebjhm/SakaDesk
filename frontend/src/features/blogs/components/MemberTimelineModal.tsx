@@ -97,7 +97,7 @@ export const MemberTimelineModal: React.FC<MemberTimelineModalProps> = ({
             header="plain"
             titleClassName="text-accent-strong"
             logId="member_timeline"
-            className="max-h-[85vh] max-w-3xl"
+            className="max-h-[min(85vh,100%)] max-w-3xl"
             bodyClassName="px-4 pb-4"
             headerExtra={
                 <>

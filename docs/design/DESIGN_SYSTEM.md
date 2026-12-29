@@ -1789,6 +1789,25 @@ its text is announced through `LiveRegion`. Above an open dialog it can be read 
 with the pointer; the keyboard reaches its Dismiss button only once the dialogs are closed,
 because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed.
 
+While it shows, sheet dialogs open below it, so it does not cover their heading. The notice
+publishes the bottom edge of the fixed frame around its card (px from the top of the window,
+rounded up) as `--sd-notice-inset` on the root element, updates it when the frame or the window
+changes size and removes it when the notice goes. The card itself is not measured: it slides
+up as it enters, so its own rectangle is not its resting place. `Modal` uses the value as the
+top padding of its backdrop: `calc(var(--sd-notice-inset, 0px) + 1rem)` for the standard
+placement and `max(15vh, calc(var(--sd-notice-inset, 0px) + 1rem))` for `placement="top"`,
+which without a notice are the usual 1rem and 15vh. A standard dialog is then centred in the
+space below the card and, through `max-h-full`, no taller than that space. A dialog that
+sets its own max height writes it as `max-h-[min(<value>,100%)]` (Settings, the blog member
+dialogs), so it stays inside that space too: a plain `max-h-[90vh]` replaces `max-h-full`
+and would let the dialog's top reach under the card and its bottom leave the window. Two
+dialogs keep their own value. The poster picker (`h-full max-h-[40rem]`) is already limited
+to that space by `h-full`. The search dialog (`placement="top"`, `max-h-[60vh]`, with a
+result list sized from the window height) is left as it is: it stays inside the window
+unless the notice's bottom edge is lower than about 40% of the window height, and then the
+end of a full result list is below the window until the notice is dismissed. The dark
+viewer (`tone="viewer"`) stays full-bleed, so the notice lies over it.
+
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,
 visually hidden polite `role="status"` mounted once beside `App` (`shell/main.tsx`). Components

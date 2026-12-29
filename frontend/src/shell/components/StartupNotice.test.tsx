@@ -34,11 +34,28 @@ function stubHeld(initial: boolean) {
     return (next: boolean) => act(() => { held = next; listeners.forEach((fn) => fn()); });
 }
 
+const inset = () => document.documentElement.style.getPropertyValue('--sd-notice-inset');
+
+/** The fixed frame around the notice card: the child of <body> that holds it. */
+const isFrame = (el: Element) => el.parentElement === document.body && el.querySelector('[data-testid="startup-notice"]') !== null;
+
+/** jsdom lays nothing out: gives the frame around the notice card a bottom edge; returns how to move it. */
+function stubFrameBottom(initial: number) {
+    let bottom = initial;
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rect = original.call(this);
+        return isFrame(this) ? { ...rect, bottom } as DOMRect : rect;
+    });
+    return (next: number) => { bottom = next; };
+}
+
 describe('StartupNotice', () => {
     beforeEach(() => { vi.mocked(clientLog).mockClear(); });
     afterEach(() => {
         act(() => appSettingsStore.setState({ appSettings: null }));
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it('asks once, after the settings were read, and names only the files the user is told about', async () => {
@@ -133,6 +150,64 @@ describe('StartupNotice', () => {
         expect(screen.getByTestId('startup-notice')).toHaveTextContent(i18n.t('startupNotice.preferencesHeld'));
         setHeld(false);
         expect(screen.queryByTestId('startup-notice')).toBeNull();
+    });
+
+    it('publishes the bottom edge of the frame around the card while it shows, and removes it on Dismiss', async () => {
+        stubFrameBottom(91.2);
+        stubHeld(true);
+        render(<StartupNotice />);
+        expect(screen.getByTestId('startup-notice')).toBeInTheDocument();
+        expect(inset()).toBe('92px');
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+        expect(inset()).toBe('');
+    });
+
+    it('removes the published edge on unmount', () => {
+        const moveFrame = stubFrameBottom(80);
+        stubHeld(true);
+        const { unmount } = render(<StartupNotice />);
+        expect(inset()).toBe('80px');
+        unmount();
+        expect(inset()).toBe('');
+        moveFrame(120);
+        window.dispatchEvent(new Event('resize'));
+        expect(inset()).toBe('');
+    });
+
+    it('measures again on a window resize and when the frame changes size', () => {
+        let frameResized = () => {};
+        const observed: Element[] = [];
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(cb: () => void) { frameResized = cb; }
+            observe(target: Element) { observed.push(target); }
+            unobserve() {}
+            disconnect() { disconnect(); }
+        });
+        const moveFrame = stubFrameBottom(80);
+        stubHeld(true);
+        const { unmount } = render(<StartupNotice />);
+        expect(observed).toHaveLength(1);
+        expect(isFrame(observed[0])).toBe(true);
+        moveFrame(100);
+        window.dispatchEvent(new Event('resize'));
+        expect(inset()).toBe('100px');
+        moveFrame(120);
+        frameResized();
+        expect(inset()).toBe('120px');
+        unmount();
+        expect(disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('publishes no edge without a notice', async () => {
+        stubFrameBottom(80);
+        server.use(http.get('*/api/app-state/set-aside', () => new HttpResponse(null, { status: 500 })));
+        render(<StartupNotice />);
+        expect(inset()).toBe('');
+        settingsRead();
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'set_aside', error_type: 'appstatehttperror' }));
+        expect(inset()).toBe('');
     });
 
     it('shows nothing when nothing was set aside or the question fails', async () => {
