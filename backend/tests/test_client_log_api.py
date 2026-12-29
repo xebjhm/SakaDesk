@@ -758,6 +758,7 @@ def test_calendar_picker_rejects_holiday_text():
             "count": 1,
             "aborted": 2,
         },
+        {"surface": "voice", "outcome": "stopped", "reason": "scrolled_away"},
     ],
 )
 def test_media_playback_breadcrumb_is_accepted(fields):

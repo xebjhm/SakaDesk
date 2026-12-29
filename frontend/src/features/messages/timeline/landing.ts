@@ -48,21 +48,52 @@ export function measureLanding(rowKey: RowKey, align: JumpAlign): number | null 
     return landingError(row.getBoundingClientRect(), view, { atTop, atBottom }, align);
 }
 
+interface RowRange { startIndex: number; endIndex: number }
+type RowKeyAt = (index: number) => RowKey | null;
+
+const rowElement = (key: RowKey | null): HTMLElement | null => (key ? document.getElementById(key) : null);
+
 /**
  * The first row of `range` the user can actually see: Virtuoso's range may start with a row
- * hidden behind the sticky header (probe fact 3). Falls back to `range.startIndex`.
+ * hidden behind the sticky header (probe fact 3), and with rows above the scroller that the list
+ * keeps mounted while a voice plays (MessageList). Falls back to `range.startIndex`.
  */
-export function topVisibleRowIndex(
-    scroller: HTMLElement | null,
-    range: { startIndex: number; endIndex: number },
-    rowKeyAt: (index: number) => RowKey | null,
-): number {
+export function topVisibleRowIndex(scroller: HTMLElement | null, range: RowRange, rowKeyAt: RowKeyAt): number {
     if (!scroller) return range.startIndex;
     const edge = stickyHeaderBottom(scroller) + 1;
     for (let i = range.startIndex; i <= range.endIndex; i += 1) {
-        const key = rowKeyAt(i);
-        const el = key ? document.getElementById(key) : null;
+        const el = rowElement(rowKeyAt(i));
         if (el && el.getBoundingClientRect().bottom > edge) return i;
     }
     return range.startIndex;
+}
+
+/**
+ * The last row of `range` the user can actually see: the range may end with rows below the
+ * scroller that the list keeps mounted while a voice plays (MessageList). Falls back to
+ * `range.endIndex`.
+ */
+export function bottomVisibleRowIndex(scroller: HTMLElement | null, range: RowRange, rowKeyAt: RowKeyAt): number {
+    if (!scroller) return range.endIndex;
+    const edge = scroller.getBoundingClientRect().bottom - 1;
+    for (let i = range.endIndex; i >= range.startIndex; i -= 1) {
+        const el = rowElement(rowKeyAt(i));
+        if (el && el.getBoundingClientRect().top < edge) return i;
+    }
+    return range.endIndex;
+}
+
+/**
+ * Whether the first or the last row of `range` lies wholly outside the scroller's box: the list
+ * then holds a mounted row that is not in view at all. A row behind the sticky header is inside
+ * the box, and so is a row that only touches an edge of it. False without a scroller, and for a
+ * row that is not rendered.
+ */
+export function rangeReachesPastView(scroller: HTMLElement | null, range: RowRange, rowKeyAt: RowKeyAt): boolean {
+    if (!scroller) return false;
+    const box = scroller.getBoundingClientRect();
+    const first = rowElement(rowKeyAt(range.startIndex));
+    const last = rowElement(rowKeyAt(range.endIndex));
+    return (first !== null && first.getBoundingClientRect().bottom < box.top)
+        || (last !== null && last.getBoundingClientRect().top > box.bottom);
 }
