@@ -122,7 +122,8 @@ GONE_REVIEW_PAUSE = timedelta(days=30)
 long a post stays hidden although her list still names it."""
 
 REVIEW_RETRY_PAUSE = timedelta(days=1)
-"""Wait before that look is tried again when her list was refused or unreadable."""
+"""Wait before that look is tried again when her list or her post's page was
+refused or unreadable."""
 
 GONE_REVIEWS_PER_RUN = 5
 """Members with only hidden posts one backup looks at (one request each)."""
@@ -1443,6 +1444,8 @@ def _never_reached(error: BaseException) -> bool:
     disconnect, a timeout or a TLS error, may come from the site."""
     if isinstance(error, aiohttp.ClientConnectorDNSError):
         return True
+    if isinstance(error, aiohttp.ClientConnectorCertificateError):
+        return False  # reading its ``os_error`` raises: aiohttp never sets it
     return isinstance(error, aiohttp.ClientConnectorError) and (
         error.errno in _OFFLINE_ERRNOS
         or getattr(error.os_error, "winerror", None) in _OFFLINE_WINERRORS
@@ -1654,7 +1657,8 @@ class _GatedRequest:
                 if log is not None and not self._photos:
                     log.failed = True
                     log.unreached = unreached
-                if not isinstance(e, ValueError):  # a malformed URL was never sent
+                # A malformed URL was never sent.
+                if not isinstance(e, aiohttp.InvalidURL):
                     await run.note_failure(type(e).__name__, reached=not unreached)
                 raise
             self._status = response.status
@@ -4019,10 +4023,11 @@ class BlogService:
         set the flag without a time) and ``GONE_REVIEWS_PER_RUN`` per run, with
         one request: her newest post's page, or on Nogizaka, where no page tells,
         the first page of her list. When the site has it, she and all her posts
-        are shown again. A list that was refused or could not be read
-        (``BlogListError``) is no look: it ends the looks of this backup, and she
-        is asked for again after ``REVIEW_RETRY_PAUSE``. ``index`` is changed, not
-        saved.
+        are shown again. A list (``BlogListError``) or a post's page
+        (``BlogDetailError``) that was refused or could not be read is no look:
+        it ends the looks of this backup, and she is asked for again after
+        ``REVIEW_RETRY_PAUSE``. A list lost to the network ends them too, without
+        that pause. ``index`` is changed, not saved.
         """
         now = datetime.now(timezone.utc)
         due = [
@@ -4071,7 +4076,7 @@ class BlogService:
                     pass
                 except _RequestsEnded:
                     break
-                except BlogListError as e:
+                except (BlogListError, BlogDetailError) as e:
                     if e.reason != "network":
                         row["review_tried_at"] = now.isoformat()
                         put_off = 1
@@ -4451,10 +4456,10 @@ class BlogService:
                 results[idx] = _photo_not_asked(img_url)
             except Exception as e:
                 logger.warning("blog_image_download_error", error_type=type(e).__name__)
-                # A ValueError is a malformed URL (aiohttp.InvalidURL): final.
+                # A malformed URL (aiohttp.InvalidURL) is final.
                 results[idx] = (
                     {"original_url": img_url, "local_path": None}
-                    if isinstance(e, ValueError)
+                    if isinstance(e, aiohttp.InvalidURL)
                     else _photo_gap(img_url)
                 )
             if (
@@ -4729,9 +4734,24 @@ class BlogService:
         passing reason are asked for once more in the background, whatever a
         backup's limits or a stand-down say (``_queue_photo_repair``).
 
-        Raises ``BlogDetailError`` when the post's page answered but could not be
-        read (it may work later; nothing is stored), and a plain ``ValueError``
-        when the post is not known.
+        Nothing is stored when the post itself could not be fetched. Raises:
+
+        - a plain ``ValueError`` for an unknown service, for a post that is not in
+          the index (or whose row there cannot be read, or while the index cannot
+          be opened), and on Nogizaka also for a post that is in the index but
+          that her list on the site does not have;
+        - ``UnsafePath`` (a ``ValueError``) when the post's folder name would not
+          be safe;
+        - ``BlogDetailError`` (a ``ValueError``) when the post's page, on Nogizaka
+          a page of her list, answered with a status other than 200, 404 and
+          410 or could not be read; it may work later;
+        - ``BlogGoneError`` when that page answered 404 or 410;
+        - ``aiohttp.ClientError`` or ``TimeoutError`` when the network failed;
+        - ``OSError`` when the stored post cannot be read or the fetched one
+          cannot be written.
+
+        A photo that cannot be fetched or written raises nothing: the post is
+        stored with a gap in its place.
         """
         validate_service(service)
         group = get_service_enum(service)

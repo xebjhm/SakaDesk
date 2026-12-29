@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import re
+import ssl
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1734,6 +1735,61 @@ def test_an_answer_that_breaks_off_pauses_for_an_hour(archive, site):
     assert started["hours"] == 1
 
 
+def _certificate_error() -> aiohttp.ClientConnectorCertificateError:
+    return aiohttp.ClientConnectorCertificateError(
+        _KEY, ssl.SSLCertVerificationError(1, "certificate has expired")
+    )
+
+
+def test_a_certificate_error_may_come_from_the_site():
+    assert bs._never_reached(_certificate_error()) is False
+    refused = aiohttp.ClientConnectorError(_KEY, OSError(errno.ECONNREFUSED, "refused"))
+    assert bs._never_reached(refused) is True
+
+
+def _photos_one_by_one(archive, stub, count: int) -> tuple[bs._BlogRun, list[dict]]:
+    """Ask for ``count`` photos through the gate of one run, one after another."""
+
+    async def fetch():
+        run = await archive.svc._begin_run(SERVICE)
+        slots = await archive.svc._download_images(
+            run.session(stub, photos=True),
+            [IMG.format(i) for i in range(count)],
+            archive.folder("1") / "images",
+            asyncio.Semaphore(1),
+        )
+        return run, slots
+
+    return asyncio.run(fetch())
+
+
+def test_a_photo_lost_to_a_certificate_error_is_a_gap_and_a_failure(archive, site):
+    site.store({"58": [1]})
+    stub = site({"58": [1]}, {"photo": _certificate_error()})
+    with capture_logs() as logs:
+        run, slots = _photos_one_by_one(archive, stub, bs.FAILURES_IN_A_ROW + 2)
+    assert stub.count("photo") == bs.FAILURES_IN_A_ROW  # then the run is over
+    assert run.ended
+    assert all(bs._may_retry(slot) for slot in slots)
+    assert [slot["tries"] for slot in slots] == [1] * bs.FAILURES_IN_A_ROW + [0, 0]
+    (started,) = [e for e in logs if e["event"] == "blog_stand_down_started"]
+    assert started["reason"] == "failures_ClientConnectorCertificateError"
+    assert started["hours"] == 1  # five minutes when no server was reached
+    assert _stand_down(archive)["kind"] == "errors"
+
+
+def test_a_photo_with_a_malformed_url_is_final_and_no_failure(archive, site):
+    site.store({"58": [1]})
+    stub = site({"58": [1]}, {"photo": aiohttp.InvalidURL("x")})
+    count = bs.FAILURES_IN_A_ROW + 2
+    run, slots = _photos_one_by_one(archive, stub, count)
+    assert stub.count("photo") == count
+    assert (run.ended, run._failures) == (False, 0)
+    assert slots == [
+        {"original_url": IMG.format(i), "local_path": None} for i in range(count)
+    ]
+
+
 def test_a_stand_down_set_by_a_wrong_clock_ends_within_a_day(archive, site):
     site.store({"58": [2, 1]})
     index = archive.read_index()
@@ -2615,6 +2671,18 @@ def test_a_failing_site_says_nothing_about_a_hidden_member(archive, site):
         assert "blogs_removed_at" not in archive.read_index()["members"][member_id]
 
 
+def test_a_certificate_error_says_nothing_about_a_hidden_member(archive, site):
+    site.store({"58": [1], "59": [1]})
+    _hide(archive, "58")
+    _hide(archive, "59")
+    stub = site({}, {"post": _certificate_error()})
+    asyncio.run(BlogService().download_blog_content(SERVICE))
+    assert stub.count("post") == 1  # the second member is not asked about either
+    for member in archive.read_index()["members"].values():
+        assert member["blogs_removed"] is True
+        assert "blogs_removed_at" not in member
+
+
 def test_the_index_is_flushed_before_it_takes_its_name(archive, monkeypatch):
     order: list[str] = []
     fsync, replace = os.fsync, bs._replace_with_retry
@@ -3104,6 +3172,42 @@ def test_a_list_that_cannot_be_read_is_no_look_at_a_hidden_member(
     with _at(50):  # not thirty days later
         asyncio.run(BlogService().download_blog_content("nogizaka46"))
     assert nogizaka.read_index()["members"]["58"]["blogs_removed"] is False
+
+
+def test_a_post_page_that_cannot_be_read_is_no_look_at_a_hidden_member(
+    archive, site, monkeypatch
+):
+    class Maintenance(Site):
+        def body(self, kind, key):
+            return "<p>メンテナンス中です</p>"
+
+    looked_at = (START - timedelta(days=40)).isoformat()
+    site.store({"58": [1], "59": [1]}, blogs_removed_at=looked_at)
+    _hide(archive, "58")
+    _hide(archive, "59")
+    stub = Maintenance({})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    # An unreadable page ends the looks of its backup; each member waits a day.
+    for hour, asked in ((0, 1), (1, 2), (23, 2), (24.5, 3)):
+        with _at(hour), capture_logs() as logs:
+            asyncio.run(BlogService().download_blog_content(SERVICE))
+        assert len(stub.calls) == asked
+        for event in logs:
+            if event["event"] == "blog_hidden_members_reviewed":
+                assert event["count"] == 0
+            if event["event"] == "blog_member_review_put_off":
+                assert (event["reason"], event["status"]) == ("unreadable", 200)
+    first, second, third = [key for _kind, key in stub.calls]
+    assert {first, second} == {"58001", "59001"} and third == first
+    for member in archive.read_index()["members"].values():
+        assert member["blogs_removed"] is True
+        assert member["blogs_removed_at"] == looked_at
+
+    site({"58": [1], "59": [1]})
+    with _at(50):  # not thirty days later
+        asyncio.run(BlogService().download_blog_content(SERVICE))
+    for member in archive.read_index()["members"].values():
+        assert member["blogs_removed"] is False
 
 
 def test_a_post_page_that_cannot_be_read_says_try_later(archive, site, monkeypatch):
