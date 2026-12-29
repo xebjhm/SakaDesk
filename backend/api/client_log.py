@@ -121,6 +121,9 @@ ClientEvent = Literal[
     "auth_recheck_failed",
     # a press swallowed by a held Button, IconButton, Pill or Switch (design/primitives/heldPress.ts)
     "control_blocked",
+    # the start-up notice's line about a sign-in held for this run only starts to
+    # show (shell/hooks/useStartupNotices.ts): `kind` and `phase` codes
+    "startup_notice",
 ]
 
 ALLOWED_FIELDS = frozenset(

@@ -16,14 +16,18 @@ const TEXT_KEY: Record<StartupNoticeId, string> = {
     app_state_partial: 'startupNotice.appStatePartial',
     app_state_copy_missing: 'startupNotice.appStateCopyMissing',
     app_state_run_only: 'startupNotice.appStateNotKept',
+    sign_in_run_only: 'login.keptForThisRun',
 };
 
 /**
- * One quiet line at the top of the window when something saved could not be read
- * (docs/design/DESIGN_SYSTEM.md, "Layering"). It lives in <body>, above any dialog and outside the
- * inert #root, because the terms and the setup dialogs are what such a start usually shows. While it
- * shows, it publishes the bottom edge of its frame (the card's resting bottom edge) as
- * `--sd-notice-inset`, and sheet dialogs built on `Modal` and the welcome page open below it.
+ * One quiet card at the top of the window, with a line for each thing `useStartupNotices` lists:
+ * something saved could not be read, or a sign-in is held for this run only
+ * (docs/design/DESIGN_SYSTEM.md, "Layering"). The lines are handed to the polite announcer
+ * (`LiveRegion`) whenever the text shown changes. It lives in <body>, above any dialog and outside
+ * the inert #root, because a start where something could not be read usually shows the terms or
+ * the setup dialog. While it shows, it publishes the bottom edge of its frame (the card's resting
+ * bottom edge) as `--sd-notice-inset`, and sheet dialogs built on `Modal` and the welcome page
+ * open below it.
  * The frame is measured, not the card: the card enters with a short upward slide, so its own rectangle
  * is not its resting place.
  */

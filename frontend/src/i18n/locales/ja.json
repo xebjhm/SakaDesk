@@ -238,7 +238,9 @@
     "waitingVerySlow": "開いたブラウザのウィンドウでログインを完了してください。いつでもキャンセルできます。",
     "finishing": "まもなく完了します…",
     "cancelling": "キャンセルしています…",
-    "chromeNotFound": "ログインには Google Chrome のウィンドウを使いますが、このパソコンでは Chrome が見つかりませんでした。Google Chrome をインストールしてから、もう一度お試しください。"
+    "chromeNotFound": "ログインには Google Chrome のウィンドウを使いますが、このパソコンでは Chrome が見つかりませんでした。Google Chrome をインストールしてから、もう一度お試しください。",
+    "storeUnavailable": "ログイン情報の保存先を、いまは読み取れないようです。ログインするか、少し時間をおいてからお試しください。",
+    "keptForThisRun": "いまはログインできています。次に SakaDesk を開いたとき、もう一度お願いすることがあるかもしれません。"
   },
   "tos": {
     "title": "利用規約",

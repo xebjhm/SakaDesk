@@ -5,10 +5,13 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../__tests__/mocks/server';
 import { persisted } from '../../core/persistence/persisted';
 import { pushDialog } from '../../design/dialog/dialogStack';
+import { LiveRegionHost } from '../../design/primitives';
+import { getAnnouncement } from '../../design/primitives/announcer';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import i18n from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
 import { appSettingsStore } from '../hooks/useSettings';
+import { noteSignInRunOnly, resetSignInRunOnly } from '../hooks/useStartupNotices';
 import { StartupNotice } from './StartupNotice';
 
 vi.mock('../../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../../utils/clientLog')>()), clientLog: vi.fn() }));
@@ -54,6 +57,7 @@ describe('StartupNotice', () => {
     beforeEach(() => { vi.mocked(clientLog).mockClear(); });
     afterEach(() => {
         act(() => appSettingsStore.setState({ appSettings: null }));
+        act(() => resetSignInRunOnly());
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
     });
@@ -216,5 +220,56 @@ describe('StartupNotice', () => {
         settingsRead();
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'set_aside', error_type: 'appstatehttperror' }));
         expect(screen.queryByTestId('startup-notice')).toBeNull();
+    });
+
+    describe('a sign-in held for this run only', () => {
+        const lines = () => [...screen.getByTestId('startup-notice').querySelectorAll('p')].map((p) => p.textContent);
+        const signInLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'startup_notice');
+
+        it('has its line from the moment it is reported, announced politely, with one breadcrumb', async () => {
+            render(<><LiveRegionHost /><StartupNotice /></>);
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(signInLogs()).toEqual([]);
+            const announced = getAnnouncement().seq;
+            act(() => noteSignInRunOnly());
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(getAnnouncement()).toMatchObject({ message: i18n.t('login.keptForThisRun'), seq: announced + 1 });
+            const region = screen.getByRole('status');
+            expect(region).toHaveAttribute('aria-live', 'polite');
+            await waitFor(() => expect(region).toHaveTextContent(i18n.t('login.keptForThisRun')));
+            act(() => noteSignInRunOnly());
+            expect(signInLogs()).toEqual([['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }]]);
+        });
+
+        it('stays until Dismiss, which asks the backend nothing, and stays away when reported again', async () => {
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly());
+            const requests = vi.spyOn(globalThis, 'fetch');
+            await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            act(() => noteSignInRunOnly());
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(requests).not.toHaveBeenCalled();
+        });
+
+        it('comes after the lines about what could not be read, and only those reach the backend on Dismiss', async () => {
+            const sent: unknown[] = [];
+            server.use(http.post('*/api/app-state/set-aside/dismiss', async ({ request }) => {
+                sent.push(await request.json());
+                return HttpResponse.json({ ok: true });
+            }));
+            stubHeld(true);
+            answer(['settings']);
+            render(<StartupNotice />);
+            settingsRead();
+            await screen.findByText(i18n.t('startupNotice.settingsSetAside'));
+            act(() => noteSignInRunOnly());
+            expect(lines()).toEqual([
+                i18n.t('startupNotice.preferencesHeld'), i18n.t('startupNotice.settingsSetAside'), i18n.t('login.keptForThisRun'),
+            ]);
+            await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            await waitFor(() => expect(sent).toEqual([{ kinds: ['settings'] }]));
+        });
     });
 });

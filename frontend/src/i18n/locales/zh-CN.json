@@ -238,7 +238,9 @@
     "waitingVerySlow": "请在打开的浏览器窗口中完成登录。你可以随时取消。",
     "finishing": "即将完成…",
     "cancelling": "正在取消…",
-    "chromeNotFound": "登录时会打开一个 Google Chrome 窗口，但这台电脑找不到 Chrome。请先安装 Google Chrome，再试一次。"
+    "chromeNotFound": "登录时会打开一个 Google Chrome 窗口，但这台电脑找不到 Chrome。请先安装 Google Chrome，再试一次。",
+    "storeUnavailable": "目前读不到存放登录信息的地方。可以直接登录，或稍等一会儿再试一次。",
+    "keptForThisRun": "目前已登录。下次打开 SakaDesk 时，可能会再请你登录一次。"
   },
   "tos": {
     "title": "服务条款",

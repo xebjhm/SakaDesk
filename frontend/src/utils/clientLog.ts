@@ -44,7 +44,8 @@ export type ClientLogEvent =
     | 'media_grid' | 'media_poster' | 'external_link' | 'csp_violation'
     | 'output_folder_pick_failed' | 'output_folder_pick_ignored' | 'setup_save_failed'
     | 'download_refused' | 'rail_reorder' | 'control_blocked'
-    | 'auth_recheck_failed';
+    | 'auth_recheck_failed'
+    | 'startup_notice';
 
 export type ClientLogFieldKey =
     | 'service' | 'group_id' | 'member_id' | 'message_id' | 'reason'

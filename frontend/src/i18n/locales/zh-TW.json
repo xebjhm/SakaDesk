@@ -238,7 +238,9 @@
     "waitingVerySlow": "請在開啟的瀏覽器視窗中完成登入。你可以隨時取消。",
     "finishing": "即將完成…",
     "cancelling": "正在取消…",
-    "chromeNotFound": "登入時會開一個 Google Chrome 視窗，但這台電腦找不到 Chrome。請先安裝 Google Chrome，再試一次。"
+    "chromeNotFound": "登入時會開一個 Google Chrome 視窗，但這台電腦找不到 Chrome。請先安裝 Google Chrome，再試一次。",
+    "storeUnavailable": "目前讀不到存放登入資料的地方。可以直接登入，或稍等一下再試一次。",
+    "keptForThisRun": "目前已登入。下次開啟 SakaDesk 時，可能會再請你登入一次。"
   },
   "tos": {
     "title": "服務條款",

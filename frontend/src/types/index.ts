@@ -70,6 +70,16 @@ export interface ServiceAuthStatus {
 
 export type MultiGroupAuthStatus = Record<string, ServiceAuthStatus>;
 
+/**
+ * The body of an OK answer of `POST /api/auth/login`. `stored: false`: the sign-in works now and
+ * is held for this run only. An answer without the field counts as stored.
+ */
+export interface LoginAnswer {
+    status: string;
+    service: string;
+    stored?: boolean;
+}
+
 // Blog types - matching backend/api/blogs.py responses
 export interface BlogMember {
     id: string;
