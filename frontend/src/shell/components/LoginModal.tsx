@@ -15,7 +15,7 @@ import type { LoginAnswer } from '../../types';
 import { cn } from '../../utils/classnames';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useOptionalAuth } from '../context/AuthContext';
-import { noteSignInRunOnly, noteSignInStored, useSignInRunOnly } from '../hooks/useStartupNotices';
+import { noteSignInRunOnly, noteSignInStored, useLastSignInNotStored, useSignInRunOnly } from '../hooks/useStartupNotices';
 import {
     type CancelLoginResult,
     type LoginVerifier,
@@ -107,15 +107,18 @@ interface LoginModalProps {
  *   place: until the shown service changes, once the store did not answer for it while this
  *   dialog showed it or once this dialog's sign-in is known not to be stored; and in every
  *   dialog while some service's sign-in of this run is on record as not stored
- *   (`useSignInRunOnly`).
+ *   (`useSignInRunOnly`), or while the last sign-in of this run that worked was not stored
+ *   (`useLastSignInNotStored`). The second holds for the whole run and for every service, also
+ *   after that service's session ended or it was removed and the record is empty again; it
+ *   ends only with a stored sign-in of any service.
  * - A sign-in that worked is put on that record when its success path goes on (1.5 s after it
  *   is known), whatever the dialog shows by then: not stored, with `noteSignInRunOnly`, which
  *   raises the start-up notice's line; stored, with `noteSignInStored`, which takes its service
- *   off the record again. The `login` breadcrumb of a sign-in that is not stored carries the
- *   reason `not_stored`, with the outcome `ok` and with `skipped` (the dialog shows another
- *   service by then). Not stored means: the answer says `stored: false`, or, for a cancel that
- *   found the sign-in completed (it has no answer), the store did not answer for the service as
- *   that sign-in started.
+ *   off the record again. The same two calls set the run-wide flag and set it back. The `login`
+ *   breadcrumb of a sign-in that is not stored carries the reason `not_stored`, with the
+ *   outcome `ok` and with `skipped` (the dialog shows another service by then). Not stored
+ *   means: the answer says `stored: false`, or, for a cancel that found the sign-in completed
+ *   (it has no answer), the store did not answer for the service as that sign-in started.
  */
 export const LoginModal: React.FC<LoginModalProps> = ({
     serviceId,
@@ -144,6 +147,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     authRef.current = auth;
     // Some service's sign-in of this run is on record as not stored.
     const signInRunOnly = useSignInRunOnly();
+    // The last sign-in of this run that worked was not stored (run-wide; outlives the record's entry).
+    const lastSignInNotStored = useLastSignInNotStored();
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
     const [error, setError] = useState<LoginFailure | null>(null);
@@ -170,7 +175,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     // Kept after that state ends: a status that reads signed in ends it, and a cancel that finds
     // the sign-in completed reads such a status before the result is known here.
     if (storeUnavailable && !unstored) setUnstored(true);
-    const saysStored = !storeUnavailable && !unstored && !signInRunOnly;
+    const saysStored = !storeUnavailable && !unstored && !signInRunOnly && !lastSignInNotStored;
 
     const service = getServiceById(serviceId);
     const feature = FEATURE_DEFINITIONS[featureId];

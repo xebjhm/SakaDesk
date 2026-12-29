@@ -39,8 +39,23 @@ const FROM_PAGE: readonly StartupNoticeId[] = ['held', 'sign_in_run_only'];
  * the stored sign-in cannot be read), takes nothing out. The page is told of an ended session at
  * those moments only: until one of them comes, the service stays in the record. A service that
  * left it comes back only with a later sign-in that is not stored.
+ *
+ * It is for the start-up notice's line, which says of the services in it that they are signed in
+ * for now and may be asked again. The sign-in dialog reads it too (`useSignInRunOnly`).
  */
 const unstoredSignIns = new Set<string>();
+/**
+ * Run-wide, for the sign-in dialog only: the last sign-in of this run that worked was, as far as
+ * the page knows, not stored. It answers another question than the record: not "who is signed in
+ * without a stored sign-in", but "has anything shown that the store takes sign-ins again". The
+ * store is one for the machine, so `noteSignInRunOnly` sets it for whichever service, and only
+ * `noteSignInStored`, for whichever service, sets it back. A service that leaves the record
+ * another way (`noteSignedOut`: its session ended, or it was removed) and a dismissed line leave
+ * it set, so the dialog does not go back to saying that sign-ins are stored. Neither of the two
+ * follows from the other: after a stored sign-in of another service the flag is not set while the
+ * record still holds a service, so the dialog reads both. The notice does not read the flag.
+ */
+let lastSignInNotStored = false;
 /** The notice's line about them was dismissed. Never set back in a run (only by the test reset). */
 let signInLineDismissed = false;
 const signInListeners = new Set<() => void>();
@@ -50,6 +65,7 @@ const subscribeSignIn = (listener: () => void) => {
 };
 const getSignInRunOnly = () => unstoredSignIns.size > 0;
 const getSignInLine = () => unstoredSignIns.size > 0 && !signInLineDismissed;
+const getLastSignInNotStored = () => lastSignInNotStored;
 
 function signInRecordChanged(): void {
     for (const listener of Array.from(signInListeners)) listener();
@@ -63,24 +79,31 @@ function leaveRecord(service: string): void {
 /**
  * A sign-in of `service` worked and, as far as the page knows, was not stored: it is held for
  * this run only. The service is in the record until `noteSignInStored` or `noteSignedOut` is
- * called for it.
+ * called for it, and the run-wide flag is set until `noteSignInStored` is called for any service.
  */
 export function noteSignInRunOnly(service: string): void {
-    if (unstoredSignIns.has(service)) return;
+    if (unstoredSignIns.has(service) && lastSignInNotStored) return;
     unstoredSignIns.add(service);
+    lastSignInNotStored = true;
     signInRecordChanged();
 }
 
-/** A sign-in of `service` worked and was stored: the service is no longer in the record. */
+/**
+ * A sign-in of `service` worked and was stored: the service is no longer in the record, and the
+ * run-wide flag is set back, whichever service set it (the store took a sign-in).
+ */
 export function noteSignInStored(service: string): void {
-    leaveRecord(service);
+    const left = unstoredSignIns.delete(service);
+    if (!left && !lastSignInNotStored) return;
+    lastSignInNotStored = false;
+    signInRecordChanged();
 }
 
 /**
  * `service` is no longer signed in: it was removed and its sign-in deleted (the group rail), or
  * the page learned that its session ended (the auth provider: a status answer, a renewal that
  * found no sign-in of it, or sync's report). No sign-in of it is held for this run any more, so
- * it is no longer in the record.
+ * it is no longer in the record. The run-wide flag stays as it is: nothing was stored.
  */
 export function noteSignedOut(service: string): void {
     leaveRecord(service);
@@ -91,6 +114,16 @@ export function useSignInRunOnly(): boolean {
     return useSyncExternalStore(subscribeSignIn, getSignInRunOnly);
 }
 
+/**
+ * The run-wide flag: whether the last sign-in of this run that worked was, as far as the page
+ * knows, not stored. For the sign-in dialog, which does not say that sign-ins are stored while it
+ * holds. Unlike `useSignInRunOnly` it stays true when that service is no longer signed in, and it
+ * is false again after a stored sign-in of any service.
+ */
+export function useLastSignInNotStored(): boolean {
+    return useSyncExternalStore(subscribeSignIn, getLastSignInNotStored);
+}
+
 /** The notice's line was dismissed: it is out of the notice for the rest of the run. */
 function dismissSignInLine(): void {
     if (signInLineDismissed) return;
@@ -98,10 +131,14 @@ function dismissSignInLine(): void {
     signInRecordChanged();
 }
 
-/** Test-only: the next test starts as a run with an empty record and no dismissed line. */
+/**
+ * Test-only: the next test starts as a run with an empty record, no dismissed line and the
+ * run-wide flag not set.
+ */
 export function resetSignInRunOnly(): void {
     unstoredSignIns.clear();
     signInLineDismissed = false;
+    lastSignInNotStored = false;
     signInRecordChanged();
 }
 
@@ -123,7 +160,9 @@ export function resetSignInRunOnly(): void {
  * dismissed, it is listed again when a later sign-in is not stored. One
  * `startup_notice` breadcrumb (kind and phase codes only; the other lines log none) is logged
  * each time it starts to be in the returned list (`shown`) and each time it leaves the list
- * because the record emptied (`withdrawn`); a dismissal logs none.
+ * because the record emptied (`withdrawn`); a dismissal logs none. The run-wide flag beside the
+ * record (`useLastSignInNotStored`, for the sign-in dialog) is not read here: it changes nothing
+ * about when the line shows or goes.
  */
 export function useStartupNotices(): { notices: StartupNoticeId[]; dismiss: () => void } {
     const held = useSyncExternalStore(persisted.onPrefsUnavailableChange, persisted.prefsUnavailable);
