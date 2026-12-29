@@ -17,10 +17,10 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../utils/clientLog')>()),
     clientLog: vi.fn(),
 }));
-// The list is not under test: two rooms, the first one selected.
+// The list is not under test: two rooms, the first one selected, and the sign-in prop it was given.
 vi.mock('./components/MemberList', () => ({
-    MemberList: ({ onSelectGroup }: { onSelectGroup: (d: string, g: boolean, n: string) => void }) => (
-        <div>
+    MemberList: ({ onSelectGroup, signInUnreadable }: { onSelectGroup: (d: string, g: boolean, n: string) => void; signInUnreadable?: boolean }) => (
+        <div data-testid="member-list-stub" data-sign-in-unreadable={String(signInUnreadable ?? false)}>
             <button onClick={() => onSelectGroup('日向坂46/messages/34 空野 ひかり/58 空野 ひかり', false, '空野 ひかり')}>current room</button>
             <button onClick={() => onSelectGroup('日向坂46/messages/35 海辺 しずく/59 海辺 しずく', false, '海辺 しずく')}>other room</button>
         </div>
@@ -135,5 +135,18 @@ describe('MessagesFeature narrow member sidebar, keyboard (UI health A-D6)', () 
         document.body.dispatchEvent(event);
         expect(event.defaultPrevented).toBe(false);
         expect(clientLog).not.toHaveBeenCalledWith('dialog', expect.objectContaining({ surface: 'sidebar' }));
+    });
+
+    it('hands the unreadable sign-in on to the member list, and nothing when there is none', () => {
+        const view = (signInUnreadable?: boolean) => (
+            <MessagesFeature appSettings={null} syncVersion={0} signInUnreadable={signInUnreadable} />
+        );
+        const { rerender } = render(view());
+        const list = () => screen.getByTestId('member-list-stub');
+        expect(list()).toHaveAttribute('data-sign-in-unreadable', 'false');
+        rerender(view(true));
+        expect(list()).toHaveAttribute('data-sign-in-unreadable', 'true');
+        rerender(view(false));
+        expect(list()).toHaveAttribute('data-sign-in-unreadable', 'false');
     });
 });

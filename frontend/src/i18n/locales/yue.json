@@ -328,6 +328,7 @@
     "leftOutRooms": "未儲存齊嘅聊天室：{{count}}",
     "leftOutFiles": "未儲存到嘅檔案：{{count}}",
     "givenUpFiles": "喺服務嗰邊攞唔到嘅檔案：{{count}}",
+    "signInUnreadable": "而家讀唔到登入資料",
     "scanningMedia": "搵緊缺少嘅媒體..."
   },
   "about": {

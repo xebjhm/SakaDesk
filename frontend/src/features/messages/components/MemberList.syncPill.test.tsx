@@ -110,3 +110,50 @@ describe('MemberList last-synced label', () => {
         expect(screen.getByText('Last synced 6m ago')).toBeInTheDocument();
     });
 });
+
+describe('MemberList sign-in that cannot be read', () => {
+    const mount = async (props: { signInUnreadable?: boolean; isSyncing?: boolean }, givenUp = 0) => {
+        server.use(
+            http.get('/api/content/groups', () => HttpResponse.json({
+                groups: [], last_sync: { hinatazaka46: new Date().toISOString() },
+                ...(givenUp ? { given_up_files: { hinatazaka46: givenUp } } : {}),
+            })),
+            http.post('/api/content/unread_counts', () => HttpResponse.json({})),
+        );
+        render(<MemberList activeService="hinatazaka46" onSelectGroup={vi.fn()} {...props} />);
+        // Idle, the last-synced text means the groups answer is in; while syncing the pill never shows it.
+        await screen.findByText(props.isSyncing ? i18n.t('sync.syncing') : 'Last synced just now');
+        const pill = screen.getByTestId('sync-pill');
+        return { pill, scroller: pill.previousElementSibling as HTMLElement };
+    };
+
+    it('is not mentioned by default', async () => {
+        const { scroller } = await mount({});
+        expect(screen.queryByTestId('sync-sign-in-unreadable')).toBeNull();
+        expect(scroller).toHaveClass('pb-16');
+    });
+
+    it('is named under the last sync, with room for one extra line', async () => {
+        const { pill, scroller } = await mount({ signInUnreadable: true });
+        const note = screen.getByTestId('sync-sign-in-unreadable');
+        expect(note).toHaveTextContent(i18n.t('sync.signInUnreadable'));
+        expect(pill).toContainElement(note);
+        expect(scroller).toHaveClass('pb-20');
+        expect(scroller).not.toHaveClass('pb-16');
+    });
+
+    it('comes below the files the service did not provide, with room for two extra lines', async () => {
+        const { scroller } = await mount({ signInUnreadable: true }, 3);
+        const givenUpNote = screen.getByTestId('sync-given-up');
+        const note = screen.getByTestId('sync-sign-in-unreadable');
+        expect(givenUpNote.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(scroller).toHaveClass('pb-24');
+        expect(scroller).not.toHaveClass('pb-20');
+    });
+
+    it('is not mentioned while syncing', async () => {
+        const { pill } = await mount({ signInUnreadable: true, isSyncing: true });
+        expect(pill).toHaveTextContent(i18n.t('sync.syncing'));
+        expect(screen.queryByTestId('sync-sign-in-unreadable')).toBeNull();
+    });
+});

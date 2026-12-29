@@ -328,6 +328,7 @@
     "leftOutRooms": "没存完整的聊天室：{{count}}",
     "leftOutFiles": "没保存到的文件：{{count}}",
     "givenUpFiles": "无法从服务端获取的文件：{{count}}",
+    "signInUnreadable": "目前读不到登录信息",
     "scanningMedia": "正在查找缺少的媒体..."
   },
   "about": {

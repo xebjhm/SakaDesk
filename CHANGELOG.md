@@ -293,6 +293,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read.** When Windows does not hand over the saved sign-in, SakaDesk waits
   and checks again instead of asking you to sign in at once. If it still
   cannot be read after about a minute, you can sign in again.
+- **The message list says when a saved sign-in cannot be read.** Below
+  "Last synced", a line now says that the sign-in can't be read right now,
+  so a list that has stopped updating is no longer a puzzle.
 - **The sign-in window says when Google Chrome is missing.** Signing in
   needs Google Chrome. Without it, the window now says so instead of showing
   technical text.

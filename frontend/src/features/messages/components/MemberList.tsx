@@ -48,6 +48,8 @@ interface SidebarProps {
     onSyncNow?: () => void; // Manual sync trigger
     /** Kept mounted behind another feature: no polling and no sync-end load until shown again (it then loads at once). */
     paused?: boolean;
+    /** The stored sign-in of `activeService` cannot be read just now: the sync pill says so. */
+    signInUnreadable?: boolean;
 }
 
 function formatRelativeTime(isoTime: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
@@ -106,7 +108,7 @@ type GroupsResponse = GroupInfo[] | {
     given_up_files?: Record<string, number>;
 };
 
-const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused }) => {
+const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused, signInUnreadable = false }) => {
     const { t } = useTranslation();
     const [groups, setGroups] = useState<GroupInfo[]>([]);
     // Resized variant matched to the screen: 64 CSS px × device pixel ratio, rounded up to an allowed width.
@@ -133,6 +135,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
         setLoadError(false);
     }
     const givenUpFiles = (activeService && givenUpMap[activeService]) || 0;
+    // Lines the idle pill shows under "Last synced"; the list keeps room for them while syncing too.
+    const pillExtraLines = (givenUpFiles > 0 ? 1 : 0) + (signInUnreadable ? 1 : 0);
     const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null);
     const [viewer, setViewer] = useState<ProfileImagesByKind | null>(null);
 
@@ -466,8 +470,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                 </div>
             </div>
 
-            {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. pb-20: the pill has a second line. */}
-            <div className={`flex-1 overflow-y-auto px-2 ${givenUpFiles > 0 ? 'pb-20' : 'pb-16'}`}>
+            {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. pb-20 / pb-24: the pill has one / two extra lines. */}
+            <div className={`flex-1 overflow-y-auto px-2 ${pillExtraLines === 2 ? 'pb-24' : pillExtraLines === 1 ? 'pb-20' : 'pb-16'}`}>
                 {loading ? (
                     <div className="flex flex-col items-center gap-2 p-6 text-center text-small text-secondary">
                         <Spinner size="md" tone="accent" decorative />
@@ -528,6 +532,11 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                                 {givenUpFiles > 0 && (
                                     <span data-testid="sync-given-up" className="block">
                                         {t('sync.givenUpFiles', { count: givenUpFiles })}
+                                    </span>
+                                )}
+                                {signInUnreadable && (
+                                    <span data-testid="sync-sign-in-unreadable" className="block">
+                                        {t('sync.signInUnreadable')}
                                     </span>
                                 )}
                             </span>

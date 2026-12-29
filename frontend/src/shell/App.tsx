@@ -681,6 +681,7 @@ function App() {
                                 appSettings={appSettings}
                                 syncVersion={syncVersion}
                                 onSyncNow={syncNow}
+                                signInUnreadable={!!activeService && isStoreUnavailable(activeService)}
                             />
                         }
                     />

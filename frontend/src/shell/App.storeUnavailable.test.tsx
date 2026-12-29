@@ -11,12 +11,17 @@ import { persisted } from '../core/persistence/persisted'
 import i18n from '../i18n'
 
 const SVC = 'hinatazaka46'
+const OTHER = 'sakurazaka46'
 
-// The main layout is not under test: a stub with the action of "Sync now".
+// The main layout is not under test: a stub with the action of "Sync now" and the sign-in prop Messages gets.
 vi.mock('../core/layout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../core/layout')>()),
-  Layout: ({ messagesContent }: { messagesContent: ReactElement<{ onSyncNow: () => void }> }) => (
-    <button data-testid="layout-stub" onClick={() => messagesContent.props.onSyncNow()}>stub-sync</button>
+  Layout: ({ messagesContent }: { messagesContent: ReactElement<{ onSyncNow: () => void; signInUnreadable?: boolean }> }) => (
+    <button
+      data-testid="layout-stub"
+      data-sign-in-unreadable={String(messagesContent.props.signInUnreadable)}
+      onClick={() => messagesContent.props.onSyncNow()}
+    >stub-sync</button>
   ),
 }))
 vi.mock('../pages/LandingPage', () => ({
@@ -39,6 +44,7 @@ function Probe() {
 
 let prefs: Record<string, unknown>
 let status: Record<string, unknown>
+let otherStatus: Record<string, unknown> | null
 let syncs: number
 let clock: { mockRestore: () => void } | null = null
 
@@ -46,12 +52,15 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   prefs = { tos_accepted_at: '2024-01-01T00:00:00Z', language: 'en', 'sakadesk-app-state': bundle([SVC]) }
   status = UNAVAILABLE
+  otherStatus = null
   syncs = 0
   vi.spyOn(persisted, 'getPref').mockImplementation(<T,>(key: string, fallback: T): T =>
     (key in prefs ? (prefs[key] as T) : fallback))
   useAppStore.setState({ selectedServices: [], activeService: null, activeFeatures: {} })
   server.use(
-    http.get('*/api/auth/status', () => HttpResponse.json({ services: { [SVC]: status } })),
+    http.get('*/api/auth/status', () => HttpResponse.json({
+      services: { [SVC]: status, ...(otherStatus ? { [OTHER]: otherStatus } : {}) },
+    })),
     http.get('*/api/app-state/prefs', () => HttpResponse.json(prefs)),
     http.patch('*/api/app-state/prefs', () => HttpResponse.json({ ok: true })),
     http.post('*/api/auth/login', () => {
@@ -112,5 +121,37 @@ describe('the stored sign-in cannot be read', () => {
     await shows('renewing')
     await userEvent.click(await screen.findByText('stub-choose'))
     expect(await screen.findByRole('dialog', { name: i18n.t('login.connectPromptTitle') })).toBeInTheDocument()
+  })
+})
+
+describe('Messages is told that the stored sign-in of the open group cannot be read', () => {
+  const signedIn = () => ({ authenticated: true, expires_at: Math.floor(Date.now() / 1000) + 3600 })
+  const told = (value: 'true' | 'false') =>
+    waitFor(() => expect(screen.getByTestId('layout-stub')).toHaveAttribute('data-sign-in-unreadable', value))
+
+  it('when the status says so', async () => {
+    start()
+    await screen.findByTestId('layout-stub')
+    await told('true')
+  })
+
+  it('not when the group is signed in', async () => {
+    status = signedIn()
+    start()
+    await screen.findByTestId('layout-stub')
+    await shows('connected')
+    await told('false')
+  })
+
+  it('not when only another group is affected, until that group is opened', async () => {
+    prefs['sakadesk-app-state'] = bundle([SVC, OTHER])
+    status = signedIn()
+    otherStatus = UNAVAILABLE
+    start()
+    await screen.findByTestId('layout-stub')
+    await shows('connected')
+    await told('false')
+    act(() => { useAppStore.getState().setActiveService(OTHER) })
+    await told('true')
   })
 })

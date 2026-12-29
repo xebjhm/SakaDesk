@@ -164,12 +164,14 @@ interface MessagesFeatureProps {
     appSettings: AppSettings | null;
     syncVersion: number; // Increments when sync completes - triggers refresh
     onSyncNow?: () => void; // Manual sync trigger
+    signInUnreadable?: boolean; // The active service's stored sign-in cannot be read just now
 }
 
 export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     appSettings,
     syncVersion,
     onSyncNow,
+    signInUnreadable,
 }) => {
     const { t } = useTranslation();
     // False while Messages is kept mounted behind another feature (ContentArea, Decision 7 of plan F).
@@ -1086,6 +1088,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     readStateVersion={readStateVersion}
                     onSyncNow={onSyncNow}
                     paused={!featureActive}
+                    signInUnreadable={signInUnreadable}
                 />
             </div>
 

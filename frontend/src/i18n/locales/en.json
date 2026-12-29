@@ -328,6 +328,7 @@
     "leftOutRooms": "Rooms not fully saved: {{count}}",
     "leftOutFiles": "Files not saved: {{count}}",
     "givenUpFiles": "Files not available from the service: {{count}}",
+    "signInUnreadable": "Sign-in can't be read right now",
     "scanningMedia": "Looking for missing media..."
   },
   "about": {

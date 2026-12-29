@@ -328,6 +328,7 @@
     "leftOutRooms": "保存しきれなかったトークルーム: {{count}}",
     "leftOutFiles": "保存できなかったファイル: {{count}}",
     "givenUpFiles": "サービスから受け取れなかったファイル: {{count}}",
+    "signInUnreadable": "いまはログイン情報を読み取れません",
     "scanningMedia": "足りないメディアを探しています..."
   },
   "about": {
