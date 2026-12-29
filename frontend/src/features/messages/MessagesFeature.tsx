@@ -135,6 +135,7 @@ export interface AppSettings {
     call_popup_enabled?: boolean;  // ring in the bottom-right popup when the app is in the background (default on)
     close_to_tray?: boolean;  // the window's close button hides it to the tray instead of quitting (default on)
     autostart?: boolean;  // start at Windows sign-in, hidden in the tray (default off)
+    autostart_problem?: 'disabled_by_windows' | 'not_registered' | 'not_removed' | null;  // why Windows does not follow the saved autostart choice
     translation_provider?: string | null;
     translation_model?: string | null;
     translation_api_key?: string | null;
@@ -151,6 +152,10 @@ interface MessageCacheEntry {
     /** The response's ETag: the next fetch of this room asks with `If-None-Match`. */
     etag: string | null;
 }
+
+/** What a room shows until its own messages and members are in state (stable references). */
+const NO_MESSAGES: GroupMessage[] = [];
+const NO_MEMBERS: Record<string, MemberInfo> = {};
 
 /** Drawn size of the chat avatars (message runs, letters, header: Avatar `md`), in CSS px. */
 const CHAT_AVATAR_CSS_PX = 40;
@@ -183,8 +188,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const [selectedGroupDir, setSelectedGroupDir] = useState<string | undefined>();
     const [selectedName, setSelectedName] = useState<string | undefined>();
     const [isGroupChat, setIsGroupChat] = useState(false);
-    const [messages, setMessages] = useState<GroupMessage[]>([]);
-    const [membersMap, setMembersMap] = useState<Record<string, MemberInfo>>({});
+    // The last loaded room's data (`messagesForDir`); read `messages` / `membersMap` below instead.
+    const [loadedMessages, setMessages] = useState<GroupMessage[]>([]);
+    const [loadedMembers, setMembersMap] = useState<Record<string, MemberInfo>>({});
     // The last load failure and the room it belongs to (another room's failure never shows).
     const [loadFailure, setLoadFailure] = useState<{ dir: string; kind: ChatLoadFailure } | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -229,6 +235,11 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         return () => document.removeEventListener('keydown', onKey);
     }, [sidebarOverlay, featureActive]);
     const [messagesForDir, setMessagesForDir] = useState<string | null>(null); // Which dir current messages belong to (state, for render gating)
+    // While an uncached room loads, the state still holds the previous room: nothing of it (unread
+    // count, header, Favourites, gallery, read position) may show or act under the new room's name.
+    const roomLoaded = selectedGroupDir !== undefined && messagesForDir === selectedGroupDir;
+    const messages = roomLoaded ? loadedMessages : NO_MESSAGES;
+    const membersMap = roomLoaded ? loadedMembers : NO_MEMBERS;
     // Mirror of messagesForDir for fetchMessages: is the room already on screen when its fetch starts?
     const shownDirRef = useRef<string | null>(null);
     const showDir = useCallback((dir: string | null) => {
@@ -601,6 +612,11 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     if (appliedDir !== selectedGroupDir) {
         setAppliedDir(selectedGroupDir);
         setFavoriteOverrides(EMPTY_FAVORITES);
+        // Dialogs of the previous room close with it (a notification can switch the room under them).
+        setShowRevealConfirm(false);
+        setShowMemberProfile(false);
+        setMediaViewerIndex(null);
+        setCalendarOpen(false);
         if (selectedGroupDir) {
             setReadState(loadReadState(selectedGroupDir));
             const cached = messagesCacheRef.current.get(selectedGroupDir);
@@ -792,13 +808,18 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         setReadStateVersion(v => v + 1);
     }, []);
 
+    // The read position is written only from the open room's own messages.
     const revealMessage = useCallback((msgId: number) => {
+        if (!roomLoaded) {
+            clientLog('chat_load', { outcome: 'reveal_skipped', reason: 'room_not_loaded' });
+            return;
+        }
         setReadState(prev => {
             const next = applyReveal(prev, msgId, messages.map(m => m.id));
             if (next !== prev && selectedGroupDir) saveAndBump(selectedGroupDir, next);
             return next;
         });
-    }, [selectedGroupDir, messages, saveAndBump]);
+    }, [selectedGroupDir, roomLoaded, messages, saveAndBump]);
 
     // A heard change made through the main-window bridge (popup answered a voice).
     // Merge, never replace: an in-chat reveal still queued in setReadState would
@@ -830,11 +851,16 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     }), []);
 
     const revealAllMessages = useCallback(() => {
+        if (!roomLoaded) {
+            // `maxMessageId` and `totalMessages` are still the previous room's.
+            clientLog('chat_load', { outcome: 'reveal_skipped', reason: 'room_not_loaded' });
+            return;
+        }
         if (maxMessageId === 0) return;
         const next: ReadState = { lastReadId: maxMessageId, readCount: totalMessages, revealedIds: [] };
         if (selectedGroupDir) saveAndBump(selectedGroupDir, next);
         setReadState(next);
-    }, [selectedGroupDir, maxMessageId, totalMessages, saveAndBump]);
+    }, [selectedGroupDir, roomLoaded, maxMessageId, totalMessages, saveAndBump]);
 
     // === HELPERS ===
 
@@ -871,19 +897,21 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const headerAvatarSmall = resizedAvatarUrl(headerAvatar, chatAvatarPx);
     const isLightHeader = groupTokens[serviceGroupId(activeService)].official.headerStyle === 'light';
 
-    const getSenderInfo = useCallback((msg: GroupMessage) => {
+    // Full-size avatar: each place that draws it asks for its own size.
+    const getSender = useCallback((msg: GroupMessage) => {
         const memberInfo = (isGroupChat && msg.member_id) ? membersMap[msg.member_id] : Object.values(membersMap)[0];
         return {
             name: formatName(msg.member_name || memberInfo?.name || selectedName || 'Unknown'),
-            avatar: resizedAvatarUrl(
-                memberImageUrl(memberInfo, 'thumbnail') || memberInfo?.portrait || memberImageUrl(memberInfo, 'phone_image'),
-                chatAvatarPx,
-            ),
+            avatar: memberImageUrl(memberInfo, 'thumbnail') || memberInfo?.portrait || memberImageUrl(memberInfo, 'phone_image') || undefined,
         };
-    }, [isGroupChat, membersMap, selectedName, chatAvatarPx]);
+    }, [isGroupChat, membersMap, selectedName]);
+    const getSenderInfo = useCallback((msg: GroupMessage) => {
+        const sender = getSender(msg);
+        return { name: sender.name, avatar: resizedAvatarUrl(sender.avatar, chatAvatarPx) };
+    }, [getSender, chatAvatarPx]);
 
     /**
-     * Resolve the member directory path for a message (used by transcription API).
+     * Resolve the member directory path for a message (used by the transcription and translation APIs).
      * For individual chats, selectedGroupDir is the member directory path.
      * For group chats, each message sender has their own path via membersMap.
      */
@@ -1106,6 +1134,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             onRetryMessages={retryMessages}
                             memberName={selectedName || ''}
                             memberAvatar={headerAvatar}
+                            getSender={getSender}
+                            getMemberPath={getMemberPath}
                             letters={roomExtras.letters}
                             lettersStatus={roomExtras.lettersStatus}
                             onJumpToLetter={letterViewer.jump}

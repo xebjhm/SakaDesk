@@ -337,30 +337,6 @@ class TestGetStatusSync:
         assert status["last_build"] == "2025-06-01T12:00:00+00:00"
 
 
-# ── SearchService._clear_db_sync ────────────────────────────────────
-
-
-class TestClearDbSync:
-    """Tests for the DB cleanup method."""
-
-    def test_clear_deletes_file(self, tmp_path):
-        db_path = tmp_path / "to_clear.db"
-        svc = SearchService(db_path)
-        # Create the DB
-        svc._get_conn()
-        assert db_path.exists()
-        svc._clear_db_sync()
-        assert not db_path.exists()
-        assert svc._conn is None
-        assert svc._read_conn is None
-
-    def test_clear_noop_when_no_db(self, tmp_path):
-        db_path = tmp_path / "nope.db"
-        svc = SearchService(db_path)
-        # Should not raise
-        svc._clear_db_sync()
-
-
 # ── SearchService._expand_query ──────────────────────────────────────
 
 

@@ -256,14 +256,15 @@ build: add mypy type checking to CI pipeline
 For complex changes:
 
 ```bash
-git commit -m "feat(sync): add randomized sync intervals
+git commit -m "feat(sync): adapt the sync interval to member activity
 
-Implement adaptive sync frequency based on member activity patterns.
-This helps avoid detection by varying the sync timing.
+Check more often at the hours a member usually posts and less often
+otherwise, so new messages arrive sooner without asking the service
+more than needed.
 
 - Add activity-based multiplier
 - Add time-of-day adjustment
-- Add random jitter (±20%)
+- Add random jitter (±20%) so installs do not all ask at the same second
 
 Closes #45"
 ```
@@ -386,7 +387,7 @@ Update the versions in **two files** (three fields):
 | `pyproject.toml` | `pysaka==A.B.C` (the pysaka dependency, pinned with `==` to the published pysaka that was tested; a tag build fails without the pin, `tooling/windows/check_release_pin.py`) |
 | `frontend/package.json` | `"version": "X.Y.Z"` |
 
-> **Note:** Backend `APP_VERSION` is read automatically from `pyproject.toml` via `backend/version.py`. The About modal fetches it from `/api/version/current` at runtime. No other files need manual version updates.
+> **Note:** Backend `APP_VERSION` is read automatically from `pyproject.toml` via `backend/version.py`. The About modal shows the same version, built in by `frontend/vite.config.ts` from `pyproject.toml`. No other files need manual version updates.
 
 Update `CHANGELOG.md`:
 - Move `[Unreleased]` entries to `[X.Y.Z] - YYYY-MM-DD`

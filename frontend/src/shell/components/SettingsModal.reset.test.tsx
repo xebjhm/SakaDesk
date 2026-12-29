@@ -1,6 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { SettingsModal } from './SettingsModal';
+import { setStoredAiConfig } from './aiConfigCache';
+import i18n from '../../i18n';
+import { useAppStore } from '../../store/appStore';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 
 const settings: AppSettings = {
@@ -87,5 +90,86 @@ describe('SettingsModal reset to defaults', () => {
         renderModal(undefined, withoutFields);
         expect(screen.getByRole('switch', { name: 'Keep running in the tray when closed' })).toHaveAttribute('aria-checked', 'true');
         expect(screen.getByRole('switch', { name: 'Start with Windows' })).toHaveAttribute('aria-checked', 'false');
+    });
+});
+
+describe('SettingsModal reset is all or nothing', () => {
+    /** The target language the fake backend has stored. */
+    let storedTarget: string | null;
+
+    beforeEach(() => {
+        storedTarget = 'zh-TW';
+        setStoredAiConfig(null);
+        useAppStore.setState({
+            selectedServices: [], transcriptionEnabled: false, translationEnabled: true, translationTargetLanguage: 'zh-TW',
+        });
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url === '/api/translation/config') {
+                return { ok: true, json: async () => ({ provider: 'gemini', model: 'm1', has_api_key: true, api_key_masked: 'AIza...xQ', target_language: storedTarget }) };
+            }
+            if (url === '/api/translation/models') return { ok: true, json: async () => ({ gemini: [{ id: 'm1', label: 'Model 1' }] }) };
+            return { ok: false, json: async () => ({}) };
+        }));
+    });
+    afterEach(() => {
+        setStoredAiConfig(null);
+        useAppStore.setState({ transcriptionEnabled: true, translationEnabled: false, translationTargetLanguage: null });
+        vi.unstubAllGlobals();
+    });
+
+    /** The settings save: accepted, it stores the target language with the rest, in one write. */
+    const accepts = () => vi.fn().mockImplementation(async (updates: Partial<AppSettings>) => {
+        if ('translation_target_language' in updates) storedTarget = updates.translation_target_language ?? null;
+        return true;
+    });
+    const changingRequests = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => init?.method === 'POST' && url !== '/api/client-log');
+
+    async function reset() {
+        fireEvent.click(screen.getByText('Reset to defaults'));
+        const confirm = await screen.findByRole('dialog', { name: 'Reset to defaults' });
+        fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
+    }
+    const aiPrefs = () => {
+        const { transcriptionEnabled, translationEnabled, translationTargetLanguage } = useAppStore.getState();
+        return { transcriptionEnabled, translationEnabled, translationTargetLanguage };
+    };
+    const BEFORE = { transcriptionEnabled: false, translationEnabled: true, translationTargetLanguage: 'zh-TW' };
+
+    it('is one save, target language included, so opening the AI tab does not bring it back', async () => {
+        const save = renderModal(accepts());
+        await reset();
+        await waitFor(() => expect(aiPrefs()).toEqual({ transcriptionEnabled: true, translationEnabled: false, translationTargetLanguage: null }));
+        expect(save).toHaveBeenCalledOnce();
+        expect(changingRequests()).toEqual([]);
+        expect(storedTarget).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'AI' }));
+        await screen.findByLabelText('API Key');
+        expect(useAppStore.getState().translationTargetLanguage).toBeNull();
+    });
+
+    it('done on the AI tab, the tab shows the stored result', async () => {
+        renderModal(accepts());
+        fireEvent.click(screen.getByRole('button', { name: 'AI' }));
+        await screen.findByLabelText('API Key');
+        expect(screen.getByLabelText('Target Language')).toHaveValue('zh-TW');
+        await reset();
+        await waitFor(() => expect(screen.getByRole('switch', { name: 'Translation' })).toHaveAttribute('aria-checked', 'false'));
+        fireEvent.click(screen.getByRole('switch', { name: 'Translation' }));
+        expect(screen.getByLabelText('Target Language')).toHaveValue('');
+    });
+
+    it('refused settings leave everything as it was, and the dialog says so', async () => {
+        renderModal(vi.fn().mockResolvedValue(false));
+        await reset();
+        expect(await screen.findByText(i18n.t('settings.saveFailed'))).toBeInTheDocument();
+        expect(changingRequests()).toEqual([]);
+        expect(storedTarget).toBe('zh-TW');
+        expect(aiPrefs()).toEqual(BEFORE);
+    });
+
+    it('covers the read status sent to the phone', async () => {
+        const save = renderModal(undefined, { ...settings, sync_read_to_phone: true });
+        await reset();
+        await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ sync_read_to_phone: false })));
     });
 });

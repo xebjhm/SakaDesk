@@ -136,6 +136,36 @@ describe('DiagnosticsModal', () => {
         });
     });
 
+    describe('sync status per service', () => {
+        const LAST_SYNC = '2026-11-09 21:15:00';
+        const withSync = async (service: { last_sync: string | null; last_error: string | null }) => {
+            const row = { service_id: 'yodel', display_name: 'Yodel', message_count: 1234, member_count: 2, ...service };
+            vi.stubGlobal('fetch', routeFetch({ ...DATA, sync_state: { ...DATA.sync_state, services: [row] } }, [READY_USAGE]));
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            await screen.findByText('Yodel');
+        };
+
+        it('shows only the time of the last sync when no failure is known, never "OK"', async () => {
+            await withSync({ last_sync: LAST_SYNC, last_error: null });
+            expect(screen.getByText(LAST_SYNC)).toBeInTheDocument();
+            expect(screen.queryByText('OK')).toBeNull();
+            expect(screen.queryByText('Error')).toBeNull();
+        });
+
+        it('shows a known failure with its code beside the time of the last sync', async () => {
+            await withSync({ last_sync: LAST_SYNC, last_error: 'session_expired' });
+            expect(screen.getByText('Error')).toBeInTheDocument();
+            expect(screen.getByText('session_expired')).toBeInTheDocument();
+            expect(screen.getByText(LAST_SYNC)).toBeInTheDocument();
+        });
+
+        it('shows a dash without a known sync time, never that the service did not sync', async () => {
+            await withSync({ last_sync: null, last_error: null });
+            expect(screen.getByText('Last sync:').parentElement).toHaveTextContent(/^Last sync:\s*—$/);
+            expect(screen.queryByText(/never/i)).toBeNull();
+        });
+    });
+
     it('loads the diagnostics and shows the system block and logs', async () => {
         render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
         expect(await screen.findByText('Developer Diagnostics')).toBeInTheDocument();

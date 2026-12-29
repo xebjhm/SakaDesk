@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import type { RecentPost } from '../../../types';
 import { getMemberNameKanji } from '../../../data/memberData';
 import { cn } from '../../../utils/classnames';
-import { formatBlogDate } from '../../../utils/dateFormatters';
+import { formatBlogRowDate } from '../../../utils/dateFormatters';
 import { useTranslation } from '../../../i18n';
 import { clientLog } from '../../../utils/clientLog';
 
@@ -104,7 +104,7 @@ export const BlogCard: React.FC<BlogCardProps> = ({ post, onClick, size = 'norma
                 )}
             >
                 <span className={cn('block font-medium uppercase tracking-wider text-muted', isFeatured ? 'mb-1 text-tile-date-lg' : 'mb-0.5 text-tile-date')}>
-                    {formatBlogDate(new Date(post.published_at), i18n.language, 'short')}
+                    {formatBlogRowDate(post, i18n.language, 'short')}
                 </span>
                 <span
                     lang="ja"

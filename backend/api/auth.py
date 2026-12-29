@@ -4,7 +4,11 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
-from backend.services.auth_service import AuthService, LoginCancelledError
+from backend.services.auth_service import (
+    AuthService,
+    ChromeNotFoundError,
+    LoginCancelledError,
+)
 from backend.services.shutdown_state import is_shutting_down
 from backend.services.service_utils import validate_service
 
@@ -48,7 +52,8 @@ async def login(
     """Login to a specific service via browser OAuth.
 
     Answers 200 ``{"status": "ok", "service": ...}`` once the credentials are
-    saved, 400 for an unknown service, 401 when the login failed, and 409
+    saved, 400 for an unknown service, 401 when the login failed, 503
+    ``{"detail": "chrome_not_found"}`` when Google Chrome is not installed, and 409
     ``{"detail": "login_cancelled"}`` when ``POST /login/cancel`` stopped it
     (also when the cancel for ``attempt`` arrived first: no browser opens).
     Any other cancellation (shutdown, a newer login superseding this one)
@@ -63,6 +68,8 @@ async def login(
         success = await auth_service.login_with_browser(service, attempt)
     except LoginCancelledError:
         raise HTTPException(status_code=409, detail="login_cancelled")
+    except ChromeNotFoundError:
+        raise HTTPException(status_code=503, detail="chrome_not_found")
     except asyncio.CancelledError:
         users_cancel = auth_service.consume_login_cancel(service)
         task = asyncio.current_task()
@@ -126,6 +133,25 @@ async def logout(service: str = Query(..., description="Service to logout from")
         raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
 
     await auth_service.logout(service)
+    return {"status": "ok", "service": service}
+
+
+@router.post("/remove")
+async def remove_service(
+    service: str = Query(..., description="Service to remove from the app"),
+):
+    """Stop a service's sync and delete its stored sign-in (the rail's Remove).
+
+    Backed-up files stay. 400 for an unknown service; 500
+    ``{"detail": "sign_in_not_removed"}`` when the sign-in is still stored.
+    """
+    try:
+        validate_service(service)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
+
+    if not await auth_service.remove_service(service):
+        raise HTTPException(status_code=500, detail="sign_in_not_removed")
     return {"status": "ok", "service": service}
 
 

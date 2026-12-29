@@ -12,7 +12,11 @@ tests and Linux CI inject a fake registry through the ``reg`` argument.
 Every outcome is logged as ``autostart`` with ``action`` (``enabled``,
 ``disabled``, ``ok``, ``repaired``, ``skipped_dev`` or ``failed``) and, for a
 failure, ``error_type``. Paths and registry data are never logged.
-:func:`apply` and :func:`reconcile` never raise.
+:func:`apply`, :func:`reconcile` and :func:`state` never raise.
+
+The user can also turn an entry off in Windows itself (Task Manager, or Settings >
+Apps > Startup). Windows keeps the Run value then and records the choice under
+``APPROVED_KEY``. :func:`state` reads both; that record is never written here.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 VALUE_NAME = "SakaDesk"
 
 ACTION_ENABLED = "enabled"
@@ -35,9 +40,16 @@ ACTION_REPAIRED = "repaired"
 ACTION_SKIPPED_DEV = "skipped_dev"
 ACTION_FAILED = "failed"
 
+STATE_ON = "on"
+STATE_MISSING = "missing"
+STATE_ELSEWHERE = "elsewhere"
+STATE_DISABLED_BY_WINDOWS = "disabled_by_windows"
+STATE_UNKNOWN = "unknown"
+STATE_UNMANAGED = "unmanaged"
+
 
 class RunRegistry(Protocol):
-    """The three registry operations autostart needs (the test seam)."""
+    """The registry operations autostart needs (the test seam)."""
 
     def read(self) -> str | None:
         """The current Run value, or ``None`` when it is not set."""
@@ -47,6 +59,10 @@ class RunRegistry(Protocol):
 
     def delete(self) -> None:
         """Remove the value; a value that is already gone is not an error."""
+        ...
+
+    def disabled_by_windows(self) -> bool:
+        """Whether the user turned the entry off in Windows."""
         ...
 
 
@@ -89,6 +105,21 @@ class WinregRegistry:
         except FileNotFoundError:
             pass
 
+    def disabled_by_windows(self) -> bool:
+        """Read Windows' own record: binary data whose first byte is odd (3, 7)
+        for a disabled entry and even (2, 6) for an enabled one. No record means
+        the entry was never turned off."""
+        winreg = _winreg()
+
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, APPROVED_KEY, 0, winreg.KEY_READ
+            ) as key:
+                data, _type = winreg.QueryValueEx(key, VALUE_NAME)
+        except FileNotFoundError:
+            return False
+        return bool(data) and bool(data[0] & 1)
+
 
 def build_command(exe: Path) -> str:
     """The Run value for ``exe``: the quoted path plus ``--background``."""
@@ -128,6 +159,36 @@ def apply(
         return _log(ACTION_DISABLED)
     except Exception as e:
         return _failed(e)
+
+
+def state(*, frozen: bool, exe: Path, reg: RunRegistry | None = None) -> str:
+    """What Windows will really do at sign-in. Changes nothing, never raises.
+
+    ``on`` (the Run value starts ``exe`` and Windows allows it), ``missing``,
+    ``elsewhere`` (it starts another program file), ``disabled_by_windows``,
+    ``unknown`` (the registry cannot be read) or ``unmanaged`` (not a frozen
+    build). Logged as ``autostart_state``.
+    """
+    if not frozen:
+        return STATE_UNMANAGED
+    try:
+        registry = reg if reg is not None else WinregRegistry()
+        current = registry.read()
+        if current is None:
+            found = STATE_MISSING
+        elif current != build_command(exe):
+            found = STATE_ELSEWHERE
+        elif registry.disabled_by_windows():
+            found = STATE_DISABLED_BY_WINDOWS
+        else:
+            found = STATE_ON
+    except Exception as e:
+        logger.warning(
+            "autostart_state", state=STATE_UNKNOWN, error_type=type(e).__name__
+        )
+        return STATE_UNKNOWN
+    logger.debug("autostart_state", state=found)
+    return found
 
 
 def reconcile(

@@ -5,8 +5,10 @@
     "no_model": "尚未选择模型。请到“设置 → AI”选择。",
     "invalid_key": "API 密钥被拒绝。请到“设置 → AI”确认或重新输入。",
     "wrong_provider": "识别需要使用 Gemini。请到“设置 → AI”切换为 Gemini。",
-    "rate_limit": "已达速率上限。请稍候再试。",
+    "rate_limit": "已达 AI 服务的使用上限。请稍候再试；如果还是不行，可能是今天的额度用完了。",
+    "daily_limit": "已达 AI 服务的每日上限。上限重置后就能再用。",
     "unavailable": "AI 服务暂时不可用。请稍后再试。",
+    "provider_error": "AI 服务那边出了点问题。请过一会儿再试。",
     "timeout": "请求超时。请再试一次。",
     "network": "无法连接到 AI 服务。请检查你的网络连接。",
     "model_not_found": "所选模型不可用。请到“设置 → AI”改选其他模型。",
@@ -123,6 +125,7 @@
     "closeToTrayDesc": "关闭窗口后 SakaDesk 会在后台继续同步",
     "autostart": "开机时自动启动",
     "autostartDesc": "登录 Windows 时直接在系统托盘启动",
+    "autostartOffInWindows": "已在 Windows 里关闭。可以到 Windows“设置”→“应用”→“启动”重新开启。",
     "notifications": "通知",
     "notificationsDesc": "成员发来新消息时显示 Windows 通知",
     "notificationsHideContent": "通知不显示消息内容",
@@ -146,7 +149,6 @@
       "cards": "闪亮卡片",
       "cardsDesc": "相册多了特别的卡时"
     },
-    "serviceSettings": "服务设置",
     "syncCurrentOff": "目前: 仅手动同步",
     "syncCurrentFixed": "目前: 每 {{minutes}} 分钟",
     "syncCurrentSmart": "目前: 智能排程",
@@ -156,9 +158,10 @@
     "upToDate": "已是最新版本",
     "updateCheckFailed": "检查失败",
     "transcriptionDevice": "语音转文字",
+    "transcriptionDeviceDesc": "把语音转成文字。使用时，那条语音或视频会连同成员和团体的名字一起发到 Google；视频是整个文件一起发，包含画面。",
     "aiProvider": "AI 服务商",
     "resetDefaults": "重置为默认值",
-    "resetConfirm": "要将设置重置为默认值吗？数据文件夹、已保存的 API 密钥与语言会保留。",
+    "resetConfirm": "要将设置重置为默认值吗？数据文件夹、界面语言，以及 AI 的服务提供商、模型和已保存的 API 密钥会保留。",
     "saveFailed": "无法保存此设置，请重试。",
     "outputDirError": {
       "invalid": "无法使用此文件夹，请选择其他文件夹。",
@@ -181,7 +184,9 @@
     "transcriptionGpuDesc": "需要 NVIDIA GPU（CUDA），速度更快",
     "transcriptionGpuTesting": "测试 GPU 中...",
     "transcriptionGpuSuccess": "GPU 可用且运行正常",
-    "transcriptionGpuFailed": "GPU 测试失败"
+    "transcriptionGpuFailed": "GPU 测试失败",
+    "readFailed": "现在读不到你的设置",
+    "updateCheckNothing": "这次没有查到更新信息，请稍后再试。"
   },
   "call": {
     "incoming": "来电中…",
@@ -232,7 +237,8 @@
     "waitingSlow": "正在打开登录窗口…",
     "waitingVerySlow": "请在打开的浏览器窗口中完成登录。你可以随时取消。",
     "finishing": "即将完成…",
-    "cancelling": "正在取消…"
+    "cancelling": "正在取消…",
+    "chromeNotFound": "登录时会打开一个 Google Chrome 窗口，但这台电脑找不到 Chrome。请先安装 Google Chrome，再试一次。"
   },
   "tos": {
     "title": "服务条款",
@@ -282,6 +288,7 @@
     "download": "下载",
     "syncing": "同步中...",
     "lastSynced": "上次同步: {{time}}",
+    "lastSyncedPartial": "上次同步: {{time}}（有一部分留到下次）",
     "notSynced": "尚未同步",
     "syncNow": "立即同步",
     "syncingService": "正在同步 {{service}} ({{current}}/{{total}})",
@@ -304,7 +311,23 @@
     "queuedDetail": "等待其他同步完成（排第 {{position}} 位）",
     "filesFailed": "· {{count}} 个失败",
     "preparing": "正在准备同步…",
-    "preparingVerySlow": "正在检查新消息。消息多时会花一点时间。"
+    "preparingVerySlow": "正在检查新消息。消息多时会花一点时间。",
+    "stoppedTitle": "已停止同步",
+    "stoppedDetail": "到目前为止保存下来的都会保留。",
+    "failedTitle": "同步没有完成",
+    "failedGeneral": "中途出了点问题，可以再试一次。",
+    "failedNetwork": "连接中断了。请检查网络后再试一次。",
+    "failedServer": "服务那边现在响应不太正常，请过一会儿再试。",
+    "failedBusy": "服务现在比较忙，请过一会儿再试。",
+    "failedStorage": "磁盘空间不够，有些文件没能保存下来。请清出一些空间后再试一次。",
+    "failedNoFolder": "请先到设置选择输出文件夹。",
+    "failedSomeGroups": "{{total}} 个服务里有 {{failed}} 个没有完成，其他的都完成了。",
+    "failedSomeGroupsLeftOut": "{{total}} 个服务里有 {{failed}} 个没有完成。其他的同步好了，但有一部分留到下次。",
+    "incompleteTitle": "已同步，有一部分留到下次",
+    "incompleteDetail": "还缺的部分，下次同步会再试。",
+    "leftOutRooms": "没存完整的聊天室：{{count}}",
+    "leftOutFiles": "没保存到的文件：{{count}}",
+    "scanningMedia": "正在查找缺少的媒体..."
   },
   "about": {
     "title": "关于",
@@ -347,18 +370,24 @@
     "downloading": "正在下载 v{{version}}...",
     "readyToInstall": "准备安装 v{{version}}",
     "installing": "安装中...",
-    "closeToComplete": "关闭应用以完成升级",
     "upgradeFailed": "升级失败：",
     "installNow": "立即安装",
     "updateAvailable": "有可用更新！",
-    "upgradeNow": "立即更新",
     "skipVersion": "跳过此版本",
     "cancelDownload": "取消下载",
     "download": "下载更新",
     "installHint": "SakaDesk 会关闭，安装完成后自动重新打开。",
     "retry": "重试",
     "openReleasePage": "打开下载页面",
-    "notVerified": "无法验证这个更新，所以没有安装。请稍后再试。"
+    "notVerified": "无法验证这个更新，所以没有安装。请稍后再试。",
+    "unfinished": "v{{version}} 的更新没有完成，所以 SakaDesk 还是原来的版本。想再试的时候，随时可以再更新一次。",
+    "errorTitle": "这次更新没能进行",
+    "errorDownload": "更新文件没能下载下来。请检查网络连接后再试一次。",
+    "errorNoSpace": "磁盘空间不够放更新文件。请清出一些空间后再试一次。",
+    "errorOffline": "没办法查询更新。请检查网络连接后再试一次。",
+    "errorUnavailable": "现在暂时拿不到更新文件，请稍后再试。",
+    "errorLaunch": "安装程序没能启动。SakaDesk 还是照常可以用，你可以再试一次。",
+    "errorGeneral": "更新没有完成，请稍后再试。"
   },
   "memberList": {
     "title": "聊天",
@@ -507,7 +536,12 @@
     "addService": "添加服务",
     "serviceDisconnected": "{{name}}，会话已过期 - 选择即可重新登录",
     "moveUp": "上移",
-    "moveDown": "下移"
+    "moveDown": "下移",
+    "removeTitle": "要移除 {{name}} 吗？",
+    "removeMessage": "SakaDesk 会停止同步 {{name}}，并删掉这台电脑上保存的登录信息。已经备份的内容都会留在原处。之后再加回 {{name}} 时，需要重新登录。",
+    "removeConfirm": "移除",
+    "removeFailedTitle": "{{name}} 还没能移除",
+    "removeFailedMessage": "没办法确认 {{name}} 是否已经移除，所以先保留在列表里。请稍后再试一次。"
   },
   "search": {
     "memberCount": "{{count}} 位成员",
@@ -516,6 +550,7 @@
     "placeholderBlogs": "搜索 Blog...",
     "noResults": "找不到结果",
     "noResultsHint": "请尝试其他搜索词",
+    "noResultsUnreadHint": "还没读的消息不在搜索范围内。想一起搜索的话，请在筛选里开启“{{option}}”。",
     "resultCount": "{{count}} 条结果",
     "resultCountPartial": "显示 {{shown}} / {{total}} 条结果",
     "loadMore": "加载更多结果",
@@ -543,7 +578,9 @@
     "enableFullBackup": "启用完整备份",
     "official": "官方",
     "buildingHint": "搜索索引仍在生成中，结果可能不完整。",
-    "resultsLabel": "搜索结果"
+    "resultsLabel": "搜索结果",
+    "indexWaiting": "搜索索引没有建完，过一会儿会再试一次。",
+    "rebuildIndex": "重建索引"
   },
   "media": {
     "title": "媒体",
@@ -631,6 +668,12 @@
     "postsFrom": "显示范围",
     "feedLoadFailed": "无法加载博文",
     "postLoadFailed": "无法加载这篇博文",
+    "membersLoadFailed": "无法加载成员列表",
+    "otherMembers": "其他成员",
+    "restingBusy": "Blog 网站好像有点忙，过一段时间会再看看有没有新文章。",
+    "restingOffline": "现在连不上 Blog 网站，过一段时间会再看看有没有新文章。",
+    "restingErrors": "Blog 的更新检查目前先暂停，过一段时间会再看看有没有新文章。",
+    "restingStored": "先前找到的文章会照常列在这里。",
     "loadingPost": "正在加载博文...",
     "olderPost": "较早的文章",
     "newerPost": "较新的文章",
@@ -684,6 +727,7 @@
     "noSpeech": "没有语音内容",
     "clickToJump": "点击跳转",
     "failed": "辨识失败",
+    "notSaved": "这段文字没能保存下来，重新启动后可能会不见。",
     "cc": "字幕",
     "rerun": "重新辨识",
     "lowConfidence": "置信度低（{{pct}}%）"
@@ -696,6 +740,7 @@
     "translatedPartial": "✓ 已翻译 (部分)",
     "settings": {
       "title": "翻译",
+      "titleDesc": "翻译消息和 Blog 文章。使用时，那段文字会连同成员和团体的名字一起发到 Google。",
       "provider": "服务提供商",
       "model": "模型",
       "apiKey": "API 密钥",
@@ -717,7 +762,8 @@
       "savedSecurely": "已安全保存在凭据管理器中",
       "saveFailed": "无法保存 AI 设置，请重试。",
       "clearApiKeyFailed": "无法清除 API 密钥，请重试。",
-      "keyMissing": "尚未保存 API 密钥，翻译无法使用。请在上方输入密钥。"
+      "keyMissing": "尚未保存 API 密钥，翻译无法使用。请在上方输入密钥。",
+      "readFailed": "现在读不到 AI 设置，请稍后再试一次。"
     },
     "error": {
       "noProvider": "请在设置中配置翻译服务提供商",
@@ -1667,5 +1713,14 @@
     "body": "SakaDesk 遇到意外错误。您的数据是安全的，只是界面未能显示。",
     "retry": "重试",
     "report": "报告问题"
+  },
+  "startupNotice": {
+    "settingsSetAside": "设置读不出来，所以 SakaDesk 先用默认值启动。原来的文件有保留，已备份的消息和照片也都还在原处。如果你之前改过输出文件夹，请再选一次。",
+    "settingsNotKept": "设置读不出来，所以 SakaDesk 目前先用默认值。在设置里改的东西，关掉 SakaDesk 后可能留不下来。已备份的消息和照片都还在原处。如果你之前改过输出文件夹，请再选一次。",
+    "appStateSetAside": "偏好设置、已读位置和便条读不出来，所以 SakaDesk 重新开了一份记录。原来的文件没有删掉，有保留；已备份的消息和照片都没有动到。",
+    "appStatePartial": "偏好设置、已读位置或便条有一部分没能接回来，其余的都还在。原来的文件没有删掉，有保留；已备份的消息和照片都没有动到。",
+    "appStateNotKept": "现在读不到偏好设置、已读位置和便条，SakaDesk 下次启动时会再试一次。在那之前改的东西不会留下来，新的便条也存不了。",
+    "appStateCopyMissing": "先前保留的偏好设置、已读位置和便条文件找不到了，里面的内容可能没有全部接回来。已备份的消息和照片都没有动到。",
+    "preferencesHeld": "现在读不到之前保存的偏好设置，SakaDesk 会继续再试。在那之前改的东西，有一部分可能留不下来。"
   }
 }

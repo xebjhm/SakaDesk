@@ -69,13 +69,17 @@ export function fromLocalDateStr(date: string): Date | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
-/** Blog date styles: card and older/newer (short), rail tooltip (medium), reader (long). */
-export type BlogDateStyle = 'short' | 'medium' | 'long';
+/**
+ * Blog date styles: card and older/newer (short), rail tooltip (medium), reader (long, with the
+ * time), reader when only the day is known (longDay).
+ */
+export type BlogDateStyle = 'short' | 'medium' | 'long' | 'longDay';
 
 const BLOG_DATE_OPTIONS: Record<BlogDateStyle, Intl.DateTimeFormatOptions> = {
   short: { month: 'short', day: 'numeric' },
   medium: { year: 'numeric', month: 'short', day: 'numeric' },
   long: { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+  longDay: { year: 'numeric', month: 'long', day: 'numeric' },
 };
 
 /**
@@ -89,4 +93,49 @@ export function formatBlogDate(date: Date, locale: string | undefined, style: Bl
   } catch {
     return dateTimeFormat(undefined, BLOG_DATE_OPTIONS[style]).format(date);
   }
+}
+
+/** What a blog row says about its date (`date_only`: only the day is known, absent means false). */
+export interface BlogRowDate {
+  published_at: string;
+  date_only?: boolean;
+}
+
+/**
+ * The Japan calendar day "YYYY-MM-DD" of a row whose time is not known; null for a row with an
+ * exact time (and for a value that does not start with a date).
+ */
+export function blogDayOnly(row: BlogRowDate): string | null {
+  if (!row.date_only) return null;
+  const day = row.published_at.slice(0, 10);
+  return fromLocalDateStr(day) ? day : null;
+}
+
+/**
+ * The Date whose LOCAL calendar fields (year, month, day) a blog row is shown and grouped under.
+ * An exact time converts to the PC's time zone as usual. A row with only a day gives that same
+ * day in every time zone (local noon, a placeholder: never show its time).
+ */
+export function blogRowDate(row: BlogRowDate): Date {
+  const day = blogDayOnly(row);
+  const date = day === null ? null : fromLocalDateStr(day);
+  if (!date) return new Date(row.published_at);
+  date.setHours(12);
+  return date;
+}
+
+/** `formatBlogDate` for a blog row: a row with only a day never shows a time, in any style. */
+export function formatBlogRowDate(row: BlogRowDate, locale: string | undefined, style: BlogDateStyle): string {
+  const dayOnly = blogDayOnly(row) !== null;
+  return formatBlogDate(blogRowDate(row), locale, dayOnly && style === 'long' ? 'longDay' : style);
+}
+
+/**
+ * `blogRowDate` for a blog search result, which carries no `date_only`: exactly 0:00:00 in Japan
+ * is read as a day without a time. A post of which only the day is known is stored that way, and
+ * a post really published at that second then shows its Japan day, which is still true. Every
+ * other time converts to the PC's time zone as usual.
+ */
+export function blogSearchResultDate(publishedAt: string): Date {
+  return blogRowDate({ published_at: publishedAt, date_only: /^\d{4}-\d{2}-\d{2}T00:00:00\+09:00$/.test(publishedAt) });
 }

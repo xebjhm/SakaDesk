@@ -326,6 +326,17 @@ class TestInstall:
             assert ng.install(host=HOST, port=PORT, load_backend=lambda: None) is False
         assert logs[0]["reason"] == "renderer"
 
+    def test_only_another_renderer_means_webview2_is_missing(self):
+        def boom():
+            raise ImportError("no pythonnet")
+
+        class Changed:
+            pass
+
+        assert ng.webview2_missing(load_backend=lambda: None) is True
+        assert ng.webview2_missing(load_backend=lambda: Changed) is False
+        assert ng.webview2_missing(load_backend=boom) is False
+
     def test_a_changed_backend_is_left_alone(self):
         class Changed:
             pass

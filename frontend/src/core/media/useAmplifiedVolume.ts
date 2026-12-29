@@ -4,6 +4,11 @@ import { clientLog } from '../../utils/clientLog';
 import { breadcrumbCode } from '../../utils/breadcrumbCode';
 
 const DEFAULT_VOLUME = 0.5; // 50% slider = gain 1.0 = original recording volume
+/** Below this level the sound is hardly heard: it is never kept as the level to restore. */
+const MIN_AUDIBLE_VOLUME = 0.05;
+
+/** Two decimals (the slider's own step), so repeated key steps reach exactly 0. */
+const roundVolume = (value: number) => Math.round(value * 100) / 100;
 
 /**
  * Hook for audio volume control with amplification beyond native browser limits.
@@ -23,12 +28,17 @@ export function useAmplifiedVolume(storageKey: string) {
         const saved = persisted.getPref<string | null>(storageKey, null);
         if (saved !== null) {
             const vol = parseFloat(saved);
-            if (!isNaN(vol) && vol >= 0 && vol <= 1) return vol;
+            if (!isNaN(vol) && vol >= 0 && vol <= 1) return roundVolume(vol);
         }
         return DEFAULT_VOLUME;
     });
     const [isMuted, setIsMuted] = useState(false);
-    const savedVolumeRef = useRef(volume);
+    // The last audible level, restored when the volume was lowered to 0.
+    const savedVolumeRef = useRef(volume >= MIN_AUDIBLE_VOLUME ? volume : DEFAULT_VOLUME);
+    // The level the mute button silenced, restored exactly by unmuting.
+    const mutedVolumeRef = useRef<number | null>(null);
+    // The last audible level when the current slider drag began; null outside a drag.
+    const dragStartRef = useRef<number | null>(null);
     const volumeRef = useRef(volume); // Track current volume for connectElement
 
     // Web Audio API refs
@@ -46,31 +56,35 @@ export function useAmplifiedVolume(storageKey: string) {
     }, [volume]);
 
     const setVolume = useCallback((newVolume: number) => {
-        const clamped = Math.max(0, Math.min(1, newVolume));
+        const clamped = roundVolume(Math.max(0, Math.min(1, newVolume)));
         setVolumeState(clamped);
         persisted.setPref(storageKey, clamped.toString());
         if (clamped > 0) {
-            savedVolumeRef.current = clamped;
+            if (clamped >= MIN_AUDIBLE_VOLUME) savedVolumeRef.current = clamped;
             setIsMuted(false);
+        } else if (dragStartRef.current !== null) {
+            // Dragged down to silence: remember the level from before the drag, not a step on the way.
+            savedVolumeRef.current = dragStartRef.current;
         }
     }, [storageKey]);
 
     const toggleMute = useCallback(() => {
-        setIsMuted(prev => {
-            if (!prev) {
-                // Muting: save current volume, set to 0
-                savedVolumeRef.current = volume;
-                setVolumeState(0);
-                return true;
-            } else {
-                // Unmuting: restore saved volume
-                const restored = savedVolumeRef.current || DEFAULT_VOLUME;
-                setVolumeState(restored);
-                persisted.setPref(storageKey, restored.toString());
-                return false;
-            }
-        });
-    }, [volume, storageKey]);
+        if (isMuted || volume === 0) {
+            // Unmuting (a volume of 0 counts as muted, as the button says): restore the level from before
+            const restored = (isMuted ? mutedVolumeRef.current : null) ?? savedVolumeRef.current;
+            setVolumeState(restored);
+            setIsMuted(false);
+            persisted.setPref(storageKey, restored.toString());
+        } else {
+            // Muting: save current volume, set to 0
+            mutedVolumeRef.current = volume;
+            setVolumeState(0);
+            setIsMuted(true);
+        }
+    }, [isMuted, volume, storageKey]);
+
+    const startVolumeDrag = useCallback(() => { dragStartRef.current = savedVolumeRef.current; }, []);
+    const endVolumeDrag = useCallback(() => { dragStartRef.current = null; }, []);
 
     /**
      * Route the registered element through the gain pipeline, creating the
@@ -197,12 +211,16 @@ export function useAmplifiedVolume(storageKey: string) {
     return {
         /** Current volume (0-1 slider value). 0.5 = original recording volume. */
         volume,
-        /** Set volume (0-1). Values are clamped. */
+        /** Set volume (0-1). Values are clamped and rounded to two decimals. */
         setVolume,
         /** Whether audio is muted. */
         isMuted,
-        /** Toggle mute on/off. */
+        /** Toggle mute on/off. A volume of 0 counts as muted; unmuting restores the muted level, or the last audible one after a volume of 0. */
         toggleMute,
+        /** Call when the user presses the volume slider: a drag to 0 then unmutes to this level. */
+        startVolumeDrag,
+        /** Call when the user releases the volume slider. */
+        endVolumeDrag,
         /** Register the media element to amplify (the audio graph is built on first play). */
         connectElement,
         /** Build the audio graph (first time) and resume it; call right before `play()`. */

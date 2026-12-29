@@ -10,8 +10,29 @@ function failureFields(err: unknown): ClientLogFields {
 }
 
 let prefs: Record<string, unknown> = {};
+// True once one prefs read succeeded. Until then the cache may be empty although the
+// backend holds saved values, so nothing in `pending` is sent: the backend replaces each
+// key whole, and a value built on an empty cache would overwrite the saved one.
+let prefsReady = false;
+// Prefs reads started before the first success.
+let prefsAttempts = 0;
+// Whether to tell the user that the saved prefs cannot be read (see `prefsUnavailable`).
+let prefsHeld = false;
+const heldListeners = new Set<() => void>();
 const pending: Record<string, unknown> = {};
+// The newest value of every key written this run, sent or not. A later read may have
+// started before such a write reached the backend, so these stay on top of its answer.
+const localWrites: Record<string, unknown> = {};
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Keys whose written value is built from the saved one, or recorded by the app itself, not
+ * chosen by the user: the app-state bundle, the celebrated milestones and the first-sync
+ * mark. Written while the saved value was unknown they are incomplete, so the saved one wins.
+ */
+export const DERIVED_PREF_KEYS: ReadonlySet<string> = new Set([
+  'sakadesk-app-state', 'celebrated_milestones', 'first_sync_celebrated_at',
+]);
 
 // SD-FE-STATE-04: exponential backoff between failed flushes so a transient
 // backend hiccup (SQLite lock) doesn't drop write-once keys (tos_accepted_at,
@@ -21,36 +42,113 @@ const FLUSH_MAX_DELAY = 30_000;
 let flushBackoff = FLUSH_BASE_DELAY;
 
 function armFlush(delay: number): void {
-  if (flushTimer) return;
+  if (flushTimer || !prefsReady) return;
   flushTimer = setTimeout(flush, delay);
+}
+
+/** Take every pending write out of the queue. */
+function takePending(): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const k of Object.keys(pending)) {
+    patch[k] = pending[k];
+    delete pending[k];
+  }
+  return patch;
+}
+
+/**
+ * A prefs write failed (unreachable, or refused with a non-2xx answer): put its keys back
+ * in `pending`, leave one `conv_write_failed` breadcrumb (codes and counts only) and retry
+ * with backoff. A key with a newer value, queued or already sent, is not put back. A 4xx
+ * answer would be the same every time, so it starts no retry timer: its keys go out with
+ * the next write. (The backend refuses a patch as a whole, so a key it always refuses would
+ * hold back the others; today it refuses only `memories_*` keys, which are never written here.)
+ */
+function requeueFailed(patch: Record<string, unknown>, err: unknown, phase: 'flush' | 'hide'): void {
+  const keys = Object.keys(patch);
+  for (const k of keys) {
+    if (!(k in pending) && prefs[k] === patch[k]) pending[k] = patch[k];
+  }
+  console.warn('[persisted] prefs PATCH failed; re-queued', err);
+  clientLog('conv_write_failed', { kind: 'prefs', phase, count: keys.length, ...failureFields(err) });
+  flushBackoff = Math.min(flushBackoff * 2, FLUSH_MAX_DELAY);
+  if (err instanceof api.AppStateHttpError && err.status >= 400 && err.status < 500) return;
+  armFlush(flushBackoff);
 }
 
 function flush(): void {
   flushTimer = null;
-  const keys = Object.keys(pending);
-  if (keys.length === 0) return;
-  const patch: Record<string, unknown> = {};
-  for (const k of keys) {
-    patch[k] = pending[k];
-    delete pending[k];
-  }
+  if (Object.keys(pending).length === 0) return;
+  const patch = takePending();
   api.patchPrefs(patch)
     .then(() => {
       // Success — reset backoff. Any writes queued meanwhile flush on their
       // own debounce (setPref re-arms at the base delay).
       flushBackoff = FLUSH_BASE_DELAY;
     })
-    .catch((err) => {
-      // SD-FE-STATE-04: re-queue the failed keys instead of dropping them, but
-      // never clobber a NEWER value that arrived while this PATCH was in flight
-      // (such a key is already back in `pending`). Then retry with backoff.
-      for (const k of keys) {
-        if (!(k in pending)) pending[k] = patch[k];
-      }
-      console.warn('[persisted] prefs PATCH failed; re-queued for retry', err);
-      flushBackoff = Math.min(flushBackoff * 2, FLUSH_MAX_DELAY);
-      armFlush(flushBackoff);
-    });
+    .catch((err) => requeueFailed(patch, err, 'flush'));
+}
+
+/**
+ * Wait before each retry of a failed prefs load (see `persisted.retryPrefs`): one retry
+ * after each delay, about six minutes in all, then one every PREFS_RETRY_MAX_MS until a
+ * read succeeds.
+ */
+export const PREFS_RETRY_DELAYS_MS: readonly number[] = [
+  500, 1000, 2000, 5000, 15000, 30000, 60000, 60000, 60000, 60000, 60000,
+];
+export const PREFS_RETRY_MAX_MS = 5 * 60_000;
+/** The window becoming visible retries at once, but not sooner than this after the last read. */
+export const PREFS_RETRY_MIN_GAP_MS = 5000;
+
+/**
+ * Store a loaded prefs answer. The first one opens the write queue: a value the user chose
+ * while the read was failing wins over the saved one and is sent; for a key of
+ * DERIVED_PREF_KEYS the saved value wins, unless the backend has none. On a later answer,
+ * what was written this run stays on top (see `localWrites`).
+ */
+function acceptPrefs(loaded: Record<string, unknown>): void {
+  if (prefsReady) {
+    prefs = { ...loaded, ...localWrites };
+    return;
+  }
+  let dropped = 0;
+  for (const k of Object.keys(pending)) {
+    if (k in loaded && DERIVED_PREF_KEYS.has(k)) { delete pending[k]; delete localWrites[k]; dropped += 1; }
+  }
+  const held = Object.keys(pending).length;
+  prefs = { ...loaded, ...pending };
+  prefsReady = true;
+  setPrefsHeld(false);
+  if (prefsAttempts > 1) clientLog('conv_hydrate_recovered', { kind: 'prefs', count: prefsAttempts, written: held, dropped });
+  if (held > 0) armFlush(FLUSH_BASE_DELAY);
+}
+
+function setPrefsHeld(held: boolean): void {
+  if (prefsHeld === held) return;
+  prefsHeld = held;
+  heldListeners.forEach((fn) => fn());
+}
+
+/**
+ * One prefs read. A failure (unreachable, non-2xx, or a body that is not a JSON object) is
+ * logged (not with `quiet`) and leaves the cache as it is. Never rejects; true once the saved
+ * values are loaded.
+ */
+async function readPrefs(phase: 'start' | 'background', quiet = false): Promise<boolean> {
+  if (!prefsReady) prefsAttempts += 1;
+  try {
+    const loaded: unknown = await api.getPrefs();
+    if (typeof loaded !== 'object' || loaded === null || Array.isArray(loaded)) {
+      throw new SyntaxError('prefs answer is not an object');
+    }
+    acceptPrefs(loaded as Record<string, unknown>);
+  } catch (err) {
+    if (!quiet) clientLog('conv_hydrate_retry', { kind: 'prefs', index: prefsAttempts, phase, ...failureFields(err) });
+    // From the second failure: a first one that heals half a second later is not worth a line.
+    if (!prefsReady && prefsAttempts >= 2) setPrefsHeld(true);
+  }
+  return prefsReady;
 }
 
 // Eager-loaded cache of ALL per-conversation app-state rows (read_state/
@@ -159,37 +257,92 @@ async function hydrateConversations(): Promise<void> {
 }
 
 export const persisted = {
-  async hydratePrefs(): Promise<void> {
-    try { prefs = await api.getPrefs(); } catch { prefs = {}; }
+  /**
+   * Load the saved prefs (one read). Resolves true once they are loaded, false when no read
+   * has succeeded yet: getPref then answers fallbacks and writes are held, not sent. Never rejects.
+   */
+  hydratePrefs(): Promise<boolean> {
+    return readPrefs('start');
+  },
+  /**
+   * After hydratePrefs() resolved false: read again on the PREFS_RETRY_DELAYS_MS schedule,
+   * then every PREFS_RETRY_MAX_MS, and when the window becomes visible (at most once per
+   * PREFS_RETRY_MIN_GAP_MS), until a read succeeds; then call `onLoaded` once. Slowing down
+   * logs one `conv_hydrate_failed`, the slow reads log nothing, and the success logs
+   * `conv_hydrate_recovered`. Returns a function that cancels.
+   */
+  retryPrefs(onLoaded: () => void): () => void {
+    let stopped = false;
+    let reading = false;
+    let failures = 0;
+    let lastReadAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (): void => {
+      timer = setTimeout(() => { void attempt(); }, PREFS_RETRY_DELAYS_MS[failures] ?? PREFS_RETRY_MAX_MS);
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState !== 'visible' || reading) return;
+      if (Date.now() - lastReadAt >= PREFS_RETRY_MIN_GAP_MS) void attempt();
+    };
+    const stop = (): void => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    const attempt = async (): Promise<void> => {
+      clearTimeout(timer);
+      reading = true;
+      lastReadAt = Date.now();
+      const loaded = prefsReady || await readPrefs('background', failures >= PREFS_RETRY_DELAYS_MS.length);
+      reading = false;
+      if (stopped) return;
+      if (loaded) {
+        stop();
+        onLoaded();
+        return;
+      }
+      failures += 1;
+      if (failures === PREFS_RETRY_DELAYS_MS.length) {
+        clientLog('conv_hydrate_failed', { kind: 'prefs', count: prefsAttempts, phase: 'background' });
+      }
+      schedule();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    schedule();
+    return stop;
+  },
+  /** True while the saved prefs cannot be read (two reads or more failed, none succeeded): writes are held. */
+  prefsUnavailable(): boolean {
+    return prefsHeld;
+  },
+  /** Run `listener` whenever prefsUnavailable() changes. Returns an unsubscribe function. */
+  onPrefsUnavailableChange(listener: () => void): () => void {
+    heldListeners.add(listener);
+    return () => { heldListeners.delete(listener); };
   },
   getPref<T>(key: string, fallback: T): T {
     return (key in prefs ? (prefs[key] as T) : fallback);
   },
   setPref(key: string, value: unknown): void {
-    prefs[key] = value; pending[key] = value;
+    prefs[key] = value; pending[key] = value; localWrites[key] = value;
     armFlush(FLUSH_BASE_DELAY);
   },
-  // SD-FE-STATE-03: synchronously hand off any pending prefs writes so the
+  // SD-FE-STATE-03: synchronously send any pending prefs writes so the
   // "change something → close the window" pattern doesn't lose the final
   // debounced write. Called from a pagehide/visibilitychange handler; uses a
-  // keepalive request that survives the JS context teardown on close.
+  // keepalive request that survives the JS context teardown on close. The window may
+  // only be hidden, so a request that fails is re-queued like any other failed write.
+  // Writes held because no prefs read has succeeded yet stay held.
   flushNow(): void {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-    const keys = Object.keys(pending);
-    if (keys.length === 0) return;
-    const patch: Record<string, unknown> = {};
-    for (const k of keys) {
-      patch[k] = pending[k];
-      delete pending[k];
+    const count = Object.keys(pending).length;
+    if (count === 0) return;
+    if (!prefsReady) {
+      clientLog('conv_write_failed', { kind: 'prefs', phase: 'hide', count, reason: 'not_loaded' });
+      return;
     }
-    // If the keepalive handoff fails synchronously, restore the keys so a
-    // write-once value (tos_accepted_at, language) isn't silently lost — unless a
-    // newer value already arrived. (Review follow-up to SD-FE-STATE-03/04.)
-    if (!api.patchPrefsBeacon(patch)) {
-      for (const k of keys) {
-        if (!(k in pending)) pending[k] = patch[k];
-      }
-    }
+    const patch = takePending();
+    api.patchPrefsBeacon(patch).catch((err) => requeueFailed(patch, err, 'hide'));
   },
   getConversation: api.getConversation,
   setConversation: api.patchConversation,
@@ -277,7 +430,8 @@ export async function migrateOnce(): Promise<void> {
     await api.postMigrate({ prefs: migratedPrefs, conversations, translations });
     await persisted.hydratePrefs();
     await persisted.hydrateConversations(); // migration wrote conversation rows; refresh the cache
-  } catch {
-    /* leave unmigrated; a later launch retries */
+  } catch (err) {
+    // Leave unmigrated; a later launch retries.
+    clientLog('conv_write_failed', { kind: 'migrate', ...failureFields(err) });
   }
 }

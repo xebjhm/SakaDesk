@@ -250,12 +250,14 @@ class TestReadConfigSync:
         with patch.object(settings_store_mod, "get_settings_path", return_value=path):
             assert settings_store_mod.read_config_sync() == dict(_SETTINGS_DEFAULTS)
 
-    def test_unreadable_file_raises_for_the_caller_to_handle(self, tmp_path):
+    def test_a_damaged_file_is_set_aside_and_gives_the_defaults(self, tmp_path):
         path = tmp_path / "settings.json"
         path.write_text("{not json", "utf-8")
         with patch.object(settings_store_mod, "get_settings_path", return_value=path):
-            with pytest.raises(json.JSONDecodeError):
-                settings_store_mod.read_config_sync()
+            assert settings_store_mod.read_config_sync() == dict(_SETTINGS_DEFAULTS)
+        (kept,) = tmp_path.glob("settings.json.corrupt-*")
+        assert kept.name.startswith("settings.json.corrupt-")
+        assert kept.read_text("utf-8") == "{not json"
 
 
 # ── mark_tray_hint_shown ─────────────────────────────────────────────
@@ -280,16 +282,21 @@ class TestMarkTrayHintShown:
             assert settings_store_mod.mark_tray_hint_shown() is True
         assert json.loads(path.read_text("utf-8"))["tray_hint_shown"] is True
 
-    def test_failure_returns_false_and_logs_type_only(self, tmp_path):
+    def test_failure_returns_false_and_logs_type_only(self, tmp_path, monkeypatch):
         from structlog.testing import capture_logs
 
         path = tmp_path / "settings.json"
-        path.write_text("{not json 空野", "utf-8")
+        path.write_text("{}", "utf-8")
+
+        def refuse(_path, _data):
+            raise PermissionError(13, "denied 空野")
+
+        monkeypatch.setattr(settings_store_mod, "_write_file", refuse)
         with patch.object(settings_store_mod, "get_settings_path", return_value=path):
             with capture_logs() as logs:
                 assert settings_store_mod.mark_tray_hint_shown() is False
         (e,) = [x for x in logs if x["event"] == "tray_hint_persist_failed"]
-        assert e["error_type"] == "JSONDecodeError"
+        assert e["error_type"] == "PermissionError"
         assert "空野" not in repr(logs)
 
 

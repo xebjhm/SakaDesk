@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { BlogMeta } from '../../../types';
 import { cn } from '../../../utils/classnames';
-import { formatBlogDate } from '../../../utils/dateFormatters';
+import { formatBlogRowDate } from '../../../utils/dateFormatters';
 import { useTranslation } from '../../../i18n';
 import { ignoresPostKeys } from './arrowKeys';
 
@@ -61,7 +61,7 @@ export const BlogNavFooter: React.FC<BlogNavFooterProps> = ({
                 <span lang="ja">{truncateTitle(blog.title)}</span>
             </span>
             <span className="block text-caption text-muted">
-                {formatBlogDate(new Date(blog.published_at), i18n.language, 'short')}
+                {formatBlogRowDate(blog, i18n.language, 'short')}
             </span>
         </span>
     );

@@ -37,11 +37,3 @@ async def upsert_read_state(entry: ReadStateEntry):
         entry.revealed_ids,
     )
     return {"status": "ok"}
-
-
-@router.post("/batch")
-async def batch_upsert_read_states(entries: List[ReadStateEntry]):
-    svc = get_search_service()
-    dicts = [e.model_dump() for e in entries]
-    count = await svc.batch_upsert_read_states(dicts)
-    return {"status": "ok", "count": count}

@@ -28,12 +28,7 @@ import structlog
 
 from backend.services import desktop_bridge
 from backend.services.app_identity import AUMID
-from backend.services.i18n import get_strings
-from backend.services.notification_planner import (
-    ChatTarget,
-    MemoryToastPlan,
-    ToastPlan,
-)
+from backend.services.notification_planner import MemoryToastPlan, ToastPlan
 
 logger = structlog.get_logger(__name__)
 
@@ -330,7 +325,7 @@ class WindowsToastNotifier:
         """WinRT-thread ``on_activated`` callback for ``plan``'s toast. Never raises."""
         try:
             if not plan.target.service or not plan.target.path:
-                # The test toast has no chat behind it.
+                # Nothing to open: the plan names no chat.
                 logger.info("notify_click_unhandled", reason="no_target")
                 return
             # The chat opens at the message the toast previews; without a
@@ -708,23 +703,6 @@ async def send_memory(plan: MemoryToastPlan) -> bool:
     )
 
 
-async def send_test(lang: str | None) -> bool:
-    """Show a test toast in ``lang``. Ignores the enabled flag (user-initiated)."""
-    strings = get_strings("notifications", lang)
-    plan = ToastPlan(
-        target=ChatTarget(service="", path="", name="", is_group_chat=False),
-        group_id="",
-        member_id="",
-        title=strings["test_title"],
-        body=strings["test_body"],
-        avatar=None,
-        count=1,
-        newest_type="text",
-        newest_id="",
-    )
-    return await _show_one(await asyncio.to_thread(get_notifier), plan)
-
-
 # ---------------------------------------------------------------------- state
 
 
@@ -738,8 +716,3 @@ def set_notifications_enabled(enabled: bool) -> None:
 def get_notifications_enabled() -> bool:
     """Check if notifications are enabled."""
     return _notifications_enabled
-
-
-def get_notification_status() -> dict:
-    """Diagnostics: the enabled flag plus the notifier's own status."""
-    return {"enabled": _notifications_enabled, **get_notifier().status()}

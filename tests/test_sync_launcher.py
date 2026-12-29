@@ -167,16 +167,6 @@ def test_next_interval_minutes_adaptive():
         )
 
 
-def test_next_interval_endpoint_unchanged(client):
-    settings = {"adaptive_sync_enabled": False, "sync_interval_minutes": 20}
-    with patch(
-        "backend.services.settings_store.load_config", AsyncMock(return_value=settings)
-    ):
-        response = client.get("/api/sync/next_interval?service=hinatazaka46")
-    assert response.status_code == 200
-    assert response.json() == {"interval_minutes": 20.0}
-
-
 # --- progress run_id ---
 
 

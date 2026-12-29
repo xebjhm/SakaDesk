@@ -336,9 +336,8 @@ def test_report_endpoint_redacts_both_services_and_the_legacy_key(
             "/api/report",
             json={"category": "other", "error_message": "さくら推し ひなた"},
         ).json()
-        diag = client.get("/api/report/diagnostics").json()
-    for blob in (repr(body), repr(diag)):
-        assert "ひなた" not in blob and "さくら推し" not in blob and "🌻" not in blob
+    blob = repr(body)
+    assert "ひなた" not in blob and "さくら推し" not in blob and "🌻" not in blob
     assert "[REDACTED]" in repr(body["diagnostics"]["logs"])
 
 
@@ -427,9 +426,9 @@ def test_report_endpoints_redact_overlaps_in_body_clipboard_and_diagnostics(
         client = TestClient(app)
         body = client.post(
             "/api/report",
+            params={"what_doing": line.strip(), "what_wrong": line.strip()},
             json={"category": "other", "error_message": line.strip()},
         ).json()
-        preview = client.get("/api/report/diagnostics").json()
         diag = client.get("/api/diagnostics").json()
     issue_body = unquote(body["github_url"])
     clipboard = json.dumps(body["diagnostics"], ensure_ascii=False).replace(
@@ -438,7 +437,6 @@ def test_report_endpoints_redact_overlaps_in_body_clipboard_and_diagnostics(
     for blob in (
         issue_body,
         clipboard,
-        json.dumps(preview, ensure_ascii=False).replace("\\\\", "\\"),
         json.dumps(diag["logs"], ensure_ascii=False).replace("\\\\", "\\"),
     ):
         assert _overlap_leaks(blob) == []
@@ -467,9 +465,12 @@ def test_reports_withhold_logs_when_the_nicknames_cannot_be_read(tmp_path, monke
         client = TestClient(app)
         body = client.post(
             "/api/report",
+            params={
+                "what_doing": "ひなたの🌻 です",
+                "what_wrong": "ひなたの🌻 broke it",
+            },
             json={"category": "other", "error_message": "ひなたの🌻 broke it"},
         ).json()
-        preview = client.get("/api/report/diagnostics").json()
         diag = client.get("/api/diagnostics").json()
     assert body["diagnostics"]["logs"] == {
         "errors": [],
@@ -478,14 +479,13 @@ def test_reports_withhold_logs_when_the_nicknames_cannot_be_read(tmp_path, monke
     }
     assert body["diagnostics"]["context"]["error_message"] is None
     assert "🌻" not in unquote(body["github_url"])
-    assert preview["logs"]["withheld"] == "nicknames_unavailable"
     assert diag["logs"]["recent"] == [] and diag["logs"]["errors"] == []
 
 
-# --- M1: the report endpoints read settings off the event loop -------------------------
+# --- M1: the report endpoint reads settings off the event loop -------------------------
 
 
-def test_report_endpoints_read_settings_off_the_event_loop(tmp_path, monkeypatch):
+def test_the_report_endpoint_reads_settings_off_the_event_loop(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     from backend.api import report
@@ -503,7 +503,6 @@ def test_report_endpoints_read_settings_off_the_event_loop(tmp_path, monkeypatch
     monkeypatch.setattr(report, "get_logs_dir", lambda: tmp_path)
     client = TestClient(app)
     assert client.post("/api/report", json={"category": "sync_data"}).status_code == 200
-    assert client.get("/api/report/diagnostics").status_code == 200
     assert on_loop and not any(on_loop)
 
 

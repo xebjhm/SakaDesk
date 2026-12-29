@@ -75,6 +75,7 @@ class SyncProgress:
             self._error: Optional[str] = None
             self._error_code: Optional[str] = None
             self._result: Optional[dict] = None
+            self._left_out: Optional[dict[str, int]] = None
 
     def start_phase(
         self,
@@ -109,8 +110,9 @@ class SyncProgress:
             self._total += n
 
     def set_detail_code(self, code: Optional[str]):
-        """Set a machine-readable detail (e.g. "scanning_history") the frontend
-        localises; None clears it. Cleared by start_phase, complete and error."""
+        """Set a machine-readable detail ("initializing", "scanning_media",
+        "scanning_history") the frontend localises; None clears it. Cleared by
+        start_phase, complete and error."""
         with self._lock:
             self._detail_code = code
 
@@ -130,7 +132,8 @@ class SyncProgress:
                 self._detail_extra = detail_extra
 
     def set_detail(self, detail: str, detail_extra: str = ""):
-        """Update detail without incrementing counter"""
+        """Update detail without incrementing counter. The UI shows it as it is,
+        so it carries data (a room or member name); wording is a detail code."""
         with self._lock:
             self._detail = detail
             self._detail_extra = detail_extra
@@ -189,9 +192,15 @@ class SyncProgress:
         with self._lock:
             self._result = result
 
-    def complete(self):
-        """Mark sync as complete"""
+    def complete(self, left_out: Optional[dict[str, int]] = None):
+        """Mark sync as complete.
+
+        ``left_out`` (``{"rooms": n, "files": n}``) says what this sync could
+        not read and the next one tries again; None when nothing was left out.
+        The UI then never calls the sync a full success.
+        """
         with self._lock:
+            self._left_out = left_out
             self._state = "complete"
             self._phase = "complete"
             self._phase_name = "Complete"
@@ -204,8 +213,9 @@ class SyncProgress:
     def error(self, message: str, code: Optional[str] = None):
         """Mark sync as errored.
 
-        ``message`` stays the human-readable ``detail``; ``code`` is a stable
-        machine code exposed separately as ``error_code`` (SD-CONTRACT-07). When
+        ``message`` is stored as ``detail``, which the UI does not show for an
+        error; ``code`` is a stable machine code exposed separately as
+        ``error_code`` (SD-CONTRACT-07), which the UI words. When
         ``code`` is omitted, a known sentinel ``message`` (e.g. "SESSION_EXPIRED")
         is mapped to its code so the frontend can key off ``error_code`` without
         the caller having to change.
@@ -218,6 +228,11 @@ class SyncProgress:
             self._detail = message
             self._detail_code = None
             self._error_code = code or _SENTINEL_ERROR_CODES.get(message)
+
+    def set_error_code(self, code: str):
+        """Set the machine code of an error already reported without one."""
+        with self._lock:
+            self._error_code = code
 
     def get_status(self) -> dict:
         """Get current status (thread-safe read for polling)"""
@@ -263,6 +278,7 @@ class SyncProgress:
                 "detail_code": self._detail_code,
                 "error_code": self._error_code,
                 "result": self._result,
+                "left_out": self._left_out,
             }
 
 
@@ -288,20 +304,6 @@ class ProgressManager:
                 for service, progress in self._progress_by_service.items()
             }
 
-    def get_running_services(self) -> list[str]:
-        """Get list of services currently syncing."""
-        with self._lock:
-            return [
-                service
-                for service, progress in self._progress_by_service.items()
-                if progress.get_status()["state"] == "running"
-            ]
-
 
 # Global manager for per-service progress tracking
 progress_manager = ProgressManager()
-
-# Legacy: single progress instance for backwards compatibility with
-# frontend that doesn't yet use per-service progress endpoints.
-# TECH_DEBT: Migrate frontend to /api/sync/progress/{service} and remove this.
-progress = SyncProgress()

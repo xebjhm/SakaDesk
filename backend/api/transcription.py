@@ -21,6 +21,7 @@ from backend.services.transcription_service import (
     TranscriptionResult,
     GeminiTranscriptionProvider,
 )
+from backend.services.translation_service import join_in_flight
 from pysaka.media import get_audio_metadata
 from backend.api.content import get_output_dir, resolve_service_path_or_http
 from backend.api.errors import CodedHTTPException, ai_provider_error
@@ -30,6 +31,37 @@ router = APIRouter()
 logger = structlog.get_logger(__name__)
 
 storage = TranscriptionStorage()
+
+
+async def _save_result(member_dir: Path, result: TranscriptionResult) -> bool:
+    """Save ``result``; False (and a log line) when that failed.
+
+    The result is finished and may be paid for, so a failed save never stops it
+    from reaching the user. ``storage`` keeps it in memory for this run.
+    """
+    try:
+        # Blocking file I/O, offloaded to a thread
+        await asyncio.to_thread(storage.save, member_dir, result)
+    except Exception as e:  # noqa: BLE001 - any failure is reported, not raised
+        logger.error(
+            "transcription_save_failed",
+            message_id=result.message_id,
+            error_type=type(e).__name__,
+        )
+        return False
+    return True
+
+
+async def _answer(member_dir: Path, result: TranscriptionResult) -> dict:
+    """The response for a finished transcript of the room ``member_dir``.
+
+    ``detail_code`` ``transcript_not_saved`` is present while the transcript is
+    only in memory, on every answer that returns it, until a save succeeds.
+    """
+    answer = {"ok": True, "transcription": _result_to_dict(result)}
+    if await asyncio.to_thread(storage.is_unsaved, member_dir, result.message_id):
+        answer["detail_code"] = "transcript_not_saved"
+    return answer
 
 
 def _get_gemini_api_key(saved_provider: str | None) -> str | None:
@@ -57,7 +89,11 @@ async def transcribe(request: TranscribeRequest):
 
     When ``force`` is true, the cached transcription is ignored and a new AI
     call is made. The previous cached file is overwritten by storage.save()
-    on success.
+    on success. While a call for the same message and model is running, a second
+    request (forced or not) joins it instead of starting another. One exception:
+    if the joined call only found a saved transcript and paid nothing, a forced
+    request asks again, so it still gets a fresh one. A transcript that could not
+    be saved is still answered, with ``detail_code`` ``transcript_not_saved``.
     """
     try:
         validate_service(request.service)
@@ -76,7 +112,7 @@ async def transcribe(request: TranscribeRequest):
     if not request.force:
         cached = await asyncio.to_thread(storage.load, member_dir, request.message_id)
         if cached:
-            return {"ok": True, "transcription": _result_to_dict(cached)}
+            return await _answer(member_dir, cached)
 
     # Find the media file for this message
     messages_file = member_dir / "messages.json"
@@ -139,18 +175,24 @@ async def transcribe(request: TranscribeRequest):
             segments=[],
             no_speech=True,
         )
-        await asyncio.to_thread(storage.save, member_dir, result)
+        await _save_result(member_dir, result)
         logger.info("Transcription skipped: no audio", message_id=request.message_id)
-        return {"ok": True, "transcription": _result_to_dict(result)}
+        return await _answer(member_dir, result)
 
     try:
         from backend.services.settings_store import load_config
 
         config = await load_config()
         provider = config.get("translation_provider")
-        # Checked before the key load: a key is bound to its provider, so for a
-        # non-Gemini provider the load answers None and would hide this reason.
-        if provider and provider != "gemini":
+        # Both checked before the key load. The key outlives the choice of
+        # provider (see configure in translation.py), so with none chosen it must
+        # not be used; for a non-Gemini one the load would only answer None.
+        if not provider:
+            logger.info("transcription_refused", reason="no_provider")
+            raise CodedHTTPException(
+                400, "no_provider", "No transcription provider configured."
+            )
+        if provider != "gemini":
             raise CodedHTTPException(
                 400, "wrong_provider", "Transcription requires the Gemini provider."
             )
@@ -184,47 +226,84 @@ async def transcribe(request: TranscribeRequest):
 
         gemini_provider = GeminiTranscriptionProvider(api_key=api_key, model=model)
 
-        try:
-            gemini_text, segments = await gemini_provider.transcribe(
-                media_path, member_name=member_name, group_name=group_display
+        async def _transcribe_and_save() -> tuple[TranscriptionResult, bool]:
+            """The transcript, and whether it is an earlier one (nothing was paid)."""
+            # An equal call may have saved and ended since the check above. None
+            # is running now, so a saved transcript can no longer be missed.
+            if not request.force:
+                earlier = await asyncio.to_thread(
+                    storage.load, member_dir, request.message_id
+                )
+                if earlier:
+                    logger.info(
+                        "transcription_reused",
+                        reason="saved_meanwhile",
+                        message_id=request.message_id,
+                    )
+                    return earlier, True
+
+            try:
+                gemini_text, segments = await gemini_provider.transcribe(
+                    media_path, member_name=member_name, group_name=group_display
+                )
+            except FileNotFoundError:
+                raise  # the recording vanished meanwhile: answered as 404 below
+            except Exception as e:
+                # Maps httpx transport errors AND typed provider errors (safety block,
+                # empty output) to a coded HTTPException the UI can localize.
+                http_error = ai_provider_error(e)
+                logger.warning(
+                    "Transcription provider error",
+                    error_type=type(e).__name__,
+                    code=http_error.code,
+                )
+                raise http_error
+
+            duration = segments[-1].end if segments else 0.0
+
+            # SD-BE-API-03: a present-but-silent audio track makes Gemini honour the
+            # "return an empty segments array" rule (transcription_service.py:44-46).
+            # Flag that empty result as no_speech so the UI shows the localized "no
+            # audible speech" note instead of caching a blank, broken-looking panel
+            # forever (TranscriptPanel only shows the note when no_speech is true).
+            no_speech = not segments and not gemini_text.strip()
+
+            result = TranscriptionResult(
+                message_id=request.message_id,
+                media_type=media_type,
+                language="ja",
+                model=gemini_provider._model,  # already e.g. "gemini-3.1-flash-lite"
+                duration_seconds=round(duration, 2),
+                full_text=gemini_text,
+                segments=segments,
+                no_speech=no_speech,
             )
-        except Exception as e:
-            # Maps httpx transport errors AND typed provider errors (safety block,
-            # empty output) to a coded HTTPException the UI can localize.
-            logger.warning("Transcription provider error", error_type=type(e).__name__)
-            raise ai_provider_error(e)
 
-        duration = segments[-1].end if segments else 0.0
+            saved = await _save_result(member_dir, result)
+            logger.info(
+                "Transcription complete",
+                message_id=request.message_id,
+                duration=result.duration_seconds,
+                segments=len(result.segments),
+                saved=saved,
+            )
+            return result, False
 
-        # SD-BE-API-03: a present-but-silent audio track makes Gemini honour the
-        # "return an empty segments array" rule (transcription_service.py:44-46).
-        # Flag that empty result as no_speech so the UI shows the localized "no
-        # audible speech" note instead of caching a blank, broken-looking panel
-        # forever (TranscriptPanel only shows the note when no_speech is true).
-        no_speech = not segments and not gemini_text.strip()
-
-        result = TranscriptionResult(
-            message_id=request.message_id,
-            media_type=media_type,
-            language="ja",
-            model=gemini_provider._model,  # already e.g. "gemini-3.1-flash-lite"
-            duration_seconds=round(duration, 2),
-            full_text=gemini_text,
-            segments=segments,
-            no_speech=no_speech,
-        )
-
-        # Save to JSON sidecar (blocking file I/O — offload like line 135 does)
-        await asyncio.to_thread(storage.save, member_dir, result)
-
-        logger.info(
-            "Transcription complete",
-            message_id=request.message_id,
-            duration=result.duration_seconds,
-            segments=len(result.segments),
-        )
-
-        return {"ok": True, "transcription": _result_to_dict(result)}
+        # One paid call per recording and model at a time: a repeated request
+        # (e.g. from a bubble that scrolled away and back) joins the running one.
+        # The save is part of the joined call, so the result is kept even when
+        # every caller has gone.
+        while True:
+            result, reused = await join_in_flight(
+                ("transcription", member_dir, request.message_id, model),
+                _transcribe_and_save,
+                kind="transcription",
+            )
+            # A forced run that joined a call which only found a saved transcript
+            # asks again: the caller wants a fresh one.
+            if not (request.force and reused):
+                break
+        return await _answer(member_dir, result)
 
     except HTTPException:
         raise  # Re-raise specific HTTP errors (incl. CodedHTTPException) as-is
@@ -241,17 +320,6 @@ async def transcribe(request: TranscribeRequest):
         raise CodedHTTPException(500, "unknown", "Transcription failed")
 
 
-@router.get("/status")
-async def get_status():
-    """Get background transcription pipeline status."""
-    # Background pipeline not yet implemented — return idle status
-    return {
-        "queue_size": 0,
-        "processing": False,
-        "current_message_id": None,
-    }
-
-
 @router.get("/{service}/{message_id}")
 async def get_cached(service: str, message_id: int, member_path: Optional[str] = None):
     """Get a cached transcription by service and message_id.
@@ -260,6 +328,8 @@ async def get_cached(service: str, message_id: int, member_path: Optional[str] =
     e.g. a voice/video bubble), the transcript is loaded directly. Without it,
     the legacy fallback scans every group/member dir under the service — O(dirs)
     filesystem walks per request — so always pass member_path from on-screen UI.
+    A transcript that is only in memory carries ``transcript_not_saved``
+    (:func:`_answer`).
     """
     try:
         validate_service(service)
@@ -276,7 +346,7 @@ async def get_cached(service: str, message_id: int, member_path: Optional[str] =
         if member_dir.is_dir():
             result = await asyncio.to_thread(storage.load, member_dir, message_id)
             if result:
-                return {"ok": True, "transcription": _result_to_dict(result)}
+                return await _answer(member_dir, result)
         raise HTTPException(status_code=404, detail="Transcription not found")
 
     # Fallback: scan member directories (legacy callers without member_path).
@@ -289,9 +359,9 @@ async def get_cached(service: str, message_id: int, member_path: Optional[str] =
     if not service_dir.exists():
         raise HTTPException(status_code=404, detail="Service directory not found")
 
-    result = await asyncio.to_thread(_scan_for_transcription, service_dir, message_id)
-    if result:
-        return {"ok": True, "transcription": _result_to_dict(result)}
+    found = await asyncio.to_thread(_scan_for_transcription, service_dir, message_id)
+    if found:
+        return await _answer(*found)
 
     raise HTTPException(status_code=404, detail="Transcription not found")
 
@@ -304,8 +374,10 @@ def _read_json_file(path: Path) -> dict:
 
 def _scan_for_transcription(
     service_dir: Path, message_id: int
-) -> TranscriptionResult | None:
+) -> tuple[Path, TranscriptionResult] | None:
     """Walk every group/member dir under a service looking for a cached transcript.
+
+    Returns the member dir it was found in and the transcript.
 
     Blocking filesystem work — call via asyncio.to_thread, never on the loop.
     """
@@ -317,7 +389,7 @@ def _scan_for_transcription(
                 continue
             result = storage.load(member_dir, message_id)
             if result:
-                return result
+                return member_dir, result
     return None
 
 

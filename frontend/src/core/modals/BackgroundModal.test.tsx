@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import i18n from '../../i18n';
 import { BackgroundModal } from './BackgroundModal';
@@ -11,6 +11,9 @@ vi.mock('../../utils/backgroundSettings', async (orig) => ({
     ...(await orig<typeof import('../../utils/backgroundSettings')>()),
     saveBackgroundSettings: vi.fn(),
 }));
+
+import { saveBackgroundSettings } from '../../utils/backgroundSettings';
+import { persisted } from '../persistence/persisted';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 
@@ -79,5 +82,122 @@ describe('BackgroundModal', () => {
         render(<BackgroundModal isOpen onClose={vi.fn()} conversationPath="p" onSettingsChange={vi.fn()} />);
         fireEvent.click(screen.getByTitle('#FEE2E2'));
         expect(screen.getByTitle('#FEE2E2')).toHaveClass('ring-accent', 'ring-offset-2', 'ring-offset-surface');
+    });
+});
+
+describe('BackgroundModal opacity slider (FEMM-15)', () => {
+    const ROOM = '日向坂46/messages/1 春野/1 春野';
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.mocked(saveBackgroundSettings).mockClear();
+    });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    const setup = () => {
+        const onSettingsChange = vi.fn();
+        const view = (isOpen = true, path = ROOM) => (
+            <BackgroundModal isOpen={isOpen} onClose={vi.fn()} conversationPath={path} onSettingsChange={onSettingsChange} />
+        );
+        return { onSettingsChange, view, ...render(view()) };
+    };
+    const drag = (...values: number[]) => {
+        for (const value of values) fireEvent.change(screen.getByRole('slider'), { target: { value: String(value) } });
+    };
+
+    it('ten quick steps update the chat live and save once, with the last value', () => {
+        const { onSettingsChange } = setup();
+        drag(95, 90, 85, 80, 75, 70, 65, 60, 55, 50);
+        expect(onSettingsChange).toHaveBeenCalledTimes(10);
+        expect(onSettingsChange).toHaveBeenLastCalledWith(expect.objectContaining({ opacity: 50 }));
+        expect(saveBackgroundSettings).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1000);
+        expect(saveBackgroundSettings).toHaveBeenCalledTimes(1);
+        expect(saveBackgroundSettings).toHaveBeenCalledWith(ROOM, expect.objectContaining({ opacity: 50 }));
+    });
+
+    it('closing saves the waiting value at once, and only once', () => {
+        const { rerender, view } = setup();
+        drag(60);
+        rerender(view(false));
+        expect(saveBackgroundSettings).toHaveBeenCalledTimes(1);
+        expect(saveBackgroundSettings).toHaveBeenCalledWith(ROOM, expect.objectContaining({ opacity: 60 }));
+        vi.advanceTimersByTime(1000);
+        expect(saveBackgroundSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('unmounting saves the waiting value', () => {
+        const { unmount } = setup();
+        drag(60);
+        unmount();
+        expect(saveBackgroundSettings).toHaveBeenCalledWith(ROOM, expect.objectContaining({ opacity: 60 }));
+    });
+
+    it('a room change saves the waiting value for the room it was set in', () => {
+        const { rerender, view } = setup();
+        drag(60);
+        rerender(view(true, '日向坂46/messages/2 海辺/2 海辺'));
+        expect(saveBackgroundSettings).toHaveBeenCalledTimes(1);
+        expect(saveBackgroundSettings).toHaveBeenCalledWith(ROOM, expect.objectContaining({ opacity: 60 }));
+    });
+
+    it('a colour picked while a save waits is saved once, with the new opacity', () => {
+        setup();
+        drag(60);
+        fireEvent.click(screen.getByTitle('#FEE2E2'));
+        vi.advanceTimersByTime(1000);
+        expect(saveBackgroundSettings).toHaveBeenCalledTimes(1);
+        expect(saveBackgroundSettings).toHaveBeenCalledWith(ROOM, expect.objectContaining({ color: '#FEE2E2', opacity: 60 }));
+    });
+
+    it('a reset drops the waiting save', () => {
+        const setConv = vi.spyOn(persisted, 'setConv').mockImplementation(() => {});
+        setup();
+        drag(60);
+        fireEvent.click(screen.getByRole('button', { name: 'Reset to Default' }));
+        vi.advanceTimersByTime(1000);
+        expect(setConv).toHaveBeenCalledTimes(1);
+        expect(saveBackgroundSettings).not.toHaveBeenCalled();
+    });
+
+    it('closing the app hands the waiting value to a request that outlives the page', () => {
+        const beacon = vi.spyOn(persisted, 'setConvBeacon').mockImplementation(() => {});
+        setup();
+        fireEvent(window, new Event('pagehide'));
+        expect(beacon).not.toHaveBeenCalled(); // nothing waits
+        drag(60);
+        fireEvent(window, new Event('pagehide'));
+        expect(beacon).toHaveBeenCalledTimes(1);
+        const [key, patch] = beacon.mock.calls[0];
+        expect(key).toBe(`bg_settings_${ROOM}`);
+        expect(JSON.parse(patch.value as string)).toMatchObject({ opacity: 60 });
+        vi.advanceTimersByTime(1000);
+        expect(saveBackgroundSettings).not.toHaveBeenCalled();
+    });
+
+    it('an image chosen while a save waits is saved once, with the new opacity', async () => {
+        vi.useRealTimers();
+        setup();
+        drag(60);
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        fireEvent.change(input, { target: { files: [new File(['x'], 'p.png', { type: 'image/png' })] } });
+        await waitFor(() => expect(saveBackgroundSettings).toHaveBeenCalledWith(ROOM, expect.objectContaining({ type: 'image', opacity: 60 })));
+        expect(saveBackgroundSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('closing the app with a large picture logs that the last opacity may be lost, by size only', async () => {
+        vi.useRealTimers();
+        const beacon = vi.spyOn(persisted, 'setConvBeacon').mockImplementation(() => {});
+        setup();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        fireEvent.change(input, { target: { files: [new File(['x'.repeat(70_000)], '春野.png', { type: 'image/png' })] } });
+        await waitFor(() => expect(saveBackgroundSettings).toHaveBeenCalledTimes(1));
+        vi.mocked(clientLog).mockClear();
+        drag(60);
+        fireEvent(window, new Event('pagehide'));
+        expect(beacon).not.toHaveBeenCalled();
+        expect(vi.mocked(clientLog).mock.calls).toEqual([
+            ['conv_write_failed', { kind: 'background', phase: 'hide', reason: 'too_large', size: expect.any(Number) }],
+        ]);
+        expect(saveBackgroundSettings).toHaveBeenLastCalledWith(ROOM, expect.objectContaining({ type: 'image', opacity: 60 }));
     });
 });

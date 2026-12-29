@@ -8,6 +8,7 @@ Files-API delete sent the key to any URI the upload answer contained.
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -320,6 +321,145 @@ def test_transcription_uses_only_a_gemini_bound_key(settings):
     assert transcription_api._get_gemini_api_key(None) == GEMINI_KEY
 
 
+ROOM = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
+_COMMON = {"service": "hinatazaka46", "member_path": ROOM}
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        ("transcription/transcribe", {**_COMMON, "message_id": 500}),
+        ("transcription/transcribe", {**_COMMON, "message_id": 500, "force": True}),
+        (
+            "translation/translate",
+            {**_COMMON, "type": "message", "message_id": 1, "target_language": "en"},
+        ),
+        (
+            "translation/translate",
+            {
+                "type": "blog_full",
+                "service": "hinatazaka46",
+                "paragraphs": ["春🌸"],
+                "target_language": "en",
+            },
+        ),
+    ],
+    ids=["transcribe", "transcribe-again", "message", "blog"],
+)
+def test_with_no_provider_chosen_the_kept_key_is_not_used(
+    settings, wire, tmp_path, monkeypatch, route, body
+):
+    """Settings shows no provider and no key, so nothing may be sent with it."""
+    room = tmp_path / ROOM
+    room.mkdir(parents=True)
+    (room / "500.m4a").write_bytes(b"fake audio")
+    messages = [
+        {
+            "id": 500,
+            "type": "voice",
+            "media_file": "messages/34 空野 ひかり/58 空野 ひかり/500.m4a",
+        },
+        {"id": 1, "type": "text", "content": "おはよう🌸"},
+    ]
+    (room / "messages.json").write_text(
+        json.dumps({"messages": messages}, ensure_ascii=False), encoding="utf-8"
+    )
+    for api in (transcription_api, translation_api):
+        monkeypatch.setattr(api, "get_output_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "backend.services.settings_store.load_config", translation_api.load_config
+    )
+    translation_api._save_api_key(GEMINI_KEY, "gemini")
+    settings["translation_provider"] = "gemini"
+    client.post("/api/translation/configure", json={"provider": None})
+
+    resp = client.post(f"/api/{route}", json=body)
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "no_provider"
+    assert wire == []
+    assert _stored_key_as_saved() == GEMINI_KEY
+
+
+def test_choosing_gemini_keeps_and_binds_a_key_that_was_never_bound(settings, wire):
+    from pysaka.credentials import get_token_manager
+
+    get_token_manager().store.save("llm_provider_api_key", {"api_key": GEMINI_KEY})
+    client.post("/api/translation/configure", json={"provider": "gemini"})
+    data = get_token_manager().store.load("llm_provider_api_key")
+    assert data["api_key"] == GEMINI_KEY
+    assert data["provider"] == "gemini"
+    assert client.get("/api/translation/config").json()["has_api_key"] is True
+
+
+def test_a_key_that_was_never_bound_does_not_reach_another_provider(settings, wire):
+    from pysaka.credentials import get_token_manager
+
+    get_token_manager().store.save("llm_provider_api_key", {"api_key": GEMINI_KEY})
+    client.post("/api/translation/configure", json={"provider": "openai"})
+    resp = client.post(
+        "/api/translation/test-connection",
+        json={"provider": "openai", "model": "gpt-4o-mini"},
+    )
+    assert resp.json()["code"] == "no_key"
+    assert wire == []
+
+
+# --- A key pasted with a stray space or line break --------------------------
+
+
+def _stored_key_as_saved():
+    from pysaka.credentials import get_token_manager
+
+    return (get_token_manager().store.load("llm_provider_api_key") or {}).get("api_key")
+
+
+def test_a_key_saved_with_stray_whitespace_is_stored_trimmed(settings):
+    client.post(
+        "/api/translation/configure",
+        json={"provider": "gemini", "api_key": f" {GEMINI_KEY}\u3000\r\n"},
+    )
+    assert _stored_key_as_saved() == GEMINI_KEY
+
+
+def test_a_key_already_stored_with_stray_whitespace_is_sent_trimmed(settings, wire):
+    translation_api._save_api_key(f"{GEMINI_KEY} \n", "gemini")
+    settings["translation_provider"] = "gemini"
+    resp = client.post(
+        "/api/translation/test-connection",
+        json={"provider": "gemini", "model": "gemini-3.1-flash-lite"},
+    )
+    assert resp.json() == {"ok": True}
+    assert wire[0].headers["x-goog-api-key"] == GEMINI_KEY
+    assert transcription_api._get_gemini_api_key("gemini") == GEMINI_KEY
+
+
+def test_a_typed_key_with_stray_whitespace_is_tested_trimmed(settings, wire):
+    client.post(
+        "/api/translation/test-connection",
+        json={
+            "provider": "gemini",
+            "model": "gemini-3.1-flash-lite",
+            "api_key": f"{GEMINI_KEY}\n",
+        },
+    )
+    assert wire[0].headers["x-goog-api-key"] == GEMINI_KEY
+
+
+def test_a_whitespace_only_key_does_not_replace_the_stored_one(settings):
+    translation_api._save_api_key(GEMINI_KEY, "gemini")
+    settings["translation_provider"] = "gemini"
+    with capture_logs() as logs:
+        client.post(
+            "/api/translation/configure", json={"provider": "gemini", "api_key": " \n"}
+        )
+    assert _stored_key_as_saved() == GEMINI_KEY
+    assert {
+        "event": "llm_key_ignored",
+        "reason": "blank",
+        "log_level": "info",
+    } in logs
+
+
 # --- Files API: what actually leaves the process ----------------------------
 
 
@@ -458,6 +598,41 @@ def test_a_failing_provider_exception_text_reaches_neither_logs_nor_response():
         resp = client.post("/api/translation/translate", json=body)
     assert PRIVATE not in repr(logs) + resp.text
     assert any(e.get("error_type") == "RuntimeError" for e in logs)
+
+
+def test_a_failing_message_translation_logs_type_and_code_only(tmp_path, monkeypatch):
+    member = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
+    (tmp_path / member).mkdir(parents=True)
+    (tmp_path / member / "messages.json").write_text(
+        '{"messages": [{"id": 1, "content": "おはよう🌸"}]}', encoding="utf-8"
+    )
+    monkeypatch.setattr(translation_api, "get_output_dir", lambda: tmp_path)
+    fake = AsyncMock()
+    fake.translate = AsyncMock(side_effect=httpx.ConnectError(PRIVATE))
+    body = {
+        "type": "message",
+        "message_id": 1,
+        "service": "hinatazaka46",
+        "member_path": member,
+        "target_language": "en",
+    }
+    with (
+        patch(
+            "backend.api.translation._get_provider_from_config",
+            new=AsyncMock(return_value=fake),
+        ),
+        capture_logs() as logs,
+    ):
+        resp = client.post("/api/translation/translate", json=body)
+    assert resp.json()["code"] == "network"
+    assert PRIVATE not in repr(logs) + resp.text
+    assert {
+        "event": "Translation failed",
+        "message_id": 1,
+        "error_type": "ConnectError",
+        "code": "network",
+        "log_level": "error",
+    } in logs
 
 
 def test_config_reports_the_key_only_for_the_provider_it_is_bound_to(settings):

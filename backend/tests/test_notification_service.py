@@ -406,11 +406,18 @@ def test_tag_is_short_and_id_only(fake_wt) -> None:
     assert tag == f"{'1' * 12}:{'2' * 12}" and len(tag) <= 64
 
 
-def test_test_toast_click_is_unhandled_and_keeps_default_tag(fake_wt) -> None:
-    fake = FakeNotifier()
-    with patch.object(ns, "get_notifier", lambda: fake):
-        asyncio.run(ns.send_test("en"))
-    (plan,) = fake.shown
+def test_a_click_without_a_chat_is_unhandled_and_keeps_default_tag(fake_wt) -> None:
+    plan = ToastPlan(
+        target=ChatTarget(service="", path="", name="", is_group_chat=False),
+        group_id="",
+        member_id="",
+        title="SakaDesk",
+        body="こんにちは 🎉",
+        avatar=None,
+        count=1,
+        newest_type="text",
+        newest_id="",
+    )
     n = ns.WindowsToastNotifier()
     n.show(plan)
     toast = fake_wt.shown[0]
@@ -887,11 +894,10 @@ def test_notifier_is_resolved_off_the_event_loop() -> None:
         main = threading.get_ident()
         with patch.object(ns, "get_notifier", resolve):
             await ns.send_planned([_plan("34")])
-            await ns.send_test("en")
         return main
 
     main = asyncio.run(run())
-    assert len(threads) == 2 and all(t != main for t in threads)
+    assert len(threads) == 1 and all(t != main for t in threads)
 
 
 def test_send_planned_runs_show_off_the_event_loop() -> None:
@@ -920,50 +926,12 @@ def test_send_planned_empty_is_a_noop() -> None:
     assert logs == []
 
 
-# --------------------------------------------------------------------- send_test
-
-
-@pytest.mark.parametrize(
-    ("lang", "body"),
-    [
-        ("en", "Notifications are working"),
-        ("ja", "通知は正常に動作しています"),
-        (None, "Notifications are working"),
-    ],
-)
-def test_send_test_uses_i18n_strings(lang, body) -> None:
-    fake = FakeNotifier()
-    with patch.object(ns, "get_notifier", lambda: fake):
-        ok = asyncio.run(ns.send_test(lang))
-    assert ok is True
-    (plan,) = fake.shown
-    assert plan.title == "SakaDesk"
-    assert plan.body == body
-
-
-def test_send_test_reports_failure_without_raising() -> None:
-    fake = FakeNotifier(exc={"": RuntimeError("x")})
-    with patch.object(ns, "get_notifier", lambda: fake):
-        with capture_logs() as logs:
-            assert asyncio.run(ns.send_test("en")) is False
-    assert any(e["event"] == "notify_failed" for e in logs)
-
-
-def test_send_test_ignores_the_enabled_flag() -> None:
-    fake = FakeNotifier()
-    ns.set_notifications_enabled(False)
-    with patch.object(ns, "get_notifier", lambda: fake):
-        assert asyncio.run(ns.send_test("en")) is True
-
-
 # ----------------------------------------------------------------------- status
 
 
 def test_status_shape() -> None:
-    with patch.object(ns, "get_notifier", lambda: ns.NullNotifier("not_windows")):
-        st = ns.get_notification_status()
-    assert set(st) == {"enabled", "available", "backend", "last_error", "aumid"}
-    assert st["enabled"] is True
+    st = ns.NullNotifier("not_windows").status()
+    assert set(st) == {"available", "backend", "last_error", "aumid"}
     assert st["available"] is False
     assert st["aumid"] == "SakaDesk"
 

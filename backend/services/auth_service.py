@@ -10,11 +10,15 @@ This ensures consistent behavior across CLI and GUI:
 import asyncio
 import collections
 import contextlib
+import sqlite3
 import threading
 import structlog
+from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, cast
+from urllib.parse import urlsplit
 import aiohttp
 from pysaka import (
+    ApiError,
     BrowserAuth,
     Group,
     Client,
@@ -31,6 +35,7 @@ from backend.services.background_tasks import track_background_task
 from backend.services.platform import get_session_dir, is_dev_mode, is_test_mode
 from backend.services.service_utils import (
     get_all_services,
+    get_service_config,
     get_service_enum,
     validate_service,
 )
@@ -62,8 +67,24 @@ _ATTEMPT_MEMORY = 32
 _MISSING = object()
 
 
+# The text of a renewal that could not be done just now. pysaka's own form for a
+# failed request: it says nothing about signing in again.
+_PASSING_FAILURE = "Network error: ApiError"
+
+
 class LoginCancelledError(Exception):
     """A login whose attempt was cancelled before it opened a browser."""
+
+
+class ChromeNotFoundError(Exception):
+    """The sign-in could not open its window: Google Chrome is not installed."""
+
+
+def _is_chrome_missing(error: Exception) -> bool:
+    """Whether ``error`` is Playwright's "Chromium distribution 'chrome' is not
+    found". Playwright has no own error type for it; the text is never logged."""
+    text = str(error)
+    return "distribution 'chrome'" in text and "not found" in text
 
 
 def _region_is_blocked(country_code: Optional[str]) -> bool:
@@ -73,6 +94,24 @@ def _region_is_blocked(country_code: Optional[str]) -> bool:
     if not country_code:
         return False
     return country_code.upper() != "JP"
+
+
+def renew_through_gate(client: Client, service: str) -> Client:
+    """Make ``client`` renew through ``AuthService.renew_for_client``; return it.
+
+    pysaka calls ``client.refresh_access_token`` itself on a 401 and keeps the
+    result in memory only, so every client that talks to a service must be
+    passed through here. Never bind a client that is used while its caller holds
+    ``refresh_gate`` (the gate is not reentrant).
+    """
+
+    async def refresh_access_token(session: aiohttp.ClientSession) -> bool:
+        from backend.api.auth import auth_service  # local: it imports this module
+
+        return await auth_service.renew_for_client(service, client)
+
+    client.refresh_access_token = refresh_access_token  # type: ignore[method-assign]
+    return client
 
 
 class AuthService:
@@ -89,6 +128,8 @@ class AuthService:
         # answer 409 instead of propagating the cancellation; a cancellation
         # without a marker (shutdown, a superseding login) still propagates.
         self._cancelled: set[str] = set()
+        # Services signed in to in this run (``_unselected``).
+        self._signed_in: set[str] = set()
         # The frontend's id for the active login (``attempt``), when it sent one.
         self._active_login_attempt: Optional[str] = None
         # Attempts that already finished, so a late cancel answers False (the
@@ -293,6 +334,10 @@ class AuthService:
         Returns:
             If service is provided: dict with 'authenticated' key for that service.
             If service is None: dict with 'services' key containing status for all services.
+
+        A service that is not on the rail (:meth:`_unselected`) reads
+        ``{"authenticated": False}``: its stored session is neither read nor
+        renewed, so nothing syncs or renews it in the background.
         """
         logger.debug("Checking authentication status", service=service)
 
@@ -318,8 +363,12 @@ class AuthService:
                 }
             }
 
+        unselected = await self._unselected()
         if service:
             validate_service(service)
+            if self._get_group(service).value in unselected:
+                logger.debug("auth_status_not_selected", service=service)
+                return {"authenticated": False}
             # SD-BE-API-04: the keyring read happens inside _get_service_auth_status
             # (via _load_session_cached). Offload it so a cold read never blocks
             # the event loop; a warm cache hit returns almost immediately.
@@ -330,24 +379,57 @@ class AuthService:
         # be a WCM round-trip on a cold cache), keeping the polled endpoint off
         # the event loop.
         def _all_status() -> Dict[str, Any]:
-            return {s: self._get_service_auth_status(s) for s in get_all_services()}
+            return {
+                s: self._get_service_auth_status(s)
+                for s in get_all_services()
+                if s not in unselected
+            }
 
+        if unselected:
+            logger.debug("auth_status_not_selected", services=sorted(unselected))
         statuses = await asyncio.to_thread(_all_status)
         # Settle concurrently: each renewal is bounded by
         # STATUS_RENEW_TIMEOUT_SECONDS, so the loading screen waits for the
         # slowest one rather than the sum.
         names = list(statuses)
         settled = await asyncio.gather(*(self._settle(s, statuses[s]) for s in names))
-        return {"services": dict(zip(names, settled))}
+        by_service: Dict[str, Any] = dict(zip(names, settled))
+        return {
+            "services": {
+                s: by_service.get(s, {"authenticated": False})
+                for s in get_all_services()
+            }
+        }
 
-    async def _renew_and_report(self, service: str) -> str:
+    async def _unselected(self) -> frozenset[str]:
+        """The services the user does not have on the rail.
+
+        Empty when the selection cannot be read, and while nothing is selected:
+        the first-launch picker comes after the first status read and needs the
+        real one. A service signed in to in this run counts as selected, because
+        the frontend may save its selection later than that.
+        """
+        from backend.services.memories.notify_scheduler import read_selected_services
+
+        selected = await read_selected_services()
+        if not selected:
+            return frozenset()
+        return frozenset(get_all_services()) - selected - self._signed_in
+
+    async def _renew_and_report(
+        self, service: str, rejected_token: Optional[str] = None
+    ) -> str:
         """``renew_expired`` plus the ``session_alert`` report its outcome calls for.
 
         ``dead`` / ``no_cookies`` report ``expired``; ``refresh_failed`` reports
         ``refresh_failed`` (a mark on the second strike). Runs to completion
-        even when the status call that started it stopped waiting.
+        even when the call that started it stopped waiting. ``rejected_token``
+        is passed on to ``renew_expired``.
         """
-        outcome = await self.renew_expired(service)
+        if rejected_token is None:
+            outcome = await self.renew_expired(service)
+        else:
+            outcome = await self.renew_expired(service, rejected_token)
         if outcome in ("dead", "no_cookies"):
             await session_alert.report(service, "expired")
         elif outcome == "refresh_failed":
@@ -445,9 +527,12 @@ class AuthService:
         """Persist the credentials ``client`` just refreshed; return remaining seconds.
 
         Saves through ``session_store.save`` (read back and saved once more on a
-        mismatch, then remembered for this run). A successful refresh always
-        sets ``access_token`` (pysaka raises rather than returning success
-        without one), so narrow ``str | None`` to ``str`` here.
+        mismatch, then remembered for this run). When the credential store
+        refuses the write, the new session is kept in memory, used, and written
+        by a later read or renewal: the service has already replaced the old
+        one. A successful refresh always sets ``access_token`` (pysaka raises
+        rather than returning success without one), so narrow ``str | None``
+        to ``str`` here.
         """
         group = self._get_group(service)
         new_token = cast(str, client.access_token)
@@ -458,19 +543,32 @@ class AuthService:
             client.cookies,
             tm=get_token_manager(),
         )
+        refresh_gate.note_saved()
         # SD-BE-API-04: refresh rotated the stored token; invalidate the cache so
         # status reads pick up the new (longer-lived) one.
         self._invalidate_session_cache(group.value)
         return self._get_token_remaining_seconds(new_token)
 
-    async def renew_expired(self, service: str) -> str:
+    async def renew_expired(
+        self, service: str, rejected_token: Optional[str] = None
+    ) -> str:
         """Renew ``service``'s expired token with its session cookie, single-flight.
+
+        ``rejected_token`` is a token the server just answered 401 to: while it
+        is still the stored one it is renewed even if its own expiry has not
+        passed; once another caller stored a different one, only that token's
+        expiry counts. With it, the cooldown and a ``refresh_failed`` mark block
+        a renewal only, not a caller that finds a newer stored token: they are
+        applied after waiting at the gate and reading the store. An ``expired``
+        mark always blocks.
 
         Returns ``ok`` (renewed and saved), ``not_expired`` (another caller renewed
         it while we waited, or the stored token is not expired), ``no_cookies``,
-        ``dead`` (SessionExpiredError), ``refresh_failed`` (RefreshFailedError or
-        a ``False`` refresh), ``error`` (anything else, e.g. offline or a gate
-        timeout) or ``skipped`` (``session_alert.renew_block_reason``: an
+        ``dead`` (SessionExpiredError), ``refresh_failed`` (RefreshFailedError,
+        a ``False`` refresh, or a refused token that has not expired and has no
+        cookie to renew it with), ``error`` (anything else, e.g. pysaka's
+        ``ApiError`` while the service cannot be reached, or a gate timeout) or
+        ``skipped`` (``session_alert.renew_block_reason``: an
         ``expired`` mark, a ``refresh_failed`` mark before its slow retry, or the
         retry cooldown; checked before and again right after acquiring the gate,
         so a caller that waited behind a failed refresh does not refresh again).
@@ -481,15 +579,22 @@ class AuthService:
         ``session_renew`` (with ``reason`` when skipped, ``after_wait`` when the
         re-check skipped, ``mark_kept`` for an unproven marked retry) and
         ``session_renew_retry`` when a marked service is retried; never raises.
-        Cancellation propagates (a refreshed save still finishes first).
+        Cancellation propagates (a running refresh and save get a bounded time to
+        finish first, ``refresh_gate.finish_on_cancel``).
         """
+
+        def blocked(reason: Optional[str]) -> bool:
+            return reason is not None and (
+                rejected_token is None or reason == "marked_expired"
+            )
+
         reason = session_alert.renew_block_reason(service)
-        if reason is not None:
+        if blocked(reason):
             logger.info(
                 "session_renew", service=service, outcome="skipped", reason=reason
             )
             return "skipped"
-        if session_alert.needs_login(service):
+        if reason is None and session_alert.needs_login(service):
             logger.info(
                 "session_renew_retry",
                 service=service,
@@ -499,7 +604,18 @@ class AuthService:
             async with refresh_gate.hold(service):
                 # Another caller may have failed while we waited at the gate.
                 reason = session_alert.renew_block_reason(service)
-                if reason is not None:
+                data: Optional[dict] = None
+                due = expired = False
+                if not blocked(reason):
+                    data, expired = await asyncio.to_thread(
+                        self._load_token_for_renewal, service
+                    )
+                    rejected = (
+                        rejected_token is not None
+                        and (data or {}).get("access_token") == rejected_token
+                    )
+                    due = bool(data) and (expired or rejected)
+                if blocked(reason) or (due and reason is not None):
                     logger.info(
                         "session_renew",
                         service=service,
@@ -508,27 +624,15 @@ class AuthService:
                         after_wait=True,
                     )
                     return "skipped"
-                data, expired = await asyncio.to_thread(
-                    self._load_token_for_renewal, service
-                )
-                if not data or not expired:
+                if not data or not due:
                     outcome = "not_expired"
                 elif not data.get("cookies"):
-                    outcome = "no_cookies"
+                    # Refused although not expired: other requests may still
+                    # accept the token, so this alone does not end the session.
+                    outcome = "no_cookies" if expired else "refresh_failed"
                 else:
-                    client = Client(
-                        group=self._get_group(service),
-                        access_token=data["access_token"],
-                        cookies=data.get("cookies"),
-                        auth_dir=self._session_dir,
-                    )
-                    async with aiohttp.ClientSession() as session:
-                        refreshed = await client.refresh_access_token(session)
-                    if refreshed:
-                        await self._save_refreshed_uncancellable(service, client)
-                        outcome = "ok"
-                    else:
-                        outcome = "refresh_failed"
+                    refreshed, _ = await self._refresh_and_save(service, data)
+                    outcome = "ok" if refreshed else "refresh_failed"
         except SessionExpiredError:
             outcome = "dead"
         except RefreshFailedError:
@@ -542,8 +646,9 @@ class AuthService:
             await session_alert.clear(service)
         elif outcome == "not_expired" and session_alert.needs_login(service):
             # No refresh ran, so nothing proves the session alive: keep the
-            # mark and wait for the next slow retry.
-            session_alert.note_renew_failure(service)
+            # mark and wait for the next slow retry (when this was one).
+            if reason is None:
+                session_alert.note_renew_failure(service)
             logger.info(
                 "session_renew", service=service, outcome=outcome, mark_kept=True
             )
@@ -554,6 +659,112 @@ class AuthService:
             session_alert.note_renew_failure(service)
         logger.info("session_renew", service=service, outcome=outcome)
         return outcome
+
+    async def renew_for_client(self, service: str, client: Client) -> bool:
+        """Renew ``service`` for ``client``, whose token the server refused.
+
+        pysaka asks for this on a 401, and also once when the first page of a
+        room's timeline failed for another reason (e.g. 403 or 404).
+
+        Goes through ``_renew_and_report`` (gate, save, ``session_alert``), then
+        gives ``client`` the stored token and cookies: the ones just renewed, or
+        the ones another caller renewed while ``client`` held older ones. The
+        renewal runs as a tracked task awaited through ``asyncio.shield``, so
+        cancelling this call never cuts it off after the server rotated the
+        cookie.
+
+        Returns True when ``client`` may repeat its request. Otherwise raises
+        what pysaka's own refresh raises: ``SessionExpiredError`` for a dead
+        session (or an ``expired`` mark); ``RefreshFailedError`` for a refused
+        renewal (or a ``refresh_failed`` mark) and when no session is stored any
+        more; ``ApiError`` when nothing was learned about the session (the
+        service could not be reached, the cooldown, a store that cannot be
+        read), so a sync ends as a passing failure and no strike is counted.
+        Logs ``session_renew_client`` (``service``, ``outcome``, and
+        ``adopted``: whether ``client`` got a different token).
+        """
+        rejected = client.access_token
+        outcome = await asyncio.shield(
+            track_background_task(
+                self._renew_and_report(service, rejected), name="session_renew_client"
+            )
+        )
+        if outcome in ("ok", "not_expired"):
+            try:
+                stored = await session_store.aload(
+                    self._get_group(service).value, tm=get_token_manager()
+                )
+            except Exception as e:
+                logger.warning(
+                    "session_renew_client",
+                    service=service,
+                    outcome="store_unreadable",
+                    adopted=False,
+                    error_type=type(e).__name__,
+                )
+                raise ApiError(_PASSING_FAILURE) from e
+            token = (stored or {}).get("access_token")
+            if stored and token:
+                client.cookies = stored.get("cookies")
+                client.refresh_token = stored.get("refresh_token")
+                await client.update_token(token)
+                logger.info(
+                    "session_renew_client",
+                    service=service,
+                    outcome=outcome,
+                    adopted=token != rejected,
+                )
+                return True
+            outcome = "no_session"  # e.g. logged out meanwhile
+        logger.warning(
+            "session_renew_client", service=service, outcome=outcome, adopted=False
+        )
+        # The texts are pysaka's: some routes pass them on as their ``error``.
+        if (
+            outcome in ("dead", "no_cookies")
+            or session_alert.mark_kind(service) == "expired"
+        ):
+            raise SessionExpiredError(
+                "Your session has been invalidated. "
+                "This usually happens when you log in from another browser."
+            )
+        if outcome in ("error", "skipped") and not session_alert.needs_login(service):
+            raise ApiError(_PASSING_FAILURE)
+        raise RefreshFailedError(
+            "All token refresh attempts failed unexpectedly. "
+            "Please log in again to continue using the service."
+        )
+
+    async def _refresh_and_save(
+        self, service: str, data: Mapping[str, Any]
+    ) -> tuple[bool, float]:
+        """Refresh the stored session ``data`` and save the result.
+
+        The caller holds ``refresh_gate``. A cancellation waits a bounded time
+        for both steps (``refresh_gate.finish_on_cancel``). Uses pysaka's web
+        profile (session cookie, then the headless browser). Returns whether it
+        refreshed and the new token's remaining seconds (0 when it did not);
+        what the refresh or the save raises propagates.
+        """
+        return await refresh_gate.finish_on_cancel(
+            service, self._refresh_then_save(service, data)
+        )
+
+    async def _refresh_then_save(
+        self, service: str, data: Mapping[str, Any]
+    ) -> tuple[bool, float]:
+        """The two steps of ``_refresh_and_save``; call that instead."""
+        client = Client(
+            group=self._get_group(service),
+            access_token=data["access_token"],
+            cookies=data.get("cookies"),
+            auth_dir=self._session_dir,
+        )
+        async with aiohttp.ClientSession() as session:
+            refreshed = await client.refresh_access_token(session)
+        if not refreshed:
+            return False, 0.0
+        return True, await self._save_refreshed_uncancellable(service, client)
 
     async def _save_refreshed_uncancellable(
         self, service: str, client: Client
@@ -589,6 +800,8 @@ class AuthService:
         Raises:
             LoginCancelledError: ``attempt`` was cancelled before the login
                 registered; no browser was opened.
+            ChromeNotFoundError: Google Chrome is not installed, so no window
+                could be opened.
         """
         validate_service(service)
         group = self._get_group(service)
@@ -638,6 +851,7 @@ class AuthService:
                         "Login successful, credentials saved to TokenManager",
                         service=service,
                     )
+                    self._signed_in.add(group.value)
                     await session_alert.clear(service)
                     return True
 
@@ -649,6 +863,11 @@ class AuthService:
                 )
                 raise
             except Exception as e:
+                if _is_chrome_missing(e):
+                    logger.warning(
+                        "browser_login_failed", service=service, code="chrome_not_found"
+                    )
+                    raise ChromeNotFoundError() from None
                 logger.error(
                     "Login error", service=service, error_type=type(e).__name__
                 )
@@ -783,6 +1002,7 @@ class AuthService:
                 creds.get("refresh_token"),
                 creds.get("cookies"),
                 tm=get_token_manager(),
+                login=True,
             )
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
             # so the next status read reflects them instead of the stale entry.
@@ -836,6 +1056,10 @@ class AuthService:
         except TimeoutError:
             logger.warning("logout_gate_timeout", service=service)
             await session_store.finish_off_loop(self._delete_session, service, group)
+        await self._after_sign_out(service)
+
+    async def _after_sign_out(self, service: str) -> None:
+        """Drop the needs-login mark of ``service`` and the pending memories exports."""
         # A logged-out service must not keep reporting session_expired.
         await session_alert.clear(service)
 
@@ -844,6 +1068,137 @@ class AuthService:
         held = len(exports.store)
         exports.store.clear()
         logger.info("logout_exports_cleared", count=held)
+
+    async def remove_service(self, service: str) -> bool:
+        """Stop ``service`` and delete its stored sign-in ("Remove service").
+
+        Cancels its browser login and its running or queued sync, then deletes
+        the stored session inside the service's ``refresh_gate`` and reads the
+        credential store back, because pysaka's delete reports no failure. Once
+        nothing is stored, no renewal may write the sign-in back until the next
+        login (``session_store.mark_removed``), a sync or blog backup that
+        started meanwhile is stopped, and what the sign-in browser keeps for it
+        is cleared (:meth:`_clear_browser_sign_in`). Backed-up files are not
+        touched.
+
+        Returns False when that could not be confirmed: a renewal kept the gate
+        past ``GATE_WAIT_SECONDS`` (nothing was deleted), or a sign-in is still
+        stored or cannot be read. The service then stays as it was, except that
+        its sync was cancelled; the next one runs as usual. Logs
+        ``service_remove`` (service, outcome ``removed`` | ``renewal_running`` |
+        ``still_stored`` | ``unverified`` | ``test_mode``).
+
+        Raises:
+            ValueError: ``service`` is not a known service.
+        """
+        validate_service(service)
+        if is_test_mode():
+            logger.info("service_remove", service=service, outcome="test_mode")
+            return True
+        from backend.services.blog_service import get_blog_backup_manager
+        from backend.services.sync_coordinator import get_coordinator
+
+        group = self._get_group(service)
+        service = group.value  # the id as every job and list spells it
+        await self.cancel_login(service)
+        await get_coordinator().cancel_service(service)
+        try:
+            async with refresh_gate.hold(service):
+                outcome = await session_store.finish_off_loop(
+                    self._delete_for_removal, service, group
+                )
+        except TimeoutError:
+            outcome = "renewal_running"
+        if outcome != "removed":
+            logger.warning("service_remove", service=service, outcome=outcome)
+            return False
+        self._signed_in.discard(service)
+        await self._after_sign_out(service)
+        await get_coordinator().cancel_service(service)
+        # Last: a sync that was still running may have started one.
+        get_blog_backup_manager().stop([service])
+        await self._clear_browser_sign_in(service)
+        logger.info("service_remove", service=service, outcome=outcome)
+        return True
+
+    def _delete_for_removal(self, service: str, group: Group) -> str:
+        """Delete the session, read the store back and, when nothing is left,
+        refuse later renewals. Blocking; the caller holds the service's gate.
+        Returns the outcome (see :meth:`remove_service`)."""
+        self._delete_session(service, group)
+        # pysaka cannot tell "no entry" from "could not read" yet: it answers
+        # None for both, so a store that refuses every call reads as removed.
+        try:
+            stored = session_store.load(service, tm=get_token_manager())
+        except Exception as e:
+            logger.warning(
+                "service_remove_read_failed",
+                service=service,
+                error_type=type(e).__name__,
+            )
+            return "unverified"
+        if stored:
+            return "still_stored"
+        session_store.mark_removed(service)
+        return "removed"
+
+    async def _clear_browser_sign_in(self, service: str) -> None:
+        """Clear what the shared sign-in browser profile keeps for ``service``.
+
+        Every service signs in through one profile, and the others still renew
+        through it, so only the cookies of ``service``'s own sites go. The
+        profile is never emptied: that no other service is signed in cannot be
+        known (pysaka answers "no entry" and "could not read" alike). Best
+        effort, never raises: the stored session is already deleted. Logs
+        ``sign_in_profile_clear`` (service, outcome ``cookies`` |
+        ``no_profile`` | ``skipped`` | ``failed``).
+        """
+        if self._browser_lock.locked():
+            # Another service's sign-in window is using the profile.
+            logger.info(
+                "sign_in_profile_clear",
+                service=service,
+                outcome="skipped",
+                reason="login_open",
+            )
+            return
+        async with self._browser_lock:
+            try:
+                outcome = await session_store.finish_off_loop(
+                    self._clear_profile_files, service
+                )
+            except Exception as e:
+                logger.warning(
+                    "sign_in_profile_clear",
+                    service=service,
+                    outcome="failed",
+                    error_type=type(e).__name__,
+                )
+                return
+        logger.info("sign_in_profile_clear", service=service, outcome=outcome)
+
+    def _clear_profile_files(self, service: str) -> str:
+        """The blocking part of :meth:`_clear_browser_sign_in`; returns its outcome."""
+        profile = Path(self._session_dir)
+        config = get_service_config(service)
+        hosts = {
+            host
+            for key in ("auth_url", "api_base")
+            if (host := urlsplit(str(config[key])).hostname)
+        }
+        names = sorted(hosts | {f".{host}" for host in hosts})
+        # Chrome keeps the cookies under Network; older profiles beside it.
+        found = False
+        for relative in ("Default/Network/Cookies", "Default/Cookies"):
+            database = profile / relative
+            if not database.is_file():
+                continue
+            found = True
+            with contextlib.closing(sqlite3.connect(database, timeout=2)) as c, c:
+                c.executemany(
+                    "DELETE FROM cookies WHERE host_key = ?", [(n,) for n in names]
+                )
+        return "cookies" if found else "no_profile"
 
     def _get_token_remaining_seconds(self, token: str) -> float:
         """Get seconds remaining until token expires. Uses shared pysaka utility."""
@@ -876,9 +1231,13 @@ class AuthService:
         ``False`` refresh starts the cooldown and reports ``refresh_failed``; any
         other error starts the cooldown. A refresh that worked calls
         ``session_alert.clear``.
+
+        The check and the refresh run as a tracked task awaited through
+        ``asyncio.shield`` (``_refresh_when_due``), like the renewal after a
+        401: cancelling this call (the app quits) leaves them running, and the
+        shutdown drain waits for them.
         """
         validate_service(service)
-        group = self._get_group(service)
 
         logger.debug(
             "refresh_if_needed called",
@@ -893,6 +1252,19 @@ class AuthService:
                 "status": "test_mode",
             }
 
+        return cast(
+            Dict[Any, Any],
+            await asyncio.shield(
+                track_background_task(
+                    self._refresh_when_due(service, threshold_minutes),
+                    name="session_renew_timer",
+                )
+            ),
+        )
+
+    async def _refresh_when_due(self, service: str, threshold_minutes: int) -> dict:
+        """The body of ``refresh_if_needed`` (same result), inside the gate."""
+        group = self._get_group(service)
         try:
             async with refresh_gate.hold(service):
                 # Re-read inside the gate: a waiter must see a token another
@@ -953,46 +1325,34 @@ class AuthService:
                     remaining_seconds=round(remaining_seconds),
                 )
 
-                # Proper API-based refresh via Client.refresh_access_token()
-                # using the web request profile (cookie/session refresh with
-                # headless-browser fallback).
-                client = Client(
-                    group=group,
-                    access_token=token,
-                    cookies=token_data.get("cookies"),
-                    auth_dir=self._session_dir,
+                refresh_success, new_remaining = await self._refresh_and_save(
+                    service, token_data
                 )
 
-                async with aiohttp.ClientSession() as session:
-                    refresh_success = await client.refresh_access_token(session)
-
-                    if refresh_success:
-                        new_remaining = await asyncio.to_thread(
-                            self._save_refreshed, service, client
-                        )
-                        await session_alert.clear(service)
-                        logger.info(
-                            "Token refreshed successfully via API",
-                            service=service,
-                            new_remaining_seconds=round(new_remaining),
-                        )
-                        return {
-                            "refreshed": True,
-                            "remaining_seconds": new_remaining,
-                            "status": "refreshed",
-                        }
-                    else:
-                        logger.warning(
-                            "API-based refresh failed, session may require re-login",
-                            service=service,
-                        )
-                        session_alert.note_renew_failure(service)
-                        await session_alert.report(service, "refresh_failed")
-                        return {
-                            "refreshed": False,
-                            "remaining_seconds": remaining_seconds,
-                            "status": "refresh_failed",
-                        }
+                if refresh_success:
+                    await session_alert.clear(service)
+                    logger.info(
+                        "Token refreshed successfully via API",
+                        service=service,
+                        new_remaining_seconds=round(new_remaining),
+                    )
+                    return {
+                        "refreshed": True,
+                        "remaining_seconds": new_remaining,
+                        "status": "refreshed",
+                    }
+                else:
+                    logger.warning(
+                        "API-based refresh failed, session may require re-login",
+                        service=service,
+                    )
+                    session_alert.note_renew_failure(service)
+                    await session_alert.report(service, "refresh_failed")
+                    return {
+                        "refreshed": False,
+                        "remaining_seconds": remaining_seconds,
+                        "status": "refresh_failed",
+                    }
 
         except SessionExpiredError:
             logger.warning(

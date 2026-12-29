@@ -86,7 +86,8 @@ describe('blog screens on StatusBlock', () => {
         expectStages(i18n.t('blogs.loadingMembers'));
         const p = selectProps({ error: 'boom 失敗' });
         rerender(<MemberSelectModal {...p} />);
-        expect(screen.getByRole('alert')).toHaveTextContent('boom 失敗');
+        expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('blogs.membersLoadFailed'));
+        expect(screen.queryByText(/boom 失敗/)).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: i18n.t('blogs.retry') }));
         expect(p.onRetry).toHaveBeenCalledTimes(1);
         rerender(<MemberSelectModal {...selectProps({ members: [] })} />);
@@ -98,7 +99,8 @@ describe('blog screens on StatusBlock', () => {
         expectStages(i18n.t('blogs.loadingTimeline'));
         const p = timelineProps({ error: '失敗 ❌' });
         rerender(<MemberTimelineModal {...p} />);
-        expect(screen.getByRole('alert')).toHaveTextContent('失敗 ❌');
+        expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('blogs.feedLoadFailed'));
+        expect(screen.queryByText(/失敗 ❌/)).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: i18n.t('blogs.retry') }));
         expect(p.onRetry).toHaveBeenCalledTimes(1);
         rerender(<MemberTimelineModal {...timelineProps({ blogs: [] })} />);

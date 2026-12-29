@@ -1,5 +1,5 @@
 // frontend/src/core/layout/FeatureRail.tsx
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useAppStore, FeatureId } from '../../store/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getAvailableFeatures, isFeaturePaid } from '../../config/features';
@@ -12,10 +12,26 @@ export interface FeatureRailProps {
     service: string;
 }
 
+/** Whether messages of `service` are already on disk; false when that cannot be read. */
+async function hasMessagesOnDisk(service: string): Promise<boolean> {
+    try {
+        const res = await fetch(`/api/content/groups?service=${encodeURIComponent(service)}`);
+        if (!res.ok) return false;
+        const data: unknown = await res.json();
+        const groups = Array.isArray(data) ? data : (data as { groups?: unknown } | null)?.groups;
+        return Array.isArray(groups) && groups.length > 0;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Feature rail (D-5): icon-only entries (label in a hover tooltip) on the group canvas, in the same level-0 block as
  * the feature's sidebar. The selected entry is a white card (RailItem) with the group accent on
  * its icon and left bar (the pre-D2 colour cues).
+ *
+ * Messages already on disk never need a sign-in: for a group that is not signed in, Messages opens
+ * the login dialog only when there are none, or when it is already the open feature.
  */
 export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
     const { t } = useTranslation();
@@ -25,6 +41,10 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
     const triggerBlogViewReset = useAppStore((s) => s.triggerBlogViewReset);
     const { isServiceConnected, isServiceRenewing, checkAuth, isServiceDisconnected } = useAuth();
     const [loginModal, setLoginModal] = useState<{ featureId: FeatureId } | null>(null);
+    // The newest click, and the group shown: an answer about the disk that comes after either changed is dropped.
+    const clickRef = useRef(0);
+    const serviceRef = useRef(service);
+    serviceRef.current = service;
 
     const availableFeatures = getAvailableFeatures(service);
 
@@ -38,12 +58,20 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
         return aIndex - bIndex;
     });
 
-    const handleFeatureClick = (featureId: FeatureId) => {
+    const handleFeatureClick = async (featureId: FeatureId) => {
+        const click = ++clickRef.current;
         // A paid feature needs a sign-in: not connected and not merely renewing
         // (a renewing sign-in is retried by the backend and needs no login).
         if (isFeaturePaid(featureId) && !isServiceConnected(service) && !isServiceRenewing(service)) {
-            setLoginModal({ featureId });
-            return;
+            // An expired login keeps the way to what it backed up. After a restart such a group
+            // can read as never signed in, so the disk decides.
+            const readable = featureId === 'messages' && activeFeature !== 'messages'
+                && (isServiceDisconnected(service) || await hasMessagesOnDisk(service));
+            if (click !== clickRef.current || service !== serviceRef.current) return;
+            if (!readable) {
+                setLoginModal({ featureId });
+                return;
+            }
         }
 
         // If clicking on blogs, trigger a reset to go back to recent posts
@@ -76,7 +104,7 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
                             icon={<Icon className="h-5 w-5" />}
                             label={t(feature.labelKey)}
                             selected={activeFeature === feature.id}
-                            onClick={() => handleFeatureClick(feature.id)}
+                            onClick={() => { void handleFeatureClick(feature.id); }}
                         />
                     );
                 })}

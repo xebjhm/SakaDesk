@@ -30,6 +30,7 @@ from pysaka import Client
 from pysaka.manager import SyncManager
 from pysaka.credentials import get_token_manager
 from backend.services import session_store
+from backend.services.auth_service import renew_through_gate
 from backend.services.platform import (
     get_settings_path,
     get_session_dir,
@@ -83,10 +84,19 @@ def _update_local_favorite(message_id: int, is_favorite: bool, service: str) -> 
     try:
         messages_dir = output_dir / get_service_display_name(service) / "messages"
     except ValueError:
-        logger.warning(f"Unknown service for local favorite update: {service}")
+        logger.warning(
+            "favorite_local_not_found",
+            message_id=message_id,
+            reason="unknown_service",
+        )
         return False
     if not messages_dir.exists():
-        logger.warning(f"Message {message_id} not found: no messages dir for {service}")
+        logger.warning(
+            "favorite_local_not_found",
+            service=service,
+            message_id=message_id,
+            reason="no_messages_dir",
+        )
         return False
 
     for group_dir in messages_dir.iterdir():
@@ -118,7 +128,14 @@ def _update_local_favorite(message_id: int, is_favorite: bool, service: str) -> 
                 return False
 
             except Exception as e:
-                logger.warning(f"Error updating {msg_file}: {e}")
+                # never the path or the error's text: both can hold the
+                # Windows user name and the member's folder name
+                logger.warning(
+                    "favorite_local_update_failed",
+                    service=service,
+                    message_id=message_id,
+                    error_type=type(e).__name__,
+                )
                 continue
 
     logger.warning(f"Message {message_id} not found in {service} local files")
@@ -179,12 +196,14 @@ async def _get_client_and_session(service: str):
             auth_dir=str(get_session_dir()),
         )
 
-        return client, session
+        return renew_through_gate(client, service), session
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to create client: {e}")
+        logger.error(
+            "favorite_client_failed", service=service, error_type=type(e).__name__
+        )
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -218,7 +237,12 @@ async def add_favorite(message_id: int, service: str):
             )
 
     except Exception as e:
-        logger.error(f"Failed to add favorite: {e}")
+        logger.error(
+            "favorite_add_failed",
+            service=service,
+            message_id=message_id,
+            error_type=type(e).__name__,
+        )
         return FavoriteResponse(
             success=False, message_id=message_id, is_favorite=False, error=str(e)
         )
@@ -256,7 +280,12 @@ async def remove_favorite(message_id: int, service: str):
             )
 
     except Exception as e:
-        logger.error(f"Failed to remove favorite: {e}")
+        logger.error(
+            "favorite_remove_failed",
+            service=service,
+            message_id=message_id,
+            error_type=type(e).__name__,
+        )
         return FavoriteResponse(
             success=False, message_id=message_id, is_favorite=True, error=str(e)
         )

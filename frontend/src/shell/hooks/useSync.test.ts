@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { useSync } from './useSync'
 import { clientLog } from '../../utils/clientLog'
 import i18n from '../../i18n'
+import { getSyncDetail } from '../../utils/syncFormatters'
 import { resetSyncProgressStore, setServiceProgress, useSyncProgressStore } from '../syncProgressStore'
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }))
@@ -602,6 +603,7 @@ describe('useSync', () => {
         type Seq = {
             id: string; services: string[]; current_index: number; blocking: boolean;
             state: 'running' | 'complete' | 'cancelled'; completed: string[]; failed: string[];
+            error_codes?: Record<string, string>; left_out?: { rooms: number; files: number };
         }
         function fakeBackend(services: string[], opts: { startAllStatus?: number; progress?: (svc: string) => unknown } = {}) {
             const seq: Seq = { id: 'seq1', services, current_index: 0, blocking: true, state: 'running', completed: [], failed: [] }
@@ -663,7 +665,7 @@ describe('useSync', () => {
             expect(urls().some(u => u.includes('/api/sync/start?'))).toBe(false)
         })
 
-        it('cancel ends the whole backend sequence and closes the dialog at once', async () => {
+        it('cancel ends the whole backend sequence and shows it as stopped for a moment', async () => {
             const backend = fakeBackend(['nogizaka46', 'sakurazaka46', 'hinatazaka46'])
             const { result } = renderHook(() => useSync(unconfigured))
             let pending: Promise<unknown> = Promise.resolve()
@@ -685,9 +687,93 @@ describe('useSync', () => {
             expect(urls().filter(u => u.includes('/api/sync/cancel'))).toEqual(['/api/sync/cancel?sequence=seq1'])
             expect(useSyncProgressStore.getState().byService['sakurazaka46']?.state).toBe('error')
             expect(result.current.sequentialSyncInfo).toBeNull()
-            expect(result.current.showSyncModal).toBe(false)
             expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'cancelled', count: 1 })
-        })
+            // Stopped, not "Starting", then the dialog leaves by itself.
+            expect(result.current.showSyncModal).toBe(true)
+            expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'cancelled' })
+            await waitFor(() => expect(result.current.showSyncModal).toBe(false), { timeout: 4000 })
+        }, 10000)
+
+        it('a sequence with a failed service ends in a failure that stays, and retry starts only that service', async () => {
+            let ended = false
+            const backend = fakeBackend(['sakurazaka46', 'hinatazaka46'], {
+                progress: (svc) => svc === 'hinatazaka46' && ended
+                    ? { state: 'complete', completed: 4, total: 4 }
+                    : { state: 'running', phase: 'syncing', completed: 1, total: 4 },
+            })
+            const { result } = renderHook(() => useSync(unconfigured))
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['sakurazaka46', 'hinatazaka46']) })
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'))
+            backend.seq.error_codes = { sakurazaka46: 'network' }
+            act(() => backend.advance('failed'))
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('hinatazaka46'))
+            act(() => { ended = true; backend.advance('complete') })
+            await act(async () => { await pending })
+
+            // The last service's own "complete" arrives later and must not replace the result.
+            await waitFor(() => expect(useSyncProgressStore.getState().byService['hinatazaka46']?.state).toBe('complete'), { timeout: 4000 })
+            await act(async () => { await Promise.resolve() })
+            expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'sequence_partial', failed: 1, total: 2 })
+            await new Promise(resolve => setTimeout(resolve, 2100))
+            expect(result.current.showSyncModal).toBe(true)
+
+            // Its poller still runs (the fake never ends it): the button must work all the same.
+            expect(result.current.isPolling('sakurazaka46')).toBe(true)
+            act(() => { void result.current.retrySync() })
+            expect(backend.startAllBodies).toHaveLength(2)
+            expect(backend.startAllBodies[1]).toEqual({ services: ['sakurazaka46'], blocking: true })
+        }, 15000)
+
+        it('a sequence with a failure also says what the finished services left out', async () => {
+            const backend = fakeBackend(['sakurazaka46', 'yodel'])
+            const { result } = renderHook(() => useSync(unconfigured))
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['sakurazaka46', 'yodel']) })
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'))
+            backend.seq.error_codes = { sakurazaka46: 'network' }
+            backend.seq.left_out = { rooms: 0, files: 3 }
+            act(() => { backend.advance('failed'); backend.advance('complete') })
+            await act(async () => { await pending })
+            expect(useSyncProgressStore.getState().active).toMatchObject({
+                state: 'error', detail_code: 'sequence_partial', failed: 1, total: 2,
+                detail: '', detail_extra: i18n.t('sync.leftOutFiles', { count: 3 }),
+            })
+        }, 10000)
+
+        it.each([
+            [{ sakurazaka46: 'network', yodel: 'network' }, 'network'],
+            [{ sakurazaka46: 'network', yodel: 'server_error' }, null],
+        ])('when every service failed, a reason is given only if it is everyone\'s (%o)', async (codes: Record<string, string>, shown) => {
+            const backend = fakeBackend(['sakurazaka46', 'yodel'])
+            const { result } = renderHook(() => useSync(unconfigured))
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['sakurazaka46', 'yodel']) })
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'))
+            backend.seq.error_codes = codes
+            act(() => { backend.advance('failed'); backend.advance('failed') })
+            await act(async () => { await pending })
+            expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: shown })
+        }, 10000)
+
+        it('a sequence that left rooms or files out says so and stays open', async () => {
+            const backend = fakeBackend(['yodel'])
+            const { result } = renderHook(() => useSync(unconfigured))
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['yodel']) })
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('yodel'))
+            backend.seq.left_out = { rooms: 2, files: 0 }
+            act(() => backend.advance('complete'))
+            let outcome: unknown
+            await act(async () => { outcome = await pending })
+            expect(outcome).toEqual({ completed: 1, failed: 0, cancelled: false, incomplete: true })
+            expect(useSyncProgressStore.getState().active).toMatchObject({
+                state: 'complete', detail_code: 'incomplete', detail: i18n.t('sync.leftOutRooms', { count: 2 }), detail_extra: '',
+            })
+            expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'partial', count: 1 })
+            await new Promise(resolve => setTimeout(resolve, 2100))
+            expect(result.current.showSyncModal).toBe(true)
+        }, 10000)
 
         it('leaves out a service that is already polling, like the non-blocking start-all', async () => {
             const backend = fakeBackend(['sakurazaka46'])
@@ -728,6 +814,8 @@ describe('useSync', () => {
             expect(outcome).toEqual({ completed: 0, failed: 1, cancelled: false })
             expect(clientLog).toHaveBeenCalledWith('sync_start_all_failed', { reason: 'http_503' })
             expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'none', count: 0 })
+            expect(result.current.showSyncModal).toBe(true)
+            expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'start_failed' })
         })
 
         it('a queued service keeps its poller alive and shows its place in line', async () => {
@@ -788,6 +876,158 @@ describe('useSync', () => {
             expect(useSyncProgressStore.getState().byService['hinatazaka46']?.state).toBe('complete')
             expect(result.current.showSyncModal).toBe(true)
         }, 15000)
+
+        /** Answers the progress reads with `steps` in order (the last one repeats). */
+        const stubSteps = (steps: unknown[], verify: unknown = reply({ status: 'queued', position: 1 })) => {
+            let i = 0
+            vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+                const url = String(input)
+                if (url.includes('/api/sync/verify')) return verify
+                if (url.includes('/api/sync/progress')) return reply(steps[Math.min(i++, steps.length - 1)])
+                return reply({})
+            }))
+        }
+        const progressOf = (service: string) => useSyncProgressStore.getState().byService[service]
+
+        it('a verify queued behind a sync that fails keeps waiting for its own result', async () => {
+            stubSteps([
+                { state: 'error', job_kind: 'sync', detail: 'boom' },
+                { state: 'complete', job_kind: 'verify', completed: 2, total: 2, result: { members: 1, checked: 3, missing: 0, repaired: 0, failed: 0, still_missing: 0 } },
+            ])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('queued'))
+            expect(result.current.showSyncModal).toBe(true)
+            await waitFor(() => expect(progressOf('hinatazaka46')?.result).toBeTruthy(), { timeout: 8000 })
+            expect(result.current.showSyncModal).toBe(true)
+        }, 15000)
+
+        it.each([
+            ['its own error', { state: 'error', job_kind: 'verify', detail: 'boom' }, null],
+            ['an error with no job kind', { state: 'error', detail: 'boom' }, null],
+            ['a lost session of the sync before it', { state: 'error', job_kind: 'sync', error_code: 'session_expired' }, 'hinatazaka46'],
+        ])('a waiting verify ends on %s', async (_name, step, expired) => {
+            stubSteps([step])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('error'))
+            // A failure stays until the user closes it; a lost session gives way to its sign-in dialog.
+            await waitFor(() => expect(result.current.showSyncModal).toBe(expired === null))
+            expect(result.current.isPolling('hinatazaka46')).toBe(false)
+            expect(result.current.sessionExpiredService).toBe(expired)
+        })
+
+        it('a failed sync stays on screen with its code, never the backend text, and can start again', async () => {
+            stubSteps([{ state: 'error', job_kind: 'sync', error_code: 'network', detail: 'Cannot connect to host' }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.startSync(true, 'hinatazaka46', true) })
+            await waitFor(() => expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'network' }))
+            expect(JSON.stringify(useSyncProgressStore.getState())).not.toContain('Cannot connect')
+            expect(result.current.showSyncModal).toBe(true)
+
+            await act(async () => { await result.current.retrySync() })
+            const starts = urls().filter(u => u.includes('/api/sync/start?'))
+            expect(starts).toEqual(Array(2).fill('/api/sync/start?service=hinatazaka46&force_resync=true'))
+        })
+
+        it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+            ['a failed sync', { state: 'error', job_kind: 'sync', error_code: 'network' }, { state: 'error', detail_code: 'network' }],
+            ['a partial sync', { state: 'complete', job_kind: 'sync', left_out: { rooms: 1, files: 0 } }, { state: 'complete', detail_code: 'incomplete' }],
+        ])('%s stays on screen while a background sync runs and completes, until it is closed', async (_name, end, shown) => {
+            const steps: unknown[] = [end]
+            stubSteps(steps)
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.startSync(true, 'hinatazaka46') })
+            await waitFor(() => expect(useSyncProgressStore.getState().active).toMatchObject(shown))
+            await waitFor(() => expect(result.current.isPolling('hinatazaka46')).toBe(false))
+
+            // The scheduler syncs the same service; the watcher follows it.
+            steps.push({ state: 'running', phase: 'syncing', job_kind: 'sync', completed: 1, total: 4 }, { state: 'complete', job_kind: 'sync', completed: 4, total: 4 })
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('running'))
+            expect(useSyncProgressStore.getState().active).toMatchObject(shown)
+            await waitFor(() => expect(progressOf('hinatazaka46')).toMatchObject({ state: 'complete', completed: 4 }), { timeout: 4000 })
+            await act(async () => { await Promise.resolve() })
+            expect(useSyncProgressStore.getState().active).toMatchObject(shown)
+            expect(result.current.showSyncModal).toBe(true)
+
+            act(() => result.current.setShowSyncModal(false))
+            expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'complete', completed: 4 })
+        }, 10000)
+
+        it('a sync that left rooms and files out ends with their counts and stays open', async () => {
+            stubSteps([{ state: 'complete', job_kind: 'sync', completed: 9, total: 9, left_out: { rooms: 1, files: 3 } }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.startSync(true, 'hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')).toMatchObject({
+                state: 'complete', detail_code: 'incomplete',
+                detail: i18n.t('sync.leftOutRooms', { count: 1 }), detail_extra: i18n.t('sync.leftOutFiles', { count: 3 }),
+            }))
+            await new Promise(resolve => setTimeout(resolve, 2100))
+            expect(result.current.showSyncModal).toBe(true)
+        }, 10000)
+
+        it('a stopped sync stays "stopped" until the dialog closes, whatever the tracker says next', async () => {
+            stubSteps([{ state: 'running', phase: 'syncing', job_kind: 'sync', completed: 1, total: 4 }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.startSync(true, 'hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.phase).toBe('syncing'))
+            await act(async () => { await result.current.cancelSync() })
+            // The cancel resets the backend tracker to idle, and the watcher follows that.
+            await act(async () => { setServiceProgress({ hinatazaka46: { state: 'idle' } }) })
+            expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'cancelled' })
+            await waitFor(() => expect(result.current.showSyncModal).toBe(false), { timeout: 4000 })
+            expect(useSyncProgressStore.getState().active.state).toBe('idle')
+        }, 10000)
+
+        it.each<[string, Record<string, unknown>, () => string]>([
+            ['the start', { phase: 'starting', phase_name: 'Starting', detail: 'Initializing...', detail_code: 'initializing' }, (): string => i18n.t('sync.initializing')],
+            ['the media scan', { phase: 'starting', phase_name: 'Starting', detail_code: 'scanning_media' }, (): string => i18n.t('sync.scanningMedia')],
+            ['downloads', { phase: 'downloading', phase_number: 3, completed: 1234, total: 2000 }, (): string => `1,234 ${i18n.t('sync.files')}`],
+            ['a member', { phase: 'verifying', completed: 1, detail: '月丘 みのり' }, (): string => '月丘 みのり'],
+        ])('words the detail of %s in the UI language', async (_name, step, expected) => {
+            await i18n.changeLanguage('ja')
+            try {
+                stubSteps([{ state: 'running', speed_unit: 'files', ...step }])
+                const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+                await act(async () => { result.current.followSync('hinatazaka46') })
+                await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('running'))
+                expect(progressOf('hinatazaka46')?.detail).toBe(expected())
+                expect(progressOf('hinatazaka46')?.phase_name).toBeUndefined()
+                expect(progressOf('hinatazaka46')?.speed_unit).toBe(i18n.t('sync.files'))
+            } finally {
+                await i18n.changeLanguage('en')
+            }
+        })
+
+        it('a refused verify does not make the next sync look like another job', async () => {
+            stubSteps([{ state: 'complete', job_kind: 'sync', completed: 1, total: 1 }], reply({ detail: 'refused' }, 503))
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('complete'))
+        })
+
+        it('a verify ended by an unknown state does not make the next sync look like another job', async () => {
+            stubSteps([
+                { state: 'unheard-of', job_kind: 'verify', detail: 'boom' },
+                { state: 'complete', job_kind: 'sync', completed: 1, total: 1 },
+            ])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { await result.current.verifyAndFix('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('error'))
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.state).toBe('complete'))
+        })
+
+        it('the first full history scan reaches the user as its localised line', async () => {
+            stubSteps([{ state: 'running', phase: 'syncing', job_kind: 'sync', completed: 0, total: 4, detail: '架空の部屋🌸', detail_code: 'scanning_history' }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')?.detail).toBe('架空の部屋🌸'))
+            const line = getSyncDetail(progressOf('hinatazaka46')!, (key) => i18n.t(key), '')
+            expect(line).toBe(`${i18n.t('sync.scanningHistory')} · 架空の部屋🌸`)
+        })
 
         it('a sequence that disappears from the backend is reported as lost, not complete', async () => {
             let reads = 0

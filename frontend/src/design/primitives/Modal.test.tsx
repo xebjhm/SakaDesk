@@ -549,10 +549,24 @@ describe('Modal: the dialog layer in depth', () => {
         expect(ref.current).toBe(screen.getByTestId('modal-body'));
     });
 
-    it('top placement pads 15vh from the top above the stacked z-index', () => {
+    it('standard placement pads 1rem below the start-up notice', () => {
+        render(<Modal isOpen onClose={vi.fn()} title="t">x</Modal>);
+        const backdrop = screen.getByTestId('modal-backdrop');
+        expect(backdrop.style.paddingTop).toBe('calc(var(--sd-notice-inset, 0px) + 1rem)');
+        expect(backdrop.style.zIndex).toBe(String(Z_INDEX.DIALOG));
+    });
+
+    it.each(['center', 'top'] as const)('the viewer tone has no inline top padding (placement %s)', (placement) => {
+        render(<Modal isOpen onClose={vi.fn()} aria-label="viewer" tone="viewer" layout="bare" placement={placement}>x</Modal>);
+        const backdrop = screen.getByTestId('modal-backdrop');
+        expect(backdrop.style.paddingTop).toBe('');
+        expect(backdrop.style.zIndex).toBe(String(Z_INDEX.DIALOG));
+    });
+
+    it('top placement pads 15vh from the top, or 1rem below the start-up notice, above the stacked z-index', () => {
         render(<Modal isOpen onClose={vi.fn()} aria-label="s" placement="top" layout="bare">x</Modal>);
         const backdrop = screen.getByTestId('modal-backdrop');
-        expect(backdrop.style.paddingTop).toBe('15vh');
+        expect(backdrop.style.paddingTop).toBe('max(15vh, calc(var(--sd-notice-inset, 0px) + 1rem))');
         expect(backdrop.style.zIndex).toBe(String(Z_INDEX.DIALOG));
     });
 
@@ -1066,6 +1080,12 @@ describe('Modal v2 header and scope', () => {
         render(<Modal isOpen onClose={() => {}} title="X">body</Modal>);
         expect(screen.getByRole('dialog').className).toContain('rounded-xl');
     });
+    it('an own max height in className replaces max-h-full', () => {
+        render(<Modal isOpen onClose={vi.fn()} title="T" className="max-h-[min(90vh,100%)]">b</Modal>);
+        expect(screen.getByRole('dialog')).toHaveClass('max-h-[min(90vh,100%)]');
+        expect(screen.getByRole('dialog')).not.toHaveClass('max-h-full');
+    });
+
     it('renders the toolbar between the header and the scrolling body, outside the scroller', () => {
         render(<Modal isOpen onClose={() => {}} title="X" toolbar={<div role="tablist" aria-label="bar" />}>body</Modal>);
         const toolbar = screen.getByTestId('modal-toolbar');

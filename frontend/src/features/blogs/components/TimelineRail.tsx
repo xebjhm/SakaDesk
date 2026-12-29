@@ -5,12 +5,13 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import type { BlogMeta } from '../../../types';
 import { Card } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
-import { formatBlogDate } from '../../../utils/dateFormatters';
+import { blogRowDate, formatBlogRowDate } from '../../../utils/dateFormatters';
 import { useTranslation } from '../../../i18n';
 import { fisheyeIndex, fisheyePosition, ZOOM_CONFIG } from './fisheye';
 
 interface TimelineRailProps {
     blogs: BlogMeta[];
+    /** The shown post's place in `blogs`; -1 when it is not among them: no dot and no count then. */
     currentIndex: number;
     onSelect: (index: number) => void;
 }
@@ -53,7 +54,7 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
         let currentYear = -1;
 
         blogs.forEach((blog, index) => {
-            const year = new Date(blog.published_at).getFullYear();
+            const year = blogRowDate(blog).getFullYear();
             if (year !== currentYear) {
                 if (groups.length > 0) {
                     groups[groups.length - 1].count = index - groups[groups.length - 1].startIndex;
@@ -206,7 +207,8 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
 
                 return (
                     <div
-                        key={group.year}
+                        // Not the year: a day-only post between two exact times can repeat one at New Year.
+                        key={group.startIndex}
                         className="absolute right-full mr-2 flex -translate-y-1/2 items-center transition-[top] duration-lens ease-in-out motion-reduce:transition-none"
                         style={{ top: position }}
                     >
@@ -217,10 +219,12 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
             })}
 
             {/* Current post: e4e4118's dot in the strong accent with a soft beacon glow. */}
-            <div
-                className="absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-pill bg-accent-strong shadow-accent-beacon transition-[top] duration-lens ease-in-out motion-reduce:transition-none"
-                style={{ top: getYFromIndex(currentIndex, railRef.current) }}
-            />
+            {currentIndex >= 0 && (
+                <div
+                    className="absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-pill bg-accent-strong shadow-accent-beacon transition-[top] duration-lens ease-in-out motion-reduce:transition-none"
+                    style={{ top: getYFromIndex(currentIndex, railRef.current) }}
+                />
+            )}
 
             {/* Hover ring and card */}
             {hoverInfo && hovered && (
@@ -253,7 +257,7 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
                         <div className="flex flex-col gap-1 p-3">
                             <div lang="ja" className="line-clamp-2 font-reading text-small font-semibold text-primary">{hovered.title}</div>
                             <div className="flex items-center justify-between gap-2 text-caption tabular-nums text-muted">
-                                <span>{formatBlogDate(new Date(hovered.published_at), i18n.language, 'medium')}</span>
+                                <span>{formatBlogRowDate(hovered, i18n.language, 'medium')}</span>
                                 <span>#{blogs.length - hoverInfo.index}</span>
                             </div>
                         </div>
@@ -262,9 +266,11 @@ export const TimelineRail: React.FC<TimelineRailProps> = ({
             )}
 
             {/* Position, counted from the oldest post */}
-            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-caption font-medium tabular-nums text-muted">
-                {blogs.length - currentIndex}/{blogs.length}
-            </div>
+            {currentIndex >= 0 && (
+                <div className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-caption font-medium tabular-nums text-muted">
+                    {blogs.length - currentIndex}/{blogs.length}
+                </div>
+            )}
         </div>
     );
 };

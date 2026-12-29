@@ -5,8 +5,10 @@
     "no_model": "モデルが未選択です。設定 → AI で選択してください。",
     "invalid_key": "APIキーが拒否されました。設定 → AI で確認・再入力してください。",
     "wrong_provider": "文字起こしには Gemini が必要です。設定 → AI で Gemini に切り替えてください。",
-    "rate_limit": "レート制限に達しました。少し待ってから再試行してください。",
+    "rate_limit": "AIサービスの利用上限に達しました。少し待ってから、もう一度お試しください。それでも使えないときは、1日の上限に達しているかもしれません。",
+    "daily_limit": "AIサービスの1日の上限に達しました。上限がリセットされると、また使えます。",
     "unavailable": "AIサービスが一時的に利用できません。しばらくして再試行してください。",
+    "provider_error": "AIサービス側で問題が起きたようです。少し時間をおいて、もう一度お試しください。",
     "timeout": "タイムアウトしました。もう一度お試しください。",
     "network": "AIサービスに接続できません。インターネット接続を確認してください。",
     "model_not_found": "選択したモデルは利用できません。設定 → AI で別のモデルを選んでください。",
@@ -123,6 +125,7 @@
     "closeToTrayDesc": "ウィンドウを閉じてもバックグラウンドで同期を続けます",
     "autostart": "Windows の起動時に開始",
     "autostartDesc": "サインイン時にトレイで起動します",
+    "autostartOffInWindows": "Windows 側でオフになっています。Windows の「設定」→「アプリ」→「スタートアップ」で、もう一度オンにできます。",
     "notifications": "通知",
     "notificationsDesc": "メンバーから新着メッセージが届いたら Windows の通知を表示します",
     "notificationsHideContent": "通知にメッセージ内容を表示しない",
@@ -146,7 +149,6 @@
       "cards": "きらめくカード",
       "cardsDesc": "生写真帳に特別なカードが加わったとき"
     },
-    "serviceSettings": "サービス設定",
     "syncCurrentOff": "現在: 手動同期のみ",
     "syncCurrentFixed": "現在: {{minutes}}分ごと",
     "syncCurrentSmart": "現在: スマートタイミング",
@@ -156,9 +158,10 @@
     "upToDate": "最新版です",
     "updateCheckFailed": "確認に失敗しました",
     "transcriptionDevice": "文字起こし",
+    "transcriptionDeviceDesc": "音声を文字にします。文字起こしをするときは、そのボイスや動画が、メンバー名とグループ名とあわせて Google に送られます。動画は、映像も含めたファイル全体が送られます。",
     "aiProvider": "AIプロバイダー",
     "resetDefaults": "デフォルトに戻す",
-    "resetConfirm": "設定をデフォルトに戻しますか？データフォルダ・保存済みのAPIキー・言語は保持されます。",
+    "resetConfirm": "設定をデフォルトに戻しますか？データフォルダ・表示言語・AIのプロバイダー、モデル、保存済みのAPIキーはそのまま残ります。",
     "saveFailed": "この設定を保存できませんでした。もう一度お試しください。",
     "outputDirError": {
       "invalid": "このフォルダは使用できません。別のフォルダを選択してください。",
@@ -181,7 +184,9 @@
     "transcriptionGpuDesc": "NVIDIA GPU（CUDA）が必要、高速処理",
     "transcriptionGpuTesting": "GPUをテスト中...",
     "transcriptionGpuSuccess": "GPUが利用可能です",
-    "transcriptionGpuFailed": "GPUテストに失敗しました"
+    "transcriptionGpuFailed": "GPUテストに失敗しました",
+    "readFailed": "いま、設定を読み込めませんでした",
+    "updateCheckNothing": "今回の確認では、アップデートの情報を取得できませんでした。しばらくしてから、もう一度お試しください。"
   },
   "call": {
     "incoming": "着信中…",
@@ -232,7 +237,8 @@
     "waitingSlow": "ログイン画面を開いています…",
     "waitingVerySlow": "開いたブラウザのウィンドウでログインを完了してください。いつでもキャンセルできます。",
     "finishing": "まもなく完了します…",
-    "cancelling": "キャンセルしています…"
+    "cancelling": "キャンセルしています…",
+    "chromeNotFound": "ログインには Google Chrome のウィンドウを使いますが、このパソコンでは Chrome が見つかりませんでした。Google Chrome をインストールしてから、もう一度お試しください。"
   },
   "tos": {
     "title": "利用規約",
@@ -282,6 +288,7 @@
     "download": "ダウンロード",
     "syncing": "同期中...",
     "lastSynced": "最終同期: {{time}}",
+    "lastSyncedPartial": "最終同期: {{time}}（一部は次回に）",
     "notSynced": "未同期",
     "syncNow": "今すぐ同期",
     "syncingService": "{{service}} を同期中 ({{current}}/{{total}})",
@@ -304,7 +311,23 @@
     "queuedDetail": "ほかの同期の完了を待っています（{{position}}番目）",
     "filesFailed": "· {{count}} 件失敗",
     "preparing": "同期の準備中…",
-    "preparingVerySlow": "新しいメッセージを確認しています。メッセージが多いと少し時間がかかります。"
+    "preparingVerySlow": "新しいメッセージを確認しています。メッセージが多いと少し時間がかかります。",
+    "stoppedTitle": "同期を止めました",
+    "stoppedDetail": "ここまでに保存したものは、そのまま残っています。",
+    "failedTitle": "同期が最後まで進みませんでした",
+    "failedGeneral": "途中で問題が起きました。もう一度お試しいただけます。",
+    "failedNetwork": "接続が途切れました。インターネット接続を確認して、もう一度お試しください。",
+    "failedServer": "いま、サービス側からうまく応答が返ってきません。少し時間をおいて、もう一度お試しください。",
+    "failedBusy": "いま、サービスが混み合っているようです。少し時間をおいて、もう一度お試しください。",
+    "failedStorage": "空き容量が足りないため、一部のファイルを保存できませんでした。空き容量を増やしてから、もう一度お試しください。",
+    "failedNoFolder": "先に、設定で保存先フォルダを選んでください。",
+    "failedSomeGroups": "{{total}} 件のうち {{failed}} 件のサービスが最後まで進みませんでした。ほかは完了しています。",
+    "failedSomeGroupsLeftOut": "{{total}} 件のうち {{failed}} 件のサービスが最後まで進みませんでした。ほかは同期できましたが、一部は次回に残っています。",
+    "incompleteTitle": "同期しました（一部は次回に）",
+    "incompleteDetail": "足りない分は、次回の同期でもう一度試します。",
+    "leftOutRooms": "保存しきれなかったトークルーム: {{count}}",
+    "leftOutFiles": "保存できなかったファイル: {{count}}",
+    "scanningMedia": "足りないメディアを探しています..."
   },
   "about": {
     "title": "アプリについて",
@@ -347,18 +370,24 @@
     "downloading": "v{{version}} をダウンロード中...",
     "readyToInstall": "v{{version}} のインストール準備完了",
     "installing": "インストール中...",
-    "closeToComplete": "アプリを終了して更新を完了してください",
     "upgradeFailed": "更新失敗:",
     "installNow": "今すぐインストール",
     "updateAvailable": "アップデートがあります",
-    "upgradeNow": "今すぐ更新",
     "skipVersion": "このバージョンをスキップ",
     "cancelDownload": "ダウンロードを中止",
     "download": "アップデートをダウンロード",
     "installHint": "インストールが終わると SakaDesk は自動で再起動します。",
     "retry": "再試行",
     "openReleasePage": "ダウンロードページを開く",
-    "notVerified": "このアップデートは検証できなかったため、インストールしませんでした。しばらくしてから再試行してください。"
+    "notVerified": "このアップデートは検証できなかったため、インストールしませんでした。しばらくしてから再試行してください。",
+    "unfinished": "v{{version}} へのアップデートが最後まで進まなかったため、これまでのバージョンのままになっています。いつでも、もう一度お試しいただけます。",
+    "errorTitle": "アップデートを進められませんでした",
+    "errorDownload": "アップデートをダウンロードできませんでした。インターネット接続を確認して、もう一度お試しください。",
+    "errorNoSpace": "アップデートに必要な空き容量が足りません。空き容量を増やしてから、もう一度お試しください。",
+    "errorOffline": "アップデートを確認できませんでした。インターネット接続を確認して、もう一度お試しください。",
+    "errorUnavailable": "いまはアップデートを取得できません。しばらくしてから、もう一度お試しください。",
+    "errorLaunch": "インストーラーを起動できませんでした。SakaDesk はこれまでどおり使えます。もう一度お試しいただけます。",
+    "errorGeneral": "アップデートを完了できませんでした。しばらくしてから、もう一度お試しください。"
   },
   "memberList": {
     "title": "トーク",
@@ -507,7 +536,12 @@
     "addService": "サービスを追加",
     "serviceDisconnected": "{{name}}、セッション切れ - 選択して再ログイン",
     "moveUp": "上へ移動",
-    "moveDown": "下へ移動"
+    "moveDown": "下へ移動",
+    "removeTitle": "{{name}} を削除しますか？",
+    "removeMessage": "{{name}} の同期を止め、このパソコンに保存したログイン情報を消します。バックアップ済みのものは、そのまま残ります。もう一度追加するときは、あらためてログインが必要です。",
+    "removeConfirm": "削除する",
+    "removeFailedTitle": "{{name}} をまだ削除できていません",
+    "removeFailedMessage": "{{name}} を削除できたか確認できなかったため、一覧にはそのまま表示しています。少ししてから、もう一度お試しください。"
   },
   "search": {
     "memberCount": "{{count}}人のメンバー",
@@ -516,6 +550,7 @@
     "placeholderBlogs": "ブログを検索...",
     "noResults": "結果が見つかりません",
     "noResultsHint": "別の検索語をお試しください",
+    "noResultsUnreadHint": "未読のメッセージは検索の対象に入っていません。未読も探すときは、フィルターの「{{option}}」をオンにしてください。",
     "resultCount": "{{count}}件の結果",
     "resultCountPartial": "{{total}}件中{{shown}}件を表示",
     "loadMore": "さらに読み込む",
@@ -543,7 +578,9 @@
     "enableFullBackup": "フルバックアップを有効にする",
     "official": "公式",
     "buildingHint": "検索インデックスを生成中です。結果が不完全な場合があります。",
-    "resultsLabel": "検索結果"
+    "resultsLabel": "検索結果",
+    "indexWaiting": "検索インデックスの作成が最後まで進みませんでした。しばらくすると、もう一度試します。",
+    "rebuildIndex": "インデックスを作り直す"
   },
   "media": {
     "title": "メディア",
@@ -631,6 +668,12 @@
     "postsFrom": "表示する記事",
     "feedLoadFailed": "記事を読み込めませんでした",
     "postLoadFailed": "この記事を読み込めませんでした",
+    "membersLoadFailed": "メンバー一覧を読み込めませんでした",
+    "otherMembers": "そのほかのメンバー",
+    "restingBusy": "ブログのサイトが少し混み合っているようです。新しい記事は、時間をおいてからもう一度確認します。",
+    "restingOffline": "いまはブログのサイトにつながりません。新しい記事は、時間をおいてからもう一度確認します。",
+    "restingErrors": "ブログの更新確認は、いまはお休みしています。新しい記事は、時間をおいてからもう一度確認します。",
+    "restingStored": "これまでに見つかった記事は、このまま一覧に表示されます。",
     "loadingPost": "記事を読み込み中...",
     "olderPost": "古い記事",
     "newerPost": "新しい記事",
@@ -679,11 +722,12 @@
   "transcription": {
     "transcribe": "文字にする",
     "transcribing": "聞き取り中...",
-    "transcript": "語音內容",
+    "transcript": "文字起こし",
     "noTranscript": "記録なし",
     "noSpeech": "音声がありません",
     "clickToJump": "クリックでジャンプ",
     "failed": "失敗しました",
+    "notSaved": "この文字起こしは保存できませんでした。アプリを再起動すると消えるかもしれません。",
     "cc": "字幕",
     "rerun": "再度文字起こし",
     "lowConfidence": "信頼度が低い（{{pct}}%）"
@@ -696,6 +740,7 @@
     "translatedPartial": "✓ 翻訳済み (一部)",
     "settings": {
       "title": "翻訳",
+      "titleDesc": "メッセージやブログを翻訳します。翻訳するときは、その文章が、メンバー名とグループ名とあわせて Google に送られます。",
       "provider": "プロバイダー",
       "model": "モデル",
       "apiKey": "APIキー",
@@ -717,7 +762,8 @@
       "savedSecurely": "認証情報マネージャーに安全に保存されました",
       "saveFailed": "AI設定を保存できませんでした。もう一度お試しください。",
       "clearApiKeyFailed": "APIキーを削除できませんでした。もう一度お試しください。",
-      "keyMissing": "APIキーが保存されていません。翻訳は使用できません。上でキーを入力してください。"
+      "keyMissing": "APIキーが保存されていません。翻訳は使用できません。上でキーを入力してください。",
+      "readFailed": "いま、AI設定を読み込めませんでした。少ししてから、もう一度お試しください。"
     },
     "error": {
       "noProvider": "設定で翻訳プロバイダーを設定してください",
@@ -1667,5 +1713,14 @@
     "body": "予期しないエラーが発生しました。データは無事です。画面の表示だけに失敗しました。",
     "retry": "もう一度試す",
     "report": "問題を報告"
+  },
+  "startupNotice": {
+    "settingsSetAside": "設定を読み込めなかったため、標準の設定で起動しました。元のファイルは残してあり、バックアップ済みのメッセージや写真もそのままです。保存先フォルダを変えていた場合は、お手数ですがもう一度選んでください。",
+    "settingsNotKept": "設定を読み込めなかったため、いまは標準の設定で動いています。設定で変えた内容は、SakaDesk を閉じると残らないことがあります。バックアップ済みのメッセージや写真はそのままです。保存先フォルダを変えていた場合は、お手数ですがもう一度選んでください。",
+    "appStateSetAside": "各種の設定、既読の位置、メモを読み込めなかったため、新しい記録で起動しました。元のファイルは消さずに残してあります。バックアップ済みのメッセージや写真はそのままです。",
+    "appStatePartial": "各種の設定、既読の位置、メモの一部を引き継ぐことができませんでした。それ以外はそのまま使えます。元のファイルは消さずに残してあります。バックアップ済みのメッセージや写真はそのままです。",
+    "appStateNotKept": "いま、各種の設定、既読の位置、メモを読み込めません。次に起動したときに、もう一度読み込みを試みます。それまでのあいだに変えた内容は残らず、新しいメモも保存できません。",
+    "appStateCopyMissing": "以前の各種の設定、既読の位置、メモを収めたファイルが見つからなくなっており、引き継がれていないものがあるかもしれません。バックアップ済みのメッセージや写真はそのままです。",
+    "preferencesHeld": "いま、保存した設定を読み込めません。SakaDesk が引き続き読み込みを試みます。それまでのあいだに変えた内容は、一部が残らないことがあります。"
   }
 }

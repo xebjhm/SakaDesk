@@ -54,6 +54,23 @@ describe('MemberList last-synced label', () => {
         expect(screen.getByText('Last synced 2m ago')).toBeInTheDocument();
     });
 
+    it.each<[string, Record<string, string>]>([
+        ['after an older full sync', { hinatazaka46: '2026-11-10T12:00:00Z' }],
+        ['when no sync was ever full', {}],
+    ])('a latest sync that left something out has its own label with its own time (%s)', async (_name, last_sync) => {
+        const partial = (time: string) => i18n.t('sync.lastSyncedPartial', { time });
+        const { rerender, tree } = mount();
+        await screen.findByText('Last synced just now');
+        server.use(http.get('/api/content/groups', () => HttpResponse.json({
+            groups: [], last_sync, last_partial_sync: { hinatazaka46: new Date(NOW.getTime() - 10_000).toISOString() },
+        })));
+        rerender(tree(false));
+        rerender(tree(true));
+        expect(await screen.findByText(partial('just now'))).toBeInTheDocument();
+        expect(screen.queryByText('Not synced yet')).toBeNull();
+        expect(screen.queryByText('Last synced 3d ago')).toBeNull();
+    });
+
     it('does not tick while its feature is hidden, and reads afresh when shown', async () => {
         const { rerender, tree } = mount();
         await screen.findByText('Last synced just now');

@@ -107,9 +107,26 @@ describe('MemberTimelineModal', () => {
         expect(screen.getByText('今日の日記 🌸')).toHaveAttribute('lang', 'ja');
     });
 
+    it('is never taller than the space the backdrop leaves', () => {
+        renderModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveClass('max-h-[min(85vh,100%)]');
+        expect(dialog).not.toHaveClass('max-h-full');
+    });
+
     it('titles the dialog with the Japanese member name', () => {
         renderModal();
         const heading = screen.getByRole('heading', { name: /春野/ });
         expect(heading.querySelector('[lang="ja"]')).not.toBeNull();
+    });
+});
+
+describe('MemberTimelineModal error text (BLOG-18)', () => {
+    it('shows a translated sentence, never the raw error', () => {
+        render(<MemberTimelineModal isOpen onClose={vi.fn()} member={{ id: '9901', name: '春野 ひなた' }} blogs={[]}
+            loading={false} error="Failed to fetch blog list: 500" onSelectBlog={vi.fn()} onRetry={vi.fn()} />);
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('blogs.feedLoadFailed'));
+        expect(alert).not.toHaveTextContent('Failed to fetch');
     });
 });

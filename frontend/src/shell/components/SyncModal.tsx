@@ -19,6 +19,36 @@ export interface SyncModalProps {
     /** SD-FE-GAP-B-08: cancel a running sync so the user is never locked to a
         non-terminating spinner (e.g. a hung verify). */
     onCancel?: () => void;
+    /** Start the failed sync or verify again; without it a failure offers Done only. */
+    onRetry?: () => void;
+}
+
+/** What the dialog says for the code of a failed sync (`detail_code`); any other code gets the general line. */
+const FAILURE_KEYS: Record<string, string> = {
+    network: 'sync.failedNetwork',
+    server_error: 'sync.failedServer',
+    rate_limited: 'sync.failedBusy',
+    storage: 'sync.failedStorage',
+    not_configured: 'sync.failedNoFolder',
+    start_failed: 'sync.failedToStart',
+    lost_connection: 'sync.lostConnection',
+    session_expired: 'sync.sessionExpired',
+    refresh_failed: 'sync.refreshFailed',
+};
+/** Trying again changes nothing before the user signs in or chooses a folder. */
+const NO_RETRY: ReadonlySet<string> = new Set(['not_configured', 'session_expired', 'refresh_failed']);
+
+/** The end state carries counts of rooms or files left for the next sync (lines in `detail` / `detail_extra`). */
+const hasLeftOut = (progress: SyncProgress): boolean =>
+    (progress.detail_code === 'incomplete' || progress.detail_code === 'sequence_partial')
+    && !!(progress.detail || progress.detail_extra);
+
+/** How a sync that did not complete ended: stopped by the user, or failed, in one calm line. */
+function endLine(progress: SyncProgress, t: (key: string, options?: Record<string, unknown>) => string): string {
+    const code = progress.detail_code ?? '';
+    if (code === 'cancelled') return t('sync.stoppedDetail');
+    if (code === 'sequence_partial') return t(hasLeftOut(progress) ? 'sync.failedSomeGroupsLeftOut' : 'sync.failedSomeGroups', { failed: progress.failed, total: progress.total });
+    return t(FAILURE_KEYS[code] ?? 'sync.failedGeneral');
 }
 
 /** One service's step in a sequential sync: a group marker (spec section 4 "rows are markers"; decision D5). */
@@ -51,14 +81,28 @@ const SyncServiceChip: React.FC<{ serviceId: string; label: string }> = ({ servi
 /**
  * The blocking sync dialog: a brand dialog (spec section 4) whose sequential step row names each
  * group as a marker (decision D5). Not dismissible; Done or Cancel (D2d decisions 4, 6, 9-11, 17, 19).
+ *
+ * It ends in what happened (audit SYNC-2, SYNC-3): complete; synced with some rooms or files left
+ * for the next sync (`detail_code` `incomplete`, counts only); stopped; or failed, with "try again".
  */
-export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel }) => {
+export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel, onRetry }) => {
     const { t, i18n } = useTranslation();
     const isComplete = syncProgress.phase === 'complete';
-    const title = isComplete
+    const isError = syncProgress.state === 'error';
+    const isStopped = isError && syncProgress.detail_code === 'cancelled';
+    const isIncomplete = isComplete && syncProgress.detail_code === 'incomplete';
+    const title = isError
+        ? t(isStopped ? 'sync.stoppedTitle' : 'sync.failedTitle')
+        : isIncomplete
+        ? t('sync.incompleteTitle')
+        : isComplete
         ? t('sync.complete')
         : t('sync.phase', { number: syncProgress.phase_number || 1, name: getSyncPhaseName(syncProgress, t) });
-    const subtitle = isComplete
+    const subtitle = isError
+        ? endLine(syncProgress, t)
+        : isIncomplete
+        ? t('sync.incompleteDetail')
+        : isComplete
         ? t('sync.syncComplete')
         : syncProgress.total
             ? `${syncProgress.total.toLocaleString(i18n.language)} ${getSyncUnitLabel(syncProgress, t)}`
@@ -70,8 +114,16 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
     const unresolved = result?.unresolved ?? 0;
     const rejected = result?.rejected ?? 0;
 
-    const footer = (syncProgress.state === 'complete' || syncProgress.state === 'error') && onClose
-        ? <Button variant="secondary" onClick={onClose}>{t('common.done')}</Button>
+    const canRetry = isError && !isStopped && !!onRetry && !NO_RETRY.has(syncProgress.detail_code ?? '');
+
+    // Done whenever nothing runs, `idle` included: the dialog has no other way out.
+    const footer = !isSyncActive(syncProgress) && onClose
+        ? (
+            <>
+                <Button variant="secondary" onClick={onClose}>{t('common.done')}</Button>
+                {canRetry && <Button variant="primary" onClick={onRetry}>{t('common.retry')}</Button>}
+            </>
+        )
         // SD-FE-GAP-B-08: while running, offer a Cancel so the user is never trapped by a spinner.
         : isSyncActive(syncProgress) && onCancel
             ? <Button variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
@@ -90,7 +142,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
             footer={footer}
         >
             <div className="flex flex-col gap-5">
-                {sequentialSyncInfo && sequentialSyncInfo.total > 1 && (
+                {!isError && sequentialSyncInfo && sequentialSyncInfo.total > 1 && (
                     <div className="flex items-center justify-center gap-2">
                         {sequentialSyncInfo.services.map((serviceId, i) => (
                             <SyncStepBar
@@ -107,6 +159,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
                 )}
 
                 <p className="text-small text-secondary">{subtitle}</p>
+                {hasLeftOut(syncProgress) && (
+                    <div data-testid="sync-left-out" className="flex flex-col gap-1 text-small text-secondary">
+                        {syncProgress.detail && <p>{syncProgress.detail}</p>}
+                        {syncProgress.detail_extra && <p>{syncProgress.detail_extra}</p>}
+                    </div>
+                )}
 
                 {result && (
                     <div className="flex flex-col gap-2 text-small text-secondary">
@@ -153,7 +211,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
                     </div>
                 )}
 
-                <SyncProgressPanel progress={syncProgress} />
+                {/* Counts and phases of a run that is over say nothing: a failure has none, and a full bar would read as a full success. */}
+                {!isError && !isIncomplete && <SyncProgressPanel progress={syncProgress} />}
             </div>
         </Modal>
     );

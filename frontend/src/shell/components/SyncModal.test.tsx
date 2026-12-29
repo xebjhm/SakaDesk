@@ -269,4 +269,86 @@ describe('SyncModal', () => {
             lang.current = 'en';
         }
     });
+
+    describe('how a sync ended (audit SYNC-2, SYNC-3)', () => {
+        const failed = (detail_code: string | null): SyncProgress => ({ state: 'error', detail: 'HTTP 503 private', detail_code });
+
+        it.each([
+            ['network', 'sync.failedNetwork'],
+            ['server_error', 'sync.failedServer'],
+            ['rate_limited', 'sync.failedBusy'],
+            ['storage', 'sync.failedStorage'],
+            ['lost_connection', 'sync.lostConnection'],
+            ['start_failed', 'sync.failedToStart'],
+            ['something_new', 'sync.failedGeneral'],
+            [null, 'sync.failedGeneral'],
+        ])('a failure (%s) says so in its own line, with try again and Done', (code, line) => {
+            const onRetry = vi.fn();
+            const onClose = vi.fn();
+            render(<SyncModal syncProgress={failed(code)} onClose={onClose} onRetry={onRetry} onCancel={vi.fn()} />);
+            expect(screen.getByText('sync.failedTitle')).toBeInTheDocument();
+            expect(screen.getByText(line)).toBeInTheDocument();
+            expect(screen.queryByText(/private/)).toBeNull();
+            expect(screen.queryByText('sync.phase')).toBeNull();
+            fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+            expect(onRetry).toHaveBeenCalledTimes(1);
+            fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(['session_expired', 'refresh_failed', 'not_configured'])('offers no try again when it cannot help (%s)', (code) => {
+            render(<SyncModal syncProgress={failed(code)} onClose={vi.fn()} onRetry={vi.fn()} />);
+            expect(screen.queryByRole('button', { name: 'common.retry' })).toBeNull();
+        });
+
+        it('a stopped sync says stopped, not failed', () => {
+            render(<SyncModal syncProgress={failed('cancelled')} onClose={vi.fn()} onRetry={vi.fn()} />);
+            expect(screen.getByText('sync.stoppedTitle')).toBeInTheDocument();
+            expect(screen.getByText('sync.stoppedDetail')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'common.retry' })).toBeNull();
+        });
+
+        it('a sequence with a failure and nothing left out says some did not finish, with try again and Done', () => {
+            const onRetry = vi.fn();
+            // As endSequence writes it: no count lines when the finished services left nothing out.
+            render(<SyncModal onClose={vi.fn()} onRetry={onRetry} syncProgress={{
+                state: 'error', detail_code: 'sequence_partial', failed: 1, total: 3, detail: '', detail_extra: '',
+            }} />);
+            expect(screen.getByText('sync.failedTitle')).toBeInTheDocument();
+            expect(screen.getByText('sync.failedSomeGroups')).toBeInTheDocument();
+            expect(screen.queryByText('sync.failedSomeGroupsLeftOut')).toBeNull();
+            expect(screen.queryByTestId('sync-left-out')).toBeNull();
+            expect(screen.getByRole('button', { name: 'common.done' })).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+            expect(onRetry).toHaveBeenCalledTimes(1);
+        });
+
+        it('a sequence with a failure shows what the others left out, and does not say they are done', () => {
+            render(<SyncModal onClose={vi.fn()} syncProgress={{
+                state: 'error', detail_code: 'sequence_partial', failed: 1, total: 3, detail: '', detail_extra: 'files line',
+            }} />);
+            expect(screen.getByText('sync.failedSomeGroupsLeftOut')).toBeInTheDocument();
+            expect(screen.queryByText('sync.failedSomeGroups')).toBeNull();
+            expect(screen.getByTestId('sync-left-out')).toHaveTextContent('files line');
+        });
+
+        it('offers Done when nothing runs any more (idle), so the dialog is never a dead end', () => {
+            render(<SyncModal onClose={vi.fn()} onCancel={vi.fn()} syncProgress={{ state: 'idle' }} />);
+            expect(screen.getByRole('button', { name: 'common.done' })).toBeInTheDocument();
+        });
+
+        it('a sync that left something out shows the counts and never the complete wording', () => {
+            render(<SyncModal onClose={vi.fn()} syncProgress={{
+                ...baseProgress, state: 'complete', phase: 'complete', completed: 20, total: 20,
+                detail: 'rooms line', detail_extra: 'files line', detail_code: 'incomplete',
+            }} />);
+            expect(screen.getByText('sync.incompleteTitle')).toBeInTheDocument();
+            expect(screen.getByText('sync.incompleteDetail')).toBeInTheDocument();
+            expect(screen.getByTestId('sync-left-out')).toHaveTextContent('rooms line');
+            expect(screen.getByTestId('sync-left-out')).toHaveTextContent('files line');
+            expect(screen.queryByText('sync.complete')).toBeNull();
+            expect(screen.queryByText('sync.syncComplete')).toBeNull();
+            expect(screen.queryByText('100%')).toBeNull();
+        });
+    });
 });

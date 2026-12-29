@@ -1,0 +1,9 @@
+{
+  "still_closing": "SakaDesk 还没准备好，请稍等一下再打开。",
+  "notice_title": "SakaDesk 通知",
+  "crash": "SakaDesk 遇到问题，只好先结束。请再打开一次；如果一直发生，日志文件夹里有详细内容。",
+  "open_logs": "打开日志文件夹",
+  "webview2_missing": "SakaDesk 需要 Microsoft Edge WebView2 才能显示窗口，这台电脑还没有安装。请从 Microsoft 的网页安装后，再打开 SakaDesk。",
+  "webview2_get": "打开 Microsoft 的网页",
+  "close": "关闭"
+}

@@ -182,6 +182,30 @@ async def test_voice_is_downloaded_first_then_dispatched(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
+async def test_the_voice_length_is_on_disk_before_the_popup(tmp_path: Path) -> None:
+    """The popup reads the voice's row, and a stop right after must not lose it."""
+    md = tmp_path / "日向坂46" / "messages" / "1 g" / "2 m"
+    mgr, _seen = _manager(md, items=[(10, "voice"), (11, "picture")])
+    order: list[Any] = []
+    mgr.update_message_metadata = AsyncMock(
+        side_effect=lambda _file, meta: order.append(set(meta))
+    )
+    ctl = FakeController()
+
+    async def ring() -> None:
+        pass
+
+    def dispatch(_call_id: int) -> Any:
+        order.append("popup")
+        return ring()
+
+    ctl.dispatch = MagicMock(side_effect=dispatch)
+    _, tasks = await _run(tmp_path, mgr, ctl)
+    await _close(tasks)
+    assert order == [{10}, "popup", {11}]
+
+
+@pytest.mark.asyncio
 async def test_no_matching_voice_item_still_dispatches(tmp_path: Path) -> None:
     md = tmp_path / "日向坂46" / "messages" / "1 g" / "2 m"
     mgr, seen = _manager(md, items=[(11, "picture")])

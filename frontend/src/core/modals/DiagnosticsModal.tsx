@@ -529,25 +529,21 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                             <div key={service.service_id} className="rounded-card bg-sunken p-3">
                                                 <div className="flex items-center justify-between mb-2">
                                                     <span className="font-medium text-primary">{service.display_name}</span>
-                                                    {service.last_error ? (
+                                                    {/* The only verdict is a known failure. Its absence proves nothing (a restart,
+                                                        a retry or Verify & Fix forgets one), and neither does a missing time
+                                                        (a partial sync or unreadable metadata leaves none). */}
+                                                    {service.last_error && (
                                                         <span className="flex items-center gap-1 text-status-danger text-caption">
                                                             <AlertCircle className="h-4 w-4" />
                                                             Error
                                                         </span>
-                                                    ) : service.last_sync ? (
-                                                        <span className="flex items-center gap-1 text-status-success text-caption">
-                                                            <CheckCircle2 className="h-4 w-4" />
-                                                            OK
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-muted text-caption">Never synced</span>
                                                     )}
                                                 </div>
                                                 <div className="grid grid-cols-3 gap-2 text-caption">
                                                     <div>
                                                         <span className="text-muted">Last sync:</span>
                                                         <span className="ml-1 font-mono text-secondary">
-                                                            {service.last_sync || 'Never'}
+                                                            {service.last_sync || '—'}
                                                         </span>
                                                     </div>
                                                     <div>
