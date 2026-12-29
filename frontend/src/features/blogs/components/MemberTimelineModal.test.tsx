@@ -107,6 +107,13 @@ describe('MemberTimelineModal', () => {
         expect(screen.getByText('今日の日記 🌸')).toHaveAttribute('lang', 'ja');
     });
 
+    it('is never taller than the space the backdrop leaves', () => {
+        renderModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveClass('max-h-[min(85vh,100%)]');
+        expect(dialog).not.toHaveClass('max-h-full');
+    });
+
     it('titles the dialog with the Japanese member name', () => {
         renderModal();
         const heading = screen.getByRole('heading', { name: /春野/ });

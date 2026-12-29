@@ -138,6 +138,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ⓘ note no longer covers its own button in a short window.** When
   there is no room above or below it, the note opens beside the button, so
   you can still press it to close the note.
+- **The start-up note no longer covers a dialog's heading.** In a small
+  window, the note about a file that could not be read lay over the top of
+  the terms, setup or Settings dialog. Dialogs now open below it.
 - **Diagnostics says a sign-in is being renewed in your language.** The
   developer diagnostics panel showed that state in English only.
 - **Closing the app or cancelling a sync no longer costs you your

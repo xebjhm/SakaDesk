@@ -222,7 +222,7 @@ export const MemberSelectModal: React.FC<MemberSelectModalProps> = ({
             title={t('blogs.selectMember')}
             closeLabel={t('common.close')}
             logId="member_select"
-            className="max-h-[85vh] w-auto max-w-full"
+            className="max-h-[min(85vh,100%)] w-auto max-w-full"
         >
             <div className="mx-auto max-w-full" style={{ width: modalWidth - 48 }}>
             {loading && <StatusBlock kind="loading" surface="blog_members" label={t('blogs.loadingMembers')} labelVisibility="always" />}
