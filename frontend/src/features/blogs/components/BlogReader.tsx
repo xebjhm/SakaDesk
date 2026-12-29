@@ -16,7 +16,7 @@ import { buildBlogFragment, highlightKey, parseHighlightKey } from '../blogHtml'
 import { MediaViewerModal } from '../../../core/media/PhotoDetailModal';
 import type { MediaViewerItem } from '../../../core/media/PhotoDetailModal';
 import { useAppStore } from '../../../store/appStore';
-import { useTranslationTarget } from '../../../hooks/useTranslationTarget';
+import { logTranslationHidden, useTranslationTarget } from '../../../hooks/useTranslationTarget';
 import { TranslateButton } from '../../../core/common/TranslateButton';
 import { Button, IconButton, StatusBlock } from '../../../design/primitives';
 import { useTranslation } from '../../../i18n';
@@ -83,6 +83,8 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
 
     // Translation state — immersive paragraph-by-paragraph display
     const translationEnabled = useAppStore(s => s.translationEnabled);
+    // Undefined when there is no target (a Japanese interface with no language chosen in Settings):
+    // no Translate button then, so nothing is asked for and no translation is shown.
     const translationTargetLanguage = useTranslationTarget();
     const [blogTranslations, setBlogTranslations] = useState<string[]>([]);
     const [isTranslating, setIsTranslating] = useState(false);
@@ -107,10 +109,11 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
 
     /**
      * Translate the post: from the cache, or by asking for every paragraph. With a partial
-     * translation on screen it asks only for the paragraphs still missing.
+     * translation on screen it asks only for the paragraphs still missing. Does nothing
+     * without a target language.
      */
     const handleTranslate = async () => {
-        if (!content || isTranslating) return;
+        if (!content || isTranslating || !translationTargetLanguage) return;
 
         const container = blogContentRef.current;
         const paragraphs = container ? collectBlogSegments(container).map((segment) => segment.text) : [];
@@ -230,6 +233,12 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         titleRef.current?.focus({ preventScroll: true });
     }, [postShown, blog.id]);
 
+    // A shown post whose Translate button is left out for want of a target language.
+    const translateHidden = postShown && translationEnabled && !translationTargetLanguage;
+    useEffect(() => {
+        if (translateHidden) logTranslationHidden('blog');
+    }, [translateHidden]);
+
     // Photos work from the keyboard: each is a named button with a tab stop. Set on the inserted
     // copy (the sanitizer drops these attributes, and rebuilding the fragment for a new label would
     // remove the inline translations). A link around a photo keeps its own tab stop: Enter on the link
@@ -321,12 +330,14 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         };
     }, [content, postShown, photoTimestamp]);
 
-    // Inject translations into the blog DOM (immersive, per paragraph) while expanded.
-    useInlineBlogTranslations(blogContentRef, blogTranslations, translationsExpanded, translationTargetLanguage);
+    // Inject translations into the blog DOM (immersive, per paragraph) while expanded. Never
+    // without a target language: lines still held from the language before are not shown then.
+    const showTranslations = translationsExpanded && !!translationTargetLanguage;
+    useInlineBlogTranslations(blogContentRef, blogTranslations, showTranslations, translationTargetLanguage ?? '');
 
     // The translation language's own faces (a Chinese translation in Noto Sans TC, not JP glyphs).
     useEffect(() => {
-        if (translationsExpanded) loadLanguageFaces(translationTargetLanguage);
+        if (translationsExpanded && translationTargetLanguage) loadLanguageFaces(translationTargetLanguage);
     }, [translationsExpanded, translationTargetLanguage]);
 
     // Reset translations when the post (its service and id) or the translation language changes
@@ -401,7 +412,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                                         <time dateTime={blogDayOnly(content.meta) ?? content.meta.published_at}>
                                             {formatBlogRowDate(content.meta, i18n.language, 'long')}
                                         </time>
-                                        {translationEnabled && (
+                                        {translationEnabled && translationTargetLanguage && (
                                             <span className="ml-auto flex items-center gap-2">
                                                 {translationPartial && !isTranslating && !translationError && (
                                                     <Button variant="ghost" size="sm" onClick={handleTranslate}>

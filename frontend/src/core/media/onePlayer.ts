@@ -1,14 +1,21 @@
 import { useEffect, type RefObject } from 'react';
 import { clientLog } from '../../utils/clientLog';
+import { isKept } from './mediaElement';
 import type { PlaybackSurface } from './useMediaPlayback';
 
 /** The player element that sounds now (`play` seen, no `pause` / `ended` since). */
 let playing: HTMLMediaElement | null = null;
 
+/** The voice keeper stopped `el`: give its place up, as unmounting its player would have done. */
+export function forgetPlayer(el: HTMLMediaElement): void {
+    if (playing === el) playing = null;
+}
+
 /**
  * One player at a time: when the element in `ref` starts, any other player that uses this hook
  * is paused (logged `media_playback`, `outcome: paused_other`). It keeps its position, so the
- * user can go on with it later. An element that pauses, ends or unmounts gives its place up.
+ * user can go on with it later. An element that pauses, ends or unmounts gives its place up;
+ * the one in `keptRef` keeps it on unmount, because it plays on without its player (`voiceKeeper.ts`).
  *
  * In Memories the voice coordinator (`features/memories/shared/voicePlayback.ts`) decides first: it
  * pauses a chat bubble's voice before this hook sees the new one start. A player that is already
@@ -22,6 +29,7 @@ export function useOnePlayer(
     surface: PlaybackSurface,
     /** Change this when the element behind `ref` is replaced (e.g. a variant that renders a different `<audio>`). */
     elementKey?: unknown,
+    keptRef?: RefObject<HTMLMediaElement | null>,
 ): void {
     useEffect(() => {
         const el = ref.current;
@@ -35,9 +43,7 @@ export function useOnePlayer(
                 clientLog('media_playback', { surface, phase: 'play', outcome: 'paused_other' });
             }
         };
-        const leave = () => {
-            if (playing === el) playing = null;
-        };
+        const leave = () => forgetPlayer(el);
         el.addEventListener('play', onPlay);
         el.addEventListener('pause', leave);
         el.addEventListener('ended', leave);
@@ -45,7 +51,7 @@ export function useOnePlayer(
             el.removeEventListener('play', onPlay);
             el.removeEventListener('pause', leave);
             el.removeEventListener('ended', leave);
-            leave();
+            if (!isKept(el, keptRef)) leave();
         };
-    }, [ref, surface, elementKey]);
+    }, [ref, surface, elementKey, keptRef]);
 }

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Translate follows the language SakaDesk is shown in.** With SakaDesk in
+  Japanese, the Translate button now appears only after you choose a
+  translation language in Settings; before, it translated into English.
+  Translations made earlier are kept and show again once a language is
+  chosen.
+- **A voice message keeps playing while you scroll nearby.** It used to stop
+  as soon as its message left the view. It now plays on, and stops once you
+  have scrolled well past it, up or down.
+- **Every earlier copy of a damaged preferences file is kept.** SakaDesk used
+  to keep only the five newest copies of the file that holds your preferences
+  and Memories notes. It now removes none of them, so a note in an older copy
+  stays on your disk.
+
+### Fixed
+- **SakaDesk now says so when a sign-in can't be kept.** If Windows can't
+  read or keep your sign-in, the sign-in window tells you, and after you sign
+  in a quiet note says that you may be asked again the next time you open
+  SakaDesk. Before, it said the sign-in was saved even when it was not.
+- **A member you favourite while your preferences cannot be read stays a
+  favourite.** When SakaDesk could not read your saved preferences at start
+  and you tapped the heart on a member meanwhile, that member was dropped
+  again once the preferences loaded. The member is now added to your saved
+  favourites, and none of them is removed.
+- **Favourite members come back after a delayed recovery.** When SakaDesk had
+  to finish recovering a damaged preferences file at a later start, the
+  favourite members saved before were dropped if preferences had been saved
+  again in between. They are now added to the newer ones.
+- **Memories keeps your oshi's names when a group's site cannot be reached.**
+  A list of members taken from the blogs stored on this PC no longer replaces
+  the names SakaDesk had saved, so an oshi missing from that list is still
+  recognised. SakaDesk asks the site again a few minutes later, not an hour
+  later.
+
 ## [0.5.2] - 2026-12-29
 
 ### Added

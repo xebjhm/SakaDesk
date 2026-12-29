@@ -7,6 +7,8 @@ import { AuthProvider } from './context/AuthContext'
 import { useAppStore } from '../store/appStore'
 
 const FAVORITES = { hinatazaka46: ['架空 花🌸', '架空 海'] }
+/** The saved favourites, then the one clicked while the read failed. */
+const KEPT_FAVORITES = { hinatazaka46: [...FAVORITES.hinatazaka46, '架空 空'] }
 const SAVED = {
   tos_accepted_at: '2024-01-01T00:00:00Z',
   language: 'en',
@@ -16,11 +18,18 @@ const SAVED = {
   }),
 }
 
+/** The favourites inside a prefs write; undefined when the write does not hold the bundle. */
+const favoritesOf = (write: unknown): unknown => {
+  const bundle = (write as Record<string, unknown>)['sakadesk-app-state']
+  return typeof bundle === 'string' ? JSON.parse(bundle).state.favorites : undefined
+}
+
 // The preferences bundle is replaced whole by each write, so a start whose read failed must
-// write nothing: the store holds defaults, not the user's choices. One test per file: the
-// persistence modules keep their state for the page's life.
+// write nothing: the store holds defaults, not the user's choices. A favourite clicked meanwhile
+// is added to the saved ones once the read succeeds. One test per file: the persistence modules
+// keep their state for the page's life.
 describe('App start with a failed preferences read', () => {
-  it('writes nothing while the read fails, then loads the saved choices', async () => {
+  it('writes nothing while the read fails, then loads the saved choices and keeps a favourite clicked meanwhile', async () => {
     let failing = true
     let reads = 0
     const prefsWrites: unknown[] = []
@@ -55,8 +64,10 @@ describe('App start with a failed preferences read', () => {
     failing = false
     await waitFor(() => expect(screen.getByText('Test Member')).toBeInTheDocument(), { timeout: 6000 })
     expect(screen.queryByText(/tos\.acceptAndContinue|Accept and Continue/i)).not.toBeInTheDocument()
-    expect(useAppStore.getState().favorites).toEqual(FAVORITES)
+    expect(useAppStore.getState().favorites).toEqual(KEPT_FAVORITES)
     expect(useAppStore.getState().selectedServices).toEqual(['hinatazaka46'])
     expect(useAppStore.getState().activeService).toBe('hinatazaka46')
+    // The kept favourite goes to the backend with the bundle.
+    await waitFor(() => expect(prefsWrites.map(favoritesOf)).toContainEqual(KEPT_FAVORITES), { timeout: 5000 })
   }, 20_000)
 })

@@ -238,7 +238,9 @@
     "waitingVerySlow": "Finish signing in in the browser window that opened. You can cancel at any time.",
     "finishing": "Almost done…",
     "cancelling": "Cancelling…",
-    "chromeNotFound": "Signing in opens a Google Chrome window, and Chrome was not found on this PC. Please install Google Chrome, then try again."
+    "chromeNotFound": "Signing in opens a Google Chrome window, and Chrome was not found on this PC. Please install Google Chrome, then try again.",
+    "storeUnavailable": "SakaDesk can't reach the place where it keeps sign-ins right now. You can sign in, or wait a little and try once more.",
+    "keptForThisRun": "You're signed in for now. The next time you open SakaDesk, you may be asked again."
   },
   "tos": {
     "title": "Terms of Service",
@@ -819,6 +821,7 @@
       "testErrorUnreachable": "Couldn't reach the provider. Check your internet connection.",
       "testErrorNoKey": "No API key provided or stored.",
       "targetLanguage": "Target Language",
+      "targetNotChosen": "Not chosen. While the interface is in Japanese, the Translate button stays hidden until you choose a language here.",
       "globalMessages": "Translate all messages",
       "globalBlogs": "Translate all blog posts",
       "experimental": "Experimental",

@@ -1165,6 +1165,161 @@ def test_a_merge_cut_short_by_a_full_disk_is_done_whole_at_the_next_start(
     assert _kinds(client) == []
 
 
+@pytest.mark.parametrize(
+    ("note", "reasons"),
+    [
+        pytest.param("refused", ["already_merged"], id="note-not-written"),
+        pytest.param("stopped", ["already_merged"], id="stopped-before-the-note"),
+        pytest.param("written", [], id="note-written"),
+    ],
+)
+def test_the_favourites_of_a_kept_copy_are_merged_once(
+    client, db, monkeypatch, note, reasons
+):
+    app_state.init_db()
+    _save_bundle(client, {"hinatazaka46": ["12", "7"]})
+    _put_off(monkeypatch)
+    _save_bundle(client, {"hinatazaka46": ["40"]})
+
+    def refuse(_rescue):
+        raise PermissionError(13, "denied")
+
+    _restart(monkeypatch)
+    with monkeypatch.context() as held:
+        if note == "refused":
+            held.setattr(app_state, "_store_rescue", refuse)
+        if note == "stopped":
+            held.setattr(app_state, "_write_rescue", _stop)
+            with pytest.raises(_Stop):
+                app_state.init_db()
+        else:
+            app_state.init_db()
+    # The merge is in the database, whatever became of the note.
+    merged = {"hinatazaka46": ["40", "12", "7"]}
+    assert _saved_bundle(client)["state"]["favorites"] == merged
+    assert _note_file(db).exists() == (note != "written")
+
+    # One of the old favourites is taken out again before the next start.
+    kept = {"hinatazaka46": ["40", "7"]}
+    _save_bundle(client, kept)
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    page = client.get("/api/app-state/prefs").json()
+    assert json.loads(page[BUNDLE])["state"]["favorites"] == kept
+    skipped = [e for e in logs if e["event"] == "app_state_favourites_not_merged"]
+    assert [e["reason"] for e in skipped] == reasons
+    assert [e for e in logs if e["event"] == "app_state_favourites_merged"] == []
+    assert _kinds(client) == []
+    assert not _note_file(db).exists()
+    # What marks the copy is not among the page's preferences and holds no path.
+    assert set(page) == {BUNDLE, "_migrated"}
+    hidden = [key for key in app_state.get_prefs() if key not in page]
+    assert all(app_state.is_internal_pref(key) for key in hidden)
+    assert str(db.parent) not in repr(logs) + repr(hidden)
+
+
+def test_a_bundle_copied_whole_is_not_merged_at_a_second_pass(client, db, monkeypatch):
+    app_state.init_db()
+    _save_bundle(client, {"hinatazaka46": ["12", "7"]})
+    real_prepare = app_state._prepare_db
+    real_store = app_state._store_rescue
+    tries = [1, 2]
+
+    def damaged_twice():
+        if tries:
+            tries.pop()
+            raise _disk_error(sqlite3.SQLITE_CORRUPT)
+        real_prepare()
+
+    def refuse_the_last_note(rescue):
+        if not rescue.owed:  # the note that says the copy is no longer owed
+            raise PermissionError(13, "denied")
+        real_store(rescue)
+
+    with monkeypatch.context() as held:
+        held.setattr(app_state, "_prepare_db", damaged_twice)
+        held.setattr(app_state, "_store_rescue", refuse_the_last_note)
+        app_state.init_db()
+    # Rescued at once: the new database had no bundle, so the kept row was copied as
+    # it is. The note still owes the copy.
+    whole = {"hinatazaka46": ["12", "7"]}
+    assert _saved_bundle(client)["state"]["favorites"] == whole
+    assert len(json.loads(_note_file(db).read_text(encoding="utf-8"))["owed"]) == 1
+
+    # One favourite is taken out before the next start.
+    kept = {"hinatazaka46": ["12"]}
+    _save_bundle(client, kept)
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    assert _saved_bundle(client)["state"]["favorites"] == kept
+    (event,) = [e for e in logs if e["event"] == "app_state_favourites_not_merged"]
+    assert event["reason"] == "already_merged"
+    assert [e for e in logs if e["event"] == "app_state_favourites_merged"] == []
+    assert _kinds(client) == []
+    assert not _note_file(db).exists()
+
+
+def _bundle_with_half_a_pair(favourites: dict[str, list[str]]) -> str:
+    """A page bundle with half of a surrogate pair in a room's name, which
+    ``JSON.stringify`` writes as an escape (six characters)."""
+    room = {"path": "部屋/花🌸", "name": "花HALF", "isGroupChat": False}
+    text = _page_bundle(favourites, selectedConversations={"hinatazaka46": room})
+    return text.replace("HALF", "\\ud83c")
+
+
+def test_a_merged_bundle_with_half_a_surrogate_pair_is_still_served(
+    client, db, monkeypatch
+):
+    app_state.init_db()
+    old = _bundle_with_half_a_pair({"hinatazaka46": ["12"]})
+    assert client.patch("/api/app-state/prefs", json={BUNDLE: old}).status_code == 200
+    _put_off(monkeypatch)
+    newer = _bundle_with_half_a_pair({"hinatazaka46": ["40"]})
+    assert client.patch("/api/app-state/prefs", json={BUNDLE: newer}).status_code == 200
+
+    _restart(monkeypatch)
+    app_state.init_db()
+
+    response = client.get("/api/app-state/prefs")
+    assert response.status_code == 200
+    saved = json.loads(response.json()[BUNDLE])
+    merged = _bundle_with_half_a_pair({"hinatazaka46": ["40", "12"]})
+    assert saved == json.loads(merged)
+    room = saved["state"]["selectedConversations"]["hinatazaka46"]
+    assert (room["path"], room["name"]) == ("部屋/花🌸", "花\ud83c")
+
+
+def test_two_owed_copies_are_merged_in_one_start(client, db, monkeypatch):
+    app_state.init_db()
+    _save_bundle(client, {"hinatazaka46": ["1", "2"], "sakurazaka46": ["9"]})
+    _put_off(monkeypatch)
+    _save_bundle(client, {"hinatazaka46": ["2", "3"]})
+    _restart(monkeypatch)
+    _put_off(monkeypatch)
+    _save_bundle(client, {"hinatazaka46": ["4", "2"]})
+    owed = json.loads(_note_file(db).read_text(encoding="utf-8"))["owed"]
+    assert len(owed) == 2
+
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    # The newer bundle's ids, then the newest copy's, then the older copy's; each once.
+    merged = {"hinatazaka46": ["4", "2", "3", "1"], "sakurazaka46": ["9"]}
+    saved = _saved_bundle(client)
+    assert list(saved["state"]["favorites"].items()) == list(merged.items())
+    assert saved == json.loads(_page_bundle(merged))
+    events = [e for e in logs if e["event"] == "app_state_favourites_merged"]
+    assert [(e["services"], e["added"]) for e in events] == [(1, 1), (2, 2)]
+    assert [e for e in logs if e["event"] == "app_state_favourites_not_merged"] == []
+    assert _kinds(client) == []
+    assert not _note_file(db).exists()
+
+
 def test_the_dates_of_favourite_messages_are_not_merged(client, db, monkeypatch):
     earlier = datetime(2026, 1, 1, tzinfo=timezone.utc)
     later = datetime(2026, 1, 3, tzinfo=timezone.utc)

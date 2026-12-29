@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react';
+import React, { useRef, useCallback, useMemo, useEffect, useLayoutEffect, useState } from 'react';
 import { GroupedVirtuoso, type GroupedVirtuosoHandle, type GroupedVirtuosoProps, type ListRange, type TopItemListProps } from 'react-virtuoso';
 import type { Message } from '../../../types';
 import { useChatScroll } from '../hooks/useChatScroll';
@@ -14,6 +14,8 @@ import { DatePill } from '../../../design/primitives';
 import { fromLocalDateStr } from '../../../utils/dateFormatters';
 import { rowKeyOf, type RowKey, type Timeline, type TimelineItem } from '../timeline/buildTimeline';
 import { topVisibleRowIndex } from '../timeline/landing';
+import { PLAYING_VOICE_REACH_PX, voiceDistance, type RowSizeRange } from '../timeline/voiceReach';
+import { createVoiceKeeper, VoiceKeeperContext } from '../../../core/media/voiceKeeper';
 import type { Letter } from '../letters';
 
 /**
@@ -175,8 +177,8 @@ const MessageListComponent: React.FC<ChatListProps> = ({
     // What the user sees: Virtuoso's range minus rows hidden behind the sticky date header. Like
     // the scroll save, it is resolved one frame after rangeChanged (so the DOM matches the range),
     // once per frame, and only for the room that reported it.
-    const latest = useRef({ memberId, timeline, onRangeChanged, topVisibleIndex });
-    latest.current = { memberId, timeline, onRangeChanged, topVisibleIndex };
+    const latest = useRef({ memberId, timeline, onRangeChanged, topVisibleIndex, virtuosoRef });
+    latest.current = { memberId, timeline, onRangeChanged, topVisibleIndex, virtuosoRef };
     const pendingRangeRef = useRef<{ range: ListRange; memberId: string } | null>(null);
     const frameRef = useRef<number | null>(null);
     useEffect(() => () => {
@@ -200,12 +202,65 @@ const MessageListComponent: React.FC<ChatListProps> = ({
         notifyVisibleMessages(visibleIds);
     }, []);
 
+    // A voice that plays goes on after the list unmounted its row: the keeper holds its <audio> in
+    // `voiceHolderRef` until the row is mounted again, and stops it once the row is about
+    // PLAYING_VOICE_REACH_PX outside the view. It only reads the list; it moves and reports nothing.
+    const voiceHolderRef = useRef<HTMLDivElement>(null);
+    const [voiceKeeper] = useState(() => createVoiceKeeper({
+        holder: () => voiceHolderRef.current,
+        shownRoom: () => latest.current.memberId,
+        hasRow: (rowKey) => latest.current.timeline.indexOfRowKey(rowKey as RowKey) !== -1,
+        isRowMounted: (rowKey) => !!scrollerElRef.current?.querySelector(`[id="${rowKey}"]`),
+        distance: (rowKey) => {
+            const { timeline: current, virtuosoRef: handle } = latest.current;
+            const scroller = scrollerElRef.current;
+            const index = current.indexOfRowKey(rowKey as RowKey);
+            if (!scroller || !handle.current || index === -1) return null;
+            // Answered before getState returns, unless the list has not measured itself yet.
+            const sizes: { ranges: readonly RowSizeRange[] } = { ranges: [] };
+            handle.current.getState((state) => { sizes.ranges = state.ranges; });
+            // The list's sizes count the day headers too: one for each day up to the row's own.
+            const flatIndex = index + current.groupOfIndex(index) + 1;
+            return voiceDistance(sizes.ranges, flatIndex, scroller.scrollTop, scroller.clientHeight);
+        },
+        reachPx: PLAYING_VOICE_REACH_PX,
+    }));
+    const voiceFrameRef = useRef<number | null>(null);
+    /** Look one frame later, once per frame, whether a held voice may go on. */
+    const checkVoiceSoon = useCallback(() => {
+        if (!voiceKeeper.holds() || voiceFrameRef.current !== null) return;
+        voiceFrameRef.current = requestAnimationFrame(() => {
+            voiceFrameRef.current = null;
+            voiceKeeper.check();
+        });
+    }, [voiceKeeper]);
+    useEffect(() => () => {
+        if (voiceFrameRef.current !== null) cancelAnimationFrame(voiceFrameRef.current);
+        voiceFrameRef.current = null;
+    }, []);
+    // Layout effects: when the whole list is unmounted, this cleanup runs before those of its rows,
+    // so their voices are refused and end with them.
+    useLayoutEffect(() => {
+        voiceKeeper.open(memberId);
+        return () => voiceKeeper.close();
+    }, [voiceKeeper, memberId]);
+    useLayoutEffect(() => {
+        voiceKeeper.checkMessage();
+        checkVoiceSoon();
+    }, [voiceKeeper, checkVoiceSoon, timeline]);
+    useEffect(() => {
+        if (!scrollerEl) return;
+        scrollerEl.addEventListener('scroll', checkVoiceSoon, { passive: true });
+        return () => scrollerEl.removeEventListener('scroll', checkVoiceSoon);
+    }, [scrollerEl, checkVoiceSoon]);
+
     // Range change: restore position (resolved inside useChatScroll), then what the user sees.
     const onRangeChange = useCallback((range: ListRange) => {
         handleRangeChanged(range);
         pendingRangeRef.current = { range, memberId: latest.current.memberId };
         if (frameRef.current === null) frameRef.current = requestAnimationFrame(resolveVisibleRange);
-    }, [handleRangeChanged, resolveVisibleRange]);
+        checkVoiceSoon();
+    }, [handleRangeChanged, resolveVisibleRange, checkVoiceSoon]);
 
     // One stable reveal callback per message id, calling the latest `onReveal`: an inline
     // `() => onReveal(msg.id)` was a new prop on every render and re-rendered every bubble.
@@ -273,6 +328,7 @@ const MessageListComponent: React.FC<ChatListProps> = ({
     // One group per local day; GroupedVirtuoso keeps the current day's header stuck on top and
     // lets the next one push it away. Indices passed around are item indices (probe fact 3).
     return (
+        <VoiceKeeperContext.Provider value={voiceKeeper}>
         <TimelineFooterContext.Provider value={footer ?? null}>
             {/* A revisited room shows its last painted list while Virtuoso positions the new one. */}
             <KeepListPainted roomKey={virtuosoKey} restore={targetMessageId == null}>
@@ -295,6 +351,9 @@ const MessageListComponent: React.FC<ChatListProps> = ({
             />
             </KeepListPainted>
         </TimelineFooterContext.Provider>
+        {/* Outside KeepListPainted, whose snapshots copy the list; inside KeepMounted, which pauses what plays in it. */}
+        <div ref={voiceHolderRef} hidden data-testid="voice-holder" />
+        </VoiceKeeperContext.Provider>
     );
 };
 

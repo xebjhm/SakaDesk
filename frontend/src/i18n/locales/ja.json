@@ -238,7 +238,9 @@
     "waitingVerySlow": "開いたブラウザのウィンドウでログインを完了してください。いつでもキャンセルできます。",
     "finishing": "まもなく完了します…",
     "cancelling": "キャンセルしています…",
-    "chromeNotFound": "ログインには Google Chrome のウィンドウを使いますが、このパソコンでは Chrome が見つかりませんでした。Google Chrome をインストールしてから、もう一度お試しください。"
+    "chromeNotFound": "ログインには Google Chrome のウィンドウを使いますが、このパソコンでは Chrome が見つかりませんでした。Google Chrome をインストールしてから、もう一度お試しください。",
+    "storeUnavailable": "ログイン情報の保存先を、いまは読み取れないようです。ログインするか、少し時間をおいてからお試しください。",
+    "keptForThisRun": "いまはログインできています。次に SakaDesk を開いたとき、もう一度お願いすることがあるかもしれません。"
   },
   "tos": {
     "title": "利用規約",
@@ -817,6 +819,7 @@
       "testErrorUnreachable": "プロバイダーに接続できませんでした。インターネット接続を確認してください。",
       "testErrorNoKey": "APIキーが入力・保存されていません。",
       "targetLanguage": "翻訳先の言語",
+      "targetNotChosen": "未選択です。表示言語が日本語のあいだは、ここで言語を選ぶまで翻訳ボタンは表示されません。",
       "globalMessages": "すべてのメッセージを翻訳",
       "globalBlogs": "すべてのブログ記事を翻訳",
       "experimental": "実験的機能",

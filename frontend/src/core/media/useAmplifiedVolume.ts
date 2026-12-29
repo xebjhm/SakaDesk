@@ -10,6 +10,24 @@ const MIN_AUDIBLE_VOLUME = 0.05;
 /** Two decimals (the slider's own step), so repeated key steps reach exactly 0. */
 const roundVolume = (value: number) => Math.round(value * 100) / 100;
 
+/** The volume as one player shows it. */
+export interface VolumeLevels {
+    volume: number;
+    isMuted: boolean;
+    /** The level the mute button silenced; null when it did not. */
+    mutedVolume: number | null;
+    /** The last audible level. */
+    savedVolume: number;
+}
+
+/** What a playing element needs to go on sounding the same without its player. */
+export interface VolumeGraph {
+    context: AudioContext | null;
+    gain: GainNode | null;
+    source: MediaElementAudioSourceNode | null;
+    levels: VolumeLevels;
+}
+
 /**
  * Hook for audio volume control with amplification beyond native browser limits.
  *
@@ -22,9 +40,12 @@ const roundVolume = (value: number) => Math.round(value * 100) / 100;
  * control is done through the GainNode.
  *
  * @param storageKey - persisted app-state pref key for the volume preference
+ * @param initial - the levels of an element this player takes over ({@link VolumeGraph}); without
+ *   it the persisted volume
  */
-export function useAmplifiedVolume(storageKey: string) {
+export function useAmplifiedVolume(storageKey: string, initial?: VolumeLevels) {
     const [volume, setVolumeState] = useState(() => {
+        if (initial) return initial.volume;
         const saved = persisted.getPref<string | null>(storageKey, null);
         if (saved !== null) {
             const vol = parseFloat(saved);
@@ -32,14 +53,15 @@ export function useAmplifiedVolume(storageKey: string) {
         }
         return DEFAULT_VOLUME;
     });
-    const [isMuted, setIsMuted] = useState(false);
+    const [isMuted, setIsMuted] = useState(initial?.isMuted ?? false);
     // The last audible level, restored when the volume was lowered to 0.
-    const savedVolumeRef = useRef(volume >= MIN_AUDIBLE_VOLUME ? volume : DEFAULT_VOLUME);
+    const savedVolumeRef = useRef(initial?.savedVolume ?? (volume >= MIN_AUDIBLE_VOLUME ? volume : DEFAULT_VOLUME));
     // The level the mute button silenced, restored exactly by unmuting.
-    const mutedVolumeRef = useRef<number | null>(null);
+    const mutedVolumeRef = useRef<number | null>(initial?.mutedVolume ?? null);
     // The last audible level when the current slider drag began; null outside a drag.
     const dragStartRef = useRef<number | null>(null);
     const volumeRef = useRef(volume); // Track current volume for connectElement
+    const isMutedRef = useRef(isMuted); // For detachGraph
 
     // Web Audio API refs
     const audioContextRef = useRef<AudioContext | null>(null);
@@ -50,10 +72,11 @@ export function useAmplifiedVolume(storageKey: string) {
     const registeredElementRef = useRef<HTMLMediaElement | null>(null);
     const playListenerRef = useRef<(() => void) | null>(null);
 
-    // Keep volumeRef in sync with state
+    // Keep the refs in sync with state
     useEffect(() => {
         volumeRef.current = volume;
-    }, [volume]);
+        isMutedRef.current = isMuted;
+    }, [volume, isMuted]);
 
     const setVolume = useCallback((newVolume: number) => {
         const clamped = roundVolume(Math.max(0, Math.min(1, newVolume)));
@@ -179,6 +202,49 @@ export function useAmplifiedVolume(storageKey: string) {
         }
     }, [prepareForPlayback]);
 
+    /**
+     * Give the registered element's graph away: this hook forgets it, so its unmount closes
+     * nothing. Whoever gets it closes the context, or hands it to {@link adoptGraph}.
+     */
+    const detachGraph = useCallback((): VolumeGraph => {
+        const graph: VolumeGraph = {
+            context: audioContextRef.current,
+            gain: gainNodeRef.current,
+            source: sourceNodeRef.current,
+            levels: {
+                volume: volumeRef.current,
+                isMuted: isMutedRef.current,
+                mutedVolume: mutedVolumeRef.current,
+                savedVolume: savedVolumeRef.current,
+            },
+        };
+        if (registeredElementRef.current && playListenerRef.current) {
+            registeredElementRef.current.removeEventListener('play', playListenerRef.current);
+        }
+        audioContextRef.current = null;
+        gainNodeRef.current = null;
+        sourceNodeRef.current = null;
+        connectedElementRef.current = null;
+        registeredElementRef.current = null;
+        playListenerRef.current = null;
+        return graph;
+    }, []);
+
+    /**
+     * Take over an element with the graph another instance of this hook gave away. Its levels are
+     * not read here: pass them as `initial`. Call it before `connectElement`, which then finds the
+     * element registered.
+     */
+    const adoptGraph = useCallback((element: HTMLMediaElement, graph: VolumeGraph) => {
+        audioContextRef.current = graph.context;
+        gainNodeRef.current = graph.gain;
+        sourceNodeRef.current = graph.source;
+        connectedElementRef.current = graph.source ? element : null;
+        registeredElementRef.current = element;
+        element.addEventListener('play', prepareForPlayback);
+        playListenerRef.current = prepareForPlayback;
+    }, [prepareForPlayback]);
+
     // Update gain value whenever volume changes
     useEffect(() => {
         if (gainNodeRef.current) {
@@ -225,6 +291,10 @@ export function useAmplifiedVolume(storageKey: string) {
         connectElement,
         /** Build the audio graph (first time) and resume it; call right before `play()`. */
         prepareForPlayback,
+        /** Give the element's graph and levels away before unmounting (the voice keeper). */
+        detachGraph,
+        /** Take an element over together with its graph. */
+        adoptGraph,
         /** The gain multiplier (0-2). Useful for display: gain 1.0 = original. */
         gain: volume * 2,
     };

@@ -876,9 +876,11 @@ class AuthService:
             attempt: The frontend's id for this login, so a cancel that arrives
                 before the login registers is not lost.
 
-        Returns True once the sign-in can be used: the credentials are saved,
-        or held in memory for this run while the credential store cannot be
-        reached (``session_store.is_unwritten`` tells the two apart). The
+        Returns True once the sign-in was saved: stored (written and read back
+        as written), or kept in memory because the credential store cannot be
+        reached or never showed it back as written
+        (``session_store.not_stored_reason`` tells which, and whether it is
+        still remembered when asked). The
         cached nickname, maybe of another account, is then forgotten. False
         when the browser flow returned nothing or failed, also when a store
         that can be read refused the credentials. A cancellation (``cancel_login``, a newer
@@ -1083,7 +1085,19 @@ class AuthService:
         """Save a sign-in through ``session_store`` (pysaka's TokenManager).
 
         While the store cannot be reached the sign-in is kept for this run. A
-        store that can be read but refuses the write raises.
+        store that can be read but refuses the write raises. After the save it
+        asks ``session_store.not_stored_reason`` once. For ``None`` it logs
+        ``Credentials saved to TokenManager``: the store showed the sign-in
+        back as written (at its save, or to a read since) and it is still
+        remembered (or a session another program stored since was read from
+        the store). Any other answer logs
+        ``login_not_stored`` (warning, ``service``, ``reason``):
+        ``not_written`` when the store did not take it, ``not_confirmed`` when
+        it took it and never showed it back as written, ``not_held`` when
+        nothing is remembered any more, as after a sign-out in between. With
+        the first two reasons the sign-in is remembered at that moment, and a
+        read that finds nothing stored does not forget it
+        (``session_store.load``); with ``not_held`` it is not.
         """
         group = self._get_group(service)
         try:
@@ -1099,11 +1113,12 @@ class AuthService:
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
             # so the next status read reflects them instead of the stale entry.
             self._invalidate_session_cache(group.value)
-            if session_store.is_unwritten(group.value):
-                # The store did not take it: memory holds it for this run.
-                logger.warning("login_not_stored", service=service)
-            else:
+            reason = session_store.not_stored_reason(group.value)
+            if reason is None:
                 logger.info("Credentials saved to TokenManager", service=service)
+            else:
+                # Not shown back by the store, or gone again: not known to be stored.
+                logger.warning("login_not_stored", service=service, reason=reason)
         except Exception as e:
             logger.error(
                 "Failed to save credentials",

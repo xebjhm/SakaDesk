@@ -250,6 +250,44 @@ async def test_index_names_fill_only_the_ids_that_have_no_name(_isolate):
 
 
 @pytest.mark.asyncio
+async def test_saved_names_that_could_not_be_opened_at_first_are_read_again(_isolate):
+    saved = {"s": {"12": "空野 ひかり", "7": "月岡 あかり"}}
+    path = _isolate / "oshi_member_names.json"
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    real = oshi._read_json
+    held = [path]
+
+    def held_once(file):
+        if file in held:
+            held.remove(file)
+            raise PermissionError(13, "denied")
+        return real(file)
+
+    index_names = {"12": "空野 ひかる", "34": "海野 つばさ"}
+    fetch, _ = _fetcher(index_names, from_index=True)
+    config = {"oshi_members": {"s": ["12", "7"]}}
+    with (
+        patch.object(oshi, "load_config", AsyncMock(return_value=config)),
+        patch.object(oshi, "BlogService", fetch),
+        patch.object(oshi, "_read_json", held_once),
+        capture_logs() as logs,
+    ):
+        assert await oshi.oshi_names("s") == set()  # nothing could be read yet
+        await _drain()
+        assert await oshi._blog_members("s") == {
+            "12": "空野 ひかり",  # the saved name, not the index's
+            "7": "月岡 あかり",  # an id that only the file has
+            "34": "海野 つばさ",  # an id that only the index has
+        }
+        assert await oshi.oshi_names("s") == {"空野ひかり", "月岡あかり"}
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
+    read = [e for e in logs if e["event"] == "oshi_members_from_disk"]
+    assert [(e["source"], e["count"]) for e in read] == [("none", 0), ("saved", 2)]
+    assert _unavailable(logs) == [("stored_index", 1)]
+    assert "ひかり" not in repr(logs)
+
+
+@pytest.mark.asyncio
 async def test_an_index_without_names_is_a_failed_refresh_too():
     fetch, calls = _fetcher({}, from_index=True)
     with patch.object(oshi, "BlogService", fetch), capture_logs() as logs:
