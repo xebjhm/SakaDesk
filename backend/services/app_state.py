@@ -42,7 +42,9 @@ the user's own data could be copied, ``app_state_partial`` when some of it was l
 behind or lost its place to a newer row with another value, none when all of it was
 copied (a lost cache is only logged). If the files cannot be set aside together, they are
 put back and this run uses a temporary database (kind ``app_state_run_only``) that
-refuses capsule notes: a note must not be accepted and then lost.
+refuses capsule notes: a note must not be accepted and then lost. The app removes no
+copy of the database that it set aside, however many there are (``keep=None``): one may
+hold the fan's notes.
 
 A rescue note, ``app_state.db.rescue.json``, is written before the file is moved; when
 it cannot be written, or an older one cannot be opened, the file is not moved
@@ -654,7 +656,9 @@ def _set_file_aside(rescue: _Rescue) -> bool:
             raise  # set_aside then leaves the file where it is
         noted.append(target.name)
 
-    kept = set_aside(path, kind="app_state", spare=tuple(rescue.owed), before_move=owe)
+    kept = set_aside(
+        path, kind="app_state", keep=None, spare=tuple(rescue.owed), before_move=owe
+    )
     if kept is not None:
         rescue.owed[kept.name] = True
         try:

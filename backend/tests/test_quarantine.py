@@ -80,6 +80,44 @@ def test_only_the_newest_copies_of_that_file_are_kept(tmp_path):
     assert all(other.exists() for other in others)
 
 
+def _older_copies(path: Path, count: int) -> list[Path]:
+    copies = [
+        path.with_name(f"{path.name}.corrupt-2025010{i}T000000Z")
+        for i in range(1, count + 1)
+    ]
+    for copy in copies:
+        copy.write_bytes(b"old")
+    return copies
+
+
+def test_no_copy_is_removed_when_keep_is_none(tmp_path):
+    path = tmp_path / "app_state.db"
+    path.write_bytes(b"new")
+    old = _older_copies(path, 7)
+    wal = tmp_path / f"{old[0].name}-wal"
+    wal.write_bytes(b"wal")
+
+    with capture_logs() as logs:
+        kept = quarantine.set_aside(path, kind="app_state", keep=None)
+
+    assert kept is not None and kept.read_bytes() == b"new"
+    assert all(copy.exists() for copy in old) and wal.exists()
+    (event,) = [e for e in logs if e["event"] == "file_set_aside"]
+    assert (event["kind"], event["kept"]) == ("app_state", 8)
+
+
+def test_five_copies_are_kept_when_the_caller_names_no_number(damaged):
+    old = _older_copies(damaged, 7)
+
+    with capture_logs() as logs:
+        kept = quarantine.set_aside(damaged, kind="settings")
+
+    assert kept is not None and kept.exists()
+    assert [copy.exists() for copy in old] == [False] * 3 + [True] * 4
+    (event,) = [e for e in logs if e["event"] == "file_set_aside"]
+    assert (event["kind"], event["kept"]) == ("settings", 5)
+
+
 def test_the_copy_just_made_survives_a_clock_that_went_back(damaged):
     newer = [damaged.with_name(f"設定.json.corrupt-2030010{i}T000000Z") for i in (1, 2)]
     for copy in newer:

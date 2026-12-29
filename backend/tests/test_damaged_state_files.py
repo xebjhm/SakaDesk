@@ -893,6 +893,20 @@ def test_old_browser_storage_does_not_overwrite_carried_positions(client, damage
     assert app_state.get_conversation("read_state_x") == {"at": 1}
 
 
+def test_no_copy_of_a_damaged_database_is_ever_removed(db, monkeypatch):
+    for _ in range(7):
+        _restart(monkeypatch)
+        db.write_bytes(GARBAGE)
+        app_state.init_db()
+    copies = [
+        p
+        for p in _copies(db.parent, "app_state.db")
+        if not p.name.endswith(("-wal", "-shm"))
+    ]
+    assert len(copies) == 7
+    assert all(copy.read_bytes() == GARBAGE for copy in copies)
+
+
 # ── a rescue put off to the next start ───────────────────────────────
 
 BUNDLE = "sakadesk-app-state"
