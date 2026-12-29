@@ -1468,6 +1468,7 @@ def test_media_breadcrumbs_reject_text_and_unknown_keys(event, fields):
     "fields",
     [
         {"surface": "blog_post", "outcome": "opened"},
+        {"surface": "report", "outcome": "opened"},
         {"surface": "message", "outcome": "blocked", "reason": "scheme"},
         {"surface": "blog_post", "outcome": "blocked", "reason": "same_origin"},
     ],
@@ -1555,6 +1556,12 @@ def test_recap_load_attempt_must_be_a_non_negative_integer(attempt):
         {"phase": "preview_expired", "reason": "save"},
         {"phase": "copy_failed"},
         {"phase": "save_opened"},
+        {"phase": "sent"},
+        {"phase": "not_sent", "reason": "way_out"},
+        {"phase": "send_dropped"},
+        {"phase": "github_notice"},
+        {"phase": "github_opened"},
+        {"phase": "github_blocked"},
     ],
 )
 def test_report_flow_breadcrumb_is_accepted(fields):
@@ -1576,6 +1583,8 @@ def test_report_flow_breadcrumb_is_accepted(fields):
         {"phase": "copied", "text": "typed"},
         {"phase": "copied", "contact": "fan"},
         {"phase": "save_opened", "id": "abc"},
+        {"phase": "sent", "ref": "R-7K2M"},
+        {"phase": "not_sent", "reason": "R-7K2M"},
     ],
 )
 def test_report_flow_breadcrumb_rejects_typed_text_contact_and_id(fields):

@@ -28,6 +28,11 @@ export function keepDraft(draft: ReportDraft, crashError = ''): void {
     drafts.set(crashError, draft);
 }
 
+/** Forgets one draft: its report was sent. */
+export function forgetDraft(crashError = ''): void {
+    drafts.delete(crashError);
+}
+
 /** Forgets every draft. */
 export function clearDrafts(): void {
     drafts.clear();

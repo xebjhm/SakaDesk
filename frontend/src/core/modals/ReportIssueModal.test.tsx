@@ -8,8 +8,13 @@ import { REPORT_TIMEOUT_MS } from './reportApi';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 vi.mock('../../utils/download', () => ({ openDownloadUrl: vi.fn() }));
+vi.mock('../../utils/openExternal', async (importActual) => {
+    const actual = await importActual<typeof import('../../utils/openExternal')>();
+    return { ...actual, openExternal: vi.fn(actual.openExternal) };
+});
 import { clientLog } from '../../utils/clientLog';
 import { openDownloadUrl } from '../../utils/download';
+import { openExternal } from '../../utils/openExternal';
 
 const TYPED = '写真が出ません 🌸 C:\\Users\\森川';
 const CONTACT = 'fan🌸@example.test';
@@ -31,10 +36,11 @@ const refused = (status: number, code: string) => json(status, { detail: 'Report
 const file: Answer = () => new Response(SHOWN, { status: 200 });
 
 /** Answers each route with its own function; any other address fails the test's request. */
-function serve(routes: { preview?: Answer; file?: Answer }) {
+function serve(routes: { preview?: Answer; file?: Answer; send?: Answer }) {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
         if (url === '/api/report/preview' && routes.preview) return routes.preview();
         if (url === `/api/report/file/${ID}` && routes.file) return routes.file();
+        if (url === '/api/report/send' && routes.send) return routes.send();
         throw new Error(`unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -57,7 +63,7 @@ async function openPreview() {
     const view = open();
     type(textField(), TYPED);
     await userEvent.click(button('Next'));
-    await screen.findByRole('heading', { name: 'This is the report' });
+    await screen.findByTestId('report-preview');
     return view;
 }
 
@@ -166,6 +172,7 @@ describe('ReportIssueModal, a refused preview', () => {
         ['an unknown code', refused(500, 'Boom 森川'), 'bad_answer'],
         ['an answer that is not JSON', () => new Response('<html>', { status: 200 }), 'bad_answer'],
         ['an answer without the readable text', json(200, { ...PREVIEW, text: '' }), 'bad_answer'],
+        ['an address for posting that is not on GitHub', json(200, { ...PREVIEW, github_url: 'https://github.com.evil.example/x' }), 'bad_answer'],
         ['no connection', () => Promise.reject(new TypeError('Failed to fetch')), 'unreachable'],
     ])('%s: one line without a cause, the text kept, nothing to take', async (_name, preview, reason) => {
         serve({ preview });
@@ -218,7 +225,7 @@ describe('ReportIssueModal, step two', () => {
         // What was typed is not on screen: only what came back is.
         expect(document.body).not.toHaveTextContent('森川');
         expect(document.body).not.toHaveTextContent('body-only-marker');
-        expect(screen.getByText('Nothing is sent from here. You can copy the report or save it as a file.')).toBeInTheDocument();
+        expect(screen.getByText('Nothing is sent from here. You can copy the report, save it as a file, or post it on GitHub.')).toBeInTheDocument();
         expect(screen.getByText('The app adds no message text, sign-in details, nickname or profile path.')).toBeInTheDocument();
         expect(phases()).toEqual([{ phase: 'preview_built' }]);
     });
@@ -378,4 +385,189 @@ it('never logs what was typed, shown or kept, and opens no window', async () => 
     const logged = JSON.stringify(vi.mocked(clientLog).mock.calls);
     for (const secret of ['写真', '森川', 'example.test', ID, 'github', String(TYPED.length)]) expect(logged).not.toContain(secret);
     expect(window.open).not.toHaveBeenCalled();
+});
+
+const SENDABLE = { ...PREVIEW, can_send: true };
+const NOT_SENT = 'It may not have gone through just now. What you wrote is still here.';
+const WAY_OUT = 'It seems this report cannot be sent from here. You can still copy it, save it as a file, or post it on GitHub.';
+const threeWays = () => ['Copy the report', 'Save as a file…', 'Post on GitHub instead'].map(button);
+
+describe('ReportIssueModal, Send', () => {
+    it('is nowhere while the backend cannot send', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+        expect(screen.getByRole('heading', { name: 'This is the report' })).toBeInTheDocument();
+        expect(screen.queryByText(/It reaches the developer/)).toBeNull();
+        threeWays();
+    });
+
+    it('is the one primary action when it can, under the sentence that says where the report goes', async () => {
+        serve({ preview: json(200, SENDABLE) });
+        await openPreview();
+        expect(screen.getByRole('heading', { name: 'This is what will be sent' })).toBeInTheDocument();
+        expect(screen.getByText('Only what you see here is sent. It reaches the developer and is not published.')).toBeInTheDocument();
+        expect(screen.queryByText(/Nothing is sent from here/)).toBeNull();
+        expect(button('Send')).toHaveClass('bg-accent-gradient');
+        for (const way of threeWays()) expect(way).not.toHaveClass('bg-accent-gradient');
+    });
+
+    it('sent: posts the kept id once, thanks, shows the reference, leaves only Close and forgets the draft', async () => {
+        const fetchMock = serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'sent', ref: 'R-7K2M' }) });
+        const { unmount } = await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent('Thank you. It has reached us.'));
+        const sends = fetchMock.mock.calls.filter(([url]) => url === '/api/report/send');
+        expect(sends).toHaveLength(1);
+        expect(JSON.parse(sends[0][1]?.body as string)).toEqual({ id: ID });
+        expect(screen.getByRole('heading', { name: 'The report was sent' })).toHaveFocus();
+        expect(screen.getByTestId('report-ref')).toHaveTextContent(/^R-7K2M$/);
+        expect(screen.getByTestId('report-ref')).toHaveClass('select-text');
+        expect(screen.queryByTestId('report-preview')).toBeNull();
+        // The header's and the footer's.
+        expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Close', 'Close']);
+        expect(phases()).toEqual([{ phase: 'preview_built' }, { phase: 'sent' }]);
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/7K2M|7k2m/);
+        unmount();
+        open();
+        expect(textField()).toHaveValue('');
+    });
+
+    it('later: keeps the report and the three ways, and tries the same one again', async () => {
+        let answer = json(200, { outcome: 'later' });
+        const fetchMock = serve({ preview: json(200, SENDABLE), send: () => answer() });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent(NOT_SENT));
+        expect(screen.getByTestId('report-preview').textContent).toBe(SHOWN);
+        threeWays();
+        expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+        expect(phases()).toContainEqual({ phase: 'not_sent', reason: 'later' });
+        answer = json(200, { outcome: 'sent', ref: 'R-7K2M' });
+        await userEvent.click(button('Try again'));
+        await waitFor(() => expect(status()).toHaveTextContent('Thank you. It has reached us.'));
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/report/preview', '/api/report/send', '/api/report/send']);
+    });
+
+    it.each<[string, Answer, string]>([
+        ['no connection', () => Promise.reject(new TypeError('Failed to fetch')), 'unreachable'],
+        ['an error', json(500, { outcome: 'sent', ref: 'R-7K2M' }), 'bad_answer'],
+        ['an unknown outcome', json(200, { outcome: '森川' }), 'bad_answer'],
+    ])('%s from the app itself is never thanked for, and can be tried again', async (_name, send, reason) => {
+        serve({ preview: json(200, SENDABLE), send });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent(NOT_SENT));
+        expect(button('Try again')).toBeInTheDocument();
+        expect(screen.queryByText(/It has reached us/)).toBeNull();
+        expect(phases()).toContainEqual({ phase: 'not_sent', reason });
+    });
+
+    it('way_out: says so, takes Send away and leaves the three ways', async () => {
+        serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'way_out' }) });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent(WAY_OUT));
+        expect(screen.queryByRole('button', { name: /^(Send|Try again)$/ })).toBeNull();
+        expect(screen.queryByText(/It reaches the developer/)).toBeNull();
+        expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveFocus();
+        threeWays();
+        expect(phases()).toContainEqual({ phase: 'not_sent', reason: 'way_out' });
+        await userEvent.click(button('Back'));
+        expect(textField()).toHaveValue(TYPED);
+    });
+
+    it('expired: back to step one with the text as typed', async () => {
+        serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'expired' }) });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent('The prepared report is no longer kept.'));
+        expect(textField()).toHaveValue(TYPED);
+        expect(phases()).toContainEqual({ phase: 'preview_expired', reason: 'send' });
+    });
+
+    it('on its way: says so, and neither a second press nor another action gets through', async () => {
+        let answer!: (res: Response) => void;
+        const fetchMock = serve({ preview: json(200, SENDABLE), send: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        expect(status()).toHaveTextContent('Sending the report…');
+        expect(button('Send')).toHaveAttribute('aria-busy', 'true');
+        await userEvent.click(button('Send'));
+        for (const held of [button('Back'), ...threeWays()]) {
+            expect(held).toHaveAttribute('aria-disabled', 'true');
+            await userEvent.click(held);
+        }
+        expect(fetchMock.mock.calls.filter(([url]) => url === '/api/report/send')).toHaveLength(1);
+        expect(writeText).not.toHaveBeenCalled();
+        expect(screen.getByTestId('report-preview')).toBeInTheDocument();
+        await act(async () => { answer(new Response(JSON.stringify({ outcome: 'later' }), { status: 200 })); });
+        await waitFor(() => expect(status()).toHaveTextContent(NOT_SENT));
+        expect(button('Back')).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('closed meanwhile: the draft stays and no result shows later', async () => {
+        let answer!: (res: Response) => void;
+        serve({ preview: json(200, SENDABLE), send: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+        const { unmount } = await openPreview();
+        await userEvent.click(button('Send'));
+        unmount();
+        open();
+        await act(async () => { answer(new Response(JSON.stringify({ outcome: 'sent', ref: 'R-7K2M' }), { status: 200 })); });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'send_dropped' }));
+        expect(textField()).toHaveValue(TYPED);
+        expect(status()).toBeEmptyDOMElement();
+        expect(phases()).not.toContainEqual({ phase: 'sent' });
+    });
+});
+
+describe('ReportIssueModal, Post on GitHub instead', () => {
+    it('is quiet, and first says what will happen', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        expect(button('Post on GitHub instead')).toHaveAttribute('data-ghost-button');
+        await userEvent.click(button('Post on GitHub instead'));
+        expect(window.open).not.toHaveBeenCalled();
+        expect(screen.getByRole('heading', { name: 'Before you go to GitHub' })).toHaveFocus();
+        expect(screen.getByText('This opens GitHub in your browser. Posting there needs a free account, and the report will be public.')).toBeInTheDocument();
+        expect(screen.getByText(/What you wrote as a way to reach you is not included\./)).toBeInTheDocument();
+        expect(phases()).toContainEqual({ phase: 'github_notice' });
+    });
+
+    it('Cancel returns to the report without opening anything', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        await userEvent.click(button('Post on GitHub instead'));
+        await userEvent.click(button('Cancel'));
+        expect(screen.getByTestId('report-preview').textContent).toBe(SHOWN);
+        expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveFocus();
+        expect(window.open).not.toHaveBeenCalled();
+    });
+
+    it('Continue opens the backend\'s address untouched, copies nothing and logs no address', async () => {
+        const address = "https://github.com/example/issues/new?title=%E5%86%99%E7%9C%9F%20%F0%9F%8C%B8&body=a%0A%0Aapp.version%3A%201";
+        serve({ preview: json(200, { ...PREVIEW, github_url: address }) });
+        await openPreview();
+        await userEvent.click(button('Post on GitHub instead'));
+        await userEvent.click(button('Continue to GitHub'));
+        expect(vi.mocked(window.open).mock.calls).toEqual([[address, '_blank', 'noopener,noreferrer']]);
+        expect(writeText).not.toHaveBeenCalled();
+        expect(status()).toHaveTextContent('The page should open in your browser. Nothing is posted until you do so there.');
+        expect(screen.getByTestId('report-preview')).toBeInTheDocument();
+        expect(phases()).toEqual([{ phase: 'preview_built' }, { phase: 'github_notice' }, { phase: 'github_opened' }]);
+        expect(clientLog).toHaveBeenCalledWith('external_link', { surface: 'report', outcome: 'opened' });
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/https|title=/);
+    });
+
+    it('a page the app refuses to open is said on step two, with the report still there', async () => {
+        vi.mocked(openExternal).mockReturnValueOnce('blocked');
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        await userEvent.click(button('Post on GitHub instead'));
+        await userEvent.click(button('Continue to GitHub'));
+        expect(status()).toHaveTextContent('The page could not be opened from here. You can still copy the report or save it as a file.');
+        expect(screen.getByTestId('report-preview').textContent).toBe(SHOWN);
+        expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveFocus();
+        expect(phases()).toEqual([{ phase: 'preview_built' }, { phase: 'github_notice' }, { phase: 'github_blocked' }]);
+    });
 });

@@ -4,9 +4,10 @@ import i18n, { SUPPORTED_LANGUAGES, useTranslation } from '../../i18n';
 import { Modal, Button, Input, Select, Textarea } from '../../design/primitives';
 import { logReport } from '../../design/dialog/dialogLog';
 import { openDownloadUrl } from '../../utils/download';
+import { openExternal } from '../../utils/openExternal';
 import { cn } from '../../utils/classnames';
-import { checkReportFile, reportFileUrl, requestPreview, type PreviewRefusal, type ReportPreview } from './reportApi';
-import { keepDraft, readDraft, REPORT_AREAS, REPORT_KINDS, type ReportArea, type ReportDraft } from './reportDraft';
+import { checkReportFile, reportFileUrl, requestPreview, sendReport, type PreviewRefusal, type ReportPreview } from './reportApi';
+import { forgetDraft, keepDraft, readDraft, REPORT_AREAS, REPORT_KINDS, type ReportArea, type ReportDraft } from './reportDraft';
 
 /** The backend's limits (`report_payload.MAX_TEXT_CHARS`, `MAX_CONTACT_CHARS`), in code points. */
 const TEXT_MAX = 4000;
@@ -15,8 +16,6 @@ const CONTACT_MAX = 200;
 interface ReportIssueModalProps {
     isOpen: boolean;
     onClose: () => void;
-    /** Not read: the report does not say which screen was open. */
-    currentScreen?: string;
     /** The crash screen's error text: the starting text of the report. */
     crashError?: string;
 }
@@ -43,15 +42,21 @@ const FIELD_REFUSALS: Partial<Record<PreviewRefusal, { field: 'text' | 'contact'
 type FocusTarget = 'heading' | 'text' | 'contact';
 
 /**
- * "Report a problem", in two steps: the person writes, then reads the whole report before anything
- * is done with it. Nothing is sent from here: the report can be copied or saved as a file.
+ * "Report a problem or idea", in two steps: the person writes, then reads the whole report before anything
+ * is done with it. It can be copied, saved as a file, or posted on GitHub by the person, and sent
+ * from here when the backend says it can (`can_send`); without that there is no Send at all.
  *
  * - Step two shows `text` as the backend rendered it from the kept report, the same words Copy and
  *   the saved file hold. The dialog composes no version of its own.
  * - A refused preview shows nothing to copy or save: the person stays at step one, with a line under
  *   the field when it can be changed there, else one line without a cause.
- * - The draft (text and contact included) outlives closing the dialog, until the app is closed.
- *   The preview does not: each opening starts at step one.
+ * - The draft (text and contact included) outlives closing the dialog, until the report is sent or
+ *   the app is closed. The preview does not: each opening starts at step one.
+ * - Send posts the id of the shown report, once per press. After `later` the same report can be tried
+ *   again; after `way_out` Send is gone. Closing the dialog meanwhile keeps the draft and shows no
+ *   result later: whether the report arrived is then not known here.
+ * - "Post on GitHub instead" first shows a notice; only its Continue opens the backend's address, through
+ *   `openExternal`. If that refuses, step two says so and the report stays.
  * - The clipboard is written only by a press on Copy.
  * - Logs `report_flow` with phase and reason codes, never anything typed, shown or identifying.
  */
@@ -63,7 +68,12 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
     const { t } = useTranslation();
     const [draft, setDraft] = useState(() => readDraft(crashError));
     const [preview, setPreview] = useState<ReportPreview | null>(null);
-    const [busy, setBusy] = useState<'preview' | 'save' | null>(null);
+    const [busy, setBusy] = useState<'preview' | 'save' | 'send' | null>(null);
+    /** The last send of this report: worth another try, or not possible from here. */
+    const [unsent, setUnsent] = useState<'later' | 'way_out' | null>(null);
+    const [sent, setSent] = useState<{ ref: string | null } | null>(null);
+    /** The notice before GitHub, over step two. */
+    const [notice, setNotice] = useState(false);
     const [refusal, setRefusal] = useState<PreviewRefusal | null>(null);
     /** Key of the line in the status region. */
     const [status, setStatus] = useState<string | null>(null);
@@ -99,6 +109,8 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
 
     const showStep = (next: ReportPreview | null, line: string | null = null) => {
         setPreview(next);
+        setNotice(false);
+        setUnsent(null);
         setStatus(line);
         setFocusRequest({ to: 'heading' });
     };
@@ -186,9 +198,73 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         setStatus('reportFlow.saveOpened');
     };
 
+    const send = async (shown: ReportPreview) => {
+        if (busy === 'send') return;
+        setStatus('reportFlow.sending');
+        setBusy('send');
+        const result = await sendReport(shown.id, closingRef.current.signal);
+        if (result.outcome === 'cancelled') {
+            logReport('send_dropped');
+            return;
+        }
+        setBusy(null);
+        if (result.outcome === 'sent') {
+            logReport('sent');
+            forgetDraft(crashError);
+            setSent({ ref: result.ref });
+            showStep(null, 'reportFlow.sent');
+            return;
+        }
+        if (result.outcome === 'expired') {
+            logReport('preview_expired', 'send');
+            showStep(null, 'reportFlow.expired');
+            return;
+        }
+        logReport('not_sent', result.outcome === 'failed' ? result.reason : result.outcome);
+        if (result.outcome === 'way_out') {
+            setUnsent('way_out');
+            setStatus('reportFlow.wayOut');
+            // The Send button that had focus is gone.
+            setFocusRequest({ to: 'heading' });
+            return;
+        }
+        setUnsent('later');
+        setStatus('reportFlow.notSent');
+    };
+
+    const openNotice = () => {
+        logReport('github_notice');
+        setNotice(true);
+        setStatus(null);
+        setFocusRequest({ to: 'heading' });
+    };
+
+    const leaveNotice = (line: string | null) => {
+        setNotice(false);
+        setStatus(line);
+        setFocusRequest({ to: 'heading' });
+    };
+
+    const continueToGithub = (shown: ReportPreview) => {
+        const opened = openExternal(shown.githubUrl, 'report') === 'opened';
+        logReport(opened ? 'github_opened' : 'github_blocked');
+        leaveNotice(opened ? 'reportFlow.githubOpened' : 'reportFlow.githubBlocked');
+    };
+
     const inField = refusal ? FIELD_REFUSALS[refusal] : undefined;
     const textError = inField?.field === 'text' ? t(inField.messageKey) : undefined;
     const contactError = inField?.field === 'contact' ? t(inField.messageKey) : undefined;
+
+    const view = sent ? 'sent' : !preview ? 'write' : notice ? 'github' : 'check';
+    const canSend = !!preview?.canSend && unsent !== 'way_out';
+    /** One thing at a time: why the other actions of step two wait. */
+    const held = busy === 'send' ? t('reportFlow.sending') : undefined;
+    const headingKey = {
+        write: 'reportFlow.writeHeading',
+        check: canSend ? 'reportFlow.sendHeading' : 'reportFlow.checkHeading',
+        github: 'reportFlow.githubHeading',
+        sent: 'reportFlow.sentHeading',
+    }[view];
 
     return (
         <Modal scope="brand" icon={<Bug />} isOpen onClose={onClose} title={t('reportFlow.title')} closeLabel={t('common.close')} logId="report_issue" className="max-w-lg"
@@ -198,28 +274,51 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                     {/* Always there, in both steps: a live region must exist before its text does. */}
                     <p role="status" className={cn('text-small text-secondary', status && 'mb-3')}>{status && t(status)}</p>
                     {/* Keyed: a button of one step must not become a button of the other under a double press. */}
-                    {preview ? (
-                        <div key="check" className="flex flex-wrap items-center justify-end gap-2">
-                            <Button variant="ghost" className="mr-auto" onClick={back}>{t('reportFlow.back')}</Button>
-                            <Button variant="secondary" loading={busy === 'save'} onClick={() => void save(preview)}>{t('reportFlow.save')}</Button>
-                            <Button variant="primary" onClick={() => void copy(preview)}>{t('reportFlow.copy')}</Button>
+                    {view === 'check' && preview && (
+                        <div key="check" className="flex flex-col gap-3">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                                <Button variant="ghost" size="sm" disabledReason={held} logTarget="report_github" onClick={openNotice}>{t('reportFlow.github')}</Button>
+                                <Button variant="secondary" size="sm" disabledReason={held} logTarget="report_save" loading={busy === 'save'} onClick={() => void save(preview)}>{t('reportFlow.save')}</Button>
+                                <Button variant={canSend ? 'secondary' : 'primary'} size="sm" disabledReason={held} logTarget="report_copy" onClick={() => void copy(preview)}>{t('reportFlow.copy')}</Button>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Button variant="ghost" disabledReason={held} logTarget="report_back" onClick={back}>{t('reportFlow.back')}</Button>
+                                {canSend && (
+                                    <Button variant="primary" loading={busy === 'send'} logTarget="report_send" onClick={() => void send(preview)}>
+                                        {t(unsent === 'later' ? 'reportFlow.tryAgain' : 'reportFlow.send')}
+                                    </Button>
+                                )}
+                            </div>
                         </div>
-                    ) : (
+                    )}
+                    {view === 'github' && preview && (
+                        <div key="github" className="flex flex-wrap items-center justify-end gap-2">
+                            <Button variant="ghost" onClick={() => { logReport('back'); leaveNotice(unsent === 'way_out' ? 'reportFlow.wayOut' : null); }}>{t('common.cancel')}</Button>
+                            <Button variant="primary" onClick={() => continueToGithub(preview)}>{t('reportFlow.githubContinue')}</Button>
+                        </div>
+                    )}
+                    {view === 'write' && (
                         <div key="write" className="flex flex-wrap items-center justify-end gap-2">
                             <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
                             <Button variant="primary" loading={busy === 'preview'} onClick={() => void next()}>{t('reportFlow.next')}</Button>
+                        </div>
+                    )}
+                    {view === 'sent' && (
+                        <div key="sent" className="flex justify-end">
+                            <Button variant="primary" onClick={onClose}>{t('common.close')}</Button>
                         </div>
                     )}
                 </div>
             }
         >
             <h3 ref={headingRef} tabIndex={-1} className="text-title font-semibold text-primary outline-none">
-                {t(preview ? 'reportFlow.checkHeading' : 'reportFlow.writeHeading')}
+                {t(headingKey)}
             </h3>
-            {preview ? (
+            {view === 'check' && preview && (
                 <>
                     <div className="flex flex-col gap-1 text-small text-secondary">
-                        <p>{t('reportFlow.notSentHere')}</p>
+                        {/* After `way_out` neither line holds: the status line says what is left. */}
+                        {unsent !== 'way_out' && <p>{t(canSend ? 'reportFlow.sendNote' : 'reportFlow.notSentHere')}</p>}
                         {/* Not said of a crash report: the app did put the crash text in that one. */}
                         {!crashError && <p>{t('reportFlow.nothingAdded')}</p>}
                     </div>
@@ -227,7 +326,21 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                         {preview.text}
                     </div>
                 </>
-            ) : (
+            )}
+            {view === 'github' && (
+                <div className="flex flex-col gap-3 text-body text-secondary">
+                    <p>{t('reportFlow.githubNotice')}</p>
+                    <p>{t('reportFlow.githubContent')}</p>
+                </div>
+            )}
+            {sent?.ref && (
+                <div className="flex flex-col gap-1">
+                    <p className="text-small font-semibold text-secondary">{t('reportFlow.refLabel')}</p>
+                    <p data-testid="report-ref" className="select-text text-heading font-semibold text-primary">{sent.ref}</p>
+                    <p className="text-small text-secondary">{t('reportFlow.refHint')}</p>
+                </div>
+            )}
+            {view === 'write' && (
                 <>
                     <div className="flex flex-col gap-1">
                         <span id={`${fieldId}-kind`} className="text-small font-semibold text-secondary">{t('reportFlow.kindLabel')}</span>

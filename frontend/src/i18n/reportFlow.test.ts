@@ -24,8 +24,17 @@ describe('report dialog strings', () => {
         expect(locale.reportFlow.expired).toContain(locale.reportFlow.next);
     });
 
+    it.each(Object.entries(locales))('%s names GitHub where nothing is sent and in the notice', (_code, locale) => {
+        for (const key of ['notSentHere', 'wayOut', 'github', 'githubNotice', 'githubContent'] as const) {
+            expect(locale.reportFlow[key]).toContain('GitHub');
+        }
+    });
+
     it('English wording the owner approved', () => {
         expect(en.reportFlow.title).toBe('Tell us what happened');
         expect(en.reportFlow.textHint).toBe("You don't need to include what a message says.");
+        expect(en.reportFlow.sendNote).toBe('Only what you see here is sent. It reaches the developer and is not published.');
+        expect(en.reportFlow.sent).toBe('Thank you. It has reached us.');
+        expect(en.reportFlow.notSent).toBe('It may not have gone through just now. What you wrote is still here.');
     });
 });

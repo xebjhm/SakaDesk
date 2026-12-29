@@ -15,6 +15,9 @@ type RequestFailure = 'timeout' | 'unreachable' | 'bad_answer';
 export type PreviewRefusal = (typeof REFUSAL_CODES)[number] | RequestFailure;
 export type FileFailure = RequestFailure;
 
+/** Every address the backend gives for posting starts like this; anything else is not opened. */
+const GITHUB = 'https://github.com/';
+
 /** A kept report. `text` is the readable form of `body`, both exactly as the backend returned them. */
 export interface ReportPreview {
     id: string;
@@ -33,6 +36,13 @@ export type FileResult =
     | { outcome: 'ok' }
     | { outcome: 'expired' }
     | { outcome: 'failed'; reason: FileFailure }
+    | { outcome: 'cancelled' };
+
+/** `ref`: the reference as the backend returned it, or `null` when the answer has none. */
+export type SendResult =
+    | { outcome: 'sent'; ref: string | null }
+    | { outcome: 'later' | 'way_out' | 'expired' }
+    | { outcome: 'failed'; reason: RequestFailure }
     | { outcome: 'cancelled' };
 
 type Failure = { outcome: 'failed'; reason: 'timeout' | 'unreachable' } | { outcome: 'cancelled' };
@@ -82,7 +92,7 @@ export async function requestPreview(draft: ReportDraft, locale: string, cancel:
         }
         const { id, body, text, can_send: canSend, github_url: githubUrl } = answer;
         if (typeof id !== 'string' || !id || typeof body !== 'string' || typeof text !== 'string' || !text
-            || typeof canSend !== 'boolean' || typeof githubUrl !== 'string') {
+            || typeof canSend !== 'boolean' || typeof githubUrl !== 'string' || !githubUrl.startsWith(GITHUB)) {
             return { outcome: 'refused', reason: 'bad_answer' };
         }
         return { outcome: 'ok', preview: { id, body, text, canSend, githubUrl } };
@@ -104,6 +114,28 @@ export async function checkReportFile(id: string, cancel: AbortSignal): Promise<
         const text = await res.text();
         if (res.ok) return { outcome: 'ok' };
         if (res.status === 404 && parseObject(text).code === 'expired') return { outcome: 'expired' };
+        return { outcome: 'failed', reason: 'bad_answer' };
+    });
+}
+
+/**
+ * `POST /api/report/send`: the backend sends the bytes it kept under `id`. Cancelling stops the
+ * wait for the answer, not the send. The backend gives up on its receiver before
+ * {@link REPORT_TIMEOUT_MS}, so `failed` means that the app's own backend did not answer usefully.
+ */
+export async function sendReport(id: string, cancel: AbortSignal): Promise<SendResult> {
+    return request<SendResult>(cancel, async (signal) => {
+        const res = await fetch('/api/report/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id }),
+            signal,
+        });
+        const { outcome, ref } = parseObject(await res.text());
+        if (res.ok) {
+            if (outcome === 'sent') return { outcome, ref: typeof ref === 'string' && ref ? ref : null };
+            if (outcome === 'later' || outcome === 'way_out' || outcome === 'expired') return { outcome };
+        }
         return { outcome: 'failed', reason: 'bad_answer' };
     });
 }

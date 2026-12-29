@@ -587,7 +587,6 @@ function App() {
                         setShowReportModal(false);
                         setCrashError(undefined);
                     }}
-                    currentScreen={'Home'}
                     crashError={crashError}
                 />
 
