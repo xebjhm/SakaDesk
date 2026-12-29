@@ -15,9 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by itself afterwards, and the year's photos get a head start from late
   November.
 - **SakaDesk tells you when an update did not finish.** If an update did not
-  complete, the next start says so once, with Try again and a link to the
-  download page. An installer that was already downloaded and checked is
-  kept, so trying again does not fetch it a second time.
+  complete, SakaDesk says so once when it opens, with Try again and a link to
+  the download page. For two minutes after an update starts, opening SakaDesk
+  does nothing yet, so that it is not in the way of the installation. An
+  installer that was already downloaded and checked is kept, so trying again
+  does not fetch it a second time.
 
 ### Changed
 - **Year recap notifications arrive once the recap is ready.** The December
@@ -28,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Closing SakaDesk waits for a sign-in that is being renewed.** Closing is
   as quick as before when nothing is going on. If a service's sign-in is
   being renewed, or a sync is writing at that moment, SakaDesk now finishes
-  that step first, which can take up to 24 seconds.
+  that step first, which can take up to about half a minute.
 - **Blog backup rests when the site is busy.** When a group's blog site
   says it is busy or asks for fewer requests, SakaDesk stops asking for an
   hour, and for longer if it happens again, then carries on by itself. A
@@ -44,10 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first, then stops its sync and blog backup and forgets its sign-in on this
   PC, which saka-cli shares. Your backed-up files stay, and a group that is
   not on the list is no longer synced or signed in again in the background.
-- **A sync says how it ended.** A sync that did not finish says so with one
-  plain reason and stays on screen until you close it, with Try again where
-  that can help. When rooms or files were left for next time, the window
-  says how many, and "Last synced" moves only once nothing was left out.
+- **The sync window says how a sync ended.** When a sync shown in its own
+  window fails, it gives one plain reason and stays until you close it, with
+  Try again where that can help. When rooms or files were left for next
+  time, the window says how many, and the "Last synced" line adds "some left
+  for next time".
 - **Files the service does not provide no longer hold a sync back.** After
   several tries on different days, SakaDesk stops asking for a photo, video
   or voice file that the service does not provide, and the sync counts as
@@ -85,8 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Uninstalling lists what "Yes" removes.** The question about removing
   your data now names what goes: settings, sign-ins, Memories notes, the
   search index, logs and more. It removes only SakaDesk's own files, so a
-  backup kept inside the app's folder and the settings of saka-cli stay, and
-  if something could not be removed the message lists exactly what is left.
+  backup kept inside the app's folder and the settings of saka-cli stay;
+  saka-cli shares the sign-ins, so it is signed out too. If something could
+  not be removed, the message lists exactly what is left.
 - **A crash shows a calm notice.** After a crash, SakaDesk shows a short
   notice in your language with a button that opens the log folder, instead
   of technical text. When Microsoft's WebView2 is missing, it says so and
@@ -143,10 +147,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The ⓘ note no longer covers its own button in a short window.** When
   there is no room above or below it, the note opens beside the button, so
   you can still press it to close the note.
-- **The start-up note no longer covers a heading.** The note about a file
-  that could not be read lay over the heading of the welcome page and, in a
-  small window, over the top of the terms, setup or Settings dialog. They
-  now open below it.
 - **Diagnostics says a sign-in is being renewed in your language.** The
   developer diagnostics panel showed that state in English only.
 - **Closing the app or cancelling a sync no longer costs you your
@@ -196,9 +196,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   posts were never fetched afterwards. SakaDesk now remembers that the list
   was incomplete and reads it again later.
 - **A blog site that cannot be reached for a moment is no longer read as
-  "no posts".** A list of posts that could not be read used to look like the
-  end of the list, so posts could be passed over. SakaDesk now keeps what it
-  has and asks again later.
+  "no posts".** When a site refused a list of posts or the connection
+  failed, that used to look like the end of the list, so posts could be
+  passed over. SakaDesk now keeps what it has and asks again later.
 - **A blog post you open is added to search.** Before, only posts saved by a
   backup could be found.
 - **Blog pages no longer show another group's or member's posts.** After a
@@ -245,9 +245,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Muting at volume zero brings your volume back.** After the volume was
   dragged or keyed down to silence, the speaker button used to remember
   silence as your level.
-- **The app stays responsive when the archive drive is slow.** Pictures
-  and message lists were read in a way that could hold up every other part
-  of the app while a sleeping drive woke up.
+- **Pictures and message lists no longer hold up the app when the archive
+  drive is slow.** They were read in a way that could hold up every other
+  part of the app while a sleeping drive woke up.
 - **A group room no longer stays without a member whose messages could not
   be read.** When one member's messages could not be opened for a moment,
   the room could be remembered without them. It is now read again the next
@@ -261,9 +261,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rest of the report.
 - **A report lists every group you are signed in to.** Before, it named only
   one of them.
-- **Logs no longer hold file paths, names or raw error text in the places
-  found by this review.** Sync, blog, search, update and sign-in logs now
-  record a short code and the kind of error instead.
+- **Logs hold less personal detail.** Sync, blog, search, update and sign-in
+  logs now record the kind of error instead of file paths, names and raw
+  error text.
 - **Transcribe and Translate work in group chats.** Before, pressing them in
   a group room did nothing. The gallery, favourites and players there now
   also name the member who sent each item instead of the room.
@@ -282,16 +282,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   index is rebuilt from the posts already saved. A finished transcript is
   shown even when saving it failed, with a note that it may be gone after a
   restart, and is saved again the next time it is read.
-- **Choices made while your preferences cannot be read are kept.** A quiet
-  note now says when saved preferences cannot be read, and the language,
-  volume and similar choices you make meanwhile win over the stored ones
-  once they can.
+- **SakaDesk says when your preferences cannot be read.** A quiet note now
+  says so, and the choices you make meanwhile, such as language and volume,
+  are kept if the preferences can be read again before you close SakaDesk.
 - **A failed sign-in check at start no longer leaves you signed out.** The
   check is tried again by itself, and a group that was offline when SakaDesk
   started recovers without you doing anything.
 - **Adding a group back no longer asks you to sign in when you still are.**
-  SakaDesk first checks for a working sign-in and asks only when there is
-  none.
+  This is for a group you removed in an earlier version, or signed in to
+  with saka-cli since. SakaDesk first checks for a working sign-in and asks
+  only when there is none.
 - **"Removed" is said only once a group's sign-in is really gone.** When
   Windows cannot confirm that the saved sign-in was deleted, the group stays
   on the list and you can remove it again.
@@ -332,8 +332,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check comes back without a version, it now says that nothing was found.
 - **Opening SakaDesk while it is still closing works.** It waits for the
   previous window to finish and then opens; if that takes too long, a short
-  notice says it is not ready yet. Opening it right after an update has
-  started no longer starts the old version in the way of the installation.
+  notice says it is not ready yet. Opening it in the two minutes after an
+  update has started does nothing, where it used to start the old version in
+  the way of the installation.
 - **"Start with Windows" shows what Windows will really do.** The switch
   follows Windows' own setting and says when Windows has turned it off.
 - **A blog post that was missing once is no longer hidden for good.** It is

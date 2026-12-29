@@ -2351,8 +2351,11 @@ class SyncService:
 
                 # "Last synced" is the last sync that left nothing out. A run
                 # that did keeps the older time and is noted apart
-                # (``last_partial_sync``, shown by the member list), so nothing
-                # can show it as a full success.
+                # (``last_partial_sync``, shown by the member list), so it is
+                # not shown as a full success. One case is not known here: past
+                # messages or letters the SDK could not fetch (it logs that and
+                # answers 0, the same as "nothing new"), so such a run counts
+                # as full and they are asked for again at the next sync.
                 now_iso = datetime.now(timezone.utc).isoformat()
                 # A file given up in this run failed too, but no sync will ask for
                 # it again: it is not left for the next one. Not known: it counts.

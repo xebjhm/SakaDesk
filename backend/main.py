@@ -100,8 +100,9 @@ logger = structlog.get_logger(__name__)
 # OS-level exclusive lock over the data directory's writer subsystem (see
 # backend/services/data_lock.py). Acquired on startup, off the event loop, so
 # a close->reopen race between an outgoing and incoming instance never lets
-# both write at once. Released only after every writer below has been
-# stopped and drained (see quiesce_writers / lifespan shutdown).
+# both write at once. Released after every writer below has been stopped
+# and drained, or has gone over its time limit and been left running (see
+# quiesce_writers / lifespan shutdown).
 data_lock = DataDirLock(get_app_data_dir() / ".write.lock")
 
 # How long start-up waits for a closing instance to release the lock.
@@ -165,7 +166,7 @@ async def _wait_for_renewals(services: Sequence[str]) -> None:
 
 
 async def quiesce_writers() -> None:
-    """Stop and drain every data-dir writer. Returns only once none can write.
+    """Stop and drain every data-dir writer; one over its time limit may still write.
 
     Per-hook error isolation (I2): one failing hook must not skip the others,
     since a hung/failed sync stop must not also leave the blog or search
@@ -532,9 +533,9 @@ async def lifespan(app: FastAPI):
     # writer registered above, THEN allow final synchronous writes (window
     # geometry, saved by desktop.py's on_closing before process exit), THEN
     # release the lock. Releasing before every writer is stopped would let a
-    # still-running writer race an incoming instance; only after this
-    # sequence completes is it guaranteed no further data-dir write occurs
-    # from this process.
+    # still-running writer race an incoming instance. After this sequence
+    # no writer that stopped within its limit writes again; one over its
+    # limit was logged and may still write (see quiesce_writers).
     await quiesce_writers()
     _stop_deadline = None
     # (Final synchronous writes — e.g. window geometry — happen in
