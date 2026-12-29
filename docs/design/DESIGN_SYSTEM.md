@@ -1789,11 +1789,13 @@ its text is announced through `LiveRegion`. Above an open dialog it can be read 
 with the pointer; the keyboard reaches its Dismiss button only once the dialogs are closed,
 because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed.
 
-While it shows, sheet dialogs open below it, so it does not cover their heading. The notice
-publishes the bottom edge of the fixed frame around its card (px from the top of the window,
-rounded up) as `--sd-notice-inset` on the root element, updates it when the frame or the window
-changes size and removes it when the notice goes. The card itself is not measured: it slides
-up as it enters, so its own rectangle is not its resting place. `Modal` uses the value as the
+While it shows, sheet dialogs and the welcome page open below it, so it does not cover their
+heading. The notice publishes the bottom edge of the fixed frame around its card (px from the
+top of the window, rounded up) as `--sd-notice-inset` on the root element, updates it when the
+frame or the window changes size and removes it when the notice goes. The card itself is not
+measured: it slides up as it enters, so its own rectangle is not its resting place. The
+property name and the padding built from it are defined once, in
+`frontend/src/design/noticeInset.ts`. `Modal` uses the value as the
 top padding of its backdrop: `calc(var(--sd-notice-inset, 0px) + 1rem)` for the standard
 placement and `max(15vh, calc(var(--sd-notice-inset, 0px) + 1rem))` for `placement="top"`,
 which without a notice are the usual 1rem and 15vh. A standard dialog is then centred in the
@@ -1807,6 +1809,12 @@ result list sized from the window height) is left as it is: it stays inside the 
 unless the notice's bottom edge is lower than about 40% of the window height, and then the
 end of a full result list is below the window until the notice is dismissed. The dark
 viewer (`tone="viewer"`) stays full-bleed, so the notice lies over it.
+
+The welcome page (`LandingPage`) is a page, not a dialog, and can follow the Terms dialog
+while the notice still shows. The wrapper that centres its sheet takes the same top padding,
+`calc(var(--sd-notice-inset, 0px) + 1rem)`: the sheet starts below the card, and the page
+scrolls when the sheet is taller than the space left. No other page is moved: over the main
+view the notice lies above the content until it is dismissed.
 
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,

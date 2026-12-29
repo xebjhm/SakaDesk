@@ -18,6 +18,13 @@ describe('LandingPage (D2d)', () => {
         expect(screen.getByRole('button', { name: /日向坂46/ })).toHaveAttribute('aria-pressed', 'false');
     });
 
+    it('starts the sheet below the start-up notice and keeps p-4 on the other sides', () => {
+        render(<LandingPage onComplete={vi.fn()} />);
+        const wrapper = screen.getByRole('heading', { level: 1 }).closest('.rounded-sheet')?.parentElement;
+        expect(wrapper?.style.paddingTop).toBe('calc(var(--sd-notice-inset, 0px) + 1rem)');
+        expect(wrapper).toHaveClass('p-4');
+    });
+
     it('each card is a group marker; a picked card rings in its logo colour (R-d, pending decision D4)', async () => {
         render(<LandingPage onComplete={vi.fn()} />);
         const card = screen.getByTestId('landing-card-sakurazaka46');

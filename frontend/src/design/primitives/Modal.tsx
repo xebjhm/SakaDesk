@@ -8,6 +8,7 @@ import { IconButton } from './Button';
 import { brandScopeStyle } from '../brandScope';
 import { ScopeContext, useScope } from '../scopeContext';
 import { useFeatureActive } from '../featureActive';
+import { BELOW_NOTICE_PADDING_TOP } from '../noticeInset';
 
 export interface ModalProps {
     isOpen: boolean;
@@ -135,8 +136,8 @@ const OpenModal: React.FC<ModalProps> = ({
             style={tone === 'viewer' ? { zIndex } : {
                 zIndex,
                 paddingTop: placement === 'top'
-                    ? 'max(15vh, calc(var(--sd-notice-inset, 0px) + 1rem))'
-                    : 'calc(var(--sd-notice-inset, 0px) + 1rem)',
+                    ? `max(15vh, ${BELOW_NOTICE_PADDING_TOP})`
+                    : BELOW_NOTICE_PADDING_TOP,
             }}
             onMouseDown={startPress}
             onClick={clickOutside}
