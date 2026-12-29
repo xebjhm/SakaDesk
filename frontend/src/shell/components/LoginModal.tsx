@@ -43,6 +43,9 @@ async function readDetail(res: Response): Promise<string | null> {
     }
 }
 
+/** Why a login did not work: `chrome_not_found` (the backend's code) or anything else. */
+type LoginFailure = 'failed' | 'chrome_not_found';
+
 /** A login stopped by Cancel: the dialog breadcrumb plus `ui_wait` with how long it had waited since `started`. */
 function logCancelled(started: number | null): void {
     logDialogLoad('login', 'cancelled');
@@ -109,7 +112,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     authRef.current = auth;
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<LoginFailure | null>(null);
     const [showGeoWarning, setShowGeoWarning] = useState(false);
 
     // The service this dialog currently shows; a login that finishes for another one is stale.
@@ -160,6 +163,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     /** Logs in for `loginService`; the caller holds the lock (taken at `gen`), which this releases when done. */
     const doLogin = async (loginService: string, gen: number) => {
         setError(null);
+        let failure: LoginFailure = 'failed';
         const controller = new AbortController();
         const attempt = newLoginAttempt();
         const started = getLoginStartedAt();
@@ -184,20 +188,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     return;
                 }
             }
-            if (res && res.status === 409 && (await readDetail(res)) === 'login_cancelled') {
+            const detail = res && !res.ok ? await readDetail(res) : null;
+            if (res?.status === 409 && detail === 'login_cancelled') {
                 // The backend stopped this login (POST /login/cancel): a cancel, not a failure.
                 logCancelled(started);
                 return;
             }
-            if (res && !res.ok) throw new Error(t('login.loginFailed'));
+            if (res && !res.ok) {
+                if (detail === 'chrome_not_found') failure = 'chrome_not_found';
+                throw new Error(failure);
+            }
             // Answered OK, or a cancel found it completed: the normal success path.
             setLoginFinishing();
-
-            // Initialize service settings entry
-            await fetch(
-                `/api/settings/service/${encodeURIComponent(loginService)}/init`,
-                { method: 'POST' }
-            );
 
             // Brief delay before advancing to prevent concurrent browser launches
             await new Promise(resolve => setTimeout(resolve, 1500));
@@ -214,11 +216,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             } else {
                 logDialogLoad('login', 'skipped');
             }
-        } catch (err: unknown) {
+        } catch {
             logDialogLoad('login', 'error', undefined, 'failed');
-            if (currentServiceRef.current === loginService) {
-                setError(err instanceof Error ? err.message : t('login.loginFailed'));
-            }
+            if (currentServiceRef.current === loginService) setError(failure);
         } finally {
             // A cancelled (or replaced) login is not ours to release.
             if (ownsLogin(gen)) unlockLogin();
@@ -360,10 +360,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             </p>
                         )}
 
-                        {error && (
+                        {error === 'chrome_not_found' && (
+                            <p role="alert" className="text-small text-primary">{t('login.chromeNotFound')}</p>
+                        )}
+                        {error === 'failed' && (
                             <p role="alert" className="flex items-center gap-2 text-small text-status-danger">
                                 <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-                                {error}
+                                {t('login.loginFailed')}
                             </p>
                         )}
 

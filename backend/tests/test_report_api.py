@@ -1,4 +1,4 @@
-"""Tests for report API endpoints (POST /api/report, GET /api/report/diagnostics)."""
+"""Tests for report API endpoints (POST /api/report)."""
 
 import json
 from unittest.mock import MagicMock, patch
@@ -102,7 +102,7 @@ class TestGenerateReport:
         return_value={
             "has_token": True,
             "token_expires_in": "2h 0m",
-            "groups_configured": ["hinatazaka46"],
+            "groups_configured": ["hinatazaka46", "nogizaka46", "yodel"],
         },
     )
     @patch("backend.api.report._get_nicknames", return_value=[])
@@ -121,6 +121,9 @@ class TestGenerateReport:
         # login category should not have a "context" key
         assert "context" not in data["diagnostics"]
         assert data["diagnostics"]["auth"]["has_token"] is True
+        services = ["hinatazaka46", "nogizaka46", "yodel"]
+        assert data["diagnostics"]["auth"]["groups_configured"] == services
+        assert all(service in data["github_url"] for service in services)
 
     @patch(
         "backend.api.report._get_smart_logs", return_value={"errors": [], "recent": []}
@@ -191,69 +194,6 @@ class TestGenerateReport:
         url = response.json()["github_url"]
         assert url.startswith("https://github.com/xebjhm/SakaDesk/issues/new?")
         assert "Bug" in url
-
-
-class TestGetDiagnosticsOnly:
-    """Tests for GET /api/report/diagnostics."""
-
-    @patch(
-        "backend.api.report._get_smart_logs",
-        return_value={"errors": [], "recent": ["line1"]},
-    )
-    @patch(
-        "backend.api.report._get_sync_state",
-        return_value={"last_sync": "2025-01-01T00:00:00Z", "last_error": None},
-    )
-    @patch(
-        "backend.api.report._get_token_expiry",
-        return_value={
-            "has_token": False,
-            "token_expires_in": None,
-            "groups_configured": [],
-        },
-    )
-    @patch("backend.api.report._get_nicknames", return_value=[])
-    @patch("backend.api.report._get_username", return_value="testuser")
-    def test_get_diagnostics_only(
-        self, mock_user, mock_nick, mock_token, mock_sync, mock_logs
-    ):
-        """Test GET diagnostics preview endpoint."""
-        response = client.get("/api/report/diagnostics")
-        assert response.status_code == 200
-        data = response.json()
-        assert "system" in data
-        assert "auth" in data
-        assert "sync_state" in data
-        assert "logs" in data
-        assert data["system"]["os"] in ("Linux", "Windows", "Darwin")
-
-    @patch(
-        "backend.api.report._get_smart_logs",
-        return_value={"errors": ["[error] boom"], "recent": []},
-    )
-    @patch(
-        "backend.api.report._get_sync_state",
-        return_value={"last_sync": None, "last_error": "timeout"},
-    )
-    @patch(
-        "backend.api.report._get_token_expiry",
-        return_value={
-            "has_token": True,
-            "token_expires_in": "expired",
-            "groups_configured": ["hinatazaka46"],
-        },
-    )
-    @patch("backend.api.report._get_nicknames", return_value=["TestNick"])
-    @patch("backend.api.report._get_username", return_value="testuser")
-    def test_get_diagnostics_with_errors(
-        self, mock_user, mock_nick, mock_token, mock_sync, mock_logs
-    ):
-        """Test diagnostics with error state."""
-        response = client.get("/api/report/diagnostics")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["auth"]["has_token"] is True
-        assert data["sync_state"]["last_error"] == "timeout"
 
 
 class TestSmartLogs:
@@ -429,8 +369,8 @@ class TestHelperFunctions:
             result = _get_token_expiry()
         assert result["token_expires_in"] == "expired"
 
-    def test_get_token_expiry_exception(self):
-        """Gracefully handles exceptions."""
+    def test_get_token_expiry_store_that_cannot_be_opened(self):
+        """A token manager that cannot be made is not reported as a token."""
         from backend.api.report import _get_token_expiry
 
         with patch(
@@ -438,6 +378,32 @@ class TestHelperFunctions:
         ):
             result = _get_token_expiry()
         assert result["has_token"] is False
+
+    def test_get_token_expiry_lookup_failure(self):
+        """When the whole lookup raises: signed-out values and the error type only."""
+        from backend.api.report import _get_token_expiry
+
+        with (
+            patch(
+                "backend.api.report.read_stored_sessions",
+                side_effect=RuntimeError("secret detail"),
+            ),
+            capture_logs() as logs,
+        ):
+            result = _get_token_expiry()
+        assert result == {
+            "has_token": False,
+            "token_expires_in": None,
+            "groups_configured": [],
+            "groups_unreadable": [],
+        }
+        assert logs == [
+            {
+                "event": "report_auth_read_failed",
+                "error_type": "RuntimeError",
+                "log_level": "warning",
+            }
+        ]
 
     def test_get_sync_state_no_settings(self, tmp_path):
         """Returns empty state when settings file doesn't exist."""
@@ -562,6 +528,7 @@ class TestReportTextAndContextRoom:
         data = response.json()
         assert data["diagnostics"]["report_text"]["what_doing"] == long_text
         assert "testuser" not in data["diagnostics"]["report_text"]["what_wrong"]
+        assert "testuser" not in data["github_url"]
         assert "report_text" not in data["github_url"]
 
     def test_text_is_withheld_when_nicknames_are_unreadable(self):

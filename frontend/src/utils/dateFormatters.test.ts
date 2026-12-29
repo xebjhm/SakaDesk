@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { toLocalDateStr, formatDatePillLabel, fromLocalDateStr, toValidDate, formatBlogDate } from './dateFormatters';
+import { toLocalDateStr, formatDatePillLabel, fromLocalDateStr, toValidDate, formatBlogDate, blogDayOnly, blogRowDate, formatBlogRowDate } from './dateFormatters';
 
 // SD-FE-CORE-02: bucket/match by LOCAL date, matching what message bubbles show.
 describe('toLocalDateStr', () => {
@@ -129,5 +129,40 @@ describe('formatBlogDate', () => {
 
   it('falls back to the runtime locale for an invalid locale tag', () => {
     expect(formatBlogDate(d, 'not_a_locale!', 'medium')).not.toBe('');
+  });
+});
+
+describe('blog rows', () => {
+  const dayRow = { published_at: '2025-01-01T00:00:00+09:00', date_only: true };
+  const exactRow = { published_at: '2026-11-04T09:00:00Z' };
+
+  it.each(['America/Los_Angeles', 'UTC', 'Asia/Tokyo', 'Pacific/Auckland'])('keeps a day without a time on its Japan day in %s', (zone) => {
+    const previous = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      const date = blogRowDate(dayRow);
+      expect([date.getFullYear(), date.getMonth(), date.getDate()]).toEqual([2025, 0, 1]);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+
+  it('formats a day without a time in the app language, never with a time', () => {
+    expect(formatBlogRowDate(dayRow, 'en', 'short')).toBe('Jan 1');
+    expect(formatBlogRowDate(dayRow, 'en', 'long')).toBe('January 1, 2025');
+    expect(formatBlogRowDate(dayRow, 'ja', 'long')).toBe('2025年1月1日');
+  });
+
+  it('leaves a row with an exact time as it was', () => {
+    for (const row of [exactRow, { ...exactRow, date_only: false }]) {
+      expect(blogDayOnly(row)).toBeNull();
+      expect(blogRowDate(row)).toEqual(new Date(row.published_at));
+      expect(formatBlogRowDate(row, 'en', 'long')).toBe(formatBlogDate(new Date(row.published_at), 'en', 'long'));
+    }
+  });
+
+  it('gives an empty string for a marked row without a readable day', () => {
+    expect(formatBlogRowDate({ published_at: '', date_only: true }, 'en', 'short')).toBe('');
   });
 });

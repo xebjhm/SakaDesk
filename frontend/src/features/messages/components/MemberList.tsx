@@ -48,6 +48,8 @@ interface SidebarProps {
     onSyncNow?: () => void; // Manual sync trigger
     /** Kept mounted behind another feature: no polling and no sync-end load until shown again (it then loads at once). */
     paused?: boolean;
+    /** The stored sign-in of `activeService` cannot be read just now: the sync pill says so. */
+    signInUnreadable?: boolean;
 }
 
 function formatRelativeTime(isoTime: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
@@ -65,11 +67,11 @@ function formatRelativeTime(isoTime: string, t: (key: string, opts?: Record<stri
 const LAST_SYNCED_TICK_MS = 60_000;
 
 /**
- * "Last synced … ago". It re-renders itself every `LAST_SYNCED_TICK_MS` (the member list is memoised
+ * "Last synced … ago"; `partial` when that sync left something for the next one. It re-renders itself every `LAST_SYNCED_TICK_MS` (the member list is memoised
  * and an unchanged server answer sets no state, so nothing else would advance it). It sits still
  * while its feature is hidden and reads afresh when shown again.
  */
-const LastSyncedLabel: React.FC<{ isoTime: string }> = ({ isoTime }) => {
+const LastSyncedLabel: React.FC<{ isoTime: string; partial?: boolean }> = ({ isoTime, partial = false }) => {
     const { t } = useTranslation();
     const active = useFeatureActive();
     const [, setTick] = useState(0);
@@ -79,7 +81,7 @@ const LastSyncedLabel: React.FC<{ isoTime: string }> = ({ isoTime }) => {
         const timer = setInterval(() => setTick((n) => n + 1), LAST_SYNCED_TICK_MS);
         return () => clearInterval(timer);
     }, [active]);
-    return <>{t('sync.lastSynced', { time: formatRelativeTime(isoTime, t) })}</>;
+    return <>{t(partial ? 'sync.lastSyncedPartial' : 'sync.lastSynced', { time: formatRelativeTime(isoTime, t) })}</>;
 };
 
 /** Drawn size of a member tile avatar (h-16 w-16), in CSS px. */
@@ -96,16 +98,25 @@ const SectionHeading: React.FC<{ children: React.ReactNode }> = ({ children }) =
     </div>
 );
 
-/** `/api/content/groups`: legacy array, or object with groups + last_sync. */
-type GroupsResponse = GroupInfo[] | { groups: GroupInfo[]; last_sync?: Record<string, string> };
+/**
+ * `/api/content/groups`: legacy array, or object with groups + last_sync (the last sync that left
+ * nothing out). `last_partial_sync` holds only the services whose latest sync left something out,
+ * `given_up_files` only those with media files the service did not provide (how many).
+ */
+type GroupsResponse = GroupInfo[] | {
+    groups: GroupInfo[]; last_sync?: Record<string, string>; last_partial_sync?: Record<string, string>;
+    given_up_files?: Record<string, number>;
+};
 
-const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused }) => {
+const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused, signInUnreadable = false }) => {
     const { t } = useTranslation();
     const [groups, setGroups] = useState<GroupInfo[]>([]);
     // Resized variant matched to the screen: 64 CSS px × device pixel ratio, rounded up to an allowed width.
     const avatarPx = useAvatarWidth(AVATAR_CSS_PX);
     const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
     const [lastSyncMap, setLastSyncMap] = useState<Record<string, string>>({});
+    const [partialSyncMap, setPartialSyncMap] = useState<Record<string, string>>({});
+    const [givenUpMap, setGivenUpMap] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
     // The last groups load failed for real (rejected / failed) while no list was
     // shown: render the error state with Retry, not "No conversations".
@@ -113,8 +124,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     // MessagesFeature stays mounted across a group switch, so this component is
     // not remounted: on an activeService change drop the previous service's list
     // and badges during render (before anything paints) and show the spinner until
-    // the new service's load answers. lastSyncMap is keyed by service and holds
-    // every service's time, so it stays.
+    // the new service's load answers. lastSyncMap, partialSyncMap and givenUpMap are
+    // keyed by service and hold every service's value, so they stay.
     const [shownService, setShownService] = useState(activeService);
     if (shownService !== activeService) {
         setShownService(activeService);
@@ -123,6 +134,9 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
         setLoading(true);
         setLoadError(false);
     }
+    const givenUpFiles = (activeService && givenUpMap[activeService]) || 0;
+    // Lines the idle pill shows under "Last synced"; the list keeps room for them while syncing too.
+    const pillExtraLines = (givenUpFiles > 0 ? 1 : 0) + (signInUnreadable ? 1 : 0);
     const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null);
     const [viewer, setViewer] = useState<ProfileImagesByKind | null>(null);
 
@@ -196,6 +210,12 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
             if (!Array.isArray(data) && data.last_sync) {
                 const lastSync = data.last_sync;
                 setLastSyncMap(prev => (shallowEqualRecord(prev, lastSync) ? prev : lastSync));
+            }
+            if (!Array.isArray(data)) {
+                const partialSync = data.last_partial_sync ?? {};
+                setPartialSyncMap(prev => (shallowEqualRecord(prev, partialSync) ? prev : partialSync));
+                const givenUp = data.given_up_files ?? {};
+                setGivenUpMap(prev => (shallowEqualRecord(prev, givenUp) ? prev : givenUp));
             }
             checkUnread(groupList, replace);
         } else if (result.status === 'rejected' || result.status === 'failed') {
@@ -450,8 +470,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                 </div>
             </div>
 
-            {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. */}
-            <div className="flex-1 overflow-y-auto px-2 pb-16">
+            {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. pb-20 / pb-24: the pill has one / two extra lines. */}
+            <div className={`flex-1 overflow-y-auto px-2 ${pillExtraLines === 2 ? 'pb-24' : pillExtraLines === 1 ? 'pb-20' : 'pb-16'}`}>
                 {loading ? (
                     <div className="flex flex-col items-center gap-2 p-6 text-center text-small text-secondary">
                         <Spinner size="md" tone="accent" decorative />
@@ -504,9 +524,21 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                     ) : (
                         <>
                             <span className={onSyncNow ? undefined : 'pr-2'}>
-                                {activeService && lastSyncMap[activeService]
+                                {activeService && partialSyncMap[activeService]
+                                    ? <LastSyncedLabel isoTime={partialSyncMap[activeService]} partial />
+                                    : activeService && lastSyncMap[activeService]
                                     ? <LastSyncedLabel isoTime={lastSyncMap[activeService]} />
                                     : t('sync.notSynced')}
+                                {givenUpFiles > 0 && (
+                                    <span data-testid="sync-given-up" className="block">
+                                        {t('sync.givenUpFiles', { count: givenUpFiles })}
+                                    </span>
+                                )}
+                                {signInUnreadable && (
+                                    <span data-testid="sync-sign-in-unreadable" className="block">
+                                        {t('sync.signInUnreadable')}
+                                    </span>
+                                )}
                             </span>
                             {onSyncNow && (
                                 <IconButton

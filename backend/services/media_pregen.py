@@ -53,15 +53,17 @@ video posters with the Windows Shell (``video_poster.generate_shell``).
   logs ``reason=batch_hung`` and leaves the Shell on.
 - **Clearing** (:func:`clear_caches`) is safe at any point: the pass in
   flight is dropped, the batch in flight is abandoned after its current
-  file, and every service is passed over again.
+  file, and every service in use is passed over again.
 
 **What it makes, in order.** At startup it runs
 ``media_meta.recover_pending`` (a ``pending`` poster means the process died
 inside the Shell: that video becomes ``shell_crash_suspect`` and never goes
 to the Shell again), waits :data:`STARTUP_DELAY_S`, measures both caches,
 then makes one full pass
-over every service. Afterwards it runs only on :func:`request` (a finished
-sync's index build, a finished blog backup) or :func:`hint`.
+over the services it was started with (the groups on the rail). Afterwards it
+runs only on :func:`request` (a finished sync's index build, a finished blog
+backup) or :func:`hint`. Both take every service: one that was not on the
+rail at start and is asked for is in use, and joins the others from then on.
 
 **Pass order** (:meth:`MediaPregen._order`): the requested services first,
 then the others; within each group the oshi services first
@@ -785,7 +787,9 @@ def _log_pass(
 class MediaPregen:
     """The pre-generation worker (see the module). Every dependency is injectable for tests.
 
-    ``services`` are service ids (unknown ones are kept, ordered last);
+    ``services`` are the service ids of the start-up pass (unknown ones are
+    kept, ordered last); any other supported service joins them with its first
+    :meth:`request` or :meth:`hint`;
     ``is_busy`` returns the pause reason (default :func:`default_is_busy`
     with ``clock``); ``sleep`` paces the task; ``enumerate_fn(service,
     output_dir)`` gives the phases; ``process_fn(item)`` runs on the thread;
@@ -810,7 +814,7 @@ class MediaPregen:
         from backend.services.sync_coordinator import order_services
 
         self._services = order_services(services)
-        self._known = set(self._services)
+        self._known = {*get_all_services(), *self._services}
         self._clock = clock
         self._is_busy: IsBusyFn = (
             is_busy if is_busy is not None else (lambda: default_is_busy(self._clock))
@@ -899,6 +903,7 @@ class MediaPregen:
         if service not in self._known:
             return
         with self._lock:
+            self._join(service)
             if service not in self._requested:
                 self._requested.append(service)
         self._wake_up()
@@ -918,6 +923,7 @@ class MediaPregen:
         now = self._clock()
         added = False
         with self._lock:
+            self._join(service)
             for rel in rels:
                 if len(self._hints) >= HINTS_MAX:
                     break
@@ -934,6 +940,13 @@ class MediaPregen:
                 added = True
         if added:
             self._wake_up()
+
+    def _join(self, service: str) -> None:
+        """Count ``service`` among those in use (the caller holds the lock)."""
+        from backend.services.sync_coordinator import order_services
+
+        if service not in self._services:
+            self._services = order_services([*self._services, service])
 
     def pending_hints(self) -> int:
         with self._lock:
@@ -960,7 +973,7 @@ class MediaPregen:
             await asyncio.sleep(0)
 
     async def clear(self) -> int:
-        """Delete both caches and the meta rows at any point, then pass over everything again.
+        """Delete both caches and the meta rows at any point, then pass over every service in use again.
 
         Safe mid-pass: the pass in flight is dropped (a generation counter),
         and the batch in flight is abandoned, so it stops after its current
@@ -1097,7 +1110,7 @@ class MediaPregen:
     async def _order(self, requested: list[str], rest: list[str]) -> list[str]:
         """The pass order: requested first, then the rest; oshi first within each (see the module)."""
         try:
-            oshi = set(await self._oshi()) & self._known
+            oshi = set(await self._oshi()) & set(self._services)
         except Exception as e:  # noqa: BLE001 - an injected oshi_fn may raise
             logger.warning("media_pregen_oshi_failed", error_type=type(e).__name__)
             oshi = set()

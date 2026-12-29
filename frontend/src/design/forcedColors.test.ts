@@ -78,7 +78,7 @@ describe('forced colours (UI health #6)', () => {
         ['.bg-toast', 'background-color: Canvas;'],
         ['.bg-toast', 'color: CanvasText;'],
         ['.bg-toast', 'outline: 1px solid CanvasText;'],
-        // The voice slide's call meter: track and played part.
+        // Playback progress (the chat, gallery and viewer players, and the voice slide's call meter): track and played part.
         ['[data-voice-progress]', 'background-color: GrayText;'],
         ['[data-voice-progress] > *', 'background-color: CanvasText;'],
         // The months strip: the current month keeps its ring.

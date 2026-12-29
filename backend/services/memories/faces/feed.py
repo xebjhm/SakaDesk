@@ -30,15 +30,20 @@
   file missing on disk
   (a file that arrives later is picked up by a later feed). The memo lives
   for the process.
-- **Season** (:func:`season_year`, JST): Dec 1 – Jan 31. December feeds the
-  current year, January the year before. Outside it nothing is fed in the
+- **Season** (:func:`feed_season_year`, JST): Nov 24 – Jan 31, the recap
+  season (Dec 1 – Jan 31, ``recap_prep.prep_season_year``) plus a head start
+  of :data:`FEED_HEAD_START_DAYS` days, so the year's photos are analysed
+  before the recap opens on Dec 1. November and December feed the current
+  year, January the year before. Outside it nothing is fed in the
   background (``outcome="off_season"``). A recap the fan opens is fed by
   ``recap.build_member_recap`` itself at ``P_RECAP``, any time of the year.
   ``off`` and ``off_season`` are logged at info once per process, service
   and outcome, then at debug.
-- :func:`request_service_safely`: the sync hook (after the index build).
+- :func:`request_service_safely`: the sync hook (after the index build) and
+  the recap preparation's JST midnight wake (``recap_prep``; so an app left
+  open across the start of the season is fed).
   :func:`feed_at_startup`: once, :data:`STARTUP_DELAY_S` after start-up,
-  oshi services first. Both go through one guard per service: while a feed
+  oshi services first, when start-up is in season. Both go through one guard per service: while a feed
   of a service runs, a new request for it only marks it for one more pass
   (``outcome="coalesced"``), which starts when the running one ends. So at
   most one feed per service runs and at most one waits, however many syncs
@@ -65,7 +70,7 @@ import sqlite3
 import time
 from collections import Counter
 from collections.abc import Sequence
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import structlog
@@ -84,11 +89,13 @@ from backend.services.memories.faces.worker import (
     P_OSHI,
     FaceJob,
 )
+from backend.services.memories.recap_prep import prep_season_year
 from backend.services.memories.selection import JST
 
 logger = structlog.get_logger(__name__)
 
 STARTUP_DELAY_S = 60.0
+FEED_HEAD_START_DAYS = 7  # the feed's season opens this many days before Dec 1
 
 # Event-loop state (see the module docstring): the per-service guard, the
 # memo of unchanged members, and the quiet outcomes already logged at info.
@@ -112,13 +119,19 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def season_year(today: date) -> int | None:
-    """The recap year fed in the background on ``today`` (a JST date), else ``None``."""
-    if today.month == 12:
+def feed_season_year(today: date) -> int | None:
+    """The recap year fed in the background on ``today`` (a JST date), else ``None``.
+
+    The recap season (``recap_prep.prep_season_year``: December 1 - January
+    31) plus a head start of :data:`FEED_HEAD_START_DAYS` days before
+    December 1 (November 24 - 30 feed that year), so the year's photos are
+    analysed before the recap opens. Only this, the feed's own season, starts
+    early.
+    """
+    opens = date(today.year, 12, 1)
+    if opens - timedelta(days=FEED_HEAD_START_DAYS) <= today < opens:
         return today.year
-    if today.month == 1:
-        return today.year - 1
-    return None
+    return prep_season_year(today)
 
 
 def _log_quiet(service: str, outcome: str) -> None:
@@ -152,7 +165,7 @@ async def _feed_pass(service: str, *, now: datetime, year: int | None) -> int:
     if fw is None or not fw.available():
         _log_quiet(service, "off")
         return 0
-    yr = year if year is not None else season_year(now.astimezone(JST).date())
+    yr = year if year is not None else feed_season_year(now.astimezone(JST).date())
     if yr is None:
         _log_quiet(service, "off_season")
         return 0
@@ -310,7 +323,7 @@ async def feed_at_startup(
     ``faces.feed_failed`` (``stage="oshi_services"``, ``error_type``) and
     the services are fed in the order given.
     """
-    if season_year(_now().astimezone(JST).date()) is None:
+    if feed_season_year(_now().astimezone(JST).date()) is None:
         logger.info("faces.feed_startup", outcome="off_season")
         return 0
     await asyncio.sleep(delay_s)

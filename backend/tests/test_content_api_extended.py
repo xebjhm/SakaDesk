@@ -222,6 +222,37 @@ class TestLoadSyncMetadata:
         assert "日向坂46:34" in sg
         assert ls.get("hinatazaka46") == "2025-01-15T12:00:00Z"
 
+    def test_groups_tell_a_partial_sync_from_a_full_one(self, tmp_path):
+        """The member list words a sync that left something out differently."""
+        for name, meta in {
+            "日向坂46": {"last_partial_sync": "2026-12-02T00:00:00Z"},
+            "櫻坂46": {"last_sync": "2026-12-01T00:00:00Z"},
+        }.items():
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "sync_metadata.json").write_text(
+                json.dumps({"groups": {}, **meta}), encoding="utf-8"
+            )
+        payload = _collect_groups(tmp_path)
+        assert payload["last_partial_sync"] == {"hinatazaka46": "2026-12-02T00:00:00Z"}
+        assert payload["last_sync"] == {"sakurazaka46": "2026-12-01T00:00:00Z"}
+
+    def test_groups_say_nothing_of_a_partial_sync_when_there_is_none(self, tmp_path):
+        assert "last_partial_sync" not in _collect_groups(tmp_path)
+
+    def test_groups_count_the_files_a_service_did_not_provide(self, tmp_path):
+        for name, meta in {
+            "日向坂46": {"given_up_files": 3},
+            "櫻坂46": {"last_sync": "2026-12-01T00:00:00Z"},
+        }.items():
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "sync_metadata.json").write_text(
+                json.dumps({"groups": {}, **meta}), encoding="utf-8"
+            )
+        assert _collect_groups(tmp_path)["given_up_files"] == {"hinatazaka46": 3}
+
+    def test_groups_do_not_mention_given_up_files_when_there_are_none(self, tmp_path):
+        assert "given_up_files" not in _collect_groups(tmp_path)
+
     def test_corrupt_metadata_skipped(self, tmp_path):
         service_dir = tmp_path / "日向坂46"
         service_dir.mkdir()
@@ -339,6 +370,26 @@ class TestGroupMessages:
         assert len(data["members"]) == 2
         # Messages sorted by timestamp
         assert data["messages"][0]["id"] == 1
+
+    def test_each_member_has_the_path_of_its_own_folder(self, tmp_path):
+        """FEMM-1: Transcribe and Translate send this path back as member_path."""
+        room = "日向坂46/messages/43 日向坂46"
+        _make_messages_json(
+            tmp_path / room / "58 空野 ひかり 🌸",
+            [{"id": 1, "timestamp": "2025-01-15T10:00:00Z", "type": "voice"}],
+            {"name": "空野 ひかり 🌸"},
+        )
+
+        with patch("backend.api.content.is_test_mode", return_value=False):
+            with patch("backend.api.content.get_output_dir", return_value=tmp_path):
+                data = client.get(f"/api/content/group_messages/{room}").json()
+                path = data["members"][0].get("path")
+                assert path == f"{room}/58 空野 ひかり 🌸"
+                # The path check transcription and translation use accepts it.
+                own = client.get("/api/content/messages_by_path", params={"path": path})
+
+        assert own.status_code == 200
+        assert [m["id"] for m in own.json()["messages"]] == [1]
 
     def test_unread_count_with_last_read_id(self, tmp_path):
         group_dir = tmp_path / "日向坂46" / "messages" / "43 G"
@@ -551,111 +602,6 @@ class TestMediaFileRouteRemoved:
                 },
             )
         assert b"SECRET-0001" not in response.content
-
-
-# ---------------------------------------------------------------------------
-# GET /api/content/talk_rooms (param-based)
-# ---------------------------------------------------------------------------
-
-
-class TestTalkRoomsEndpoint:
-    def test_missing_service_returns_422(self):
-        response = client.get("/api/content/talk_rooms")
-        assert response.status_code == 422
-
-    def test_invalid_service_returns_400(self):
-        response = client.get("/api/content/talk_rooms?service=bad")
-        assert response.status_code == 400
-
-    def test_no_messages_dir_returns_empty(self, tmp_path):
-        """Service dir exists but no messages subdir."""
-        with patch("backend.api.content.resolve_service_path", return_value=tmp_path):
-            with patch("backend.api.content.validate_service"):
-                response = client.get("/api/content/talk_rooms?service=hinatazaka46")
-        assert response.status_code == 200
-        assert response.json()["talk_rooms"] == []
-
-    def test_returns_talk_rooms(self, tmp_path):
-        messages_dir = tmp_path / "messages"
-        group_dir = messages_dir / "34 Member A"
-        _make_messages_json(group_dir / "58 Member A", [{"id": 1}])
-
-        with patch("backend.api.content.resolve_service_path", return_value=tmp_path):
-            with patch("backend.api.content.validate_service"):
-                response = client.get("/api/content/talk_rooms?service=hinatazaka46")
-
-        assert response.status_code == 200
-        rooms = response.json()["talk_rooms"]
-        assert len(rooms) == 1
-        assert rooms[0]["id"] == 34
-        assert rooms[0]["name"] == "Member A"
-
-
-# ---------------------------------------------------------------------------
-# GET /api/content/members (param-based)
-# ---------------------------------------------------------------------------
-
-
-class TestMembersEndpoint:
-    def test_missing_params_returns_422(self):
-        response = client.get("/api/content/members")
-        assert response.status_code == 422
-
-    def test_invalid_service_returns_400(self):
-        response = client.get("/api/content/members?service=bad&talk_room_id=34")
-        assert response.status_code == 400
-
-    def test_nonexistent_talk_room_returns_404(self):
-        response = client.get(
-            "/api/content/members?service=hinatazaka46&talk_room_id=99999"
-        )
-        assert response.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# GET /api/content/messages (param-based)
-# ---------------------------------------------------------------------------
-
-
-class TestMessagesParamEndpoint:
-    def test_missing_params_returns_422(self):
-        response = client.get("/api/content/messages")
-        assert response.status_code == 422
-
-    def test_invalid_service_returns_400(self):
-        response = client.get(
-            "/api/content/messages?service=bad&talk_room_id=34&member_id=58"
-        )
-        assert response.status_code == 400
-
-    def test_nonexistent_data_returns_404(self):
-        response = client.get(
-            "/api/content/messages?service=hinatazaka46&talk_room_id=99999&member_id=88888"
-        )
-        assert response.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# GET /api/content/talk_room_messages (param-based)
-# ---------------------------------------------------------------------------
-
-
-class TestTalkRoomMessagesParamEndpoint:
-    def test_missing_params_returns_422(self):
-        response = client.get("/api/content/talk_room_messages")
-        assert response.status_code == 422
-
-    def test_invalid_service_returns_400(self):
-        response = client.get(
-            "/api/content/talk_room_messages?service=bad&talk_room_id=34"
-        )
-        assert response.status_code == 400
-
-    def test_nonexistent_talk_room_returns_404(self):
-        response = client.get(
-            "/api/content/talk_room_messages?service=hinatazaka46&talk_room_id=99999"
-        )
-        assert response.status_code == 404
 
 
 # ---------------------------------------------------------------------------

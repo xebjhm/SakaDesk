@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useId, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { RefreshCw, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
-import { Modal, Button, Switch, Input, Select, Spinner } from '../../design/primitives';
+import { Modal, Button, Switch, Input, Select, Spinner, StatusBlock, announce } from '../../design/primitives';
 import { useDelayedLoading } from '../../design/loading';
 import { logDialogLoad, type DialogLoadSurface, type DialogLoadReason } from '../../design/dialog/dialogLog';
 import { cn } from '../../utils/classnames';
@@ -12,18 +12,25 @@ import { SettingRow } from './SettingRow';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { clearTranslationCache } from '../../hooks/useMessageTranslation';
 import { apiKeyStatus } from './apiKeyStatus';
+import { aiRequestLimit, aiSavesSettled, getStoredAiConfig, queueAiSave, readAiConfig, setStoredAiConfig, type StoredAiConfig } from './aiConfigCache';
+import { defaultTranslationTarget } from '../../hooks/useTranslationTarget';
 import { persisted } from '../../core/persistence/persisted';
 import { useGroupMarker } from '../../design/useGroupMarker';
 import { getServiceDisplayName } from '../../data/services';
 import { pollJson, SIDEBAR_POLL_TIMEOUT_MS } from '../../utils/pollJson';
-import { useUpgradeStore } from '../../core/upgrade/upgradeStore';
+import { updateCheckKey, useUpgradeStore } from '../../core/upgrade/upgradeStore';
 import { UpdateActions } from '../../core/upgrade/UpdateActions';
 import { isJstSlot, jstSlotToLocal } from '../../features/memories/shared/jst';
 import { pregenLabelKey, pregenProgress } from '../../core/media/grid/galleryStatus';
 import { UI_ZOOM_DEFAULT, UI_ZOOM_STEPS, uiZoomOf } from '../uiZoom';
 
 interface SettingsModalProps {
-    appSettings: AppSettings;
+    /** The saved settings, or null while they have not been read: the dialog then says so. */
+    appSettings: AppSettings | null;
+    /** With no settings: the read failed (else it is still running). */
+    readFailed?: boolean;
+    /** With no settings: read them again. */
+    onReadAgain?: () => void;
     /** The folder the read-only field shows: the saved one, or one just picked with Browse. */
     outputDirInput: string;
     /** Open the native folder picker (the only way to choose the output folder). */
@@ -68,6 +75,15 @@ const MEMORIES_NOTIFY_HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).
 function memoriesTimeOptions(value: string): string[] {
     if (MEMORIES_NOTIFY_HOURS.includes(value) || !isJstSlot(value)) return MEMORIES_NOTIFY_HOURS;
     return [...MEMORIES_NOTIFY_HOURS, value].sort();
+}
+
+/** The fixed intervals the menu offers, in minutes. */
+const SYNC_INTERVALS = [1, 5, 10, 15, 30, 60];
+
+/** The interval options: the offered ones, plus a saved value that is not one of them, in order. */
+function syncIntervalOptions(saved: number): number[] {
+    if (SYNC_INTERVALS.includes(saved)) return SYNC_INTERVALS;
+    return [...SYNC_INTERVALS, saved].sort((a, b) => a - b);
 }
 
 /** The in-app confirm on screen: reset, delete backup (two steps), deep re-sync. */
@@ -133,7 +149,34 @@ const GroupChip: React.FC<{ serviceId: string }> = ({ serviceId }) => (
     </span>
 );
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({
+/** Frame size of the dialog, the same with and without settings. */
+const SETTINGS_FRAME = 'h-[600px] max-h-[min(90vh,100%)] max-w-3xl';
+
+/** The Settings dialog. Without settings it shows that they are being read, or could not be, in place of the controls. */
+export const SettingsModal: React.FC<SettingsModalProps> = ({ appSettings, readFailed = false, onReadAgain, ...rest }) => {
+    const { t } = useTranslation();
+    if (appSettings) return <LoadedSettings appSettings={appSettings} {...rest} />;
+    return (
+        <Modal
+            isOpen
+            scope="brand"
+            onClose={rest.onClose}
+            title={t('settings.title')}
+            closeLabel={t('common.close')}
+            logId="settings"
+            className={SETTINGS_FRAME}
+            bodyClassName="flex flex-col"
+        >
+            {readFailed
+                ? <StatusBlock kind="error" variant="pane" surface="settings" title={t('settings.readFailed')} onRetry={onReadAgain} />
+                : <StatusBlock kind="loading" variant="pane" surface="settings" />}
+        </Modal>
+    );
+};
+
+type LoadedSettingsProps = Omit<SettingsModalProps, 'appSettings' | 'readFailed' | 'onReadAgain'> & { appSettings: AppSettings };
+
+const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     appSettings,
     outputDirInput,
     onSelectFolder,
@@ -164,7 +207,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // The last thumbnail-cache request that failed (shown on the row), or null.
     const [mediaError, setMediaError] = useState<'load' | 'clear' | null>(null);
     const mediaToastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Optimistic toggle: local override while the API call is in flight
+    // Optimistic toggle: local override while the API call is in flight (dropped when the save fails)
     const [blogTogglePending, setBlogTogglePending] = useState<boolean | null>(null);
     const blogBackupEnabled = blogTogglePending ?? appSettings.blogs_full_backup;
     // A loaded settings object without the field means the default: on.
@@ -172,6 +215,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const callPopupEnabled = appSettings.call_popup_enabled ?? true;
     const closeToTray = appSettings.close_to_tray ?? true;
     const autostart = appSettings.autostart ?? false;
+    const autostartOffInWindows = appSettings.autostart_problem === 'disabled_by_windows';
+    // Windows did not take the saved choice: the switch shows what Windows does, the row that the choice did not stick.
+    const autostartNotApplied = appSettings.autostart_problem === 'not_registered' || appSettings.autostart_problem === 'not_removed';
     const notificationsEnabled = appSettings.notifications_enabled ?? true;
     const notificationsHideContent = appSettings.notifications_hide_content ?? false;
     const syncReadToPhone = appSettings.sync_read_to_phone ?? false;
@@ -422,15 +468,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         persisted.setPref('language', lang);
     };
 
+    // A new value remounts the AI tab, so it shows what the reset stored.
+    const [aiTabKey, setAiTabKey] = useState(0);
+    const resetError = rowError('reset');
+    // The reset has no row: its failure is said beside its button, and announced as the rows do.
+    useEffect(() => { if (resetError) announce(resetError); }, [resetError]);
+
     // Restore behavioural preferences to defaults. Non-destructive: keeps the
-    // data folder, the saved API key, and the chosen language. Runs after the in-app confirm.
+    // data folder, the AI provider with its saved API key, and the chosen language.
+    // Runs after the in-app confirm. All or nothing: one request saves every default, the
+    // cleared target language included, and the switches kept in the app follow only then.
     const handleResetDefaults = async () => {
-        await save('reset', {
+        await aiSavesSettled();  // an AI change still being saved must not land after the reset
+        const ok = await save('reset', {
             auto_sync_enabled: true,
             adaptive_sync_enabled: true,
             sync_interval_minutes: 15,
             blogs_full_backup: false,
             auto_download_updates: false,
+            sync_read_to_phone: false,
             incoming_call_enabled: true,
             call_popup_enabled: true,
             close_to_tray: true,
@@ -440,10 +496,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ...Object.fromEntries(MEMORIES_NOTIFY_KINDS.map(({ key, fallback }) => [key, fallback])),
             memories_notify_time: MEMORIES_NOTIFY_TIME_DEFAULT,
             ui_zoom: UI_ZOOM_DEFAULT,
+            translation_target_language: null,
         });
+        if (!ok) return;
+        const storedAi = getStoredAiConfig();
+        if (storedAi) setStoredAiConfig({ ...storedAi, targetLang: null });
         setTranscriptionEnabled(true);
         setTranslationEnabled(false);
         setTranslationTargetLanguage(null);
+        setAiTabKey(n => n + 1);
     };
 
     const syncModeLabelId = useId();
@@ -470,9 +531,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             title={t('settings.title')}
             closeLabel={t('common.close')}
             logId="settings"
-            className="h-[600px] max-h-[90vh] max-w-3xl"
+            className={SETTINGS_FRAME}
             bodyClassName="flex min-h-0 gap-0 px-0 pb-4"
-            footer={<Button variant="ghost" size="sm" onClick={() => setConfirm('reset')}>{t('settings.resetDefaults')}</Button>}
+            footer={<>
+                {resetError && <p className="text-small text-status-danger">{resetError}</p>}
+                <Button variant="ghost" size="sm" onClick={() => setConfirm('reset')}>{t('settings.resetDefaults')}</Button>
+            </>}
         >
             <nav aria-label={t('settings.sections')} className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto p-3">
                 {SETTINGS_TABS.map(({ id, labelKey, Icon }) => (
@@ -569,8 +633,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                     <SettingRow
                         label={t('settings.autostart')}
-                        error={rowError('autostart')}
-                        description={t('settings.autostartDesc')}
+                        error={rowError('autostart') ?? (autostartNotApplied ? t('settings.saveFailed') : undefined)}
+                        description={
+                            <>
+                                <span className="block">{t('settings.autostartDesc')}</span>
+                                {autostartOffInWindows && <span className="block">{t('settings.autostartOffInWindows')}</span>}
+                            </>
+                        }
                         control={<Switch checked={autostart} onCheckedChange={(v) => save('autostart', { autostart: v })} aria-label={t('settings.autostart')} />}
                     />
 
@@ -712,11 +781,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                         onChange={(e) => save('syncMode', { sync_interval_minutes: parseInt(e.target.value) })}
                                         className="w-auto"
                                     >
-                                        <option value={1}>{t('time.minute', { count: 1 })}</option>
-                                        <option value={5}>{t('time.minute', { count: 5 })}</option>
-                                        <option value={10}>{t('time.minute', { count: 10 })}</option>
-                                        <option value={30}>{t('time.minute', { count: 30 })}</option>
-                                        <option value={60}>{t('time.hour', { count: 1 })}</option>
+                                        {syncIntervalOptions(appSettings.sync_interval_minutes).map((minutes) => (
+                                            <option key={minutes} value={minutes}>
+                                                {minutes % 60 === 0 ? t('time.hour', { count: minutes / 60 }) : t('time.minute', { count: minutes })}
+                                            </option>
+                                        ))}
                                     </Select>
                                 </div>
                             )}
@@ -754,7 +823,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         control={
                             <Switch
                                 checked={!!blogBackupEnabled}
-                                onCheckedChange={(v) => { setBlogTogglePending(v); save('blogFullBackup', { blogs_full_backup: v }); }}
+                                onCheckedChange={async (v) => {
+                                    setBlogTogglePending(v);
+                                    // Refused: show the saved position again, unless a newer toggle is pending.
+                                    if (!await save('blogFullBackup', { blogs_full_backup: v })) {
+                                        setBlogTogglePending(p => (p === v ? null : p));
+                                    }
+                                }}
                                 aria-label={t('settings.blogFullBackup')}
                             />
                         }
@@ -867,7 +942,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     />
                 </>)}
 
-                {activeTab === 'ai' && <AiTab />}
+                {activeTab === 'ai' && <AiTab key={aiTabKey} />}
 
                 {activeTab === 'updates' && (
                     <UpdatesSection
@@ -925,12 +1000,12 @@ function UpdatesSection({ autoDownload, onToggleAutoDownload, saveError }: {
         const data = await checkVersion(true);
         if (data) {
             logDialogLoad('settings_update_check', 'ok');
-            // When an update exists, UpdateActions below says so with its button.
-            setResult(data.update_available ? null : t('settings.upToDate'));
         } else {
             logDialogLoad('settings_update_check', 'error');
-            setResult(t('settings.updateCheckFailed'));
         }
+        // When an update exists there is no line: UpdateActions below says so with its button.
+        const key = updateCheckKey(data);
+        setResult(key === null ? null : t(key));
         setChecking(false);
     };
 
@@ -954,20 +1029,16 @@ function UpdatesSection({ autoDownload, onToggleAutoDownload, saveError }: {
     );
 }
 
-// Session cache of the AI config so reopening the panel shows the saved values
-// instantly instead of flashing blank while /api/translation/config (which reads
-// the OS keyring) round-trips. Revalidated in the background on every mount.
-interface AiConfigCache {
-    provider: string | null;
-    model: string | null;
-    hasApiKey: boolean;
-    apiKeyMasked: string | null;
-    targetLang: string | null;
+/** A change to the stored AI config: only the changed fields (`POST /api/translation/configure` leaves the others alone). */
+interface AiConfigChange {
+    provider?: string | null;
+    model?: string | null;
+    api_key?: string;
+    target_language?: string | null;
 }
-let aiConfigCache: AiConfigCache | null = null;
 
 function AiTab() {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const transcriptionEnabled = useAppStore(s => s.transcriptionEnabled);
     const setTranscriptionEnabled = useAppStore(s => s.setTranscriptionEnabled);
     const translationEnabled = useAppStore(s => s.translationEnabled);
@@ -978,51 +1049,56 @@ function AiTab() {
     const [confirmClear, setConfirmClear] = useState(false);
     const fieldId = useId();
 
-    // Own state loaded from /api/translation/config (not from appSettings).
-    // Seed from the session cache so a reopen renders instantly, then revalidate.
-    const [provider, setProvider] = useState<string | null>(() => aiConfigCache?.provider ?? null);
-    const [model, setModel] = useState<string | null>(() => aiConfigCache?.model ?? null);
+    // What this tab shows, from /api/translation/config (not from appSettings). Seeded from the
+    // session cache so a reopen renders at once, then read again. Without a cache the target
+    // language shows the store's value until the read ends.
+    const [config, setConfig] = useState<StoredAiConfig>(() => getStoredAiConfig() ?? {
+        provider: null, model: null, hasApiKey: false, apiKeyMasked: null,
+        targetLang: useAppStore.getState().translationTargetLanguage ?? null,
+    });
+    const { provider, model, hasApiKey, apiKeyMasked, targetLang } = config;
     const [apiKeyInput, setApiKeyInput] = useState('');  // Raw input (empty = unchanged)
-    const [hasApiKey, setHasApiKey] = useState(() => aiConfigCache?.hasApiKey ?? false);  // key stored in keyring
-    const [apiKeyMasked, setApiKeyMasked] = useState<string | null>(() => aiConfigCache?.apiKeyMasked ?? null);  // "AIza...xQ"
-    // Seed from the session cache, else the persisted store value (both on disk),
-    // so the target language shows immediately instead of waiting on /config.
-    const [targetLang, setTargetLang] = useState<string | null>(
-        () => aiConfigCache?.targetLang ?? useAppStore.getState().translationTargetLanguage ?? null
-    );
-    // Only "loading" when there is nothing cached to show yet (first open / after
-    // a restart). Reopens seed from aiConfigCache and render instantly.
-    const [configLoading, setConfigLoading] = useState(() => aiConfigCache === null);
+    // The stored values are shown only while they are known: the controls are held while they are
+    // read, and give way to a line that says so when they could not be read.
+    const [configState, setConfigState] = useState<'loading' | 'ready' | 'failed'>(() => (getStoredAiConfig() ? 'ready' : 'loading'));
+    const configUnread = configState !== 'ready';
+    const [configReads, setConfigReads] = useState(0);
+    // The provider was just changed: whether a key is stored for it is known only once the change is saved and read back.
+    const [keyUnknown, setKeyUnknown] = useState(false);
     /** The loading line appears after the 200 ms reveal and stays at least `minVisible`. */
-    const configLoadingShown = useDelayedLoading(configLoading);
+    const configLoadingShown = useDelayedLoading(configState === 'loading');
+    // Changes are saved one after another; only the newest one decides what the tab shows.
+    const newestSave = useRef(0);
 
     useEffect(() => {
-        fetch('/api/translation/config')
-            .then(res => {
-                if (!res.ok) throw new Error('config refused');
-                return res.json();
-            })
-            .then(data => {
+        let cancelled = false;
+        const newestAtStart = newestSave.current;
+        // A save may still be running from before the tab was closed and opened again.
+        aiSavesSettled()
+            .then(readAiConfig)
+            .then(read => {
+                // A closed tab, or a change saved meanwhile (it reads the config back itself).
+                if (cancelled || newestSave.current !== newestAtStart) return;
                 logDialogLoad('settings_ai_config', 'ok');
-                setProvider(data.provider ?? null);
-                setModel(data.model ?? null);
-                setHasApiKey(data.has_api_key ?? false);
-                setApiKeyMasked(data.api_key_masked ?? null);
-                setTargetLang(data.target_language ?? null);
-                aiConfigCache = {
-                    provider: data.provider ?? null,
-                    model: data.model ?? null,
-                    hasApiKey: data.has_api_key ?? false,
-                    apiKeyMasked: data.api_key_masked ?? null,
-                    targetLang: data.target_language ?? null,
-                };
-                if (data.target_language) {
-                    setTranslationTargetLanguage(data.target_language);
-                }
+                setStoredAiConfig(read);
+                setConfig(read);
+                setKeyUnknown(false);
+                setConfigState('ready');
+                setTranslationTargetLanguage(read.targetLang);
             })
-            .catch(() => logDialogLoad('settings_ai_config', 'error'))
-            .finally(() => setConfigLoading(false));
-    }, [setTranslationTargetLanguage]);
+            .catch(() => {
+                if (cancelled) return;
+                logDialogLoad('settings_ai_config', 'error');
+                // Values read earlier in this session stay on screen.
+                setConfigState(state => (state === 'ready' ? state : 'failed'));
+            });
+        return () => { cancelled = true; };
+    }, [setTranslationTargetLanguage, configReads]);
+
+    const readConfigAgain = () => {
+        setConfigState('loading');
+        setConfigReads(n => n + 1);
+    };
 
     // Providers available in the UI. Backend supports OpenAI too (OpenAIProvider)
     // but it's hidden for now — add back when needed.
@@ -1109,6 +1185,7 @@ function AiTab() {
 
     // Runs after the in-app confirm (the ConfirmDialog at the end of this tab).
     const handleClearApiKey = async () => {
+        await aiSavesSettled();  // a key still being saved is saved first, then removed
         try {
             const res = await fetch('/api/translation/clear-api-key', { method: 'POST' });
             if (!res.ok) throw new Error('clear refused');
@@ -1120,65 +1197,64 @@ function AiTab() {
         }
         logDialogLoad('settings_ai_key_clear', 'ok');
         setApiKeyInput('');
-        setHasApiKey(false);
-        setApiKeyMasked(null);
+        setConfig(shown => ({ ...shown, hasApiKey: false, apiKeyMasked: null }));
         setTestResult(null);
-        if (aiConfigCache) { aiConfigCache.hasApiKey = false; aiConfigCache.apiKeyMasked = null; }
+        const stored = getStoredAiConfig();
+        if (stored) setStoredAiConfig({ ...stored, hasApiKey: false, apiKeyMasked: null });
     };
 
-    const saveConfig = (updates: { provider?: string | null; model?: string | null; api_key?: string | null; target_language?: string | null }) => {
-        const newProvider = updates.provider !== undefined ? updates.provider : provider;
-        const newModel = updates.model !== undefined ? updates.model : model;
-        const newTargetLang = updates.target_language !== undefined ? updates.target_language : targetLang;
+    /** Show the stored config, and use its target language for new translations. */
+    const showStored = (stored: StoredAiConfig) => {
+        setConfig(stored);
+        setKeyUnknown(false);
+        setConfigState('ready');
+        setTranslationTargetLanguage(stored.targetLang);
+    };
 
-        // Update local state
-        if (updates.provider !== undefined) setProvider(updates.provider);
-        if (updates.model !== undefined) setModel(updates.model);
-        if (updates.api_key !== undefined) {
-            setApiKeyInput(updates.api_key ?? '');
-        }
-        if (updates.target_language !== undefined) {
-            setTargetLang(updates.target_language);
-            setTranslationTargetLanguage(updates.target_language);
-        }
+    // Shows the change at once, saves it, then reads back what the backend has stored and shows
+    // that: after a refused save too, since a save whose answer was lost may have been stored.
+    const saveConfig = (change: AiConfigChange) => {
+        const save = ++newestSave.current;
+        const isNewest = () => newestSave.current === save;
+        // The last read is out of date from here on: a tab opened meanwhile reads for itself.
+        setStoredAiConfig(null);
+        setConfig(shown => ({
+            ...shown,
+            ...(change.provider !== undefined ? { provider: change.provider } : {}),
+            ...(change.model !== undefined ? { model: change.model } : {}),
+            ...(change.target_language !== undefined ? { targetLang: change.target_language } : {}),
+        }));
+        if (change.provider !== undefined) setKeyUnknown(true);
+        if (change.target_language !== undefined) setTranslationTargetLanguage(change.target_language);
 
-        // Keep the session cache in step so a reopen reflects the change instantly.
-        aiConfigCache = {
-            provider: newProvider,
-            model: newModel,
-            hasApiKey,  // a new key counts as stored only once the save succeeds (below)
-            apiKeyMasked: aiConfigCache?.apiKeyMasked ?? null,  // refreshed by the next fetch
-            targetLang: newTargetLang,
-        };
-
-        // Persist to backend (API key stored in keyring, not settings.json)
-        // Only send api_key if user typed a new one
-        const apiKeyToSend = updates.api_key !== undefined ? updates.api_key : undefined;
         const failedMsg = t('translation.settings.saveFailed');
-        fetch('/api/translation/configure', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                provider: newProvider,
-                model: newModel,
-                api_key: apiKeyToSend ?? null,
-                target_language: newTargetLang,
-            }),
-        })
-            .then(res => {
+        // The failure of an earlier change goes when the user changes something again; a change
+        // queued behind it does not remove it.
+        setTestResult(prev => (prev === failedMsg ? null : prev));
+        queueAiSave(async () => {
+            try {
+                const res = await fetch('/api/translation/configure', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(change),
+                    signal: aiRequestLimit(),
+                });
                 if (!res.ok) throw new Error('configure refused');
                 logDialogLoad('settings_ai_save', 'ok');
-                if (apiKeyToSend) {
-                    setHasApiKey(true);
-                    if (aiConfigCache) aiConfigCache.hasApiKey = true;
-                }
-                // A later save that works replaces an earlier failure message.
-                setTestResult(prev => (prev === failedMsg ? null : prev));
-            })
-            .catch(() => {
+            } catch {
                 logDialogLoad('settings_ai_save', 'error');
                 setTestResult(failedMsg);
-            });
+            }
+            try {
+                const read = await readAiConfig();
+                setStoredAiConfig(read);
+                if (isNewest()) showStored(read);
+            } catch {
+                logDialogLoad('settings_ai_config', 'error');
+                setStoredAiConfig(null);
+                if (isNewest()) setConfigState('failed');
+            }
+        });
     };
 
     const handleProviderChange = (value: string | null) => {
@@ -1188,34 +1264,45 @@ function AiTab() {
     };
 
     const showProvider = transcriptionEnabled || translationEnabled;
+    const configFailed = configState === 'failed';
+    // With no target chosen, translations are made in this language.
+    const defaultTarget = defaultTranslationTarget(i18n.language);
+    const defaultTargetLabel = TARGET_LANGUAGES.find(l => l.value === defaultTarget)?.label;
+    const keyStatus = configUnread || keyUnknown ? 'none' : apiKeyStatus({ provider, hasApiKey, hasInput: !!apiKeyInput });
 
     return (
         <>
             <SettingRow
                 label={t('settings.transcriptionDevice')}
+                description={t('settings.transcriptionDeviceDesc')}
                 control={<Switch checked={transcriptionEnabled} onCheckedChange={setTranscriptionEnabled} aria-label={t('settings.transcriptionDevice')} />}
             />
 
             <SettingRow
                 label={t('translation.settings.title')}
+                description={t('translation.settings.titleDesc')}
                 control={<Switch checked={translationEnabled} onCheckedChange={setTranslationEnabled} aria-label={t('translation.settings.title')} />}
             >
                 {translationEnabled && (
                     <div className="flex flex-col gap-3">
-                        <div className="flex flex-col gap-1">
-                            <label htmlFor={`${fieldId}-target`} className={FIELD_LABEL}>{t('translation.settings.targetLanguage')}</label>
-                            <Select
-                                id={`${fieldId}-target`}
-                                value={targetLang ?? ''}
-                                onChange={(e) => saveConfig({ target_language: e.target.value || null })}
-                                className="w-auto"
-                            >
-                                <option value="">—</option>
-                                {TARGET_LANGUAGES.map(l => (
-                                    <option key={l.value} value={l.value}>{l.label}</option>
-                                ))}
-                            </Select>
-                        </div>
+                        {!configFailed && (
+                            <div className="flex flex-col gap-1">
+                                <label htmlFor={`${fieldId}-target`} className={FIELD_LABEL}>{t('translation.settings.targetLanguage')}</label>
+                                <Select
+                                    id={`${fieldId}-target`}
+                                    value={targetLang ?? ''}
+                                    onChange={(e) => saveConfig({ target_language: e.target.value || null })}
+                                    disabled={configUnread}
+                                    className="w-auto"
+                                >
+                                    {/* None chosen: the language in force stands beside the dash. */}
+                                    <option value="">{`— (${defaultTargetLabel})`}</option>
+                                    {TARGET_LANGUAGES.map(l => (
+                                        <option key={l.value} value={l.value}>{l.label}</option>
+                                    ))}
+                                </Select>
+                            </div>
+                        )}
                         <Button variant="secondary" size="sm" className="self-start" onClick={handleClearCache}>
                             {t('translation.settings.clearCache')}
                         </Button>
@@ -1230,12 +1317,19 @@ function AiTab() {
                         {configLoadingShown && (
                             <Spinner size="sm" tone="muted" label={t('common.loading')} labelVisibility="always" />
                         )}
-                        <div className="flex flex-col gap-1">
+                        {configFailed && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <p role="status" className="text-small text-secondary">{t('translation.settings.readFailed')}</p>
+                                <Button variant="ghost" size="sm" onClick={readConfigAgain}>{t('loading.retry')}</Button>
+                            </div>
+                        )}
+                        {!configFailed && <div className="flex flex-col gap-1">
                             <label htmlFor={`${fieldId}-provider`} className={FIELD_LABEL}>{t('translation.settings.provider')}</label>
                             <Select
                                 id={`${fieldId}-provider`}
                                 value={provider ?? ''}
                                 onChange={(e) => handleProviderChange(e.target.value || null)}
+                                disabled={configUnread}
                             >
                                 <option value="">—</option>
                                 {PROVIDERS.map(p => (
@@ -1248,15 +1342,16 @@ function AiTab() {
                                     <p>{t('translation.dataPolicy.geminiPaid')}</p>
                                 </div>
                             )}
-                        </div>
+                        </div>}
 
-                        {provider && MODELS[provider] && (
+                        {!configFailed && provider && MODELS[provider] && (
                             <div className="flex flex-col gap-1">
                                 <label htmlFor={`${fieldId}-model`} className={FIELD_LABEL}>{t('translation.settings.model')}</label>
                                 <Select
                                     id={`${fieldId}-model`}
                                     value={model ?? ''}
                                     onChange={(e) => saveConfig({ model: e.target.value || null })}
+                                    disabled={configUnread}
                                 >
                                     {MODELS[provider].map(m => (
                                         <option key={m.value} value={m.value}>{m.label}</option>
@@ -1265,7 +1360,7 @@ function AiTab() {
                             </div>
                         )}
 
-                        {provider && (
+                        {!configFailed && provider && (
                             <div className="flex flex-col gap-1">
                                 <label htmlFor={`${fieldId}-key`} className={FIELD_LABEL}>{t('translation.settings.apiKey')}</label>
                                 <div className="flex items-center gap-2">
@@ -1275,8 +1370,9 @@ function AiTab() {
                                         value={apiKeyInput}
                                         onChange={(e) => setApiKeyInput(e.target.value)}
                                         onBlur={() => { if (apiKeyInput) saveConfig({ api_key: apiKeyInput }); }}
+                                        disabled={configUnread}
                                         className="flex-1"
-                                        placeholder={hasApiKey && apiKeyMasked ? apiKeyMasked : 'sk-... / AIza...'}
+                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : 'sk-... / AIza...'}
                                     />
                                     <Button
                                         variant="secondary"
@@ -1289,7 +1385,7 @@ function AiTab() {
                                         {t('translation.settings.testConnection')}
                                     </Button>
                                 </div>
-                                {apiKeyStatus({ provider, hasApiKey, hasInput: !!apiKeyInput }) === 'saved' && (
+                                {keyStatus === 'saved' && (
                                     <div className="mt-1 flex items-center justify-between gap-4">
                                         <p className="text-caption text-status-success">{t('translation.settings.savedSecurely')}</p>
                                         <Button variant="ghost" size="sm" className={DANGER_GHOST} onClick={() => setConfirmClear(true)}>
@@ -1297,7 +1393,7 @@ function AiTab() {
                                         </Button>
                                     </div>
                                 )}
-                                {apiKeyStatus({ provider, hasApiKey, hasInput: !!apiKeyInput }) === 'missing' && !configLoading && (
+                                {keyStatus === 'missing' && (
                                     <p className="mt-1 text-caption text-status-warning">{t('translation.settings.keyMissing')}</p>
                                 )}
                             </div>

@@ -5,8 +5,10 @@
     "no_model": "No model selected. Pick one in Settings → AI.",
     "invalid_key": "Your API key was rejected. Check or re-enter it in Settings → AI.",
     "wrong_provider": "Transcription needs Gemini. Switch the provider to Gemini in Settings → AI.",
-    "rate_limit": "Rate limit reached. Wait a moment, then try again.",
+    "rate_limit": "The AI service's limit has been reached. Wait a moment and try again. If it still doesn't work, the day's limit may be used up.",
+    "daily_limit": "The day's limit for the AI service has been reached. It can be used again once the limit resets.",
     "unavailable": "The AI service is temporarily unavailable. Try again shortly.",
+    "provider_error": "The AI service had a problem. Please try again a little later.",
     "timeout": "The request timed out. Please try again.",
     "network": "Can't reach the AI service. Check your internet connection.",
     "model_not_found": "The selected model isn't available. Pick another in Settings → AI.",
@@ -123,6 +125,7 @@
     "closeToTrayDesc": "Closing the window keeps SakaDesk syncing in the background",
     "autostart": "Start with Windows",
     "autostartDesc": "Starts hidden in the tray when you sign in",
+    "autostartOffInWindows": "Turned off in Windows. You can turn it on again in Windows Settings, under Apps > Startup.",
     "notifications": "Notifications",
     "notificationsDesc": "Show a Windows notification when members send new messages",
     "notificationsHideContent": "Hide message content in notifications",
@@ -146,7 +149,6 @@
       "cards": "Foil cards",
       "cardsDesc": "When a special card joins a binder"
     },
-    "serviceSettings": "Service Settings",
     "syncCurrentOff": "Currently: Manual sync only",
     "syncCurrentFixed": "Currently: Every {{minutes}} minutes",
     "syncCurrentSmart": "Currently: Smart Timing",
@@ -156,9 +158,10 @@
     "upToDate": "You're up to date",
     "updateCheckFailed": "Check failed",
     "transcriptionDevice": "Transcription",
+    "transcriptionDeviceDesc": "Turns speech into text. When you ask for it, that voice message or video is sent to Google, together with the member's and group's names. A video is sent as the whole file, picture included.",
     "aiProvider": "AI Provider",
     "resetDefaults": "Reset to defaults",
-    "resetConfirm": "Reset settings to defaults? Your data folder, saved API key, and language are kept.",
+    "resetConfirm": "Reset settings to defaults? Your data folder, display language, AI provider, model and saved API key are kept.",
     "saveFailed": "Couldn't save this setting. Try again.",
     "outputDirError": {
       "invalid": "SakaDesk can't use this folder. Choose a different one.",
@@ -181,7 +184,9 @@
     "transcriptionGpuDesc": "Requires NVIDIA GPU with CUDA, much faster",
     "transcriptionGpuTesting": "Testing GPU...",
     "transcriptionGpuSuccess": "GPU is available and working",
-    "transcriptionGpuFailed": "GPU test failed"
+    "transcriptionGpuFailed": "GPU test failed",
+    "readFailed": "Your settings couldn't be read just now",
+    "updateCheckNothing": "This check found no update information. Try again later."
   },
   "call": {
     "incoming": "Incoming call…",
@@ -232,7 +237,8 @@
     "waitingSlow": "Opening the sign-in window…",
     "waitingVerySlow": "Finish signing in in the browser window that opened. You can cancel at any time.",
     "finishing": "Almost done…",
-    "cancelling": "Cancelling…"
+    "cancelling": "Cancelling…",
+    "chromeNotFound": "Signing in opens a Google Chrome window, and Chrome was not found on this PC. Please install Google Chrome, then try again."
   },
   "tos": {
     "title": "Terms of Service",
@@ -282,6 +288,7 @@
     "download": "Download",
     "syncing": "Syncing...",
     "lastSynced": "Last synced {{time}}",
+    "lastSyncedPartial": "Last synced {{time}}, some left for next time",
     "notSynced": "Not synced yet",
     "syncNow": "Sync now",
     "syncingService": "Syncing {{service}} ({{current}}/{{total}})",
@@ -304,7 +311,25 @@
     "queuedDetail": "Waiting for another sync to finish (#{{position}} in line)",
     "filesFailed": "· {{count}} failed",
     "preparing": "Getting ready to sync…",
-    "preparingVerySlow": "Checking for new messages. A large archive takes a little longer."
+    "preparingVerySlow": "Checking for new messages. A large archive takes a little longer.",
+    "stoppedTitle": "Sync stopped",
+    "stoppedDetail": "Everything saved so far is kept.",
+    "failedTitle": "Sync didn't finish",
+    "failedGeneral": "Something went wrong along the way. You can try again.",
+    "failedNetwork": "The connection was interrupted. Please check your internet and try again.",
+    "failedServer": "The service isn't responding properly right now. Please try again a little later.",
+    "failedBusy": "The service is busy right now. Please try again a little later.",
+    "failedStorage": "Some files couldn't be saved because the disk is full. Please free some space, then try again.",
+    "failedNoFolder": "Please choose an output folder in Settings first.",
+    "failedSomeGroups": "{{failed}} of {{total}} services didn't finish. The others finished.",
+    "failedSomeGroupsLeftOut": "{{failed}} of {{total}} services didn't finish. The others did, with some left for next time.",
+    "incompleteTitle": "Synced, with some left for next time",
+    "incompleteDetail": "What is missing will be tried again next time.",
+    "leftOutRooms": "Rooms not fully saved: {{count}}",
+    "leftOutFiles": "Files not saved: {{count}}",
+    "givenUpFiles": "Files not available from the service: {{count}}",
+    "signInUnreadable": "Sign-in can't be read right now",
+    "scanningMedia": "Looking for missing media..."
   },
   "about": {
     "title": "About",
@@ -347,18 +372,24 @@
     "downloading": "Downloading v{{version}}...",
     "readyToInstall": "Ready to install v{{version}}",
     "installing": "Installing...",
-    "closeToComplete": "Close the app to complete upgrade",
     "upgradeFailed": "Upgrade failed:",
     "installNow": "Install Now",
     "updateAvailable": "Update available!",
-    "upgradeNow": "Update Now",
     "skipVersion": "Skip this version",
     "cancelDownload": "Cancel download",
     "download": "Download update",
     "installHint": "SakaDesk closes and reopens when the install finishes.",
     "retry": "Try again",
     "openReleasePage": "Open download page",
-    "notVerified": "This update could not be verified, so it was not installed. Try again later."
+    "notVerified": "This update could not be verified, so it was not installed. Try again later.",
+    "unfinished": "The update to v{{version}} did not finish, so SakaDesk is still on your earlier version. You can try again whenever you like.",
+    "errorTitle": "The update could not go ahead",
+    "errorDownload": "The update could not be downloaded. Check your internet connection, then try again.",
+    "errorNoSpace": "There is not enough free space for the update. Free some space, then try again.",
+    "errorOffline": "SakaDesk could not look for the update. Check your internet connection, then try again.",
+    "errorUnavailable": "The update is not available right now. Try again later.",
+    "errorLaunch": "The installer could not be started. SakaDesk still works as before, and you can try again.",
+    "errorGeneral": "The update could not be completed. Try again later."
   },
   "memberList": {
     "title": "Talk",
@@ -508,7 +539,12 @@
     "addService": "Add Service",
     "serviceDisconnected": "{{name}}, session expired - select to sign in again",
     "moveUp": "Move up",
-    "moveDown": "Move down"
+    "moveDown": "Move down",
+    "removeTitle": "Remove {{name}}?",
+    "removeMessage": "SakaDesk will stop syncing {{name}} and forget its sign-in on this PC. Everything already backed up stays where it is. If you add {{name}} again, you will be asked to sign in.",
+    "removeConfirm": "Remove",
+    "removeFailedTitle": "{{name}} could not be removed yet",
+    "removeFailedMessage": "SakaDesk could not confirm that {{name}} was removed, so the group stays in the list. Please try again in a moment."
   },
   "search": {
     "memberCount": "{{count}} member",
@@ -518,6 +554,7 @@
     "placeholderBlogs": "Search blogs...",
     "noResults": "No results found",
     "noResultsHint": "Try a different search term",
+    "noResultsUnreadHint": "Unread messages are not searched. To search them too, turn on “{{option}}” in the filters.",
     "resultCount": "{{count}} results",
     "resultCountPartial": "{{shown}} of {{total}} results",
     "loadMore": "Load more results",
@@ -545,7 +582,9 @@
     "enableFullBackup": "Enable full backup",
     "official": "Official",
     "buildingHint": "Search index is still being generated. Results may be incomplete.",
-    "resultsLabel": "Search results"
+    "resultsLabel": "Search results",
+    "indexWaiting": "The search index could not be finished. It will be tried again in a little while.",
+    "rebuildIndex": "Rebuild index"
   },
   "media": {
     "title": "Media",
@@ -633,6 +672,12 @@
     "postsFrom": "Show posts from",
     "feedLoadFailed": "Blog posts could not be loaded",
     "postLoadFailed": "This post could not be loaded",
+    "membersLoadFailed": "The member list could not be loaded",
+    "otherMembers": "Other members",
+    "restingBusy": "The blog site seems a little busy, so new posts will be looked for again later.",
+    "restingOffline": "The blog site can't be reached just now. New posts will be looked for again later.",
+    "restingErrors": "Blog updates are resting for now. New posts will be looked for again later.",
+    "restingStored": "The posts found so far stay listed here.",
     "loadingPost": "Loading post...",
     "olderPost": "Older post",
     "newerPost": "Newer post",
@@ -686,6 +731,7 @@
     "noSpeech": "No audible speech",
     "clickToJump": "click to jump",
     "failed": "Error",
+    "notSaved": "This text couldn't be saved, so it may not be here after a restart.",
     "cc": "Subtitles",
     "rerun": "Re-transcribe",
     "lowConfidence": "Low confidence ({{pct}}%)"
@@ -698,6 +744,7 @@
     "translatedPartial": "✓ translated (partial)",
     "settings": {
       "title": "Translation",
+      "titleDesc": "Translates messages and blog posts. When you ask for it, that text is sent to Google, together with the member's and group's names.",
       "provider": "Provider",
       "model": "Model",
       "apiKey": "API Key",
@@ -719,7 +766,8 @@
       "savedSecurely": "Saved securely in credential manager",
       "saveFailed": "Couldn't save the AI settings. Try again.",
       "clearApiKeyFailed": "Couldn't remove the API key. Try again.",
-      "keyMissing": "No API key stored — translation won't work. Enter your key above."
+      "keyMissing": "No API key stored — translation won't work. Enter your key above.",
+      "readFailed": "Your AI settings couldn't be read just now. Please try again in a moment."
     },
     "error": {
       "noProvider": "Please configure a translation provider in settings",
@@ -871,6 +919,8 @@
   "diagnostics": {
     "diskUsageComputedAt": "Calculated {{time}}",
     "diskUsageCalculating": "Calculating…",
+    "sessionRenewing": "Renewing the session",
+    "sessionUnreadable": "Sign-in can't be read right now",
     "diskUsageFailed": "Couldn't calculate"
   },
   "memories": {
@@ -1360,9 +1410,9 @@
     "opening": {
       "label": "Year recap opening",
       "starsTitle": "My {{year}}",
-      "starsNarration": "The ones in your sky this year.",
+      "starsNarration": "The ones in your sky over the year.",
       "firstChip": "First message of the year",
-      "starsLabel": "This year's stars",
+      "starsLabel": "The year's stars",
       "titlesTitle": "Each her own light",
       "titlesNarration": "Now, one by one."
     },
@@ -1409,7 +1459,7 @@
       "eyebrow": "PROLOGUE · THE FIRST LINE",
       "date": "{{date, datetime}}",
       "titleNewYear": "In {{year}},\nher first words to you.",
-      "title": "This year,\nher first words to reach you.",
+      "title": "Her first words of the year\nto reach you.",
       "sub": "From this one to {{end}},\nshe sent {{count, number}} message.",
       "sub_other": "From this one to {{end}},\nshe sent {{count, number}} messages.",
       "stamp": "{{date}} · {{time}}"
@@ -1419,14 +1469,14 @@
       "title": "{{hour}},\nwhen she wrote most often.",
       "range": "Her day usually began with a message at {{first}} and ended with one at {{last}}.",
       "around": "She usually appeared around {{first}}.",
-      "greetBoth": "This year she said “<ja>{{ohayo}}</ja>” to you on {{morning}} days and “<ja>{{oyasumi}}</ja>” on {{night}} days.",
-      "greetMorningOnly": "This year she said “<ja>{{ohayo}}</ja>” to you on {{count}} day.",
-      "greetMorningOnly_other": "This year she said “<ja>{{ohayo}}</ja>” to you on {{count}} days.",
-      "greetNightOnly": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} day.",
-      "greetNightOnly_other": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} days.",
+      "greetBoth": "Over the year she said “<ja>{{ohayo}}</ja>” to you on {{morning}} days and “<ja>{{oyasumi}}</ja>” on {{night}} days.",
+      "greetMorningOnly": "Over the year she said “<ja>{{ohayo}}</ja>” to you on {{count}} day.",
+      "greetMorningOnly_other": "Over the year she said “<ja>{{ohayo}}</ja>” to you on {{count}} days.",
+      "greetNightOnly": "Over the year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} day.",
+      "greetNightOnly_other": "Over the year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} days.",
       "mataAshita": "On {{count}} evening, she said “<ja>{{phrase}}</ja>”.",
       "mataAshita_other": "On {{count}} evenings, she said “<ja>{{phrase}}</ja>”.",
-      "noPhrase": "This year she had no line she kept coming back to.",
+      "noPhrase": "Over the year she had no line she kept coming back to.",
       "phraseCount": "× {{count}} time",
       "phraseCount_other": "× {{count}} times"
     },
@@ -1482,16 +1532,16 @@
       "titleName": "She called you simply by your name {{count, number}} time.",
       "titleName_other": "She called you simply by your name {{count, number}} times.",
       "titleShift": "<c>At first she called you “<f1></f1>”.</c>\n<c>From {{month}} on,</c> <c>it was “<f2></f2>”.</c>",
-      "titleTwoNone": "<c>This year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>",
+      "titleTwoNone": "<c>Over the year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>",
       "titleTwoRare": "<c>She called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>\n<c>She used your nickname as well.</c>",
-      "titlePronounNone": "<c>This year,</c>\n<c>she called you “<f1></f1>”.</c>",
+      "titlePronounNone": "<c>Over the year,</c>\n<c>she called you “<f1></f1>”.</c>",
       "titlePronounRare": "<c>She called you “<f1></f1>”.</c>\n<c>She used your nickname as well.</c>",
       "shiftMonth": "{{date, datetime}}",
       "asks": "She asked about you <b>{{count, number}} time</b>.",
       "asks_other": "She asked about you <b>{{count, number}} times</b>.",
       "subNickname": "These are things she said to you.",
-      "subSentences": "This year she wrote {{count, number}} line to you.",
-      "subSentences_other": "This year she wrote {{count, number}} lines to you.",
+      "subSentences": "Over the year she wrote {{count, number}} line to you.",
+      "subSentences_other": "Over the year she wrote {{count, number}} lines to you.",
       "onlyName": "<b>{{count, number}} time</b>, her message was just your name.",
       "onlyName_other": "<b>{{count, number}} times</b>, her message was just your name.",
       "topic": {
@@ -1531,8 +1581,8 @@
       "eyebrow": "CHAPTER TWO · HER VOICE",
       "minutesUnit": "minute",
       "minutesUnit_other": "minutes",
-      "title": "<c>This year,</c> <c>she called you {{count, number}} time.</c>",
-      "title_other": "<c>This year,</c> <c>she called you {{count, number}} times.</c>",
+      "title": "<c>Over the year,</c> <c>she called you {{count, number}} time.</c>",
+      "title_other": "<c>Over the year,</c> <c>she called you {{count, number}} times.</c>",
       "night": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "night_other": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "nightAll": "Every one of them came between {{from}} p.m. and {{to}} a.m.",
@@ -1588,8 +1638,8 @@
     },
     "stars": {
       "eyebrow": "CHAPTER THREE · YOUR <star></star>",
-      "title": "This year, you kept\n{{count, number}} moment.",
-      "title_other": "This year, you kept\n{{count, number}} moments.",
+      "title": "Over the year, you kept\n{{count, number}} moment.",
+      "title_other": "Over the year, you kept\n{{count, number}} moments.",
       "kind": {
         "picture": "{{count, number}} photo",
         "picture_other": "{{count, number}} photos",
@@ -1604,9 +1654,9 @@
     },
     "sentence": {
       "date": "{{date, datetime}}",
-      "times": "She wrote this line {{count, number}} time this year",
-      "times_other": "She wrote this line {{count, number}} times this year",
-      "timesPlain": "A line she wrote again and again this year",
+      "times": "She wrote this line {{count, number}} time over the year",
+      "times_other": "She wrote this line {{count, number}} times over the year",
+      "timesPlain": "A line she wrote again and again over the year",
       "starred": "From a message in your favorites"
     },
     "poster": {
@@ -1676,6 +1726,7 @@
       "preparingSoft": "Softening the photo…",
       "softUnavailable": "This photo cannot be softened; it is shown as it is",
       "saveFailedRender": "The image could not be made. Try again",
+      "saveFailedChanged": "The poster changed while the image was being made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
       "saveFailedPhoto": "This photo can't be used right now. Please choose another one",
       "saveFailedPhotoFixed": "A photo can't be used right now. Please try another style",
@@ -1725,7 +1776,7 @@
         "letterMonth": "The month I wrote the most",
         "birthday": "A message came that day too"
       },
-      "foot": "This year ・ {{parts}}",
+      "foot": "Through the year ・ {{parts}}",
       "footSep": " ・ ",
       "footPeople": "with {{n, number}} people",
       "footLetters": "{{count, number}} letter written",
@@ -1757,5 +1808,14 @@
     "body": "SakaDesk ran into an unexpected error. Your data is safe: only the screen failed to draw.",
     "retry": "Try again",
     "report": "Report issue"
+  },
+  "startupNotice": {
+    "settingsSetAside": "Your settings could not be read, so SakaDesk started with the standard ones. The earlier file has been kept, and your backed-up messages and photos are still where they were. If you had chosen your own folder, please choose it again.",
+    "settingsNotKept": "Your settings could not be read, so SakaDesk is using the standard ones for now. What you change in Settings may not be kept after you close SakaDesk. Your backed-up messages and photos are still where they were. If you had chosen your own folder, please choose it again.",
+    "appStateSetAside": "Your preferences, reading positions and notes could not be read, so SakaDesk started a new record. The earlier file has been kept, not deleted, and your backed-up messages and photos are untouched.",
+    "appStatePartial": "Some of your preferences, reading positions or notes could not be brought back. Everything else is in place. The earlier file has been kept, not deleted, and your backed-up messages and photos are untouched.",
+    "appStateNotKept": "Your preferences, reading positions and notes can't be read just now. SakaDesk will try again the next time it starts. Until then, what you change here is not kept, and new notes can't be saved.",
+    "appStateCopyMissing": "The earlier file with your preferences, reading positions and notes can no longer be found, so they may not all be here. Your backed-up messages and photos are untouched.",
+    "preferencesHeld": "Your saved preferences can't be read just now. SakaDesk will keep trying. Until then, some of what you change here may not be kept."
   }
 }

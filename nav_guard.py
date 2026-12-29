@@ -50,8 +50,9 @@ WebView2 are never touched at import: the backend loader, the opener and the
 thread spawner are injectable seams, so Linux CI tests this module.
 
 If WebView2 is missing, pywebview falls back to MSHTML, which this guard does
-not patch (``install`` logs ``reason="renderer"``); SakaDesk's React UI does not
-run on that renderer anyway.
+not patch (``install`` logs ``reason="renderer"``). SakaDesk's React UI does not
+run on that renderer, so ``desktop.py`` asks :func:`webview2_missing` and tells
+the user instead of opening a window.
 """
 
 from __future__ import annotations
@@ -360,6 +361,19 @@ def _load_edgechrome() -> Any:
     if not getattr(winforms, "is_chromium", False):
         return None
     return winforms.Chromium.EdgeChrome
+
+
+def webview2_missing(*, load_backend: Callable[[], Any] = _load_edgechrome) -> bool:
+    """True when pywebview has no usable WebView2 and would open an MSHTML window.
+
+    False when the backend cannot be loaded at all: :func:`install` logs that
+    (``load_failed``) and ``webview.start()`` then fails by itself. Call on the
+    main thread, after :func:`install`. Never raises.
+    """
+    try:
+        return load_backend() is None
+    except Exception:
+        return False
 
 
 def _pywebview_version() -> str:

@@ -28,7 +28,6 @@ function stubFetch(cancelBody: unknown = { cancelled: true }) {
         calls.push({ url, init, resolve });
         init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
         if (url.startsWith('/api/auth/login/cancel')) resolve(json(cancelBody));
-        else if (url.includes('/init')) resolve(json({}));
     }));
     vi.stubGlobal('fetch', fetchMock);
     const find = (prefix: string) => calls.filter((c) => c.url.startsWith(prefix));
@@ -228,7 +227,8 @@ describe('login while connecting (L6)', () => {
         expect(onClose).not.toHaveBeenCalled();
         expect(getLoginPhase()).not.toBe('idle'); // held for the success path
         await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-        expect(net.calls.some((c) => c.url === '/api/settings/service/hinatazaka46/init')).toBe(true);
+        // Success waits for no request but the login: another one failing cannot undo it.
+        expect(net.calls.some((c) => c.url.startsWith('/api/settings'))).toBe(false);
         expect(onSuccess).toHaveBeenCalledOnce();
         expect(getLoginPhase()).toBe('idle');
         expect(onClose).not.toHaveBeenCalled();
@@ -240,7 +240,7 @@ describe('login while connecting (L6)', () => {
     });
 
     it('cancelled: false and not authenticated: a cancel', async () => {
-        const net = stubFetch({ cancelled: false });
+        stubFetch({ cancelled: false });
         const checkAuth = vi.fn(async () => ({ hinatazaka46: { authenticated: false } }));
         authMock.value = { checkAuth, getServiceExpiresAt: () => null };
         const onClose = vi.fn();
@@ -251,7 +251,6 @@ describe('login while connecting (L6)', () => {
         act(() => { fireEvent.click(cancelButton()); });
         await flush();
         expect(checkAuth).toHaveBeenCalledOnce();
-        expect(net.calls.some((c) => c.url.includes('/init'))).toBe(false);
         expect(onSuccess).not.toHaveBeenCalled();
         expect(onClose).toHaveBeenCalledOnce();
         expect(getLoginPhase()).toBe('idle');

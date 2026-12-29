@@ -243,6 +243,13 @@ describe('clampToViewport', () => {
         expect(clampToViewport(990, 790, { width: 200, height: 48 })).toEqual({ left: 792, top: 744 });
         expect(clampToViewport(-5, -5, { width: 200, height: 48 })).toEqual({ left: 8, top: 8 });
     });
+
+    it('clamps inside the view it is given, not the window', () => {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 });
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+        const view = { innerWidth: 400, innerHeight: 300 };
+        expect(clampToViewport(390, 290, { width: 200, height: 48 }, 8, view)).toEqual({ left: 192, top: 244 });
+    });
 });
 
 describe('Menu inside a Modal', () => {

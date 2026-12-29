@@ -32,12 +32,24 @@ export interface ServiceAuthState {
      */
     renewing: boolean;
     /**
+     * When the backend first said that the store of the sign-ins cannot be reached
+     * (`store_unavailable`), in ms; null once it answers. Whether the service is signed in is
+     * unknown then: it counts as `renewing` for `STORE_GRACE_MS`, later as not connected, so the
+     * ways to sign in are open. Never a lost session.
+     */
+    storeUnavailableSince: number | null;
+    /**
      * The disconnect came from `markServiceDisconnected` (sync reported the
      * session expired), not from a status. Only such a disconnect survives a
      * later authenticated status with the same token expiry.
      */
     syncMarked: boolean;
 }
+
+/** The login is lost: once signed in, now neither connected nor renewing nor unknown. */
+const isLost = (state: ServiceAuthState): boolean =>
+    state.wasEverConnected === true && state.connected === false && state.renewing !== true
+    && !state.storeUnavailableSince;
 
 /** Map of service IDs to their authentication states. */
 export type ServiceAuthRecord = Record<string, ServiceAuthState>;
@@ -50,14 +62,28 @@ export type ServiceAuthRecord = Record<string, ServiceAuthState>;
  * `GET /api/auth/status` per service, as `checkAuth` read it (`expires_at` in epoch seconds).
  * `session_expired: true` means the session is dead; `token_expired` without it
  * means "not renewed this time, will retry" (the backend's `_settle` contract).
+ * `store_unavailable: true` beside it: the stored sign-in cannot be read, so there may be none.
  */
-export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; session_expired?: boolean; expires_at?: number }>;
+export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; session_expired?: boolean; store_unavailable?: boolean; expires_at?: number }>;
 
 /**
  * While a service is renewing, the status is checked again after these delays
  * (the backend's retry cooldown is 60 s); the last delay repeats.
  */
 const RENEW_RECHECK_DELAYS_MS = [65_000, 120_000, 300_000] as const;
+
+/** An unreachable store may answer soon (e.g. right after the PC started): the first re-check comes later than this. */
+const STORE_GRACE_MS = 60_000;
+
+/**
+ * When the status of a lost service is read again; the last delay repeats. The backend retries a
+ * mark it set for a renewal that only failed (e.g. offline) no sooner than 10 minutes after the
+ * last failure (`MARKED_RETRY_SECONDS` in `session_alert.py`); the first delays wait a little longer.
+ */
+const LOST_RECHECK_DELAYS_MS = [610_000, 610_000, 1_220_000] as const;
+
+/** When a status check that failed is tried again; the last delay repeats. */
+const FAILED_CHECK_DELAYS_MS = [5_000, 15_000, 60_000, 300_000] as const;
 
 export interface AuthContextValue {
     isAuthenticated: boolean | null;
@@ -72,11 +98,15 @@ export interface AuthContextValue {
     isServiceDisconnected: (serviceId: string) => boolean;
     /** The token expired and the backend retries its renewal: signed in, not yet connected, needs no login. */
     isServiceRenewing: (serviceId: string) => boolean;
+    /** The stored sign-in cannot be read just now, so whether there is one is unknown. */
+    isStoreUnavailable: (serviceId: string) => boolean;
     getServiceError: (serviceId: string) => string | null;
     clearServiceError: (serviceId: string) => void;
     disconnectedServices: string[];
     // New: mark a service as disconnected (called by sync when SESSION_EXPIRED)
     markServiceDisconnected: (serviceId: string, error?: string) => void;
+    /** Drops everything known about a service that was removed: it is not "lost", it was never signed in. */
+    forgetService: (serviceId: string) => void;
     // For diagnostics: get expiry time and scheduled refresh time
     getServiceExpiresAt: (serviceId: string) => number | null;
     getScheduledRefreshServices: () => string[];
@@ -89,11 +119,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *
  * Handles:
  * - Initial auth check on mount
- * - Automatic token refresh scheduling
+ * - Automatic token refresh scheduling; after a refresh that did not succeed the
+ *   status decides whether the service is still connected
  * - Per-service connection tracking
  * - Session expiry detection
- * - Re-checking the status while a service is renewing
+ * - Re-checking the status while a service is renewing or its stored sign-in cannot be read
  *   (`RENEW_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
+ * - Re-checking the status of a lost service, which the backend may still recover
+ *   (`LOST_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
+ * - Trying a failed status check again (`FAILED_CHECK_DELAYS_MS`, and whenever the window
+ *   becomes visible); until one succeeds, what was known before stays
  *
  * Every status replaces the earlier one per service, with one exception: a
  * disconnect that sync reported (`markServiceDisconnected`) stays when a
@@ -109,15 +144,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [authStatus, setAuthStatus] = useState<MultiGroupAuthStatus | null>(null);
     const [serviceAuth, setServiceAuth] = useState<ServiceAuthRecord>({});
 
+    // The last status check failed.
+    const [checkFailed, setCheckFailed] = useState(false);
+
     const refreshTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-    const refreshRetryCountRef = useRef<Record<string, number>>({});
     const hasInitializedRef = useRef(false);
 
-    // `recheck`: started by the renewal re-check timer (below), with no user action.
-    const runCheck = useCallback(async (recheck: boolean): Promise<AuthStatusSnapshot | null> => {
+    const checkAuth = useCallback(async (): Promise<AuthStatusSnapshot | null> => {
         log(' Checking auth status for all services...');
         try {
             const res = await fetch('/api/auth/status');
+            if (!res.ok) throw new Error(`http_${res.status}`);
             const data: { services: AuthStatusSnapshot } = await res.json();
 
             // Use functional update to access previous state and merge properly.
@@ -130,8 +167,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 for (const [serviceId, status] of Object.entries(data.services)) {
                     const connected = status.authenticated === true;
                     const dead = !connected && status.session_expired === true;
-                    const renewing = !connected && !dead && status.token_expired === true;
-                    const wasEverConnected = connected || dead || renewing;
+                    const unavailable = !connected && !dead && status.store_unavailable === true;
+                    const storeUnavailableSince = unavailable ? prev[serviceId]?.storeUnavailableSince ?? Date.now() : null;
+                    const renewing = !connected && !dead && status.token_expired === true
+                        && (storeUnavailableSince === null || Date.now() - storeUnavailableSince < STORE_GRACE_MS);
+                    const wasEverConnected = connected || dead || (renewing && !unavailable);
                     const newExpiresAt = status.expires_at ? status.expires_at * 1000 : null;
 
                     const prevState = prev[serviceId];
@@ -156,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             error: dead ? 'Session expired' : null,
                             wasEverConnected: wasEverConnected || (prevState?.wasEverConnected ?? false),
                             renewing,
+                            storeUnavailableSince,
                             syncMarked: false,
                         };
 
@@ -163,6 +204,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             log(`${serviceId}: connected, expires at ${status.expires_at ? new Date(status.expires_at * 1000).toLocaleTimeString() : 'unknown'}`);
                         } else if (dead) {
                             log(`${serviceId}: disconnected (session expired)`);
+                        } else if (unavailable) {
+                            log(`${serviceId}: unknown (the stored sign-in cannot be read)`);
                         } else if (renewing) {
                             log(`${serviceId}: renewing (token expired, the backend retries)`);
                         } else {
@@ -193,25 +236,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
 
             setAuthError(null);
+            setCheckFailed(false);
             log(`Auth check complete: ${authenticatedServices.length} service(s) authenticated (backend)`);
             return data.services;
         } catch (e) {
+            // One failed check says nothing about the groups that are signed in: keep
+            // isAuthenticated and every service's state (at launch: nobody signed in yet), so
+            // sync is not paused for all. An effect below tries again.
+            setCheckFailed(true);
             console.error('[Auth] Auth check failed:', e);  // Keep error logging
-            if (recheck) {
-                // One failed timer re-check says nothing about the groups that are signed in:
-                // keep isAuthenticated and every service's state, so sync is not paused for all.
-                clientLog('auth_recheck_failed', { reason: 'check_failed' });
-                return null;
-            }
-            // Force false on any other check failure (launch, focus, a user action) so sync guards bail.
-            setIsAuthenticated(false);
+            clientLog('auth_recheck_failed', { reason: 'check_failed' });
             return null;
         } finally {
             setAuthCheckComplete(true);
         }
     }, [setActiveService]);
-
-    const checkAuth = useCallback(() => runCheck(false), [runCheck]);
 
     const scheduleRefreshForService = useCallback((serviceId: string, expiresAt: number) => {
         if (refreshTimersRef.current[serviceId]) {
@@ -237,73 +276,76 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }, delayMs);
     }, []);
 
+    // Asks the backend to renew the token when it is near its expiry (`refresh_if_needed`).
+    // Only `no_token` ends the connection here. Any answer that is neither a success nor
+    // `no_token`, and a call that fails, says nothing final about the session (the backend
+    // allows a first failed renewal): the status decides, as it does for a renewing service.
     const refreshServiceToken = useCallback(async (serviceId: string) => {
+        let status = 'call_failed';
         try {
             log(`${serviceId}: refreshing token...`);
             const res = await fetch(
                 `/api/auth/refresh-if-needed?service=${encodeURIComponent(serviceId)}`,
                 { method: 'POST' }
             );
+            if (!res.ok) throw new Error(`http_${res.status}`);
             const data = await res.json();
             log(`${serviceId}: refresh result: ${data.status}, remaining: ${Math.round(data.remaining_seconds / 60)} min`);
 
-            if (data.status === 'refresh_failed' || data.status === 'no_token') {
-                setServiceAuth(prev => ({
-                    ...prev,
-                    [serviceId]: {
-                        ...prev[serviceId],
-                        connected: false,
-                        error: 'Session expired. Please re-login.',
-                    },
-                }));
-                warn(`${serviceId}: token refresh failed`);
-            } else if (data.status === 'refreshed') {
-                // Token was actually refreshed - update expiry and reschedule
-                // Reset retry count on success
-                refreshRetryCountRef.current[serviceId] = 0;
-                const newExpiresAt = Date.now() + (data.remaining_seconds * 1000);
-                log(`${serviceId}: token refreshed, new expiry in ${Math.round(data.remaining_seconds / 60)} min`);
-                setServiceAuth(prev => ({
-                    ...prev,
-                    [serviceId]: {
-                        ...prev[serviceId],
-                        tokenExpiresAt: newExpiresAt,
-                        error: null,
-                    },
-                }));
-                scheduleRefreshForService(serviceId, newExpiresAt);
-            } else {
-                // status === 'valid' - token still valid, backend didn't refresh it yet
-                // This means we called too early. Reschedule based on actual remaining time.
-                const newExpiresAt = Date.now() + (data.remaining_seconds * 1000);
-                log(`${serviceId}: token still valid (${Math.round(data.remaining_seconds / 60)} min remaining), rescheduling`);
-                scheduleRefreshForService(serviceId, newExpiresAt);
+            switch (data.status) {
+                case 'refreshed': {
+                    // Token was actually refreshed - update expiry and reschedule
+                    const newExpiresAt = Date.now() + (data.remaining_seconds * 1000);
+                    setServiceAuth(prev => ({
+                        ...prev,
+                        [serviceId]: {
+                            ...prev[serviceId],
+                            tokenExpiresAt: newExpiresAt,
+                            error: null,
+                        },
+                    }));
+                    scheduleRefreshForService(serviceId, newExpiresAt);
+                    return;
+                }
+                case 'valid':
+                case 'test_mode':
+                    // Not renewed because it is not due yet: we called too early.
+                    // Reschedule based on actual remaining time.
+                    scheduleRefreshForService(serviceId, Date.now() + (data.remaining_seconds * 1000));
+                    return;
+                case 'no_token':
+                    clientLog('auth_recheck_failed', { service: serviceId, phase: 'refresh', reason: 'no_token' });
+                    setServiceAuth(prev => ({
+                        ...prev,
+                        [serviceId]: {
+                            ...prev[serviceId],
+                            connected: false,
+                            error: 'Session expired. Please re-login.',
+                        },
+                    }));
+                    return;
+                case 'error':
+                case 'skipped':
+                case 'refresh_failed':
+                    status = data.status;
+                    break;
+                default:
+                    status = 'unknown_status';
             }
-            // Reset retry count on any successful response
-            refreshRetryCountRef.current[serviceId] = 0;
         } catch (e) {
-            // Network error - retry up to 3 times at 1 min intervals
-            const retryCount = (refreshRetryCountRef.current[serviceId] || 0) + 1;
-            refreshRetryCountRef.current[serviceId] = retryCount;
-
-            if (retryCount >= 3) {
-                console.error(`[Auth] ${serviceId}: network error after ${retryCount} retries, marking disconnected:`, e);  // Keep error logging
-                refreshRetryCountRef.current[serviceId] = 0;
-                setServiceAuth(prev => ({
-                    ...prev,
-                    [serviceId]: {
-                        ...prev[serviceId],
-                        connected: false,
-                        error: 'Network error. Please check your connection.',
-                    },
-                }));
-            } else {
-                warn(`${serviceId}: network error (retry ${retryCount}/3), retrying in 1 min`);
-                const retryAt = Date.now() + (60 * 1000);
-                scheduleRefreshForService(serviceId, retryAt + (10 * 60 * 1000)); // Add 10 min to get proper scheduling
-            }
+            warn(`${serviceId}: refresh call failed`, e);
         }
-    }, [scheduleRefreshForService]);
+
+        clientLog('auth_recheck_failed', { service: serviceId, phase: 'refresh', reason: status });
+        // This timer has fired. Forget it, so a status that reads connected schedules the
+        // next refresh (the effect on serviceAuth below).
+        delete refreshTimersRef.current[serviceId];
+        if (await checkAuth() === null) {
+            // The status is unknown too: keep the service as it is and try again in a minute
+            // (a target 10 min past that is what the scheduler turns into 1 min, plus jitter).
+            scheduleRefreshForService(serviceId, Date.now() + 11 * 60_000);
+        }
+    }, [scheduleRefreshForService, checkAuth]);
 
     // New: allow external code (like useSync) to mark a service as disconnected
     const markServiceDisconnected = useCallback((serviceId: string, error?: string) => {
@@ -316,9 +358,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 error: error || 'Session expired. Please re-login.',
                 wasEverConnected: true,
                 renewing: false,
+                storeUnavailableSince: null,
                 syncMarked: true,
             },
         }));
+    }, []);
+
+    const forgetService = useCallback((serviceId: string) => {
+        log(`${serviceId}: forgotten (removed)`);
+        clearTimeout(refreshTimersRef.current[serviceId]);
+        delete refreshTimersRef.current[serviceId];
+        setServiceAuth(prev => {
+            const next = { ...prev };
+            delete next[serviceId];
+            return next;
+        });
     }, []);
 
     useEffect(() => {
@@ -345,52 +399,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, [serviceAuth, scheduleRefreshForService]);
 
     const anyRenewing = useMemo(
-        () => Object.values(serviceAuth).some(s => s.renewing === true),
+        () => Object.values(serviceAuth).some(s => s.renewing === true || !!s.storeUnavailableSince),
         [serviceAuth]
     );
 
+    const anyLost = useMemo(() => Object.values(serviceAuth).some(isLost), [serviceAuth]);
+
     // The re-check schedule below must not restart when the check's identity
     // changes, so it calls the latest one through this ref.
-    const runCheckRef = useRef(runCheck);
+    const checkAuthRef = useRef(checkAuth);
     useEffect(() => {
-        runCheckRef.current = runCheck;
-    }, [runCheck]);
+        checkAuthRef.current = checkAuth;
+    }, [checkAuth]);
 
-    // While any service is renewing, check the status again on the
-    // RENEW_RECHECK_DELAYS_MS schedule and whenever the window becomes visible.
-    // A failed check keeps the schedule, also when the check rejects
-    // (breadcrumb auth_recheck_failed, reason check_threw). A timer re-check
-    // whose status call fails keeps the signed-in state and every service's
-    // state (auth_recheck_failed, reason check_failed); a check on the window
-    // becoming visible fails like any other check. The checks stop (timer and
-    // listener removed) when nothing renews any more and on unmount.
+    // One re-check loop at a time. While any service is renewing (or unknown) it follows
+    // RENEW_RECHECK_DELAYS_MS; else, while one is lost (the backend recovers a service that was
+    // only offline, and nothing else would tell the window), LOST_RECHECK_DELAYS_MS; else, after
+    // a failed check, FAILED_CHECK_DELAYS_MS. Each also checks when the window becomes visible.
+    // A failed check changes nothing and keeps the schedule, also when the check rejects
+    // (breadcrumb auth_recheck_failed, reason check_threw). The checks stop (timer and listener
+    // removed) when none of the three holds any more and on unmount.
+    const recheckMode = anyRenewing ? 'renewing' : anyLost ? 'lost' : checkFailed ? 'failed' : null;
     useEffect(() => {
-        if (!anyRenewing) return;
-        const recheck = () => runCheckRef.current(true);
-        const checkAuth = () => runCheckRef.current(false);
+        if (!recheckMode) return;
+        const delays = {
+            renewing: RENEW_RECHECK_DELAYS_MS,
+            lost: LOST_RECHECK_DELAYS_MS,
+            failed: FAILED_CHECK_DELAYS_MS,
+        }[recheckMode];
         let cancelled = false;
         let step = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
+        const recheck = async () => {
+            try {
+                await checkAuthRef.current();
+            } catch {
+                clientLog('auth_recheck_failed', { reason: 'check_threw' });
+            }
+        };
         const scheduleNext = () => {
-            const delay = RENEW_RECHECK_DELAYS_MS[Math.min(step, RENEW_RECHECK_DELAYS_MS.length - 1)];
+            const delay = delays[Math.min(step, delays.length - 1)];
             step += 1;
-            log(`renewing: re-checking status in ${Math.round(delay / 1000)} s`);
+            log(`${recheckMode}: re-checking status in ${Math.round(delay / 1000)} s`);
             timer = setTimeout(async () => {
-                try {
-                    await recheck();
-                } catch {
-                    clientLog('auth_recheck_failed', { reason: 'check_threw' });
-                } finally {
-                    if (!cancelled) scheduleNext();
-                }
+                await recheck();
+                if (!cancelled) scheduleNext();
             }, delay);
         };
         const onVisibility = () => {
             if (document.visibilityState === 'visible') {
-                log('renewing: window visible, re-checking status');
-                checkAuth().catch(() => {
-                    clientLog('auth_recheck_failed', { reason: 'check_threw' });
-                });
+                log(`${recheckMode}: window visible, re-checking status`);
+                void recheck();
             }
         };
         scheduleNext();
@@ -400,7 +459,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (timer) clearTimeout(timer);
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [anyRenewing]);
+    }, [recheckMode]);
 
     // Cleanup all timers on unmount
     useEffect(() => {
@@ -419,8 +478,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [serviceAuth]
     );
 
-    // Update isAuthenticated based on serviceAuth. (Kept as state+effect rather than a
-    // pure derivation so the check's catch can force it false on a failed check.)
+    // Update isAuthenticated based on serviceAuth.
     useEffect(() => {
         setIsAuthenticated(Object.values(serviceAuth).some(s => s.connected));
     }, [serviceAuth]);
@@ -435,10 +493,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [serviceAuth]
     );
 
+    const isStoreUnavailable = useCallback(
+        (serviceId: string) => !!serviceAuth[serviceId]?.storeUnavailableSince,
+        [serviceAuth]
+    );
+
     const isServiceDisconnected = useCallback(
         (serviceId: string) => {
             const state = serviceAuth[serviceId];
-            return state?.wasEverConnected === true && state?.connected === false && state?.renewing !== true;
+            return state !== undefined && isLost(state);
         },
         [serviceAuth]
     );
@@ -473,7 +536,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const disconnectedServices = useMemo(
         () => Object.entries(serviceAuth)
-            .filter(([_, state]) => state.wasEverConnected && !state.connected && !state.renewing)
+            .filter(([_, state]) => isLost(state))
             .map(([serviceId]) => serviceId),
         [serviceAuth]
     );
@@ -490,18 +553,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             isServiceConnected,
             isServiceDisconnected,
             isServiceRenewing,
+            isStoreUnavailable,
             getServiceError,
             clearServiceError,
             disconnectedServices,
             markServiceDisconnected,
+            forgetService,
             getServiceExpiresAt,
             getScheduledRefreshServices,
         }),
         [
             isAuthenticated, authCheckComplete, authStatus, authError, setAuthError,
-            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing,
+            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, isStoreUnavailable,
             getServiceError, clearServiceError, disconnectedServices,
-            markServiceDisconnected, getServiceExpiresAt, getScheduledRefreshServices,
+            markServiceDisconnected, forgetService, getServiceExpiresAt, getScheduledRefreshServices,
         ]
     );
 

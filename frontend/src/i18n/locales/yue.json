@@ -5,8 +5,10 @@
     "no_model": "重未揀模型。請去「設定 → AI」揀。",
     "invalid_key": "API key 俾拒絕咗。請去「設定 → AI」檢查或者重新輸入。",
     "wrong_provider": "辨識要用 Gemini。請去「設定 → AI」轉做 Gemini。",
-    "rate_limit": "去到速率上限。請等陣再試。",
+    "rate_limit": "去到 AI 服務嘅使用上限。請等陣再試；如果仲係唔得，可能係今日嘅額度用晒。",
+    "daily_limit": "去到 AI 服務嘅每日上限。上限重設之後就可以再用。",
     "unavailable": "AI 服務暫時用唔到。請遲啲再試。",
+    "provider_error": "AI 服務嗰邊出咗啲問題。請遲啲再試。",
     "timeout": "請求逾時。請再試多次。",
     "network": "連唔到 AI 服務。請檢查你嘅網絡連線。",
     "model_not_found": "揀咗嘅模型用唔到。請去「設定 → AI」揀第個。",
@@ -123,6 +125,7 @@
     "closeToTrayDesc": "閂咗視窗之後 SakaDesk 會喺背景繼續同步",
     "autostart": "開機時自動啟動",
     "autostartDesc": "登入 Windows 時直接喺系統匣啟動",
+    "autostartOffInWindows": "已經喺 Windows 入面關咗。可以去 Windows「設定」→「應用程式」→「啟動」重新開返。",
     "notifications": "通知",
     "notificationsDesc": "成員傳嚟新訊息時顯示 Windows 通知",
     "notificationsHideContent": "通知唔顯示訊息內容",
@@ -146,7 +149,6 @@
       "cards": "閃卡",
       "cardsDesc": "相冊多咗張特別卡嗰陣"
     },
-    "serviceSettings": "服務設定",
     "syncCurrentOff": "而家: 手動同步",
     "syncCurrentFixed": "而家: 每 {{minutes}} 分鐘",
     "syncCurrentSmart": "而家: 智慧排程",
@@ -156,9 +158,10 @@
     "upToDate": "已經係最新版本",
     "updateCheckFailed": "檢查失敗",
     "transcriptionDevice": "語音轉文字",
+    "transcriptionDeviceDesc": "將語音轉做文字。用嘅時候，嗰則語音或者影片會連同成員同團體嘅名一齊送去 Google；影片係成個檔案一齊送，包埋畫面。",
     "aiProvider": "AI 服務商",
     "resetDefaults": "還原預設",
-    "resetConfirm": "要將設定還原做預設值？資料夾、已儲存嘅 API key 同語言會保留。",
+    "resetConfirm": "要將設定還原做預設值？資料夾、介面語言，同埋 AI 嘅服務提供者、模型同已儲存嘅 API key 會保留。",
     "saveFailed": "儲存唔到呢個設定，請再試一次。",
     "outputDirError": {
       "invalid": "用唔到呢個資料夾，請揀過第二個。",
@@ -181,7 +184,9 @@
     "transcriptionGpuDesc": "要 NVIDIA GPU（CUDA），快好多",
     "transcriptionGpuTesting": "測試緊 GPU...",
     "transcriptionGpuSuccess": "GPU 可以用",
-    "transcriptionGpuFailed": "GPU 測試失敗"
+    "transcriptionGpuFailed": "GPU 測試失敗",
+    "readFailed": "而家讀唔到你嘅設定",
+    "updateCheckNothing": "今次查唔到更新資料，請遲啲再試。"
   },
   "call": {
     "incoming": "來電中…",
@@ -232,7 +237,8 @@
     "waitingSlow": "開緊登入視窗…",
     "waitingVerySlow": "請喺開咗嘅瀏覽器視窗完成登入。你隨時可以取消。",
     "finishing": "就快搞掂…",
-    "cancelling": "取消緊…"
+    "cancelling": "取消緊…",
+    "chromeNotFound": "登入嘅時候會開一個 Google Chrome 視窗，但係呢部電腦搵唔到 Chrome。請先安裝 Google Chrome，再試一次。"
   },
   "tos": {
     "title": "服務條款",
@@ -282,6 +288,7 @@
     "download": "下載",
     "syncing": "同步中...",
     "lastSynced": "上次同步: {{time}}",
+    "lastSyncedPartial": "上次同步: {{time}}（有部分留到下次）",
     "notSynced": "未同步",
     "syncNow": "即刻同步",
     "syncingService": "同步緊 {{service}} ({{current}}/{{total}})",
@@ -304,7 +311,25 @@
     "queuedDetail": "等緊其他同步完成（排第 {{position}} 位）",
     "filesFailed": "· {{count}} 個失敗",
     "preparing": "準備緊同步…",
-    "preparingVerySlow": "檢查緊新訊息。訊息多會耐少少。"
+    "preparingVerySlow": "檢查緊新訊息。訊息多會耐少少。",
+    "stoppedTitle": "已停止同步",
+    "stoppedDetail": "到而家儲存咗嘅都會保留。",
+    "failedTitle": "同步未完成",
+    "failedGeneral": "中途出咗啲問題，可以再試一次。",
+    "failedNetwork": "連線斷咗。請檢查網絡之後再試一次。",
+    "failedServer": "服務嗰邊而家回應唔太正常，請遲啲再試。",
+    "failedBusy": "服務而家比較忙，請遲啲再試。",
+    "failedStorage": "磁碟空間唔夠，有啲檔案儲存唔到。請清啲空間出嚟之後再試一次。",
+    "failedNoFolder": "請先去設定揀輸出資料夾。",
+    "failedSomeGroups": "{{total}} 個服務入面有 {{failed}} 個未完成，其他都完成咗。",
+    "failedSomeGroupsLeftOut": "{{total}} 個服務入面有 {{failed}} 個未完成。其他嘅同步好咗，不過有部分留到下次。",
+    "incompleteTitle": "已同步，有部分留返下次",
+    "incompleteDetail": "仲欠嘅部分，下次同步會再試。",
+    "leftOutRooms": "未儲存齊嘅聊天室：{{count}}",
+    "leftOutFiles": "未儲存到嘅檔案：{{count}}",
+    "givenUpFiles": "喺服務嗰邊攞唔到嘅檔案：{{count}}",
+    "signInUnreadable": "而家讀唔到登入資料",
+    "scanningMedia": "搵緊缺少嘅媒體..."
   },
   "about": {
     "title": "關於",
@@ -347,18 +372,24 @@
     "downloading": "下載緊 v{{version}}...",
     "readyToInstall": "準備好裝 v{{version}}",
     "installing": "安裝中...",
-    "closeToComplete": "閂咗個 App 嚟完成更新",
     "upgradeFailed": "更新失敗：",
     "installNow": "即刻安裝",
     "updateAvailable": "有更新！",
-    "upgradeNow": "即刻更新",
     "skipVersion": "跳過呢個版本",
     "cancelDownload": "取消下載",
     "download": "下載更新",
     "installHint": "SakaDesk 會關閉，裝完之後會自動再開返。",
     "retry": "再試",
     "openReleasePage": "打開下載頁面",
-    "notVerified": "呢個更新驗證唔到，所以冇安裝。遲啲再試吓。"
+    "notVerified": "呢個更新驗證唔到，所以冇安裝。遲啲再試吓。",
+    "unfinished": "v{{version}} 嘅更新未完成，所以 SakaDesk 仲係原本個版本。想再試嘅時候，隨時可以再更新一次。",
+    "errorTitle": "今次更新進行唔到",
+    "errorDownload": "更新檔下載唔到。請檢查網絡連線之後再試一次。",
+    "errorNoSpace": "磁碟空間唔夠放更新檔。請清啲空間出嚟之後再試一次。",
+    "errorOffline": "查唔到更新。請檢查網絡連線之後再試一次。",
+    "errorUnavailable": "而家暫時攞唔到更新檔，請遲啲再試。",
+    "errorLaunch": "安裝程式啟動唔到。SakaDesk 仲係照常用得，你可以再試一次。",
+    "errorGeneral": "更新未完成，請遲啲再試。"
   },
   "memberList": {
     "title": "Talk",
@@ -507,7 +538,12 @@
     "addService": "加服務",
     "serviceDisconnected": "{{name}}，Session 過咗期 - 揀呢個重新登入",
     "moveUp": "移上",
-    "moveDown": "移落"
+    "moveDown": "移落",
+    "removeTitle": "要移除 {{name}} 嗎？",
+    "removeMessage": "SakaDesk 會停止同步 {{name}}，並且刪走呢部電腦儲存嘅登入資料。已經備份嘅內容都會留喺原位。之後再加返 {{name}} 嘅時候，要重新登入。",
+    "removeConfirm": "移除",
+    "removeFailedTitle": "{{name}} 仲未移除到",
+    "removeFailedMessage": "確認唔到 {{name}} 係咪已經移除，所以暫時保留喺清單入面。請遲啲再試一次。"
   },
   "search": {
     "memberCount": "{{count}} 位成員",
@@ -516,6 +552,7 @@
     "placeholderBlogs": "搜尋 Blog...",
     "noResults": "搵唔到結果",
     "noResultsHint": "試下其他搜尋詞",
+    "noResultsUnreadHint": "未讀嘅訊息唔喺搜尋範圍入面。想一齊搵嘅話，請喺篩選度開「{{option}}」。",
     "resultCount": "{{count}} 個結果",
     "resultCountPartial": "顯示緊 {{shown}} / {{total}} 個結果",
     "loadMore": "載入更多結果",
@@ -543,7 +580,9 @@
     "enableFullBackup": "啟用完整備份",
     "official": "官方",
     "buildingHint": "搜尋索引仲喺度建緊，結果可能唔完整。",
-    "resultsLabel": "搜尋結果"
+    "resultsLabel": "搜尋結果",
+    "indexWaiting": "搜尋索引未整好，遲啲會再試一次。",
+    "rebuildIndex": "重建索引"
   },
   "media": {
     "title": "媒體",
@@ -631,6 +670,12 @@
     "postsFrom": "顯示範圍",
     "feedLoadFailed": "載入唔到文章",
     "postLoadFailed": "載入唔到呢篇文章",
+    "membersLoadFailed": "載入唔到成員清單",
+    "otherMembers": "其他成員",
+    "restingBusy": "Blog 網站好似有啲忙，遲啲會再睇下有冇新文章。",
+    "restingOffline": "而家連唔到 Blog 網站，遲啲會再睇下有冇新文章。",
+    "restingErrors": "Blog 嘅更新檢查而家暫停住先，遲啲會再睇下有冇新文章。",
+    "restingStored": "之前搵到嘅文章會照樣列喺呢度。",
     "loadingPost": "載入緊文章...",
     "olderPost": "較舊嘅文章",
     "newerPost": "較新嘅文章",
@@ -684,6 +729,7 @@
     "noSpeech": "冇語音內容",
     "clickToJump": "撳嚟跳轉",
     "failed": "辨認失敗",
+    "notSaved": "呢段文字儲存唔到，重新開過之後可能會唔見。",
     "cc": "字幕",
     "rerun": "再辨認一次",
     "lowConfidence": "信賴度低（{{pct}}%）"
@@ -696,6 +742,7 @@
     "translatedPartial": "✓ 翻譯咗 (部分)",
     "settings": {
       "title": "翻譯",
+      "titleDesc": "翻譯訊息同 Blog 文章。用嘅時候，嗰段文字會連同成員同團體嘅名一齊送去 Google。",
       "provider": "服務提供者",
       "model": "模型",
       "apiKey": "API 密鑰",
@@ -717,7 +764,8 @@
       "savedSecurely": "已安全咁存喺憑證管理員度",
       "saveFailed": "儲存唔到 AI 設定，請再試。",
       "clearApiKeyFailed": "清除唔到 API key，請再試。",
-      "keyMissing": "重未存 API key，翻譯用唔到。請喺上面輸入。"
+      "keyMissing": "重未存 API key，翻譯用唔到。請喺上面輸入。",
+      "readFailed": "而家讀唔到 AI 設定，請遲啲再試一次。"
     },
     "error": {
       "noProvider": "請喺設定入面配置翻譯服務提供者",
@@ -866,6 +914,8 @@
   "diagnostics": {
     "diskUsageComputedAt": "計算於 {{time}}",
     "diskUsageCalculating": "計緊…",
+    "sessionRenewing": "Session 更新緊",
+    "sessionUnreadable": "而家讀唔到登入資料",
     "diskUsageFailed": "計唔到"
   },
   "memories": {
@@ -1587,6 +1637,7 @@
       "preparingSoft": "柔化緊張相…",
       "softUnavailable": "呢張相柔化唔到，照原樣顯示",
       "saveFailedRender": "整唔到張圖，請再試一次",
+      "saveFailedChanged": "整圖嗰陣張海報變咗，請再試一次",
       "saveFailedWrite": "儲存唔到張圖，請再試一次",
       "saveFailedPhoto": "呢張相而家用唔到，換過另一張試下",
       "saveFailedPhotoFixed": "有相而家用唔到，換個樣式試下",
@@ -1665,5 +1716,14 @@
     "body": "SakaDesk 遇到意料之外嘅錯誤。你啲資料冇事，只係畫面顯示唔到。",
     "retry": "再試一次",
     "report": "回報問題"
+  },
+  "startupNotice": {
+    "settingsSetAside": "設定讀唔到，所以 SakaDesk 先用預設值啟動。原本個檔案有留低，已備份嘅訊息同相都仲喺原位。如果你之前改過輸出資料夾，請再揀一次。",
+    "settingsNotKept": "設定讀唔到，所以 SakaDesk 而家先用預設值。喺設定入面改嘅嘢，閂咗 SakaDesk 之後可能留唔低。已備份嘅訊息同相都仲喺原位。如果你之前改過輸出資料夾，請再揀一次。",
+    "appStateSetAside": "偏好設定、已讀位置同便條讀唔到，所以 SakaDesk 重新開咗一份紀錄。原本個檔案冇刪到，有留低；已備份嘅訊息同相都冇郁過。",
+    "appStatePartial": "偏好設定、已讀位置或者便條有一部分接唔返，其餘嘅都仲喺度。原本個檔案冇刪到，有留低；已備份嘅訊息同相都冇郁過。",
+    "appStateNotKept": "而家讀唔到偏好設定、已讀位置同便條，SakaDesk 下次啟動嗰陣會再試一次。喺嗰之前改嘅嘢唔會留低，新嘅便條都儲存唔到。",
+    "appStateCopyMissing": "之前留低嘅偏好設定、已讀位置同便條檔案搵唔返，入面嘅內容可能冇全部接返。已備份嘅訊息同相都冇郁過。",
+    "preferencesHeld": "而家讀唔到之前儲存嘅偏好設定，SakaDesk 會繼續再試。喺嗰之前改嘅嘢，有部分可能留唔低。"
   }
 }

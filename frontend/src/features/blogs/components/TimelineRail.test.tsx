@@ -63,6 +63,14 @@ describe('TimelineRail', () => {
         expect(screen.getByText('42/42')).toBeInTheDocument();
     });
 
+    it('shows no dot and no count for a post that is not in the list, and still opens the listed ones', () => {
+        const { rail, onSelect } = setup(-1);
+        expect(rail.querySelector('.shadow-accent-beacon')).toBeNull();
+        expect(screen.queryByText(/^\d+\/\d+$/)).toBeNull();
+        pick(rail, 430);
+        expect(onSelect).toHaveBeenLastCalledWith(41);
+    });
+
     it('renders nothing without posts', () => {
         const { container } = render(<TimelineRail blogs={[]} currentIndex={-1} onSelect={vi.fn()} />);
         expect(container.firstChild).toBeNull();

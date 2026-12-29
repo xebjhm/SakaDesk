@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import os
 import sys
@@ -18,11 +19,13 @@ from backend.services.upgrade_service import (
     GITHUB_REPO,
     MAX_INSTALLER_SIZE,
     InstallerInfo,
+    UpdateFetchFailed,
     UpdateNotVerified,
     _installer_asset_name,
     cleanup_upgrade_files,
     download_installer,
     get_installer_info,
+    is_disk_full,
     is_upgrade_supported,
     launch_installer,
     release_asset_url,
@@ -335,11 +338,22 @@ class TestGetInstallerInfo:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_network_error_returns_none(self):
+    async def test_network_error_is_reported_as_offline(self):
         respx.get(_RELEASE_API).mock(
             side_effect=httpx.ConnectError("Connection refused")
         )
-        assert await get_installer_info("v1.0.0") is None
+        with pytest.raises(UpdateFetchFailed) as raised:
+            await get_installer_info("v1.0.0")
+        assert raised.value.code == "offline"
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_network_error_on_the_manifest_is_reported_as_offline(self):
+        respx.get(_RELEASE_API).respond(200, json=_github_release_json())
+        respx.get(_MANIFEST_URL).mock(side_effect=httpx.ReadTimeout("slow"))
+        with pytest.raises(UpdateFetchFailed) as raised:
+            await get_installer_info("v1.0.0")
+        assert raised.value.code == "offline"
 
     @respx.mock
     @pytest.mark.asyncio
@@ -668,13 +682,17 @@ class TestDownloadInstaller:
             200, content=content, headers={"content-length": str(len(content) + 100)}
         )
 
-        with patch(
-            "backend.services.upgrade_service.get_app_data_dir",
-            return_value=tmp_path,
+        with (
+            patch(
+                "backend.services.upgrade_service.get_app_data_dir",
+                return_value=tmp_path,
+            ),
+            pytest.raises(UpdateFetchFailed) as raised,
         ):
-            result = await download_installer(info)
+            await download_installer(info)
 
-        assert result is None
+        assert raised.value.code == "download_failed"
+        assert list((tmp_path / "upgrade").iterdir()) == []
 
     @respx.mock
     @pytest.mark.asyncio
@@ -738,18 +756,22 @@ class TestDownloadInstaller:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_http_error_returns_none(self, tmp_path):
-        """Non-200 HTTP response returns None."""
+    async def test_http_error_is_reported_as_unavailable(self, tmp_path):
+        """A non-200 answer is not a connection problem and says so."""
         info = _make_info(_make_installer_content())
         respx.get(info.url).respond(403)
 
-        with patch(
-            "backend.services.upgrade_service.get_app_data_dir",
-            return_value=tmp_path,
+        with (
+            patch(
+                "backend.services.upgrade_service.get_app_data_dir",
+                return_value=tmp_path,
+            ),
+            pytest.raises(UpdateFetchFailed) as raised,
         ):
-            result = await download_installer(info)
+            await download_installer(info)
 
-        assert result is None
+        assert raised.value.code == "installer_unavailable"
+        assert list((tmp_path / "upgrade").iterdir()) == []
 
     @respx.mock
     @pytest.mark.asyncio
@@ -758,13 +780,17 @@ class TestDownloadInstaller:
         info = _make_info(_make_installer_content())
         respx.get(info.url).mock(side_effect=httpx.ConnectError("Connection reset"))
 
-        with patch(
-            "backend.services.upgrade_service.get_app_data_dir",
-            return_value=tmp_path,
+        with (
+            patch(
+                "backend.services.upgrade_service.get_app_data_dir",
+                return_value=tmp_path,
+            ),
+            pytest.raises(UpdateFetchFailed) as raised,
         ):
-            result = await download_installer(info)
+            await download_installer(info)
 
-        assert result is None
+        assert raised.value.code == "download_failed"
+        assert list((tmp_path / "upgrade").iterdir()) == []
 
     @respx.mock
     @pytest.mark.asyncio
@@ -1131,6 +1157,68 @@ class TestLaunchRetry:
     def test_other_os_error_is_not_retried(self, tmp_path):
         result, calls = self._run(tmp_path, OSError("blocked"))
         assert (result, calls) == (False, 1)
+
+
+class TestFinishedDownloadIsReused:
+    """A finished installer still on disk is taken instead of a new download."""
+
+    async def _download(self, tmp_path, on_disk, info):
+        folder = tmp_path / "upgrade"
+        folder.mkdir()
+        (folder / "SakaDesk-1.0.0-Setup.exe").write_bytes(on_disk)
+        with patch(
+            "backend.services.upgrade_service.get_app_data_dir", return_value=tmp_path
+        ):
+            return await download_installer(info)
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_a_file_matching_the_signed_hash_is_not_fetched_again(self, tmp_path):
+        content = _make_installer_content()
+        info = _make_info(content)
+        route = respx.get(info.url).respond(200, content=content)
+        result = await self._download(tmp_path, content, info)
+        assert result == tmp_path / "upgrade" / "SakaDesk-1.0.0-Setup.exe"
+        assert not route.called
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_a_changed_file_of_the_same_size_is_fetched_again(self, tmp_path):
+        content = _make_installer_content()
+        info = _make_info(content)
+        route = respx.get(info.url).respond(200, content=content)
+        result = await self._download(tmp_path, b"X" * len(content), info)
+        assert route.called
+        assert result is not None and result.read_bytes() == content
+
+
+class TestFullDisk:
+    @pytest.mark.parametrize("winerror", [39, 112])
+    def test_the_windows_codes_count_as_a_full_disk(self, winerror):
+        error = OSError("full")
+        error.winerror = winerror  # type: ignore[attr-defined]
+        assert is_disk_full(error)
+        assert not is_disk_full(PermissionError("denied"))
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_a_full_disk_is_raised_and_leaves_no_part_file(self, tmp_path):
+        """The caller can only tell the user to free space when it knows."""
+        content = _make_installer_content()
+        info = _make_info(content)
+        respx.get(info.url).respond(200, content=content)
+        full = OSError(errno.ENOSPC, "no space")
+        with (
+            patch(
+                "backend.services.upgrade_service.get_app_data_dir",
+                return_value=tmp_path,
+            ),
+            patch("builtins.open", side_effect=full),
+            pytest.raises(OSError) as raised,
+        ):
+            await download_installer(info)
+        assert is_disk_full(raised.value)
+        assert list((tmp_path / "upgrade").iterdir()) == []
 
 
 class TestReplaceFailure:

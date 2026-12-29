@@ -39,6 +39,18 @@ export interface SearchResponse {
   is_building?: boolean;
 }
 
+/** Backend code: an index build failed, and the next one waits. */
+export const INDEX_WAITING = 'search_index_waiting';
+
+/** `GET /api/search/status`, as far as the dialog reads it. */
+export interface SearchStatus {
+  is_building?: boolean;
+  /** `INDEX_WAITING`, or null. */
+  detail_code?: string | null;
+  /** Whole seconds until the next build may start, while one waits. */
+  retry_in_s?: number | null;
+}
+
 export interface FilterChip {
   type: 'service' | 'member';
   id: string;

@@ -19,7 +19,17 @@ import { SearchInput } from './components/SearchInput';
 import { SearchFilterBar } from './components/SearchFilterBar';
 import { SearchResultList } from './components/SearchResultList';
 import { snippetMarks } from './snippetHtml';
-import type { SearchResult, SearchResponse, FilterChip, DateRangePreset, ContentTypeFilter } from './types';
+import { INDEX_WAITING, type SearchResult, type SearchResponse, type SearchStatus, type FilterChip, type DateRangePreset, type ContentTypeFilter } from './types';
+
+/** Whether a refused search says that the index waits for its next build, by the code in its body. */
+async function isIndexWaiting(response: Response): Promise<boolean> {
+  try {
+    const body: { code?: unknown } | null = await response.json();
+    return body?.code === INDEX_WAITING;
+  } catch {
+    return false;
+  }
+}
 
 export interface SearchModalHandle {
   open: () => void;
@@ -42,7 +52,8 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
+  // 'waiting': the index is unfinished after a failed build, and the next one waits.
+  const [error, setError] = useState<'failed' | 'waiting' | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [isComposing, setIsComposing] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
@@ -54,14 +65,27 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   const [dateRange, setDateRange] = useState<DateRangePreset>('all');
   const [contentType, setContentType] = useState<ContentTypeFilter>('all');
   const [isIndexBuilding, setIsIndexBuilding] = useState(false);
+  // The last index build failed and the next one waits (from the status check or a search).
+  const [indexWaiting, setIndexWaiting] = useState(false);
+  const [rebuildStarting, setRebuildStarting] = useState(false);
   const [blogSyncInProgress, setBlogSyncInProgress] = useState(false);
   // Bumped when index build completes — triggers search re-execution
   const [searchGeneration, setSearchGeneration] = useState(0);
+  // Bumped when a search reports a build that nothing polls yet — restarts the status poll
+  const [statusPollRun, setStatusPollRun] = useState(0);
 
   // ─── Refs ──────────────────────────────────────────────────────────────────
   const inputRef = useRef<HTMLInputElement>(null!);
   const listRef = useRef<HTMLDivElement>(null!);
+  // A build was reported and its end not seen yet.
   const wasBuilding = useRef(false);
+  // A status check is in flight or scheduled.
+  const statusPolling = useRef(false);
+  // The search was already repeated for this query after a build ended. One repeat only: a search that
+  // reports a new build every time would otherwise repeat it for ever.
+  const rebuiltRerunDone = useRef(false);
+  // The current query got no answer because the index waits for its next build: search again after the wait.
+  const heldBack = useRef(false);
   const listId = useId();
   // The running query's controller: a newer query (or closing) aborts it; load-more reads it to drop
   // results of a query that was replaced meanwhile.
@@ -71,7 +95,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   const resetState = useCallback(() => {
     setQuery('');
     setResults([]);
-    setError(false);
+    setError(null);
     setSelectedIndex(-1);
     setIsLoading(false);
     setIsLoadingMore(false);
@@ -100,14 +124,16 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
 
   useImperativeHandle(ref, () => ({ open, close, isOpen }), [open, close, isOpen]);
 
-  // ─── Check search index status when modal opens ──────────────────────────
+  // ─── Poll the index status on opening, and while a build is reported ───────
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    statusPolling.current = true;
     const checkStatus = () => {
       fetch('/api/search/status')
-        .then(res => res.json())
-        .then(data => {
+        .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+        .then((data: SearchStatus) => {
           if (cancelled) { logDialogLoad('search_status', 'cancelled'); return; }
           const building = data.is_building ?? false;
           setIsIndexBuilding(building);
@@ -116,19 +142,40 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
             setTimeout(checkStatus, 3000);
             return;
           }
+          statusPolling.current = false;
           logDialogLoad('search_status', 'ok');
-          if (wasBuilding.current) {
+          const waiting = data.detail_code === INDEX_WAITING;
+          setIndexWaiting(waiting);
+          // Ask again when the next build may start.
+          if (waiting) retryTimer = setTimeout(() => setStatusPollRun((n) => n + 1), (data.retry_in_s ?? 60) * 1000);
+          const buildEnded = wasBuilding.current;
+          wasBuilding.current = false;
+          if (heldBack.current && !waiting) {
+            // The wait is over: this search starts the next build, and is repeated after it.
+            heldBack.current = false;
+            rebuiltRerunDone.current = false;
+            setSearchGeneration(g => g + 1);
+          } else if (buildEnded && !rebuiltRerunDone.current) {
             // Build just finished — re-trigger search
-            wasBuilding.current = false;
+            rebuiltRerunDone.current = true;
             setSearchGeneration(g => g + 1);
           }
         })
-        // The banner keeps its last state; the poll stops until the dialog reopens.
-        .catch(() => logDialogLoad('search_status', 'error'));
+        .catch(() => {
+          logDialogLoad('search_status', 'error');
+          if (cancelled) return;
+          // The banner keeps its last state. While a build is known to run, keep asking for its end.
+          if (wasBuilding.current) setTimeout(() => { if (!cancelled) checkStatus(); }, 3000);
+          else statusPolling.current = false;
+        });
     };
     checkStatus();
-    return () => { cancelled = true; };
-  }, [isOpen]);
+    return () => {
+      cancelled = true;
+      clearTimeout(retryTimer);
+      statusPolling.current = false;
+    };
+  }, [isOpen, statusPollRun]);
 
   // ─── Poll blog backup status when modal is open ────────────────────────────
   useEffect(() => {
@@ -188,11 +235,17 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     return params.toString();
   }, [selectedFilters, exactOnly, includeUnread, dateRange, contentType]);
 
+  // A new query or filter may be repeated again after a build.
+  useEffect(() => {
+    rebuiltRerunDone.current = false;
+  }, [isOpen, query, buildFilterParams]);
+
   // ─── API call with debounce ────────────────────────────────────────────────
   useEffect(() => {
     if (!query.trim() || isComposing) {
       setResults([]);
-      setError(false);
+      setError(null);
+      heldBack.current = false;
       setIsLoading(false);
       setTotalCount(0);
       setHasMore(false);
@@ -200,17 +253,20 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     }
 
     setIsLoading(true);
-    setError(false);
+    setError(null);
+    heldBack.current = false;
     const controller = new AbortController();
     searchAbortRef.current = controller;
 
     const timer = setTimeout(async () => {
+      let waiting = false;
       try {
         const filterParams = buildFilterParams();
         const url = `/api/search?q=${encodeURIComponent(query.trim())}&limit=${PAGE_SIZE}&offset=0${filterParams ? '&' + filterParams : ''}`;
         const response = await fetch(url, { signal: controller.signal });
 
         if (!response.ok) {
+          waiting = await isIndexWaiting(response);
           throw new Error(`HTTP ${response.status}`);
         }
 
@@ -219,6 +275,10 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
         // Show building banner if index is still being built, but
         // still render whatever partial results the backend returned.
         setIsIndexBuilding(!!data.is_building);
+        if (data.is_building) {
+          wasBuilding.current = true;
+          if (!statusPolling.current) setStatusPollRun((n) => n + 1);
+        }
         setResults(data.results);
         logDialogLoad('search', 'ok', data.results.length);
         setTotalCount(data.total_count);
@@ -230,7 +290,16 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
           logDialogLoad('search', 'cancelled');
           return;
         }
-        setError(true);
+        if (waiting) {
+          setError('waiting');
+          setIndexWaiting(true);
+          setIsIndexBuilding(false);
+          heldBack.current = true;
+          // The status check tells how long the wait is.
+          if (!statusPolling.current) setStatusPollRun((n) => n + 1);
+        } else {
+          setError('failed');
+        }
         logDialogLoad('search', 'error');
         setResults([]);
         setSelectedIndex(-1);
@@ -277,6 +346,33 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
       setIsLoadingMore(false);
     }
   }, [isLoadingMore, hasMore, query, results.length, buildFilterParams]);
+
+  // Messages are searched, but not the unread ones. Says nothing about whether any would match.
+  const unreadLeftOut = !includeUnread && contentType !== 'blogs';
+
+  // ─── Rebuild the index now, without the wait after a failed build ──────────
+  const handleRebuild = useCallback(async () => {
+    setRebuildStarting(true);
+    try {
+      const response = await fetch('/api/search/rebuild', { method: 'POST' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // From here on it is a build like any other: the banner, then a new search when it ends.
+      wasBuilding.current = true;
+      heldBack.current = false;
+      rebuiltRerunDone.current = false;
+      setIndexWaiting(false);
+      setIsIndexBuilding(true);
+      setError((prev) => (prev === 'waiting' ? null : prev));
+      setStatusPollRun((n) => n + 1);
+      // The button that had the focus is gone.
+      inputRef.current?.focus();
+    } catch (_err) {
+      // The line and its button stay, so the user can try again.
+      logDialogLoad('search_status', 'error', undefined, 'failed');
+    } finally {
+      setRebuildStarting(false);
+    }
+  }, []);
 
   // selectedIndex is managed by search effect (reset on new search)
   // and preserved across load-more operations.
@@ -443,11 +539,20 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
             {t('search.buildingHint')}
           </p>
         )}
+        {indexWaiting && !isIndexBuilding && (
+          <div className="flex items-center gap-2 bg-sunken px-4 py-2 text-caption text-secondary">
+            <Database aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <p role="status" className="min-w-0 flex-1">{t('search.indexWaiting')}</p>
+            <Button variant="secondary" size="sm" className="shrink-0" loading={rebuildStarting} onClick={handleRebuild}>
+              {t('search.rebuildIndex')}
+            </Button>
+          </div>
+        )}
         {isLoading && results.length === 0 && <StatusBlock kind="loading" surface="dialog_search" className="py-8" />}
         {/* Retry bumps searchGeneration, which also feeds the filter bar's refetchKey (a harmless extra refetch). */}
-        {error && <StatusBlock kind="error" surface="dialog_search" title={t('search.searchFailed')} onRetry={() => setSearchGeneration((g) => g + 1)} className="py-8" />}
+        {error === 'failed' && <StatusBlock kind="error" surface="dialog_search" title={t('search.searchFailed')} onRetry={() => setSearchGeneration((g) => g + 1)} className="py-8" />}
         {!isLoading && !error && !isIndexBuilding && query.trim() && results.length === 0 && (
-          <StatusBlock kind="empty" surface="dialog_search" icon={<Search />} title={t('search.noResults')} hint={t('search.noResultsHint')} className="py-8" />
+          <StatusBlock kind="empty" surface="dialog_search" icon={<Search />} title={t('search.noResults')} hint={unreadLeftOut ? t('search.noResultsUnreadHint', { option: t('search.includeUnread') }) : t('search.noResultsHint')} className="py-8" />
         )}
         {results.length > 0 && (
           <SearchResultList

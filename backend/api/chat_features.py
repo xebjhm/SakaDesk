@@ -20,14 +20,18 @@ from typing import List, Optional, Dict
 
 from pysaka import Client
 from pysaka.credentials import get_token_manager
+from backend.api.errors import CodedHTTPException, service_failure
 from backend.services import session_store
+from backend.services.auth_service import renew_through_gate
 from backend.services.platform import (
     is_test_mode,
     get_settings_path,
     get_session_dir,
     get_default_output_dir,
 )
+from backend.services.message_visibility import visible_messages
 from backend.services.service_utils import (
+    get_all_services,
     get_service_display_name,
     get_service_enum,
     validate_service,
@@ -108,24 +112,33 @@ def _get_output_dir() -> Path:
 
 
 async def _get_client_and_session(service: str):
-    """Get pysaka client and aiohttp session with auth for given service."""
+    """Get pysaka client and aiohttp session with auth for given service.
+
+    Raises ``CodedHTTPException``: 503 ``test_mode``, 400 ``unknown_service``,
+    401 ``not_signed_in``, 500 ``failed`` when the client cannot be built or the
+    stored sign-in cannot be read (a sign-in kept in memory is used instead).
+    """
     if is_test_mode():
-        raise HTTPException(status_code=503, detail="Not available in test mode")
+        logger.info("chat_client_skipped", code="test_mode")
+        raise CodedHTTPException(503, "test_mode", "test_mode")
 
     # Validate service
     try:
         validate_service(service)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        # The id came from the request, so it is not logged.
+        logger.warning("chat_client_skipped", code="unknown_service")
+        raise CodedHTTPException(400, "unknown_service", "Unknown service") from None
 
     group = get_service_enum(service)
     session = None
     try:
-        tm = get_token_manager()
+        tm = session_store.open_store(get_token_manager)
         token_data = await session_store.aload(group.value, tm=tm)
 
         if not token_data or not token_data.get("access_token"):
-            raise HTTPException(status_code=401, detail="Not authenticated")
+            logger.warning("chat_client_skipped", service=service, code="not_signed_in")
+            raise CodedHTTPException(401, "not_signed_in", "not_signed_in")
 
         connector = aiohttp.TCPConnector(limit=5)
         session = aiohttp.ClientSession(connector=connector)
@@ -140,7 +153,7 @@ async def _get_client_and_session(service: str):
             auth_dir=str(get_session_dir()),
         )
 
-        return client, session
+        return renew_through_gate(client, service), session
 
     except HTTPException:
         if session:
@@ -149,8 +162,8 @@ async def _get_client_and_session(service: str):
     except Exception as e:
         if session:
             await session.close()
-        logger.error(f"Failed to create client: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("chat_client_failed", service=service, error_type=type(e).__name__)
+        raise CodedHTTPException(500, "failed", "failed") from None
 
 
 @router.get("/letters/{group_id}", response_model=LettersResponse)
@@ -158,7 +171,8 @@ async def get_letters(group_id: int, service: str, count: int = 200):
     """
     Fetch user's sent letters to a member.
 
-    Uses pysaka.Client.get_letters() to fetch from the official API.
+    Uses pysaka.Client.get_letters() to fetch from the official API. A failure
+    answers ``{"detail", "code"}`` with a code of :func:`service_failure`.
 
     Args:
         group_id: The member's group ID.
@@ -202,10 +216,16 @@ async def get_letters(group_id: int, service: str, count: int = 200):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to fetch letters for group {group_id}: {e}")
-        raise HTTPException(
-            status_code=500, detail=f"Failed to fetch letters: {str(e)}"
+        status, code = service_failure(e)
+        logger.error(
+            "letters_fetch_failed",
+            service=service,
+            group_id=group_id,
+            code=code,
+            status=getattr(e, "status_code", None),
+            error_type=type(e).__name__,
         )
+        raise CodedHTTPException(status, code, code) from None
     finally:
         await session.close()
 
@@ -281,6 +301,12 @@ async def get_streak(group_id: int, service: str):
     Fetch subscription streak for a member.
 
     Uses pysaka.Client.get_subscription_streak() to fetch consecutive days.
+    ``days`` is the first of the answer's ``current`` and ``consecutive_day``
+    that is a number above 0. It is 0 when neither is above 0 but at least one is
+    a number, or when the service knows no streak for this room (404). A failure
+    is never 0 days: it answers ``{"detail", "code"}`` with a code of
+    :func:`service_failure`, or 502 ``unreadable`` when neither value is a number
+    (missing, null, text or a boolean; also for an empty answer).
 
     Args:
         group_id: The member's group ID.
@@ -291,31 +317,102 @@ async def get_streak(group_id: int, service: str):
     try:
         streak_data = await client.get_subscription_streak(session, group_id)
 
-        logger.debug(f"Streak API response: {streak_data}")
+        # The shape only, never the values of the answer.
+        logger.debug(
+            "streak_api_response",
+            service=service,
+            group_id=group_id,
+            keys=sorted(streak_data) if isinstance(streak_data, dict) else [],
+        )
 
-        if not streak_data:
+        if streak_data is None:
+            logger.info("streak_none", service=service, group_id=group_id)
             return StreakResponse(days=0, is_active=False)
 
         # API uses 'current' for consecutive days and 'current_start_at_date' for start date
-        days = streak_data.get("current") or streak_data.get("consecutive_day") or 0
+        answer = streak_data if isinstance(streak_data, dict) else {}
+        counts = [
+            value
+            for value in (answer.get("current"), answer.get("consecutive_day"))
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        ]
+        if not counts:
+            logger.warning(
+                "streak_fetch_failed",
+                service=service,
+                group_id=group_id,
+                code="unreadable",
+            )
+            raise CodedHTTPException(502, "unreadable", "unreadable")
 
-        # If current > 0, user is actively subscribed
+        # Which field a service fills is not known, so a 0 never hides the other's count.
+        days = next((count for count in counts if count > 0), 0)
+
+        # If days > 0, user is actively subscribed
         is_active = days > 0
 
         return StreakResponse(
-            days=days,
+            days=int(days),
             is_active=is_active,
-            start_date=streak_data.get("current_start_at_date")
-            or streak_data.get("start_date"),
+            start_date=answer.get("current_start_at_date") or answer.get("start_date"),
         )
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to fetch streak for group {group_id}: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch streak: {str(e)}")
+        status, code = service_failure(e)
+        logger.error(
+            "streak_fetch_failed",
+            service=service,
+            group_id=group_id,
+            code=code,
+            status=getattr(e, "status_code", None),
+            error_type=type(e).__name__,
+        )
+        raise CodedHTTPException(status, code, code) from None
     finally:
         await session.close()
+
+
+def _count_message_dates(full_path: Path) -> Optional[Dict[str, int]]:
+    """Shown messages per local date under ``full_path``; ``None`` when it is missing.
+
+    ``full_path`` is a member folder (holds ``messages.json``) or a group folder
+    (its member folders do). Withdrawn messages are not counted
+    (``message_visibility``). A file that cannot be read or is not an archive
+    file raises. Blocking: run it in a worker thread.
+    """
+    if not full_path.exists():
+        return None
+    msg_file = full_path / "messages.json"
+    if msg_file.exists():
+        files = [msg_file]
+    else:
+        files = [
+            d / "messages.json"
+            for d in full_path.iterdir()
+            if d.is_dir() and (d / "messages.json").exists()
+        ]
+    counts: Dict[str, int] = defaultdict(int)
+    for path in files:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        for msg in visible_messages(data.get("messages", [])):
+            # Bucket by LOCAL date to match the message bubbles / calendar
+            # (SD-FE-CORE-02), not the raw UTC prefix.
+            date_str = _local_date(msg.get("timestamp", ""))
+            if date_str:
+                counts[date_str] += 1
+    return counts
+
+
+def _service_of(output_dir: Path, full_path: Path) -> Optional[str]:
+    """The service id of the folder the resolved ``full_path`` is in (for a log line)."""
+    root = output_dir.resolve()
+    for service in get_all_services():
+        if full_path.is_relative_to(root / get_service_display_name(service)):
+            return service
+    return None
 
 
 @router.get("/message_dates/{member_path:path}", response_model=MessageDatesResponse)
@@ -323,7 +420,8 @@ async def get_message_dates(member_path: str):
     """
     Get dates that have messages for calendar highlighting.
 
-    Returns a list of dates with message counts for the given member path.
+    Returns a list of dates with the counts of shown messages for the given
+    member path; 404 when it does not exist, 503 when a file cannot be read.
     """
     from backend.api.content import resolve_service_path_or_http
 
@@ -334,45 +432,21 @@ async def get_message_dates(member_path: str):
         output_dir, member_path, route="message_dates"
     )
 
-    if not full_path.exists():
+    # The files are parsed in a worker thread: a large room must not hold up
+    # the event loop.
+    try:
+        date_counts = await asyncio.to_thread(_count_message_dates, full_path)
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        # A part of the dates must not look like all of them. The type only:
+        # the error's text can hold the path.
+        logger.error(
+            "message_dates_failed",
+            service=_service_of(output_dir, full_path),
+            error_type=type(e).__name__,
+        )
+        raise HTTPException(status_code=503, detail="An internal error occurred")
+    if date_counts is None:
         raise HTTPException(status_code=404, detail="Path not found")
-
-    date_counts: Dict[str, int] = defaultdict(int)
-
-    # Check if this is a group path (has subdirectories with messages.json)
-    # or a member path (has messages.json directly)
-    msg_file = full_path / "messages.json"
-
-    if msg_file.exists():
-        # Single member path
-        try:
-            with open(msg_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for msg in data.get("messages", []):
-                    # Bucket by LOCAL date to match the message bubbles / calendar
-                    # (SD-FE-CORE-02), not the raw UTC prefix.
-                    date_str = _local_date(msg.get("timestamp", ""))
-                    if date_str:
-                        date_counts[date_str] += 1
-        except Exception as e:
-            logger.error(f"Error reading messages: {e}")
-    else:
-        # Group path - iterate over member directories
-        for member_dir in full_path.iterdir():
-            if not member_dir.is_dir():
-                continue
-            member_msg_file = member_dir / "messages.json"
-            if not member_msg_file.exists():
-                continue
-            try:
-                with open(member_msg_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    for msg in data.get("messages", []):
-                        date_str = _local_date(msg.get("timestamp", ""))
-                        if date_str:
-                            date_counts[date_str] += 1
-            except Exception as e:
-                logger.warning(f"Error reading {member_msg_file}: {e}")
 
     # Convert to sorted list
     dates = [DateCount(date=d, count=c) for d, c in sorted(date_counts.items())]
@@ -411,7 +485,9 @@ async def mark_room_read_remote(req: MarkRoomReadRemoteRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
-        token_data = await session_store.aload(group.value, tm=get_token_manager())
+        token_data = await session_store.aload(
+            group.value, tm=session_store.open_store(get_token_manager)
+        )
         if not token_data or not token_data.get("access_token"):
             # Breadcrumb: the most common silent failure (opted into phone sync
             # but the session is missing/expired). The service rail's disconnect
@@ -429,6 +505,7 @@ async def mark_room_read_remote(req: MarkRoomReadRemoteRequest):
             cookies=token_data.get("cookies"),
             auth_dir=str(get_session_dir()),
         )
+        renew_through_gate(client, req.service)
         async with aiohttp.ClientSession() as session:
             ok = await client.mark_group_read(session, req.group_id)
         logger.info(
@@ -443,6 +520,6 @@ async def mark_room_read_remote(req: MarkRoomReadRemoteRequest):
             "mark_room_read_remote failed",
             service=req.service,
             group_id=req.group_id,
-            error=str(e),
+            error_type=type(e).__name__,
         )
         return {"ok": False}

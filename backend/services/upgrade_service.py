@@ -17,11 +17,17 @@ The upgrade flow:
    reports the file in use) with /SILENT /SUPPRESSMSGBOXES /NORESTART
    /LOG=<logs>/installer.log; the app then exits, Setup waits for it to exit,
    installs, and relaunches it
+
+Right before the launch the caller leaves a small record of the attempt
+(:func:`record_handover`); the next start compares it with the running version,
+so an update that Setup did not finish is noticed.
 """
 
 import asyncio
 import contextlib
+import errno
 import hashlib
+import json
 import os
 import sys
 import uuid
@@ -33,6 +39,7 @@ from pathlib import Path
 from typing import BinaryIO, Optional, cast
 from urllib.parse import urlparse
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 import httpx
 
@@ -52,6 +59,13 @@ MAX_INSTALLER_SIZE = release_signing.MAX_INSTALLER_BYTES
 _ERROR_SHARING_VIOLATION = 32
 LAUNCH_ATTEMPTS = 5
 LAUNCH_RETRY_DELAY_SECONDS = 1.0
+
+# Windows ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL.
+_DISK_FULL_WINERRORS = frozenset({39, 112})
+
+# The record of the last hand-over to Setup, in the app data dir. It is kept
+# outside the "upgrade" folder, which is cleaned at every start.
+_HANDOVER_FILE = "upgrade_handover.json"
 
 # Every updater request, redirects included, must stay on these hosts over
 # HTTPS on the default port (SEC-4; hardening #61). No wildcard: a
@@ -79,6 +93,23 @@ class UpdateNotVerified(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+# Codes of UpdateFetchFailed; each names what the user can be told.
+OFFLINE = "offline"  # GitHub could not be reached to look the update up
+DOWNLOAD_FAILED = "download_failed"  # the connection broke during the download
+INSTALLER_UNAVAILABLE = "installer_unavailable"  # GitHub answered, but without it
+
+
+class UpdateFetchFailed(Exception):
+    """The update could not be fetched, for a reason worth telling apart.
+
+    ``code`` is ``OFFLINE``, ``DOWNLOAD_FAILED`` or ``INSTALLER_UNAVAILABLE``.
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class _HopRefused(Exception):
@@ -181,9 +212,10 @@ def _find_asset(assets: list, name: str, expected_url: str) -> Optional[dict]:
 async def _fetch_small(url: str, limit: int) -> Optional[bytes]:
     """GET ``url`` (every hop checked) and return its body if at most ``limit`` bytes.
 
-    Returns None on a non-200 status or a network error (worth retrying).
+    Returns None on a non-200 status or an unusable answer (worth retrying).
 
     Raises:
+        UpdateFetchFailed: GitHub could not be reached (``OFFLINE``).
         UpdateNotVerified: the body is larger than ``limit``
             (``manifest_too_large``) or a hop left the allowed hosts
             (``manifest_redirect_refused``); both are logged first.
@@ -214,6 +246,8 @@ async def _fetch_small(url: str, limit: int) -> Optional[bytes]:
         raise UpdateNotVerified("manifest_redirect_refused") from None
     except (httpx.HTTPError, httpx.StreamError) as e:
         logger.error("upgrade_manifest_download_failed", error_type=type(e).__name__)
+        if isinstance(e, httpx.TransportError):
+            raise UpdateFetchFailed(OFFLINE) from None
     return None
 
 
@@ -224,11 +258,11 @@ async def get_installer_info(version: str) -> Optional[InstallerInfo]:
     Returns:
         InstallerInfo with the pinned URL, the signed size and SHA-256 and
         GitHub's digest; None when the version is not a plain release
-        version, the release or its installer cannot be found, or the
-        manifest cannot be downloaded because of a network failure or a
-        non-200 status (worth retrying later).
+        version, the release or its installer cannot be found, or GitHub
+        answers a request with a non-200 status (worth retrying later).
 
     Raises:
+        UpdateFetchFailed: GitHub could not be reached (``OFFLINE``).
         UpdateNotVerified: the release has no manifest, the manifest is too
             large or its download was redirected off the allowed hosts, or the
             manifest is not signed by a trusted key for exactly this version's
@@ -257,6 +291,8 @@ async def get_installer_info(version: str) -> Optional[InstallerInfo]:
         data = response.json()
     except (httpx.HTTPError, ValueError) as e:
         logger.error("upgrade_release_lookup_failed", error_type=type(e).__name__)
+        if isinstance(e, httpx.TransportError):
+            raise UpdateFetchFailed(OFFLINE) from None
         return None
 
     assets = data.get("assets") if isinstance(data, dict) else None
@@ -308,9 +344,18 @@ async def download_installer(
         progress_callback: Optional callback(downloaded_bytes, total_bytes)
 
     Returns:
-        Path to the checked installer, or None on failure (each failure is
-        logged as ``installer_download_refused`` / ``installer_download_failed``
-        with a reason code, or ``Error downloading installer`` with the error type)
+        Path to the checked installer, or None when the file is refused or
+        cannot be written. Each failure is logged as
+        ``installer_download_refused`` / ``installer_download_failed`` with a
+        reason code, or ``Error downloading installer`` with the error type.
+        An installer already on disk that matches the signed size and SHA-256
+        is returned without a download.
+
+    Raises:
+        UpdateFetchFailed: the connection broke (``DOWNLOAD_FAILED``) or GitHub
+            answered with a non-200 status (``INSTALLER_UNAVAILABLE``).
+        OSError: the upgrade folder cannot be created, or the disk is full
+            (:func:`is_disk_full`).
     """
     if not _is_allowed_download_url(info.url):
         logger.error(
@@ -332,6 +377,9 @@ async def download_installer(
         logger.error("installer_download_refused", reason="filename")
         return None
     installer_path = upgrade_dir / filename
+    if await asyncio.to_thread(_is_finished_download, installer_path, info):
+        logger.info("installer_download_skipped", reason="already_downloaded")
+        return installer_path
     # Each download writes its own .part file, so two downloads can never
     # write the same file; only a fully verified download is renamed to the
     # installer name. The finally block removes the .part file on every
@@ -347,10 +395,52 @@ async def download_installer(
             logger.warning("installer_part_cleanup_failed", error_type=type(e).__name__)
 
 
+def is_disk_full(error: BaseException) -> bool:
+    """True when ``error`` says that the disk has no space left."""
+    return isinstance(error, OSError) and (
+        error.errno == errno.ENOSPC
+        or getattr(error, "winerror", None) in _DISK_FULL_WINERRORS
+    )
+
+
+def _is_finished_download(path: Path, info: InstallerInfo) -> bool:
+    """Whether ``path`` is the very file the signed manifest names. Blocking.
+
+    A GitHub digest that contradicts the manifest is left to the download,
+    which refuses it.
+    """
+    if info.digest is not None and info.digest != f"sha256:{info.sha256}":
+        return False
+    try:
+        if not path.is_file():
+            return False
+        if path.stat().st_size != info.size:
+            logger.info("installer_on_disk_not_used", reason="size_mismatch")
+            return False
+        with path.open("rb") as stream:
+            actual, _size = release_signing.stream_digest(stream)
+    except OSError as e:
+        logger.warning(
+            "installer_on_disk_not_used",
+            reason="unreadable",
+            error_type=type(e).__name__,
+        )
+        return False
+    if actual != info.sha256:
+        logger.warning("installer_on_disk_not_used", reason="hash_mismatch")
+        return False
+    return True
+
+
 async def _download_to(
     info: InstallerInfo, part_path: Path, installer_path: Path, progress_callback
 ) -> Optional[Path]:
-    """Stream ``info.url`` into ``part_path``, check it, rename it to ``installer_path``."""
+    """Stream ``info.url`` into ``part_path``, check it, rename it to ``installer_path``.
+
+    Returns None when the file is refused or cannot be written. A broken
+    connection and a non-200 answer (``UpdateFetchFailed``) and a full disk
+    (``OSError``) are raised, so the caller can say so.
+    """
     try:
         sha256 = hashlib.sha256()
 
@@ -360,7 +450,7 @@ async def _download_to(
                     logger.error(
                         "installer_download_failed", status=response.status_code
                     )
-                    return None
+                    raise UpdateFetchFailed(INSTALLER_UNAVAILABLE)
 
                 total = int(response.headers.get("content-length", 0))
                 downloaded = 0
@@ -380,7 +470,7 @@ async def _download_to(
 
         if total > 0 and downloaded != total:
             logger.error("installer_download_failed", reason="incomplete")
-            return None
+            raise UpdateFetchFailed(DOWNLOAD_FAILED)
 
         if downloaded != info.size:
             logger.error("installer_download_refused", reason="size_mismatch")
@@ -413,6 +503,10 @@ async def _download_to(
         # Error type only: an OSError message carries the (user) file path.
         logger.error("Error downloading installer", error_type=type(e).__name__)
         # The caller's finally removes the partial .part file.
+        if is_disk_full(e):
+            raise
+        if isinstance(e, httpx.TransportError):
+            raise UpdateFetchFailed(DOWNLOAD_FAILED) from None
         return None
 
 
@@ -631,19 +725,136 @@ async def launch_installer(
     return False  # pragma: no cover - the loop always returns
 
 
-def cleanup_upgrade_files():
-    """Clean up any leftover upgrade files from a previous upgrade attempt."""
-    upgrade_dir = get_app_data_dir() / "upgrade"
-    if upgrade_dir.exists():
-        try:
-            import shutil
+@dataclass(frozen=True)
+class Handover:
+    """An update that was handed to Setup: the version it left and the one it aimed at."""
 
+    from_version: str
+    to_version: str
+
+
+def record_handover(from_version: str, to_version: str) -> None:
+    """Remember that Setup is about to be started for ``to_version``.
+
+    Best effort: a record that cannot be written is logged and the update goes
+    on (a failure of this update is then not noticed at the next start).
+    """
+    path = get_app_data_dir() / _HANDOVER_FILE
+    part = path.with_name(f"{_HANDOVER_FILE}.tmp")
+    record = {
+        "from_version": from_version,
+        "to_version": to_version,
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part.write_text(json.dumps(record), encoding="utf-8")
+        os.replace(part, path)
+    except OSError as e:
+        logger.warning("upgrade_handover_record_failed", error_type=type(e).__name__)
+        return
+    logger.info(
+        "upgrade_handover_recorded", from_version=from_version, to_version=to_version
+    )
+
+
+def read_handover() -> Optional[Handover]:
+    """The recorded hand-over, or None when there is none.
+
+    A record that is not usable is logged and removed: it only holds two
+    version numbers, and nothing can be concluded from it.
+    """
+    path = get_app_data_dir() / _HANDOVER_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        logger.warning("upgrade_handover_unreadable", error_type=type(e).__name__)
+        return None
+    except ValueError as e:
+        logger.warning("upgrade_handover_unreadable", error_type=type(e).__name__)
+        clear_handover()
+        return None
+    from_version = data.get("from_version") if isinstance(data, dict) else None
+    to_version = data.get("to_version") if isinstance(data, dict) else None
+    if not isinstance(from_version, str) or not release_signing.is_valid_version(
+        to_version
+    ):
+        logger.warning("upgrade_handover_unreadable", reason="bad_fields")
+        clear_handover()
+        return None
+    return Handover(from_version=from_version, to_version=cast(str, to_version))
+
+
+def clear_handover() -> None:
+    """Forget the recorded hand-over (nothing to do when there is none)."""
+    try:
+        (get_app_data_dir() / _HANDOVER_FILE).unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning("upgrade_handover_clear_failed", error_type=type(e).__name__)
+
+
+def finished_download_versions() -> list[str]:
+    """The versions whose installer is in the upgrade folder.
+
+    Only a checked download ever gets the installer name (an unfinished one is
+    a ``.part`` file), so the name is enough here; the content is checked again
+    before it is used.
+    """
+    prefix, suffix = release_signing.installer_asset_name("|").split("|")
+    versions = []
+    try:
+        for entry in (get_app_data_dir() / "upgrade").iterdir():
+            if not (entry.name.startswith(prefix) and entry.name.endswith(suffix)):
+                continue
+            version = entry.name[len(prefix) : -len(suffix)]
+            if release_signing.is_valid_version(version) and entry.is_file():
+                versions.append(version)
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        logger.warning("upgrade_folder_unreadable", error_type=type(e).__name__)
+        return []
+    return versions
+
+
+def cleanup_upgrade_files(keep_version: Optional[str] = None) -> None:
+    """Remove the files of earlier upgrade attempts.
+
+    With ``keep_version`` the installer of that version stays and everything
+    else in the upgrade folder goes; without it the whole folder is removed.
+    """
+    import shutil
+
+    upgrade_dir = get_app_data_dir() / "upgrade"
+    if not upgrade_dir.exists():
+        return
+    try:
+        if keep_version is None:
             shutil.rmtree(upgrade_dir)
             logger.info("Cleaned up upgrade directory")
-        except Exception as e:
+            return
+        kept_name = _installer_asset_name(keep_version)
+        entries = [e for e in upgrade_dir.iterdir() if e.name != kept_name]
+    except Exception as e:
+        logger.warning(
+            "Failed to clean up upgrade directory", error_type=type(e).__name__
+        )
+        return
+    removed = 0
+    for entry in entries:
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+        except OSError as e:
             logger.warning(
                 "Failed to clean up upgrade directory", error_type=type(e).__name__
             )
+    logger.info("upgrade_installer_kept", version=keep_version, removed=removed)
 
 
 def is_upgrade_supported() -> bool:

@@ -103,17 +103,8 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-REM Install build dependencies (not in pyproject.toml)
-uv add --dev pyinstaller pywebview
-if %ERRORLEVEL% neq 0 (
-    echo ERROR: Failed to install build dependencies!
-    popd
-    popd
-    pause
-    exit /b 1
-)
-
-uv run python tooling/windows/build_windows.py
+REM PyInstaller and pywebview come from the locked "build" group (as build.ps1 and CI)
+uv run --group build python tooling/windows/build_windows.py
 if %ERRORLEVEL% neq 0 (
     echo ERROR: Build failed!
     popd

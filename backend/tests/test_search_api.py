@@ -1,10 +1,16 @@
 """Tests for search API endpoints (GET /api/search, /api/search/status, etc.)."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
+from backend.api.search import rebuild_index
 from backend.main import app
+from backend.services import background_tasks
+from backend.services.search_service import SEARCH_INDEX_WAITING, SearchQueryError
 
 client = TestClient(app)
 
@@ -173,6 +179,29 @@ class TestSearchEndpoint:
         call_kwargs = svc.search.call_args[1]
         assert call_kwargs["content_type"] == "blogs"
 
+    @patch("backend.api.search.get_search_service")
+    def test_a_failed_query_is_an_error_not_an_empty_answer(self, mock_get_svc):
+        """The dialog tells "search failed" from "no results" by the status."""
+        svc = _mock_search_service()
+        svc.search = AsyncMock(side_effect=SearchQueryError("message_page"))
+        mock_get_svc.return_value = svc
+        response = client.get("/api/search", params={"q": "ライブ ありがとう"})
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Search failed", "code": "search_failed"}
+
+    @patch("backend.api.search.get_search_service")
+    def test_an_index_that_waits_for_its_next_build_has_its_own_code(
+        self, mock_get_svc
+    ):
+        svc = _mock_search_service()
+        svc.search = AsyncMock(
+            side_effect=SearchQueryError("index_unfinished", code=SEARCH_INDEX_WAITING)
+        )
+        mock_get_svc.return_value = svc
+        response = client.get("/api/search", params={"q": "ライブ"})
+        assert response.status_code == 503
+        assert response.json()["code"] == "search_index_waiting"
+
 
 class TestSearchStatus:
     """Tests for GET /api/search/status."""
@@ -202,6 +231,31 @@ class TestRebuildIndex:
         data = response.json()
         assert data["status"] == "started"
         svc.rebuild.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_the_answer_does_not_wait_for_the_rebuild(self):
+        """The dialog follows ``/status``: a rebuild can take minutes, or fail."""
+        begun, end = asyncio.Event(), asyncio.Event()
+
+        async def rebuild() -> None:
+            begun.set()
+            await end.wait()
+            raise OSError("disk full")
+
+        svc = _mock_search_service()
+        svc.rebuild = rebuild
+        with (
+            patch("backend.api.search.get_search_service", return_value=svc),
+            capture_logs() as logs,
+        ):
+            before = set(background_tasks._background_tasks)
+            assert await rebuild_index() == {"status": "started"}
+            assert begun.is_set()
+            (task,) = background_tasks._background_tasks - before
+            end.set()
+            await task
+            await asyncio.sleep(0)  # the task's done callback
+        assert not [e for e in logs if e["event"] == "background_task.failed"]
 
 
 class TestSearchMembers:

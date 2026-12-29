@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { DiagnosticsModal, DISK_USAGE_POLL_MS } from './DiagnosticsModal';
+import i18n from '../../i18n';
 import en from '../../i18n/locales/en.json';
 import ja from '../../i18n/locales/ja.json';
 import zhCN from '../../i18n/locales/zh-CN.json';
@@ -9,6 +10,7 @@ import yue from '../../i18n/locales/yue.json';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
+import { useAppStore } from '../../store/appStore';
 
 const auth = vi.hoisted(() => ({ renewing: [] as string[], connected: [] as string[] }));
 vi.mock('../../shell/hooks/useAuth', () => ({
@@ -114,10 +116,26 @@ describe('DiagnosticsModal', () => {
             auth.renewing = ['nogizaka46'];
             withServices(['nogizaka46']);
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
-            expect(await screen.findByText('Renewing')).toBeInTheDocument();
+            expect(await screen.findByText(en.diagnostics.sessionRenewing)).toBeInTheDocument();
             expect(screen.queryByText('Connected')).toBeNull();
             expect(screen.queryByText('Not logged in')).toBeNull();
             expect(screen.queryByText(/Expires:/)).toBeNull();
+        });
+
+        it('says that the sign-in of a group on the rail cannot be read, never that it is renewing or not logged in', async () => {
+            auth.renewing = ['nogizaka46'];
+            const { selectedServices } = useAppStore.getState();
+            useAppStore.setState({ selectedServices: ['nogizaka46'] });
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({ ...DATA, auth_status: { has_token: false, groups_configured: [], groups_unreadable: ['nogizaka46', 'yodel'] } }),
+            }));
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            expect(await screen.findAllByText(i18n.t('diagnostics.sessionUnreadable'))).toHaveLength(1);
+            expect(screen.queryByText(i18n.t('diagnostics.sessionRenewing'))).toBeNull();
+            expect(screen.queryByText('Not logged in')).toBeNull();
+            expect(screen.queryByText('No services configured')).toBeNull();
+            useAppStore.setState({ selectedServices });
         });
 
         it('shows a signed-in service as connected', async () => {
@@ -125,14 +143,44 @@ describe('DiagnosticsModal', () => {
             withServices(['nogizaka46']);
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
             expect(await screen.findByText('Connected')).toBeInTheDocument();
-            expect(screen.queryByText('Renewing')).toBeNull();
+            expect(screen.queryByText(en.diagnostics.sessionRenewing)).toBeNull();
         });
 
         it('shows a signed-out service as not logged in', async () => {
             withServices(['nogizaka46']);
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
             expect(await screen.findByText('Not logged in')).toBeInTheDocument();
-            expect(screen.queryByText('Renewing')).toBeNull();
+            expect(screen.queryByText(en.diagnostics.sessionRenewing)).toBeNull();
+        });
+    });
+
+    describe('sync status per service', () => {
+        const LAST_SYNC = '2026-11-09 21:15:00';
+        const withSync = async (service: { last_sync: string | null; last_error: string | null }) => {
+            const row = { service_id: 'yodel', display_name: 'Yodel', message_count: 1234, member_count: 2, ...service };
+            vi.stubGlobal('fetch', routeFetch({ ...DATA, sync_state: { ...DATA.sync_state, services: [row] } }, [READY_USAGE]));
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            await screen.findByText('Yodel');
+        };
+
+        it('shows only the time of the last sync when no failure is known, never "OK"', async () => {
+            await withSync({ last_sync: LAST_SYNC, last_error: null });
+            expect(screen.getByText(LAST_SYNC)).toBeInTheDocument();
+            expect(screen.queryByText('OK')).toBeNull();
+            expect(screen.queryByText('Error')).toBeNull();
+        });
+
+        it('shows a known failure with its code beside the time of the last sync', async () => {
+            await withSync({ last_sync: LAST_SYNC, last_error: 'session_expired' });
+            expect(screen.getByText('Error')).toBeInTheDocument();
+            expect(screen.getByText('session_expired')).toBeInTheDocument();
+            expect(screen.getByText(LAST_SYNC)).toBeInTheDocument();
+        });
+
+        it('shows a dash without a known sync time, never that the service did not sync', async () => {
+            await withSync({ last_sync: null, last_error: null });
+            expect(screen.getByText('Last sync:').parentElement).toHaveTextContent(/^Last sync:\s*—$/);
+            expect(screen.queryByText(/never/i)).toBeNull();
         });
     });
 
@@ -295,6 +343,12 @@ describe('DiagnosticsModal', () => {
             const section = (data as unknown as Record<string, Record<string, unknown>>).diagnostics;
             expect(section?.diskUsageCalculating).toBeTruthy();
             expect(section?.diskUsageFailed).toBeTruthy();
+        });
+
+        // The renewing label comes from the locale files (the dialog follows the UI language).
+        it.each(Object.entries({ en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue }))('%s has the renewing label', (_code, data) => {
+            const section = (data as unknown as Record<string, Record<string, unknown>>).diagnostics;
+            expect(section?.sessionRenewing).toBeTruthy();
         });
     });
 });

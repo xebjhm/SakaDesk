@@ -137,14 +137,14 @@ def test_refusals_log_codes_only(out):
 
 
 @pytest.mark.parametrize("path", ["other/" + ROOM, ".", "secret.json"])
-def test_translate_routes_refuse_paths_outside_a_service_folder(out, path):
+def test_translate_refuses_paths_outside_a_service_folder(out, path):
     provider = MagicMock()
     provider.translate = AsyncMock()
     with patch(
         "backend.api.translation._get_provider_from_config",
         AsyncMock(return_value=provider),
     ):
-        r1 = client.post(
+        response = client.post(
             "/api/translation/translate",
             json={
                 "type": "message",
@@ -154,17 +154,7 @@ def test_translate_routes_refuse_paths_outside_a_service_folder(out, path):
                 "target_language": "en",
             },
         )
-        r2 = client.post(
-            "/api/translation/translate-batch",
-            json={
-                "type": "messages",
-                "message_ids": [1],
-                "service": "hinatazaka46",
-                "member_path": path,
-                "target_language": "en",
-            },
-        )
-    assert r1.status_code in (403, 404) and r2.status_code in (403, 404)
+    assert response.status_code in (403, 404)
     provider.translate.assert_not_called()
 
 

@@ -1,0 +1,729 @@
+"""How a sync ends: complete, complete with something left out, or failed with a
+code (alignment audit 2026-12-25: SYNC-2, SYNC-3, SYNC-8)."""
+
+import asyncio
+import contextlib
+import copy
+import errno
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import aiohttp
+import pytest
+import time_machine
+from pysaka import ApiError, RateLimitedError, SessionExpiredError, SyncManager
+from structlog.testing import capture_logs
+
+from backend.api.profile import ProfileResponse
+from backend.api.progress import ProgressManager, SyncProgress
+from backend.services import session_store
+from backend.services.sync_coordinator import SyncCoordinator, failure_code
+from backend.services.sync_service import SyncService
+from backend.tests.test_session_store import NEW, NEWER
+from backend.tests.test_sync_service_core import (
+    _make_message,
+    _make_metadata,
+    _mock_sync_manager,
+    _run_start_sync,
+)
+
+BEFORE = "2026-11-01T00:00:00+00:00"
+MEMBERS = [{"id": 1, "name": "空野 ひかり", "thumbnail": None, "portrait": None}]
+
+
+def _room(gid: int) -> dict[str, Any]:
+    return {
+        "id": gid,
+        "name": f"部屋{gid}",
+        "state": "open",
+        "subscription": {"state": "active"},
+    }
+
+
+def _manager(rooms: list[dict[str, Any]]) -> MagicMock:
+    client = MagicMock()
+    client.access_token = "tok"
+    client.refresh_if_needed = AsyncMock()
+    client.get_groups = AsyncMock(return_value=rooms)
+    client.get_members = AsyncMock(return_value=MEMBERS)
+    client.get_messages = AsyncMock(
+        return_value=[_make_message(10, 1, "2026-11-20T05:00:00Z")]
+    )
+    manager = _mock_sync_manager()
+    manager.get_last_ts = MagicMock(return_value="2026-11-20T12:00:00Z")
+    manager.get_last_id = MagicMock(return_value=5)
+    manager.sync_member = AsyncMock(return_value=1)
+    manager.process_media_queue = AsyncMock(return_value={})
+    manager.client = client
+    return manager
+
+
+def _failing_for(gid: int, error: Exception, result: Any) -> AsyncMock:
+    async def call(_session, group_id, **_kwargs):
+        if group_id == gid:
+            raise error
+        return result
+
+    return AsyncMock(side_effect=call)
+
+
+async def _sync(
+    tmp_path: Path, manager: MagicMock, rooms: list[dict[str, Any]], **metadata: Any
+) -> tuple[bool, MagicMock, dict[str, Any], list[Any]]:
+    progress = MagicMock()
+    saved: dict[str, Any] = {}
+    with capture_logs() as logs:
+        done = await _run_start_sync(
+            SyncService(),
+            tmp_path,
+            groups=rooms,
+            members=MEMBERS,
+            mock_manager=manager,
+            metadata={**_make_metadata(last_sync=BEFORE), **metadata},
+            saved=saved,
+            progress_mock=progress,
+        )
+    return done, progress, saved, logs
+
+
+@pytest.mark.asyncio
+async def test_no_member_list_at_all_is_a_failure(tmp_path):
+    rooms = [_room(100), _room(200)]
+    manager = _manager(rooms)
+    manager.client.get_members = AsyncMock(side_effect=ApiError("private", 503))
+    done, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    assert done is False
+    progress.complete.assert_not_called()
+    progress.error.assert_called_once_with("server_error", code="server_error")
+    assert saved["last_sync"] == BEFORE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("what", ["get_members", "get_messages"])
+async def test_an_unread_room_is_counted_and_last_sync_stays(tmp_path, what):
+    rooms = [_room(100), _room(200)]
+    manager = _manager(rooms)
+    result = getattr(manager.client, what).return_value
+    setattr(manager.client, what, _failing_for(200, ApiError("private", 503), result))
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    progress.error.assert_not_called()
+    progress.complete.assert_called_once_with(left_out={"rooms": 1, "files": 0})
+    assert saved["last_sync"] == BEFORE
+    assert saved["last_partial_sync"] > BEFORE
+    (line,) = [e for e in logs if e["event"] == "sync_left_out"]
+    assert (line["rooms"], line["files"], line["group_ids"]) == (1, 0, [200])
+    assert "private" not in str(line)
+
+
+@pytest.mark.asyncio
+async def test_failed_files_are_counted_and_last_sync_stays(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    member_dir = tmp_path / "日向坂46" / "messages" / "100 r" / "1 m"
+
+    async def sync_member(_session, _group, _member, queue, **_kwargs):
+        for mid in (10, 11):
+            queue.append(
+                {
+                    "message_id": mid,
+                    "member_dir": member_dir,
+                    "media_type": "picture",
+                    "url": f"u{mid}",
+                    "path": member_dir / "picture" / f"{mid}.jpg",
+                    "timestamp": "2026-11-20T05:00:00Z",
+                }
+            )
+        return 2
+
+    async def process(_session, queue, item_callback=None):
+        for item in queue:
+            await item_callback(item["message_id"] == 10)
+        return {}
+
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    manager.process_media_queue = AsyncMock(side_effect=process)
+    manager.update_message_metadata = AsyncMock()
+    done, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    progress.complete.assert_called_once_with(left_out={"rooms": 0, "files": 1})
+    assert saved["last_sync"] == BEFORE
+
+
+@pytest.mark.asyncio
+async def test_a_clean_sync_moves_last_sync_and_clears_the_partial_mark(tmp_path):
+    rooms = [_room(100)]
+    done, progress, saved, _ = await _sync(
+        tmp_path, _manager(rooms), rooms, last_partial_sync=BEFORE
+    )
+    assert done is True
+    progress.complete.assert_called_once_with()
+    assert saved["last_sync"] > BEFORE
+    assert "last_partial_sync" not in saved
+
+
+@pytest.mark.asyncio
+async def test_every_room_failing_reports_why(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    offline = ApiError("private")
+    offline.__cause__ = aiohttp.ClientConnectionError("private")
+    manager.client.get_messages = AsyncMock(side_effect=offline)
+    done, progress, _, _ = await _sync(tmp_path, manager, rooms)
+    assert done is False
+    progress.error.assert_called_once_with("network", code="network")
+
+
+def _caused(error: Exception, cause: Exception) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+def _content_type_error() -> aiohttp.ContentTypeError:
+    return aiohttp.ContentTypeError(MagicMock(), (), status=200, message="x")
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (RateLimitedError("x"), "rate_limited"),
+        (aiohttp.ClientConnectionError(), "network"),
+        (asyncio.TimeoutError(), "network"),
+        (ConnectionResetError(), "network"),
+        (ApiError("x", 503), "server_error"),
+        (_caused(ApiError("x"), asyncio.TimeoutError()), "network"),
+        (_caused(RuntimeError("x"), ApiError("x", 500)), "server_error"),
+        (OSError(errno.ENOSPC, "x"), "storage"),
+        (_caused(RuntimeError("x"), OSError(errno.ENOSPC, "x")), "storage"),
+        # Not known to be a full disk: a read, a lock, a missing file or drive.
+        (PermissionError(errno.EACCES, "x"), "sync_failed"),
+        (FileNotFoundError(errno.ENOENT, "x"), "sync_failed"),
+        (TimeoutError(errno.ETIMEDOUT, "x"), "sync_failed"),
+        # A maintenance page: the service answered, the connection is fine.
+        (_content_type_error(), "server_error"),
+        (_caused(ApiError("x"), _content_type_error()), "server_error"),
+        (aiohttp.ClientPayloadError("x"), "network"),
+        (aiohttp.InvalidURL("x"), "sync_failed"),
+        (ValueError("x"), "sync_failed"),
+    ],
+)
+def test_failure_code(error, code):
+    assert failure_code(error) == code
+
+
+def test_left_out_is_reported_until_the_next_run():
+    progress = SyncProgress()
+    assert progress.get_status()["left_out"] is None
+    progress.complete(left_out={"rooms": 1, "files": 2})
+    assert progress.get_status()["left_out"] == {"rooms": 1, "files": 2}
+    progress.reset()
+    assert progress.get_status()["left_out"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_sequence_reports_why_and_what_was_left_out():
+    progress = ProgressManager()
+    started: dict[str, dict[str, Any]] = {}
+
+    async def run_job(job) -> None:
+        tracker = progress.get(job.service)
+        started[job.service] = tracker.get_status()
+        if job.service == "sakurazaka46":
+            tracker.error("network", code="network")
+        elif job.service == "yodel":
+            tracker.error("boom")
+        else:
+            tracker.complete(left_out={"rooms": 1, "files": 2})
+
+    coordinator = SyncCoordinator(
+        run_job=run_job,
+        register_task=lambda job, task: None,
+        cancel_running=AsyncMock(),
+        progress=progress,
+        on_sequence_end=lambda seq: None,
+    )
+    coordinator.start_sequence(
+        ["nogizaka46", "sakurazaka46", "hinatazaka46", "yodel"],
+        blocking=True,
+        origin="api",
+    )
+    await coordinator.wait_idle()
+    sequence = coordinator.snapshot()["sequence"]
+    assert sequence["left_out"] == {"rooms": 2, "files": 4}
+    assert sequence["error_codes"] == {
+        "sakurazaka46": "network",
+        "yodel": "sync_failed",
+    }
+    assert started["nogizaka46"]["detail_code"] == "initializing"
+
+
+@pytest.mark.asyncio
+async def test_a_verify_starts_with_a_code_and_no_sentence():
+    progress = ProgressManager()
+    started: list[dict[str, Any]] = []
+
+    async def run_job(job) -> None:
+        started.append(progress.get(job.service).get_status())
+        progress.get(job.service).complete()
+
+    coordinator = SyncCoordinator(
+        run_job=run_job,
+        register_task=lambda job, task: None,
+        cancel_running=AsyncMock(),
+        progress=progress,
+        on_sequence_end=lambda seq: None,
+    )
+    coordinator.enqueue("yodel", kind="verify", origin="api")
+    await coordinator.wait_idle()
+    assert started[0]["detail_code"] == "scanning_media"
+    assert started[0]["detail"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["backfill_past_messages", "sync_letters"])
+async def test_a_failed_step_after_the_messages_leaves_the_room_out(tmp_path, step):
+    """pysaka raises here only for a real failure (e.g. the disk)."""
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    setattr(manager, step, AsyncMock(side_effect=PermissionError("private")))
+    done, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    progress.complete.assert_called_once_with(left_out={"rooms": 1, "files": 0})
+    assert saved["last_sync"] == BEFORE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last_ts", ["2026-11-20T05:00:00Z", None])
+async def test_messages_that_could_not_be_saved_leave_the_room_out(tmp_path, last_ts):
+    """pysaka returns 0, and does not raise, when messages.json cannot be written."""
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    manager.get_last_ts = MagicMock(return_value=last_ts)
+    manager.sync_member = AsyncMock(return_value=0)
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    progress.complete.assert_called_once_with(left_out={"rooms": 1, "files": 0})
+    assert saved["last_sync"] == BEFORE
+    (line,) = [e for e in logs if e["event"] == "member_messages_not_saved"]
+    assert (line["group_id"], line["member_id"]) == (100, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_room_scan_counts_unsaved_rows_older_than_the_cursor(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    manager.history_scanned = MagicMock(return_value=False)
+    manager.sync_member = AsyncMock(return_value=0)
+    _, progress, _, _ = await _sync(tmp_path, manager, rooms)
+    progress.complete.assert_called_once_with(left_out={"rooms": 1, "files": 0})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        [_make_message(10, 2, "2026-11-20T13:00:00Z")],
+        [_make_message(10, 1, "2026-11-20T11:59:00Z")],
+        [{**_make_message(10, 1, "2026-11-20T13:00:00Z"), "text": ""}],
+        [{**_make_message(10, 1, "2026-11-20T13:00:00Z"), "id": "x-1"}],
+    ],
+    ids=["none", "another member", "before the cursor", "empty entry", "bad id"],
+)
+async def test_nothing_to_save_is_a_clean_sync(tmp_path, rows):
+    """0 also means "nothing new": it must never hold "Last synced" back."""
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    manager.client.get_messages = AsyncMock(return_value=rows)
+    manager.sync_member = AsyncMock(return_value=0)
+    _, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    progress.complete.assert_called_once_with()
+    assert saved["last_sync"] > BEFORE
+
+
+@pytest.mark.asyncio
+async def test_a_first_sync_that_is_partial_records_its_time(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    manager.sync_member = AsyncMock(return_value=0)
+    manager.get_last_ts = MagicMock(return_value=None)
+    done, _, saved, _ = await _sync(tmp_path, manager, rooms, last_sync=None)
+    assert done is True
+    assert "last_sync" not in saved
+    assert saved["last_partial_sync"] > BEFORE
+
+
+# --- the room list, and files the service did not provide -------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_refused_room_list_is_a_failure_and_keeps_the_session(tmp_path):
+    manager = _manager([])
+    manager.client.get_groups = AsyncMock(side_effect=ApiError("private", 403))
+    with patch.object(SyncService, "_forget_session") as forget:
+        done, progress, saved, logs = await _sync(tmp_path, manager, [])
+    assert done is False
+    progress.complete.assert_not_called()
+    progress.error.assert_called_once_with("server_error", code="server_error")
+    assert saved == {}  # "last synced" is not touched
+    forget.assert_not_called()
+    assert "private" not in str(logs)
+
+
+@pytest.mark.asyncio
+async def test_given_up_files_leave_the_sync_complete_and_are_counted(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    threads: list[threading.Thread] = []
+
+    def given_up() -> list[dict[str, Any]]:
+        threads.append(threading.current_thread())
+        return [{"message_id": 10}, {"message_id": 11}]
+
+    manager.given_up_media = given_up
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    progress.complete.assert_called_once_with()
+    assert saved["last_sync"] > BEFORE
+    assert "last_partial_sync" not in saved
+    assert saved["given_up_files"] == 2
+    (line,) = [e for e in logs if e["event"] == "given_up_media"]
+    assert line["count"] == 2
+    assert threads and threads[0] is not threading.main_thread()
+
+
+@pytest.mark.asyncio
+async def test_no_given_up_file_left_removes_the_count(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    manager.given_up_media = MagicMock(return_value=[])
+    _, _, saved, _ = await _sync(tmp_path, manager, rooms, given_up_files=2)
+    assert "given_up_files" not in saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("why", ["count_failed", "sync_state_unreadable"])
+async def test_an_unknown_count_keeps_the_last_known_one(tmp_path, why):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    if why == "count_failed":
+        manager.given_up_media = MagicMock(side_effect=OSError("C:/Users/花子"))
+    else:
+        manager.sync_state_problem = "unreadable"
+        manager.given_up_media = MagicMock(return_value=[])
+    done, _, saved, logs = await _sync(tmp_path, manager, rooms, given_up_files=2)
+    assert done is True
+    assert saved["given_up_files"] == 2
+    (line,) = [e for e in logs if e["event"] == "given_up_media_unknown"]
+    assert line["reason"] == why
+    assert "花子" not in str(logs)
+
+
+def _files_that_fail(manager: MagicMock, member_dir: Path, ids: list[int]) -> None:
+    """The run queues one picture per id, and none of them can be fetched."""
+
+    async def sync_member(_session, _group, _member, queue, **_kwargs):
+        queue.extend(
+            {
+                "message_id": mid,
+                "member_dir": member_dir,
+                "media_type": "picture",
+                "url": f"u{mid}",
+                "path": member_dir / "picture" / f"{mid}.jpg",
+                "timestamp": "2026-11-20T05:00:00Z",
+            }
+            for mid in ids
+        )
+        return len(ids)
+
+    async def process(_session, queue, item_callback=None):
+        for _ in queue:
+            await item_callback(False)
+        return {}
+
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    manager.process_media_queue = AsyncMock(side_effect=process)
+
+
+def _records(ids: list[int]) -> list[dict[str, Any]]:
+    return [{"group_id": 100, "member_id": 1, "message_id": i} for i in ids]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failing", "before", "after", "files_left"),
+    [
+        ([11], [], [11], 0),
+        ([11], [9], [9, 11], 0),
+        # 9 came back in the meantime: the numbers are equal, the files are not.
+        ([11], [9], [11], 0),
+        ([11, 12], [9], [9, 11], 1),
+        # Failed, but not given up: the next sync asks again.
+        ([12], [9], [9], 1),
+    ],
+)
+async def test_a_file_given_up_in_this_run_is_not_left_for_the_next(
+    tmp_path, failing, before, after, files_left
+):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    member_dir = tmp_path / "日向坂46" / "messages" / "100 r" / "1 m"
+    _files_that_fail(manager, member_dir, failing)
+    manager.given_up_media = MagicMock(side_effect=[_records(before), _records(after)])
+    done, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    assert saved["given_up_files"] == len(after)
+    if files_left:
+        left_out = {"rooms": 0, "files": files_left}
+        progress.complete.assert_called_once_with(left_out=left_out)
+        assert saved["last_sync"] == BEFORE
+        assert saved["last_partial_sync"] > BEFORE
+    else:
+        progress.complete.assert_called_once_with()
+        assert saved["last_sync"] > BEFORE
+        assert "last_partial_sync" not in saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unknown", ["before", "after"])
+async def test_an_unknown_list_takes_no_failed_file_off(tmp_path, unknown):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    member_dir = tmp_path / "日向坂46" / "messages" / "100 r" / "1 m"
+    _files_that_fail(manager, member_dir, [11])
+    answers: list[Any] = [[], _records([11])]
+    answers[0 if unknown == "before" else 1] = OSError("x")
+    manager.given_up_media = MagicMock(side_effect=answers)
+    _, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    progress.complete.assert_called_once_with(left_out={"rooms": 0, "files": 1})
+    assert saved["last_sync"] == BEFORE
+
+
+@pytest.mark.asyncio
+async def test_a_gone_file_over_five_syncs_and_the_one_after(tmp_path):
+    """pysaka's real SyncManager through start_sync, one sync a day; only the
+    client is a stand-in. The fifth try gives the file up."""
+    rooms = [_room(100)]
+    archive = tmp_path / "日向坂46"
+    archive.mkdir()
+    client = _manager(rooms).client
+    client.get_messages = AsyncMock(
+        return_value=[
+            {
+                **_make_message(11, 1, "2026-11-20T05:00:00Z"),
+                "type": "picture",
+                "text": "",
+                "file": "https://cdn.example/11.jpg",
+            },
+            {**_make_message(12, 1, "2026-11-20T06:00:00Z"), "type": "text"},
+        ]
+    )
+    client.get_past_messages = AsyncMock(return_value=[])
+    client.download_file = AsyncMock(return_value=False)
+    client.take_unavailable_reason = MagicMock(return_value="http_404")
+
+    metadata: dict[str, Any] = _make_metadata(last_sync=BEFORE)
+    seen: list[tuple[Any, bool, Any, int]] = []
+    for day in range(6):
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc) + timedelta(days=day)
+        client.download_file.reset_mock()
+        progress = MagicMock()
+        saved: dict[str, Any] = {}
+        with time_machine.travel(now, tick=False):
+            manager = SyncManager(client, archive)
+            manager.mark_history_scanned(100)
+            # Keep the run to messages: no profile images or letters requests.
+            manager._archive_profile_images_safely = AsyncMock()
+            manager.sync_letters = AsyncMock(return_value=0)
+            assert await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=rooms,
+                members=MEMBERS,
+                mock_manager=manager,
+                metadata=copy.deepcopy(metadata),
+                saved=saved,
+                progress_mock=progress,
+            )
+        metadata = copy.deepcopy(saved)
+        progress.complete.assert_called_once()
+        seen.append(
+            (
+                progress.complete.call_args.kwargs.get("left_out"),
+                saved["last_sync"] == now.isoformat(),
+                saved.get("given_up_files"),
+                client.download_file.await_count,
+            )
+        )
+    tried_again = ({"rooms": 0, "files": 1}, False, None, 1)
+    assert seen == [tried_again] * 4 + [(None, True, 1, 1), (None, True, 1, 0)]
+
+
+# --- the nickname, asked for once per session -------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first",
+    [
+        ProfileResponse(error="not_signed_in"),
+        ProfileResponse(error="no_name"),
+        ProfileResponse(error="network"),
+        RuntimeError("花子"),
+    ],
+    ids=["not_signed_in", "no_name", "network", "raised"],
+)
+async def test_the_nickname_is_asked_for_until_a_refresh_gave_one(tmp_path, first):
+    rooms = [_room(100)]
+    svc = SyncService()
+    refresh = AsyncMock(side_effect=[first, ProfileResponse(nickname="花子")])
+    cached = AsyncMock(return_value=ProfileResponse(nickname="花子"))
+    asked: list[tuple[int, int]] = []
+    with (
+        patch("backend.api.profile.refresh_profile", refresh),
+        patch("backend.api.profile.get_profile", cached),
+        capture_logs() as logs,
+    ):
+        for _ in range(3):
+            progress = MagicMock()
+            saved: dict[str, Any] = {}
+            done = await _run_start_sync(
+                svc,
+                tmp_path,
+                groups=rooms,
+                members=MEMBERS,
+                mock_manager=_manager(rooms),
+                metadata=_make_metadata(last_sync=BEFORE),
+                saved=saved,
+                progress_mock=progress,
+            )
+            # The nickname never decides how the sync ends.
+            assert done is True
+            progress.error.assert_not_called()
+            progress.complete.assert_called_once_with()
+            assert saved["last_sync"] > BEFORE
+            asked.append((refresh.await_count, cached.await_count))
+    # Failed once, asked again and answered, then taken from the settings.
+    assert asked == [(1, 0), (2, 0), (2, 1)]
+    outcomes = [e["outcome"] for e in logs if e["event"] == "sync_profile_refresh"]
+    codes = [first.error] if isinstance(first, ProfileResponse) else []
+    assert outcomes == [*codes, "ok"]
+    assert "花子" not in str(logs)
+
+
+# --- the credential store cannot be opened at all ---------------------------------
+
+SERVICE = "hinatazaka46"
+
+
+def _no_manager():
+    raise RuntimeError("C:/Users/花子")
+
+
+def _keep_in_memory(token: str) -> None:
+    """A sign-in the store refused: only this run's memory holds it."""
+    session_store.save(
+        SERVICE,
+        token,
+        None,
+        {"session": "c"},
+        tm=session_store.open_store(_no_manager),
+    )
+
+
+@contextlib.contextmanager
+def _without_a_store(svc: SyncService, tmp_path: Path, client: MagicMock):
+    """``svc`` with its own ``load_config`` and a token manager that cannot be
+    made; gives the ``Client`` class and the progress it uses."""
+    ss = "backend.services.sync_service"
+    settings = {"is_configured": True, "output_dir": str(tmp_path)}
+    with (
+        patch.object(svc, "load_app_settings", AsyncMock(return_value=settings)),
+        patch(f"{ss}.is_test_mode", return_value=False),
+        patch(f"{ss}.get_token_manager", side_effect=_no_manager),
+        patch(f"{ss}.get_service_display_name", return_value="日向坂46"),
+        patch(f"{ss}.get_session_dir", return_value=tmp_path / "session"),
+        patch(f"{ss}.Client", return_value=client) as client_class,
+        patch(f"{ss}.progress_manager") as progress_manager,
+        patch("backend.api.auth.auth_service.invalidate_session"),
+    ):
+        yield client_class, progress_manager.get.return_value
+
+
+def _signed_in_client(token: str) -> MagicMock:
+    client = _manager([]).client
+    client.access_token = token
+    client.refresh_token = None
+    client.cookies = {"session": "c"}
+    return client
+
+
+@pytest.mark.asyncio
+async def test_without_a_store_a_sync_starts_with_the_sign_in_kept_in_memory(tmp_path):
+    _keep_in_memory(NEW)
+    svc = SyncService(SERVICE)
+    client = _signed_in_client(NEW)
+    with _without_a_store(svc, tmp_path, client) as (client_class, progress):
+        assert await svc.start_sync() is True
+    assert client_class.call_args.kwargs["access_token"] == NEW
+    client.get_groups.assert_awaited_once()
+    progress.complete.assert_called_once_with()
+    progress.error.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_without_a_store_or_a_kept_sign_in_the_sync_only_fails(tmp_path):
+    """Not a SessionExpiredError, which would ask the user to sign in again."""
+    svc = SyncService(SERVICE)
+    client = _signed_in_client(NEW)
+    with (
+        _without_a_store(svc, tmp_path, client) as (client_class, progress),
+        patch.object(svc, "_forget_session") as forget,
+        capture_logs() as logs,
+    ):
+        assert await svc.start_sync() is False
+    client_class.assert_not_called()
+    forget.assert_not_called()
+    progress.error.assert_called_once_with("sync_failed", code="sync_failed")
+    events = [e["event"] for e in logs]
+    assert "credential_store_not_opened" in events
+    (line,) = [e for e in logs if e["event"] == "Config load error"]
+    assert line["error_type"] == "CredentialStoreError"
+    assert "花子" not in str(logs)
+
+
+@pytest.mark.asyncio
+async def test_without_a_store_a_renewed_sign_in_is_kept_in_memory(tmp_path):
+    _keep_in_memory(NEW)
+    svc = SyncService(SERVICE)
+    client = _signed_in_client(NEW)
+
+    async def renew(*_args, **_kwargs):
+        client.access_token = NEWER
+
+    client.refresh_if_needed = AsyncMock(side_effect=renew)
+    with _without_a_store(svc, tmp_path, client):
+        await svc._authenticated_client(MagicMock())
+        assert (await svc.load_config())["access_token"] == NEWER
+
+
+@pytest.mark.asyncio
+async def test_without_a_store_an_expired_session_is_still_reported(tmp_path):
+    """The delete cannot be done; the service's answer is what the user sees."""
+    _keep_in_memory(NEW)
+    svc = SyncService(SERVICE)
+    client = _signed_in_client(NEW)
+    client.refresh_if_needed = AsyncMock(side_effect=SessionExpiredError("private"))
+    client.get_groups = AsyncMock(side_effect=SessionExpiredError("private"))
+    with (
+        _without_a_store(svc, tmp_path, client),
+        capture_logs() as logs,
+        pytest.raises(SessionExpiredError),
+    ):
+        await svc._authenticated_client(MagicMock())
+    (line,) = [e for e in logs if e["event"] == "session_forget_failed"]
+    assert line["error_type"] == "CredentialStoreError"
+    assert "花子" not in str(logs) and NEW not in str(logs)

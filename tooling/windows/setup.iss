@@ -65,11 +65,13 @@ Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"
 Name: "chinesetraditional"; MessagesFile: "languages\ChineseTraditional.isl"
 
 [CustomMessages]
-; Uninstall cleanup dialog
-english.UninstallCleanupPrompt=Would you like to remove your settings, search index, and saved credentials?
-japanese.UninstallCleanupPrompt=設定、検索インデックス、保存された認証情報を削除しますか？
-chinesesimplified.UninstallCleanupPrompt=是否要删除设置、搜索索引和已保存的凭据？
-chinesetraditional.UninstallCleanupPrompt=是否要刪除設定、搜尋索引和已儲存的憑證？
+; Uninstall cleanup dialog. It names everything step 1 to 4 of the cleanup in
+; [Code] deletes, one "%n- " item per kind, the same items in every language:
+; a new kind of data in the app's data folder needs an item here.
+english.UninstallCleanupPrompt=Would you also like to remove what SakaDesk itself saved on this computer?%n%nThis would remove:%n- Your settings%n- Your sign-ins and translation key%n- The notes you wrote in Memories%n- The dates you added favorites, and your cards and picture choices in Memories%n- Your read positions and saved translations%n- The search index, temporary files and logs%n%nNotes cannot be brought back afterwards. Your backed-up messages, photos, videos and blogs are never touched.%n%nChoose No to keep everything.
+japanese.UninstallCleanupPrompt=SakaDesk がこのパソコンに保存したものも、あわせて削除しますか？%n%n削除されるもの:%n- 設定%n- ログイン情報と翻訳用の API キー%n- 「思い出」に書いたメモ%n- お気に入りに追加した日付と、「思い出」のカードや写真の選択%n- 既読の位置と、保存された翻訳%n- 検索インデックス、一時ファイル、ログ%n%nメモは、削除すると元に戻せません。バックアップ済みのメッセージ、写真、動画、ブログには触れません。%n%nすべて残す場合は「いいえ」を選んでください。
+chinesesimplified.UninstallCleanupPrompt=要一并移除 SakaDesk 存在这台电脑上的数据吗？%n%n会移除：%n- 设置%n- 登录信息和翻译用的 API 密钥%n- 你在“回忆”里写的便条%n- 加入收藏的日期，以及“回忆”里的卡片和照片选择%n- 已读位置和保存下来的翻译%n- 搜索索引、临时文件和日志%n%n便条移除后无法恢复。已备份的消息、照片、视频和博客不会被动到。%n%n想全部保留，请选“否”。
+chinesetraditional.UninstallCleanupPrompt=要一併移除 SakaDesk 存在這台電腦上的資料嗎？%n%n會移除：%n- 設定%n- 登入資訊和翻譯用的 API 金鑰%n- 你在「回憶」寫的便條%n- 加入我的最愛的日期，以及「回憶」裡的卡片和照片選擇%n- 已讀位置和存下來的翻譯%n- 搜尋索引、暫存檔和記錄檔%n%n便條移除後無法復原。已備份的訊息、照片、影片和部落格不會被動到。%n%n想全部保留，請選「否」。
 english.UninstallCleanupFailed=Failed to delete application data. You may need to remove it manually at:
 japanese.UninstallCleanupFailed=アプリケーションデータの削除に失敗しました。手動で削除する必要がある場合があります：
 chinesesimplified.UninstallCleanupFailed=无法删除应用程序数据。您可能需要手动删除：
@@ -86,6 +88,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Source from PyInstaller output (SakaDesk folder)
 Source: "..\..\dist\SakaDesk\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\SakaDesk\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; SakaDesk's own licence (GPL-3.0), next to the exe. No installer page; the
+; compiler stops when the file is missing.
+Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 ; Licence texts of the bundled third-party components, next to the exe: the face
 ; stack's notices and the generated list of every package (no installer page; the
 ; build checks the copies inside the bundle).
@@ -163,7 +168,10 @@ begin
 
   // 2. Wait up to ~30s for the graceful shutdown (sync stop, uvicorn stop,
   //    worker kills) to release the mutex. The window-close path alone can
-  //    take 8s (uvicorn join) plus 3s per worker process.
+  //    take 24s (the wait for the server thread, SERVER_JOIN_TIMEOUT_S) plus
+  //    up to 5s per worker process that has to be terminated and then killed.
+  //    So an app that uses its whole 24s and has such a worker can still
+  //    hold the mutex when this wait ends; step 3 below handles that.
   Waited := 0;
   while (Waited < 60) and CheckForMutexes('{#MyAppMutex}') do
   begin
@@ -228,13 +236,58 @@ begin
   end;
 end;
 
+var
+  // True once cmdkey could not be started for a stored sign-in.
+  CmdkeyFailed: Boolean;
+
+// cmdkey's exit code is not used: a target that is not stored, the normal case for
+// most of them, is an error for it too. LogCredentialsLeft checks the outcome.
 procedure DeleteCredential(Target: String);
 var
   ResultCode: Integer;
 begin
   // System32's cmdkey only: a bare name is looked up in the current folder and
   // on PATH first (security audit 2026-11-13, hardening #63).
-  Exec(ExpandConstant('{sys}\cmdkey.exe'), '/delete:' + Target, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if not Exec(ExpandConstant('{sys}\cmdkey.exe'), '/delete:' + Target, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    CmdkeyFailed := True;
+end;
+
+// Log whether a stored sign-in of pysaka, pyzaka or zakadesk is still in Windows
+// Credential Manager. cmdkey lists each entry as "...:target=<target>", and
+// findstr ends with 0 when a line matches and 1 when none does. The list is made
+// once on its own first: the pipe only gives findstr's code, so a list that failed
+// would look like an empty one.
+procedure LogCredentialsLeft;
+var
+  ResultCode: Integer;
+  Checked: Boolean;
+begin
+  if CmdkeyFailed then
+  begin
+    Log('Could not start cmdkey: stored sign-ins may still be in Credential Manager.');
+    Exit;
+  end;
+
+  Checked := Exec(ExpandConstant('{sys}\cmdkey.exe'), '/list', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if Checked then
+    Checked := ResultCode = 0;
+  if Checked then
+  begin
+    Checked := Exec(ExpandConstant('{sys}\cmd.exe'),
+      ExpandConstant('/D /C ""{sys}\cmdkey.exe" /list | "{sys}\findstr.exe" /I /L ' +
+                     '/C:"=pysaka" /C:"@pysaka" /C:"=pyzaka" /C:"@pyzaka" ' +
+                     '/C:"=zakadesk" /C:"@zakadesk""'),
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if Checked then
+      Checked := (ResultCode = 0) or (ResultCode = 1);
+  end;
+
+  if not Checked then
+    Log('Could not check whether a stored sign-in is still in Credential Manager, code ' + IntToStr(ResultCode) + '.')
+  else if ResultCode = 0 then
+    Log('Could not delete every stored sign-in from Credential Manager.')
+  else
+    Log('No stored sign-in was found in Credential Manager.');
 end;
 
 // Delete a pysaka credential group across every storage scheme the app has used.
@@ -283,12 +336,164 @@ begin
   StringChangeEx(Result, '\\', '\', True);
 end;
 
+// The form in which two folder paths are compared: lower case, backslashes, no
+// backslash at the end, and each non-ASCII character as \uXXXX. The app saves
+// settings.json that way, so ReadOutputDir returns such a character escaped
+// while a path from the file system holds the character itself.
+function PathKey(Path: String): String;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 1 to Length(Path) do
+    if Ord(Path[I]) > 126 then
+      Result := Result + '\u' + Format('%.4x', [Ord(Path[I])])
+    else if Path[I] = '/' then
+      Result := Result + '\'
+    else
+      Result := Result + Path[I];
+  Result := Lowercase(RemoveBackslash(Result));
+end;
+
+const
+  // The sub-folders of the app data folder that the app itself makes, each
+  // followed by "|". Only these are deleted: any other folder may be the user's
+  // archive, so it stays. tests/test_installer_cleanup.py compares the list with
+  // the app's code. "credentials" held the sign-in session in early versions.
+  AppDataFolders = 'cache|credentials|faces_tmp|logs|upgrade|webview|';
+
+// Delete the folder Name in Root, unless the saved archive is that folder or lies
+// below it (a second guard: Name is always one of the app's own folders).
+// ArchiveKey is PathKey(archive folder), or '' when none is saved. False only when
+// the folder should go and could not be deleted. The log gets the name, never the
+// path, which holds the Windows user name.
+function DeleteAppFolder(Root, Name, ArchiveKey: String): Boolean;
+var
+  Path: String;
+begin
+  Result := True;
+  Path := Root + '\' + Name;
+  if not DirExists(Path) then
+    Exit;
+  if Pos(PathKey(Path) + '\', ArchiveKey + '\') = 1 then
+    Log('Left in place because the archive is in it: ' + Name)
+  else if DelTree(Path, True, True, True) then
+    Log('Deleted the folder: ' + Name)
+  else
+  begin
+    Log('Could not delete the folder: ' + Name);
+    Result := False;
+  end;
+end;
+
+// Delete what the app keeps in its data folder: every file at the top level (an
+// archive has only folders there) and the folders in AppDataFolders. False when
+// something of that could not be deleted.
+function DeleteAppData(DataDir, ArchiveKey: String): Boolean;
+var
+  Rest: String;
+  P: Integer;
+begin
+  Result := DelTree(DataDir + '\*', False, True, False);
+  if Result then
+    Log('No file is left at the top level of the app data folder.')
+  else
+    Log('Could not delete every file at the top level of the app data folder.');
+
+  Rest := AppDataFolders;
+  P := Pos('|', Rest);
+  while P > 0 do
+  begin
+    if not DeleteAppFolder(DataDir, Copy(Rest, 1, P - 1), ArchiveKey) then
+      Result := False;
+    Rest := Copy(Rest, P + 1, Length(Rest));
+    P := Pos('|', Rest);
+  end;
+end;
+
+// The app's own files and folders that are still in the data folder, each path on
+// a line of its own, for the message about a failed clean-up. Never the data folder
+// itself nor a folder that is not the app's own: the archive may be there, and the
+// message suggests removing what it names. '' when nothing of the app is left or
+// the folder cannot be listed; the log tells the two apart.
+function AppDataLeft(DataDir, ArchiveKey: String): String;
+var
+  FindRec: TFindRec;
+  Path: String;
+  Ours: Boolean;
+  Listed: Boolean;
+  Count: Integer;
+begin
+  Result := '';
+  Count := 0;
+  Listed := FindFirst(DataDir + '\*', FindRec);
+  if Listed then
+  try
+    repeat
+      Path := DataDir + '\' + FindRec.Name;
+      if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+        Ours := True
+      else
+        Ours := (Pos('|' + Lowercase(FindRec.Name) + '|', '|' + AppDataFolders) > 0) and
+                (Pos(PathKey(Path) + '\', ArchiveKey + '\') <> 1);
+      if Ours then
+      begin
+        Result := Result + #13#10 + Path;
+        Count := Count + 1;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+  if Listed then
+    Log('Items of the app that could not be deleted: ' + IntToStr(Count))
+  else
+    Log('Could not list what is left in the app data folder: list_failed');
+end;
+
+// One log line per folder still in the app data folder. A folder that is not the
+// app's own is not named: its name is the user's.
+procedure LogFoldersLeft(DataDir: String);
+var
+  FindRec: TFindRec;
+begin
+  if FindFirst(DataDir + '\*', FindRec) then
+  try
+    repeat
+      if ((FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and
+         (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+      begin
+        if Pos('|' + Lowercase(FindRec.Name) + '|', '|' + AppDataFolders) > 0 then
+          Log('Still in the app data folder: ' + FindRec.Name)
+        else
+          Log('Left a folder that is not the app''s own in the app data folder.');
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+// Delete the browser sign-in session below %APPDATA%\<Name>. saka-cli keeps its
+// own settings beside it (config_*.json, cli_preferences.json): they stay.
+procedure DeleteSignInSession(Name, ArchiveKey: String);
+var
+  Root: String;
+begin
+  Root := ExpandConstant('{userappdata}\') + Name;
+  if not DirExists(Root) then
+    Exit;
+  Log('Cleaning the sign-in session of ' + Name + '.');
+  DeleteAppFolder(Root, 'auth_data', ArchiveKey);
+  RemoveDir(Root);  // only when empty; fails harmlessly otherwise
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
-  pysakaDir: String;
-  pyzakaDir: String;
   OutputDir: String;
+  ArchiveKey: String;
+  Left: String;
   SettingsFile: String;
 begin
   if CurUninstallStep = usUninstall then
@@ -343,7 +548,7 @@ begin
       DeleteCredential('config_json@zakadesk');
       DeleteCredential('config_chunks@zakadesk');
       DeleteCredential('zakadesk');
-      Log('Removed all credentials from Windows Credential Manager.');
+      LogCredentialsLeft;
 
       // 2. Read output_dir from settings.json BEFORE deleting app data
       DataDir := ExpandConstant('{localappdata}\SakaDesk');
@@ -351,46 +556,42 @@ begin
         DataDir := ExpandConstant('{localappdata}\zakadesk');
       SettingsFile := DataDir + '\settings.json';
       OutputDir := ReadOutputDir(SettingsFile);
+      ArchiveKey := PathKey(OutputDir);
 
-      // 3. Delete SakaDesk app data directory
-      //    Contains: settings.json, search_index.db, logs/, webview/
+      // 3. Delete the app's own files and folders in its data directory. Not the
+      //    whole directory: an old install may have put the archive in it (new
+      //    ones are refused there, backend/services/output_dir_policy.py), and
+      //    settings.json may be lost or name a newer archive by now.
+      //    Files: settings.json, app_state.db (Memories notes, favourite dates,
+      //    card pulls, picture choices, per-chat state, saved translations),
+      //    search_index.db (also the read positions), memories_index.db and
+      //    small ones; folders: see AppDataFolders.
       //    desktop.py releases SQLite + log handles on window close, but
       //    allow extra time for the process to fully exit after CloseApplications.
       Sleep(2000);
       if DirExists(DataDir) then
       begin
-        if not DelTree(DataDir, True, True, True) then
+        if not DeleteAppData(DataDir, ArchiveKey) then
         begin
           // Retry after another delay — Windows may still hold handles briefly
           Sleep(3000);
-          if not DelTree(DataDir, True, True, True) then
-            MsgBox(CustomMessage('UninstallCleanupFailed') + ' ' + DataDir, mbError, MB_OK)
-          else
-            Log('SakaDesk app data deleted (retry): ' + DataDir);
-        end
+          if not DeleteAppData(DataDir, ArchiveKey) then
+          begin
+            Left := AppDataLeft(DataDir, ArchiveKey);
+            if Left <> '' then
+              MsgBox(CustomMessage('UninstallCleanupFailed') + Left, mbError, MB_OK);
+          end;
+        end;
+        if RemoveDir(DataDir) then
+          Log('Removed the empty app data folder.')
         else
-          Log('SakaDesk app data deleted: ' + DataDir);
+          LogFoldersLeft(DataDir);
       end;
 
-      // 4. Delete pysaka shared auth data directory
-      //    Contains: browser session data (OAuth cookies, Playwright profile)
-      //    Location: %APPDATA%\pysaka  (legacy installs used %APPDATA%\pyzaka)
-      pysakaDir := ExpandConstant('{userappdata}\pysaka');
-      if DirExists(pysakaDir) then
-      begin
-        if DelTree(pysakaDir, True, True, True) then
-          Log('pysaka auth data deleted: ' + pysakaDir)
-        else
-          Log('Failed to delete pysaka auth data at: ' + pysakaDir);
-      end;
-      pyzakaDir := ExpandConstant('{userappdata}\pyzaka');
-      if DirExists(pyzakaDir) then
-      begin
-        if DelTree(pyzakaDir, True, True, True) then
-          Log('pyzaka (legacy) auth data deleted: ' + pyzakaDir)
-        else
-          Log('Failed to delete pyzaka auth data at: ' + pyzakaDir);
-      end;
+      // 4. Delete the browser session (OAuth cookies, Playwright profile), shared
+      //    with saka-cli: %APPDATA%\pysaka\auth_data (legacy: %APPDATA%\pyzaka)
+      DeleteSignInSession('pysaka', ArchiveKey);
+      DeleteSignInSession('pyzaka', ArchiveKey);
 
       // 5. Notify user about remaining synced data
       if (OutputDir <> '') and DirExists(OutputDir) then

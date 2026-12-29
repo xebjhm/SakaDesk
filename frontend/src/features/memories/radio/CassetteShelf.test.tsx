@@ -10,6 +10,7 @@ vi.mock('../api', async (importOriginal) => {
 });
 import { clientLog } from '../../../utils/clientLog';
 import { fetchRadioCassettes } from '../api';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { CassetteShelf } from './CassetteShelf';
 import { cassettesPayload, MEMBER_PATH } from './__fixtures__';
 
@@ -68,6 +69,17 @@ describe('CassetteShelf', () => {
         render(<CassetteShelf service="hinatazaka46" selectedYear={null} onLoad={vi.fn()} />);
         const alert = await screen.findByTestId('cassette-error');
         await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+        expect(await screen.findAllByTestId('cassette')).toHaveLength(3);
+    });
+});
+
+describe('CassetteShelf while the archive is away (503 rooms_unlisted)', () => {
+    it('shows its could-not-load line with Retry, never an empty shelf', async () => {
+        vi.mocked(fetchRadioCassettes).mockRejectedValueOnce(archiveAway());
+        render(<CassetteShelf service="hinatazaka46" selectedYear={null} onLoad={vi.fn()} />);
+        const retry = await findCannotRead();
+        expect(screen.getByRole('alert')).toHaveAttribute('data-testid', 'cassette-error');
+        await userEvent.click(retry);
         expect(await screen.findAllByTestId('cassette')).toHaveLength(3);
     });
 });

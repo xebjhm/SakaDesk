@@ -69,9 +69,10 @@ def test_transcript_ids_missing_file_is_empty(sdir):
     assert tr.transcript_ids(sdir, ROOM) == frozenset()
 
 
-def test_corrupt_file_is_empty_and_logs_no_path(sdir):
+@pytest.mark.parametrize("raw", [b"{broken", b"\xff\xfe not utf-8"])
+def test_corrupt_file_is_empty_and_logs_no_path(sdir, raw):
     path = write_transcripts(sdir, ROOM, [])
-    path.write_text("{broken", encoding="utf-8")
+    path.write_bytes(raw)
     with capture_logs() as logs:
         assert tr.transcript_ids(sdir, ROOM) == frozenset()
     assert {"event": "transcriptions_unreadable", "log_level": "warning"}.items() <= (
@@ -84,7 +85,6 @@ def test_corrupt_file_is_empty_and_logs_no_path(sdir):
 @pytest.mark.parametrize(
     "raw",
     [
-        b"\xff\xfe not utf-8",  # read_text raises past _load_raw
         json.dumps({"version": 1, "transcriptions": [{"message_id": 1}]}).encode(),
     ],
 )

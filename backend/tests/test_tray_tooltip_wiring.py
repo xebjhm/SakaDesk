@@ -86,19 +86,17 @@ def test_a_failed_conversation_write_does_not_schedule(mock_schedule, app_state_
 
 
 @patch("backend.api.read_states.get_search_service")
-def test_search_read_state_upserts_no_longer_drive_the_tooltip(mock_get_svc):
+def test_a_search_read_state_upsert_does_not_drive_the_tooltip(mock_get_svc):
     """The search DB copy is not the tooltip's source, so it must not trigger it."""
     from unittest.mock import AsyncMock
 
     svc = MagicMock()
     svc.upsert_read_state = AsyncMock()
-    svc.batch_upsert_read_states = AsyncMock(return_value=1)
     mock_get_svc.return_value = svc
     with patch("backend.services.tray_tooltip.schedule_refresh_debounced") as sched:
         client = TestClient(app)
         entry = {"service": "hinatazaka46", "group_id": 1, "member_id": 2}
         assert client.put("/api/read-states", json=entry).status_code == 200
-        assert client.post("/api/read-states/batch", json=[entry]).status_code == 200
     sched.assert_not_called()
 
 

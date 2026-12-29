@@ -385,6 +385,37 @@ async def test_after_the_startup_pass_only_requests_run(h):
     await p.stop()
 
 
+@pytest.mark.asyncio
+async def test_a_group_added_after_start_gets_its_thumbnails_in_the_same_run(h, env):
+    h.phases[HINATA] = [Phase("newest", [_item(h.root, "a.jpg")])]
+    h.phases[SAKURA] = [Phase("newest", [_item(h.root, "b.jpg")])]
+    p = h.make((HINATA,))
+    p.start()
+    await _idle(p)
+    assert h.processed == ["a.jpg"]  # the start-up pass: the groups on the rail only
+    p.request(SAKURA)  # its first sync ended
+    await asyncio.sleep(0)
+    await _idle(p)
+    assert h.processed == ["a.jpg", "b.jpg"]
+    await p.clear()  # it is in use from now on: made again with the others
+    await _idle(p)
+    assert h.processed == ["a.jpg", "b.jpg", "b.jpg", "a.jpg"]
+    await p.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_gallery_of_a_group_added_after_start_is_hinted(h):
+    h.root.mkdir(parents=True)
+    p = h.make((HINATA,))
+    p.start()
+    await _idle(p)
+    p.hint(SAKURA, ["櫻坂46/late.jpg"])
+    await asyncio.sleep(0)
+    await _idle(p)
+    assert h.processed == ["late.jpg"]
+    await p.stop()
+
+
 def _media_row(member, media_file, type_, ts, fav=False):
     from backend.services.memories.index import MediaRow
 

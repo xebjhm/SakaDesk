@@ -56,6 +56,13 @@ class HeldStore:
     def delete_session(self, service):
         return self._held("delete_session")
 
+    def load_session_strict(self, service):
+        return self._held("load_session_strict")
+
+    def delete_session_strict(self, service):
+        self._held("delete_session_strict")
+        return True
+
 
 # the held store of the running test, for callers that import the manager late
 _HELD: list[HeldStore] = []

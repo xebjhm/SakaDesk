@@ -7,6 +7,367 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-29
+
+### Added
+- **The year recap is made ready in the background.** In December and
+  January, SakaDesk quietly prepares each group's year recap ahead of time,
+  so a member's recap opens without the wait for photos to be chosen once it
+  is ready. It steps aside while the app is syncing or busy and carries on
+  by itself afterwards, and the year's photos get a head start from late
+  November.
+- **SakaDesk tells you when an update did not finish.** If an update did not
+  complete, SakaDesk says so once when it opens, with Try again and a link to
+  the download page; an installer that was already downloaded and checked is
+  kept, so trying again does not fetch it a second time. Until the update is
+  installed, for at most two minutes, opening SakaDesk does nothing yet, so
+  that it is not in the way of the installation.
+
+### Changed
+- **Year recap notifications arrive once the recap is ready.** The December
+  one is no longer lost when the PC was off on December 1: it arrives once,
+  on the first day in December that the recap is ready, and not at all if
+  you have opened that year's recap since this update. The January one waits
+  for the completed year to be ready in the same way.
+- **Closing SakaDesk waits for a sign-in that is being renewed.** Closing is
+  as quick as before when nothing is going on. If a service's sign-in is
+  being renewed, or a sync is writing at that moment, SakaDesk now finishes
+  that step first, which can take up to about half a minute.
+- **Blog backup rests when the site is busy.** When a group's blog site
+  says it is busy or asks for fewer requests, SakaDesk stops asking for an
+  hour, and for longer if it happens again, then carries on by itself. A
+  post you open yourself is still fetched.
+- **Back from a blog post returns to the post you opened.** The blog list
+  used to jump back to the top. It now shows the card you came from, and
+  keyboard focus returns to it.
+- **Changing the translation language clears the translation on screen.** In
+  the blog reader, the old language's text no longer stays under the post.
+  Press Translate again to show it in the new language; a translation you
+  already have is not paid for twice.
+- **Removing a group signs it out.** Removing a group from the list now asks
+  first, then stops its sync and blog backup and forgets its sign-in on this
+  PC, which saka-cli shares. Your backed-up files stay, and a group that is
+  not on the list is no longer synced or signed in again in the background.
+- **The sync window says how a sync ended.** When a sync shown in its own
+  window fails, it gives one plain reason and stays until you close it, with
+  Try again where that can help; when you need to sign in again, the sign-in
+  window opens instead. When rooms or files were left for next
+  time, the window says how many, and the "Last synced" line adds "some left
+  for next time".
+- **Files the service does not provide no longer hold a sync back.** After
+  several tries on different days, SakaDesk stops asking for a photo, video
+  or voice file that the service does not provide, and the sync counts as
+  complete again. A line under "Last synced" says how many such files there
+  are.
+- **With an ended sign-in, your saved messages stay readable.** Opening
+  Messages shows what is already on this PC instead of the sign-in window.
+  Sync now, a second click on Messages or the right-click menu leads to the
+  sign-in.
+- **A blog translation covers the whole post.** Before, only the first
+  paragraph was translated. If some paragraphs come back missing, the
+  translation is marked as partial and one button translates only the rest;
+  translations of blog posts saved by earlier versions are not reused.
+- **Translations follow the app's language when none is chosen.** With no
+  target language chosen, translations are made in the language SakaDesk is
+  shown in, or in English when that is Japanese, and Settings shows which
+  one is in use. English translations of messages made earlier stay on
+  screen until you ask for a new one.
+- **Settings says what is sent to Google.** Before you turn them on, the
+  transcription and translation settings now say that the voice message,
+  video or text you ask for is sent to Google together with the member's and
+  group's names, and that a video is sent as the whole file.
+- **Only one voice message or video plays at a time.** Starting one in a
+  chat or the gallery pauses the one that was playing, which keeps its
+  place.
+- **Search with "Include unread" off leaves out rooms you have never
+  opened.** When nothing is found that way, the search window explains that
+  unread messages were not searched and how to include them.
+- **Blog checks are gentler on the blog sites.** Automatic checks for new
+  posts run at most every 30 minutes per group, whatever the sync interval
+  is; what you start yourself is not held back. While the checks are
+  resting, the blog page says so in one quiet line.
+- **Members the app does not know yet are listed under "Other members".** In
+  the blog's member list they used to be shown as 2nd generation.
+- **Uninstalling lists what "Yes" removes.** The question about removing
+  your data now names what goes: settings, sign-ins, Memories notes, the
+  search index, logs and more. It removes only SakaDesk's own files, so a
+  backup kept inside the app's folder and the settings of saka-cli stay;
+  saka-cli shares the sign-ins, so it is signed out too. If something could
+  not be removed, the message lists exactly what is left.
+- **A crash shows a calm notice.** After a crash, SakaDesk shows a short
+  notice in your language with a button that opens the log folder, instead
+  of technical text. When Microsoft's WebView2 is missing, it says so and
+  links to Microsoft's page.
+
+### Fixed
+- **Memories no longer looks empty while your archive folder is out of
+  reach.** When the drive or folder that holds your archive cannot be
+  opened, the Memories home, member memories, album, calendar, favorites,
+  radio, On This Day and day pages now say they could not load, with Try
+  again, instead of showing nothing there. They read normally again once the
+  folder is back.
+- **A deleted archive folder no longer says it could not load for ever.**
+  When the folder that held a group's messages, or your whole output folder,
+  was deleted or moved while the drive it was on can still be opened,
+  Memories now shows that group as empty. A drive that is unplugged or
+  asleep still says it could not load, with Try again, until it is back.
+- **One member whose messages cannot be opened no longer closes the year
+  recap for everyone.** When the same member's messages stay unreadable for
+  a while, the shelf of yearbooks and the year's members are shown without
+  her, while her own pages and your own year poster still say they could
+  not load. Everything comes back as soon as her messages can be read
+  again.
+- **Birthday and anniversary notifications wait while a group's messages
+  cannot all be opened.** Before, such a notification could be set aside
+  for good, or arrive in two halves; it now arrives once, as soon as
+  everything can be read again that day.
+- **Year recap notifications wait while a member's messages cannot be
+  opened.** Before, the notification could arrive while one member's
+  messages were still unreadable. It now waits until everything can be read
+  again.
+- **The day's On This Day notification is no longer skipped when messages
+  could not be opened.** If nothing could be found for the day because a
+  member's messages could not be read at the usual time, the notification
+  now arrives later that day, once they can be read, still only once.
+- **A note on a member's card no longer comes back beside another
+  member's message.** When that member could not be found, the note now
+  returns on its own on its anniversary, and a note on that day itself
+  keeps that day's words.
+- **"My year" waits a moment before saying it could not load.** While a
+  sync is running, the year recap's "My year" page now quietly asks once
+  more after a few seconds, as the Memories home already does, and opens
+  your poster when it is ready.
+- **Retry on the Memories home's year recap card keeps your place.** After
+  pressing Retry with the keyboard, focus now moves to what replaces it: the
+  recap's button when it loads, or Retry again when it still cannot.
+- **Saving a year poster says why it stopped when the poster changed.** If
+  the poster changed twice while its image was being made, the message said
+  the image could not be made. It now says the poster changed meanwhile, so
+  trying again is clearly the way on.
+- **A past year's recap no longer says "this year" in English.** Its
+  slides and the My year poster now say "over the year", "through the year"
+  or "the year's", as the Chinese, Cantonese and Japanese recap already do.
+- **The ⓘ note no longer covers its own button in a short window.** When
+  there is no room above or below it, the note opens beside the button, so
+  you can still press it to close the note.
+- **Diagnostics says a sign-in is being renewed in your language.** The
+  developer diagnostics panel showed that state in English only.
+- **Closing the app or cancelling a sync no longer costs you your
+  sign-in.** If that happened at the very moment a service's sign-in was
+  being renewed, the renewed sign-in could be lost and you were asked to log
+  in again. SakaDesk now keeps it.
+- **A sign-in that has ended no longer shows as connected.** The status
+  could stay on connected after a sign-in had ended, or show a short hiccup
+  as a lost sign-in. It now follows what really happened, checks again by
+  itself, and asks you to sign in once instead of twice.
+- **Your saved preferences are safe when they cannot be read at launch.**
+  Before, the default values could be written over them. SakaDesk now leaves
+  them untouched and keeps trying until they can be read, and a change that
+  could not be saved is sent again instead of being lost.
+- **"Check Now" no longer says you are up to date when the check failed.**
+  It now says the check could not be completed. An update you were already
+  told about also stays on screen after one failed check, and the update
+  icon shows an error that happened before the window was reloaded.
+- **Stopping a sync no longer loses the length of voice messages and
+  videos.** Their lengths, and whether a video has sound, were lost for good
+  when a sync was stopped while media was downloading. They are now saved as
+  the download goes and filled in by the next sync.
+- **Messages from an interrupted sync can be found in search.** What a sync
+  had saved before it failed, was cancelled or the app was closed is now
+  added to search by the next sync.
+- **Searching for more than one word works again.** With "Include unread"
+  off, which is the default, a search for two or more words ended in an
+  error.
+- **Blog search finds English words, and posts that hold both of two
+  words.** Before, the words had to appear side by side, and a word in Latin
+  letters was often missed.
+- **Search results open the right room after a room was renamed.** Some
+  rooms had also stopped being added to search because of their names; they
+  are added again.
+- **Search recovers by itself after a problem.** A search that failed is now
+  reported as failed instead of showing no results, an interrupted rebuild
+  is finished by the next search, and a damaged search index is rebuilt once
+  without touching your messages.
+- **Blog photos that failed to download are tried again.** A post with a
+  missing photo used to stay that way. SakaDesk now fetches only the missing
+  photos on a later backup, a limited number of times, and stops asking when
+  the site is busy.
+- **Stopping a blog backup stops it.** The backup used to carry on with the
+  posts already queued.
+- **Older blog posts are no longer missed after an interrupted first
+  backup.** When reading a member's list of posts failed part-way, the older
+  posts were never fetched afterwards. SakaDesk now remembers that the list
+  was incomplete and reads it again later.
+- **A blog site that cannot be reached for a moment is no longer read as
+  "no posts".** When a site refused a list of posts or the connection
+  failed, that used to look like the end of the list, so posts could be
+  passed over. SakaDesk now keeps what it has and asks again later.
+- **A blog post you open is added to search.** Before, only posts saved by a
+  backup could be found.
+- **Blog pages no longer show another group's or member's posts.** After a
+  quick switch, a slow answer for the previous group or member could appear
+  under the new one. Retry in the member and timeline dialogs now really
+  tries again, and a blog list that could not be loaded says so.
+- **Photos open in a blog post opened from search.** When a post was opened
+  from a search result while the group's blog list was still loading for the
+  first time, clicking its photos did nothing. They now open the viewer.
+- **A blog post no longer keeps another post's "Loading" or error line.**
+  Going back to a post you had just read while the next one was still
+  loading left "Loading post..." on screen, and after one post could not be
+  loaded its message stayed when you moved to another. Each post now shows
+  its own state.
+- **A blog post from search that cannot be loaded says so.** Choosing such a
+  result used to do nothing. The post now opens with a line saying it could
+  not be loaded, and Retry.
+- **A slow search result no longer replaces the blog post you are
+  reading.** When a post chosen in search took long to load and you opened
+  another one meanwhile, the late one took its place. The post you opened
+  last now stays.
+- **The blog list shows its posts when the update worked.** When the first
+  load of the list failed but the update beside it brought posts, the list
+  kept saying they could not be loaded until you pressed Retry.
+- **The count beside a blog post includes a post that just arrived.** After
+  an update brought a member's new post, the position shown in the reader
+  left it out.
+- **Blog photos can be opened with the keyboard.** In the blog reader, Tab
+  reaches each photo and Enter or Space opens it; a photo inside a link keeps
+  its link.
+- **Changing blog post no longer wastes a translation.** A translation that
+  was still being made when you moved to another post is kept for when you
+  come back, instead of being thrown away after it was paid for.
+- **Translation and transcription are no longer paid for twice.** Asking for
+  the same message again while the first request was still running started a
+  second paid request. An answer that came back cut off or in the wrong
+  shape is also no longer saved as if it were complete.
+- **A pasted API key with a stray space works.** Spaces and line breaks
+  around the key are now removed before it is used.
+- **Nothing from the previous room shows in the next one.** While a room
+  was still loading, its unread mark, gallery, favourites and open dialogs
+  could still belong to the room you had just left, and the gallery's voice
+  tab could keep playing the previous room's voice.
+- **Muting at volume zero brings your volume back.** After the volume was
+  dragged or keyed down to silence, the speaker button used to remember
+  silence as your level.
+- **Pictures and message lists no longer hold up the app when the archive
+  drive is slow.** They were read in a way that could hold up every other
+  part of the app while a sleeping drive woke up.
+- **A group room no longer stays without a member whose messages could not
+  be read.** When one member's messages could not be opened for a moment,
+  the room could be remembered without them. It is now read again the next
+  time it opens.
+- **The calendar no longer marks days whose only messages were
+  withdrawn.** When a room's messages cannot be read, the calendar now says
+  it could not load instead of showing an empty month.
+- **A report no longer carries what you typed unprotected.** Text you write
+  in Report Issue, and the text of a crash, now have your Windows user name,
+  archive folder and nicknames removed before the browser opens, like the
+  rest of the report.
+- **A report lists every group you are signed in to.** Before, it named only
+  one of them.
+- **Logs hold less personal detail.** Sync, blog, search, update and sign-in
+  logs now record the kind of error instead of file paths, names and raw
+  error text. A problem SakaDesk did not expect is still logged in full.
+- **Transcribe and Translate work in group chats.** Before, pressing them in
+  a group room did nothing. The gallery, favourites and players there now
+  also name the member who sent each item instead of the room.
+- **The sync interval menu shows the interval in use.** It now offers 15
+  minutes, the default, and shows a saved value even when that value is not
+  in the list.
+- **Sync messages follow your language.** The steps, speeds and problems of
+  a sync no longer appear in English, and messages that could not be written
+  to disk are counted as left for next time.
+- **A damaged settings file no longer stops SakaDesk from starting.**
+  SakaDesk starts with the standard settings, keeps the damaged file, and
+  says so in a quiet note at the top of the window. The file that holds your
+  preferences and Memories notes is treated the same way: what can still be
+  read is carried over and the damaged file is kept.
+- **A damaged blog index or transcript is kept, not overwritten.** The blog
+  index is rebuilt from the posts already saved. A finished transcript is
+  shown even when saving it failed, with a note that it may be gone after a
+  restart, and is saved again the next time it is read.
+- **SakaDesk says when your preferences cannot be read.** A quiet note now
+  says so, and the choices you make meanwhile, such as language and volume,
+  are kept if the preferences can be read again before you close SakaDesk.
+- **A failed sign-in check at start no longer leaves you signed out.** The
+  check is tried again by itself, and a group that was offline when SakaDesk
+  started recovers without you doing anything.
+- **Adding a group back no longer asks you to sign in when you still are.**
+  This is for a group you removed in an earlier version, or signed in to
+  with saka-cli since. SakaDesk first checks for a working sign-in and asks
+  only when there is none.
+- **"Removed" is said only once a group's sign-in is really gone.** When
+  Windows cannot confirm that the saved sign-in was deleted, the group stays
+  on the list and you can remove it again.
+- **You are no longer shown as signed out when the saved sign-in cannot be
+  read.** When Windows does not hand over the saved sign-in, SakaDesk waits
+  and checks again instead of asking you to sign in at once. If it still
+  cannot be read after about a minute, you can sign in again.
+- **The message list says when a saved sign-in cannot be read.** Below
+  "Last synced", a line now says that the sign-in can't be read right now,
+  so a list that has stopped updating is no longer a puzzle.
+- **The log no longer fills up while the saved sign-ins cannot be read.**
+  The same lines were written many times a minute for as long as it lasted.
+  They are now written a few times, and the repeats are counted instead.
+- **The sign-in window says when Google Chrome is missing.** Signing in
+  needs Google Chrome. Without it, the window now says so instead of showing
+  technical text.
+- **A sign-in that worked is no longer shown as failed.** Right after a
+  sign-in, SakaDesk sent one more request that nothing needed, and when that
+  request did not get through, the window said the sign-in had failed. The
+  request is gone.
+- **Settings opens even when its values cannot be read.** It says so and
+  offers to try again, shows the AI provider and key that are really stored,
+  and "Reset to defaults" now applies fully or not at all.
+- **A streak, a favourite and your nickname no longer change after a
+  request that failed.** A streak that could not be read is not shown as 0
+  days for the rest of the day, a favourite goes back when the service did
+  not save it, and your nickname stays until a new one has really been read.
+- **Your API key is removed only when you remove it.** Choosing no AI
+  provider keeps the key, and nothing is sent while no provider is chosen.
+- **AI problems are explained.** A reached daily limit, a fault at the
+  service and a dropped connection each get their own plain line instead of
+  a general error.
+- **Update problems are shown in your language.** They come with a fitting
+  reason, such as being offline or a full disk. The update icon can be used
+  with the keyboard, and installing from it first says that SakaDesk will
+  close and reopen.
+- **Settings no longer says "up to date" when no version was found.** When a
+  check comes back without a version, it now says that nothing was found.
+- **Opening SakaDesk while it is still closing works.** It waits for the
+  previous window to finish and then opens; if that takes too long, a short
+  notice says it is not ready yet. While an update is being installed, for
+  at most two minutes, opening it does nothing, where it used to start the
+  old version in the way of the installation.
+- **"Start with Windows" shows what Windows will really do.** The switch
+  follows Windows' own setting and says when Windows has turned it off.
+- **A blog post that was missing once is no longer hidden for good.** It is
+  asked for again before it is hidden, and hidden posts and members are
+  looked at again from time to time and come back if the site has them.
+  Nothing is deleted from your backup.
+- **Older blog posts that were never listed are found.** A slow one-time
+  check reads each member's list of posts again, over several days if
+  needed, and carries on after a restart. A post found this way shows its
+  title and day first; its time and photo follow when it is backed up or
+  opened.
+- **Blog dialogs explain problems in your language.** The member list and
+  member timeline showed raw English error text when they could not load.
+- **Withdrawn messages leave search.** They disappear from search at the
+  next update and their text is overwritten in the search index, including
+  messages that were withdrawn before this version.
+- **Search says when its index could not be finished.** The search window
+  now says so and offers "Rebuild index"; your read positions are kept.
+- **Favourites shows each item's text and loads faster.** It loads small
+  pictures first and opens the full picture on click.
+- **Up and Down no longer change the volume in the gallery's voice list.**
+  With transcription switched off, the players and the voice list also no
+  longer offer it.
+- **Reports hide more folder paths.** A folder path directly followed by
+  Japanese text, and archive folders you used earlier that the app still
+  knows, are now removed from a report as well.
+- **Diagnostics shows only what was measured.** It no longer shows a green
+  OK or "Never synced" that nothing had checked, and its message count is
+  real instead of always zero.
+
 ## [0.5.1] - 2026-12-23
 
 ### Added
@@ -84,8 +445,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A picked poster photo is never saved as the wrong one.** When a photo
   you picked for the year poster was kept but could not be shown yet, the
   page kept the earlier photo without a word, and Save wrote that one. It
-  now says so softly and holds Save until you pick a photo again, in the
-  styles that draw that photo; the others stay free to save.
+  now says so softly and holds Save, in the styles that draw that photo,
+  until you choose again (a new pick, Another photo or Restore the original
+  pick) or the poster is loaded again; the other styles stay free to save.
 - **The "your recap is ready" notice could be lost on a new install.** If
   SakaDesk first looked before your messages had been downloaded, the notice
   for that year never appeared. It now appears once the recap can be made.
@@ -1009,7 +1371,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate limiting on sensitive endpoints
 - Input validation and sanitization
 
-[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/xebjhm/SakaDesk/compare/v0.4.1...v0.4.2

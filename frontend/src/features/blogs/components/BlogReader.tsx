@@ -8,6 +8,7 @@ import type { BlogMember, BlogMeta, BlogContentResponse } from '../../../types';
 import { toGroupId, getMemberNameKanji } from '../../../data/memberData';
 import { getServiceBlogBaseUrl } from '../../../data/services';
 import { useBlogTranslationVisibility, useInlineBlogTranslations } from '../hooks';
+import { collectBlogSegments } from '../hooks/useInlineBlogTranslations';
 import { BlogNavFooter } from './BlogNavFooter';
 import { TimelineRail } from './TimelineRail';
 import { BlogBody } from './BlogBody';
@@ -15,13 +16,14 @@ import { buildBlogFragment, highlightKey, parseHighlightKey } from '../blogHtml'
 import { MediaViewerModal } from '../../../core/media/PhotoDetailModal';
 import type { MediaViewerItem } from '../../../core/media/PhotoDetailModal';
 import { useAppStore } from '../../../store/appStore';
+import { useTranslationTarget } from '../../../hooks/useTranslationTarget';
 import { TranslateButton } from '../../../core/common/TranslateButton';
-import { IconButton, StatusBlock } from '../../../design/primitives';
+import { Button, IconButton, StatusBlock } from '../../../design/primitives';
 import { useTranslation } from '../../../i18n';
 import { aiErrorKey } from '../../../i18n/aiError';
 import { persisted } from '../../../core/persistence/persisted';
 import { readCachedTranslation } from '../../../core/persistence/translationLoader';
-import { formatBlogDate } from '../../../utils/dateFormatters';
+import { blogDayOnly, formatBlogRowDate } from '../../../utils/dateFormatters';
 import { resolveWash } from '../memberWash';
 import { clientLog } from '../../../utils/clientLog';
 import { loadLanguageFaces } from '../../../design/fonts';
@@ -47,6 +49,12 @@ export interface BlogReaderProps {
     readingTerms?: string[];
 }
 
+/** Keyboard focus ring of a photo in the post (set on the sanitized `<img>`, not through the prose styles). */
+const PHOTO_FOCUS_CLASSES = [
+    'focus-visible:outline-none', 'focus-visible:ring-2', 'focus-visible:ring-accent',
+    'focus-visible:ring-offset-2', 'focus-visible:ring-offset-surface',
+];
+
 export const BlogReader: React.FC<BlogReaderProps> = ({
     content,
     member,
@@ -66,18 +74,18 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
     readingTerms,
 }) => {
     const blogContentRef = useRef<HTMLDivElement>(null);
-    // Aborts the in-flight translate-all POST when the blog changes, so a stale
-    // result can't be injected over a different blog.
-    const translateAbortRef = useRef<AbortController | null>(null);
+    const titleRef = useRef<HTMLHeadingElement>(null);
+    // Bumped by each translate request and by every post or language change, so an answer still
+    // pending from before is not shown on another post or under another language.
+    const translateGen = useRef(0);
     const [blogPhotoIndex, setBlogPhotoIndex] = useState<number | null>(null);
     const [blogPhotoItems, setBlogPhotoItems] = useState<MediaViewerItem[]>([]);
 
     // Translation state — immersive paragraph-by-paragraph display
     const translationEnabled = useAppStore(s => s.translationEnabled);
-    const translationTargetLanguage = useAppStore(s => s.translationTargetLanguage) ?? 'en';
+    const translationTargetLanguage = useTranslationTarget();
     const [blogTranslations, setBlogTranslations] = useState<string[]>([]);
     const [isTranslating, setIsTranslating] = useState(false);
-    const [translationPartial, setTranslationPartial] = useState(false);
     const [translationError, setTranslationError] = useState<string | null>(null);
     // Auto-expand on completion, collapse on scroll-away / blog switch, manual toggle.
     const { expanded: translationsExpanded, toggle: toggleTranslations } =
@@ -94,72 +102,49 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         if (washFallback) clientLog('blog_fallback', { target: 'wash', reason: washFallback });
     }, [washFallback, blog.id]);
 
+    // Paragraphs the model left out are kept as empty entries, in state and in the cache.
+    const translationPartial = blogTranslations.some((text) => !text);
+
     /**
-     * Split the blog content DOM into logical paragraph segments.
-     * Walks child nodes of the blog container, grouping text/inline nodes
-     * between runs of 2+ <br> elements.
+     * Translate the post: from the cache, or by asking for every paragraph. With a partial
+     * translation on screen it asks only for the paragraphs still missing.
      */
-    const extractParagraphSegments = (): string[] => {
-        const container = blogContentRef.current;
-        if (!container) return [];
-
-        const segments: string[] = [];
-        // Find the main <p> or use the container itself
-        const root = container.querySelector('p') ?? container;
-        const nodes = Array.from(root.childNodes);
-
-        let currentText: string[] = [];
-        let brCount = 0;
-
-        for (const node of nodes) {
-            if (node.nodeName === 'BR') {
-                brCount++;
-                if (brCount >= 2 && currentText.length > 0) {
-                    const text = currentText.join('').trim();
-                    if (text) segments.push(text);
-                    currentText = [];
-                    brCount = 0;
-                }
-            } else {
-                brCount = 0;
-                const text = node.textContent ?? '';
-                if (text) currentText.push(text);
-            }
-        }
-        // Flush remaining
-        const remaining = currentText.join('').trim();
-        if (remaining) segments.push(remaining);
-
-        return segments;
-    };
-
-    const handleTranslateAll = async () => {
+    const handleTranslate = async () => {
         if (!content || isTranslating) return;
 
-        // Supersede any prior in-flight translation and track this one so a blog
-        // change can abort it before it writes stale paragraphs over a new blog.
-        translateAbortRef.current?.abort();
-        const controller = new AbortController();
-        translateAbortRef.current = controller;
-
-        // Check cache first
-        const cacheKey = `translation:blog:${blog.id}:${translationTargetLanguage}`;
-        const cached = (await readCachedTranslation(cacheKey, 'blog')) ?? null;
-        if (cached) {
-            try {
-                const parsed = JSON.parse(cached);
-                if (Array.isArray(parsed)) {
-                    setBlogTranslations(parsed);
-                    return;
-                }
-            } catch { /* invalid cache, re-translate */ }
-        }
-
-        const paragraphs = extractParagraphSegments();
+        const container = blogContentRef.current;
+        const paragraphs = container ? collectBlogSegments(container).map((segment) => segment.text) : [];
         if (paragraphs.length === 0) return;
 
+        translateGen.current += 1;
+        const gen = translateGen.current;
+        const isCurrent = () => translateGen.current === gen;
+
+        // The key holds the service: two groups' posts can share an id. Entries stored before it did
+        // ("translation:blog:<id>:<lang>") are not read: their group is unknown.
+        const cacheKey = `translation:blog:${serviceId}:${blog.id}:${translationTargetLanguage}`;
+        const known = blogTranslations.length === paragraphs.length ? blogTranslations : paragraphs.map(() => '');
+        if (blogTranslations.length === 0) {
+            const cached = (await readCachedTranslation(cacheKey, 'blog')) ?? null;
+            // Another post or language is shown, or a newer click runs: nothing to show or pay for.
+            if (!isCurrent()) return;
+            if (cached) {
+                try {
+                    const parsed = JSON.parse(cached);
+                    // Another count means the post has changed: the lines would sit under the wrong paragraphs.
+                    if (Array.isArray(parsed) && parsed.length === paragraphs.length) {
+                        setBlogTranslations(parsed);
+                        setTranslationError(null);  // an earlier failure would hide the translated state
+                        return;
+                    }
+                } catch { /* invalid cache, re-translate */ }
+                clientLog('blog_fallback', { target: 'translation_cache', reason: 'unusable' });
+            }
+        }
+
+        const missing = paragraphs.map((_, i) => i).filter((i) => !known[i]);
+
         setIsTranslating(true);
-        setTranslationPartial(false);
         setTranslationError(null);
 
         try {
@@ -169,10 +154,9 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                 body: JSON.stringify({
                     type: 'blog_full',
                     service: serviceId,
-                    paragraphs,
+                    paragraphs: missing.map((i) => paragraphs[i]),
                     target_language: translationTargetLanguage,
                 }),
-                signal: controller.signal,
             });
             if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
@@ -181,26 +165,28 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                 throw err;
             }
             const data = await res.json();
-            if (controller.signal.aborted) return;  // blog changed mid-flight
-            if (data.ok && data.translations) {
-                setBlogTranslations(data.translations);
-                setTranslationPartial(data.partial ?? false);
-                persisted.putTranslations({ [cacheKey]: JSON.stringify(data.translations) }).catch(() => {});
-            } else {
-                throw new Error('Translation returned not ok');
+            if (!data.ok || !Array.isArray(data.translations)) throw new Error('Translation returned not ok');
+            if (!data.translations.some(Boolean)) {
+                // Nothing came back: a failure, not a translation worth keeping.
+                throw Object.assign(new Error('Translation came back empty'), { code: 'incomplete' });
             }
+            const merged = [...known];
+            missing.forEach((index, i) => { merged[index] = data.translations[i] ?? ''; });
+            if (isCurrent()) setBlogTranslations(merged);
+            // Kept even when no longer shown: it is paid for, and stored under its own key.
+            persisted.putTranslations({ [cacheKey]: JSON.stringify(merged) }).catch(() => {});
         } catch (e) {
-            // Aborted because the user navigated to another blog — not a failure.
-            if (controller.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')) return;
+            if (!isCurrent()) return;
             setTranslationError(t(aiErrorKey((e as Error & { code?: string })?.code)));
         } finally {
-            if (!controller.signal.aborted) setIsTranslating(false);
+            if (isCurrent()) setIsTranslating(false);
         }
     };
 
     // Navigation helpers (index 0 = newest, higher index = older)
     // "Prev" goes to older posts (higher index), "Next" goes to newer posts (lower index)
-    const prevBlog = currentIndex < memberBlogs.length - 1 ? memberBlogs[currentIndex + 1] : null;
+    // A post that is not in the member's list (index -1) has no neighbours.
+    const prevBlog = currentIndex >= 0 && currentIndex < memberBlogs.length - 1 ? memberBlogs[currentIndex + 1] : null;
     const nextBlog = currentIndex > 0 ? memberBlogs[currentIndex - 1] : null;
 
     const handlePrev = () => prevBlog && onNavigate(prevBlog);
@@ -235,11 +221,49 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         }
     }, [searchQuery, matchedTerms, content, reducedMotion]);
 
-    // Clicks inside the post. An image opens the photo viewer. A link never navigates the app
-    // window: a web link opens in the browser (openExternal), anything else does nothing.
+    // Focus falls to <body> when the control that opened the post goes away with its screen: the
+    // post title takes it. Focus on a control (older / newer, the rail, a dialog) stays there.
+    const postShown = !loading && !error && !!content;
+    useEffect(() => {
+        if (!postShown) return;
+        if (document.activeElement && document.activeElement !== document.body) return;
+        titleRef.current?.focus({ preventScroll: true });
+    }, [postShown, blog.id]);
+
+    // Photos work from the keyboard: each is a named button with a tab stop. Set on the inserted
+    // copy (the sanitizer drops these attributes, and rebuilding the fragment for a new label would
+    // remove the inline translations). A link around a photo keeps its own tab stop: Enter on the link
+    // opens its page, Enter on the photo the viewer, as a click on the photo does. With no text of
+    // its own, the link is named by the photo's alt or its address, not by the photo's action.
+    const photoLabel = t('messageList.openPhoto');
     useEffect(() => {
         const container = blogContentRef.current;
-        if (!container || !content) return;
+        if (!container || !postShown) return;
+        container.querySelectorAll('img').forEach((img) => {
+            if (!img.getAttribute('src')) return;
+            img.tabIndex = 0;
+            img.setAttribute('role', 'button');
+            img.setAttribute('aria-label', photoLabel);
+            img.classList.add(...PHOTO_FOCUS_CLASSES);
+            const link = img.closest('a');
+            if (link?.href && !link.textContent?.trim() && !link.hasAttribute('aria-label')) {
+                link.setAttribute('aria-label', img.alt.trim() || link.href);
+            }
+        });
+    }, [postFragment, postShown, photoLabel]);
+
+    // The photos' timestamp: the viewer puts it, with its time, into a saved file's name. A listed
+    // post with only a day takes the opened post's time, and none while that is not known either.
+    const dated = blogDayOnly(blog) !== null && content ? content.meta : blog;
+    const photoTimestamp = blogDayOnly(dated) === null ? dated.published_at : '';
+
+    // Clicks inside the post, and Enter / Space on a photo. An image opens the photo viewer. A link
+    // never navigates the app window: a web link opens in the browser (openExternal), anything
+    // else does nothing. Attached whenever the post is shown: its content can arrive while the
+    // spinner still stands in for the body.
+    useEffect(() => {
+        const container = blogContentRef.current;
+        if (!container || !postShown) return;
 
         const openPhotoViewer = (img: HTMLImageElement) => {
             const imgSrc = img.src;
@@ -247,7 +271,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
             const items: MediaViewerItem[] = Array.from(container.querySelectorAll('img'))
                 .map(el => el.src)
                 .filter(Boolean)
-                .map(src => ({ src, type: 'picture' as const, timestamp: blog.published_at }));
+                .map(src => ({ src, type: 'picture' as const, timestamp: photoTimestamp }));
             const clickedIdx = items.findIndex(item => item.src === imgSrc);
             if (clickedIdx !== -1) {
                 setBlogPhotoItems(items);
@@ -271,6 +295,13 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
             if (link) openExternal(link.getAttribute('href'), 'blog_post');
         };
 
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            if (!(e.target instanceof HTMLImageElement)) return;
+            e.preventDefault(); // Space would scroll the post
+            if (!e.repeat) openPhotoViewer(e.target);
+        };
+
         // A middle click would open the link in a new window.
         const handleAuxClick = (e: MouseEvent) => {
             if (e.button !== 1) return;
@@ -281,12 +312,14 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         };
 
         container.addEventListener('click', handleClick);
+        container.addEventListener('keydown', handleKeyDown);
         container.addEventListener('auxclick', handleAuxClick);
         return () => {
             container.removeEventListener('click', handleClick);
+            container.removeEventListener('keydown', handleKeyDown);
             container.removeEventListener('auxclick', handleAuxClick);
         };
-    }, [content, blog.published_at]);
+    }, [content, postShown, photoTimestamp]);
 
     // Inject translations into the blog DOM (immersive, per paragraph) while expanded.
     useInlineBlogTranslations(blogContentRef, blogTranslations, translationsExpanded, translationTargetLanguage);
@@ -296,14 +329,13 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         if (translationsExpanded) loadLanguageFaces(translationTargetLanguage);
     }, [translationsExpanded, translationTargetLanguage]);
 
-    // Reset translations when blog changes
+    // Reset translations when the post (its service and id) or the translation language changes
     useEffect(() => {
-        translateAbortRef.current?.abort();  // cancel a translate-all still running for the old blog
+        translateGen.current += 1;  // a request still running is for the old post or language
         setBlogTranslations([]);
         setIsTranslating(false);
-        setTranslationPartial(false);
         setTranslationError(null);  // else a prior blog's error sticks on the new blog's button
-    }, [blog.id]);
+    }, [serviceId, blog.id, translationTargetLanguage]);
 
     return (
         <div className="relative flex h-full min-h-0 flex-col">
@@ -318,16 +350,19 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                     icon={<ChevronLeft className="h-4 w-4" />}
                     onClick={onBack}
                 />
-                <button
-                    type="button"
-                    onClick={onMemberClick}
-                    lang="ja"
-                    className="rounded-pill px-2 py-1 font-semibold text-accent-strong transition-colors duration-fast ease-standard hover:bg-accent-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                    {getMemberNameKanji(member.name, groupId)}
-                </button>
-                <span aria-hidden="true" className="text-muted">/</span>
-                <span lang="ja" className="min-w-0 truncate px-1 text-secondary">{blog.title}</span>
+                {/* Name and title can both be unknown when a post opened from search failed to load. */}
+                {member.name && (
+                    <button
+                        type="button"
+                        onClick={onMemberClick}
+                        lang="ja"
+                        className="rounded-pill px-2 py-1 font-semibold text-accent-strong transition-colors duration-fast ease-standard hover:bg-accent-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                        {getMemberNameKanji(member.name, groupId)}
+                    </button>
+                )}
+                {member.name && blog.title && <span aria-hidden="true" className="text-muted">/</span>}
+                {blog.title && <span lang="ja" className="min-w-0 truncate px-1 text-secondary">{blog.title}</span>}
             </div>
 
             <div className="relative flex min-h-0 flex-1">
@@ -352,7 +387,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                         {!loading && !error && content && (
                             <article className="mx-auto w-full max-w-2xl px-8 pb-24 pt-6">
                                 <header className="mb-8 flex flex-col gap-2">
-                                    <h1 lang="ja" className="phrase-break text-balance font-reading text-heading font-semibold text-primary">{content.meta.title}</h1>
+                                    <h1 ref={titleRef} tabIndex={-1} lang="ja" className="outline-none phrase-break text-balance font-reading text-heading font-semibold text-primary">{content.meta.title}</h1>
                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
                                         <button
                                             type="button"
@@ -363,11 +398,16 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                                             {getMemberNameKanji(content.meta.member_name, groupId)}
                                         </button>
                                         <span aria-hidden="true">·</span>
-                                        <time dateTime={content.meta.published_at}>
-                                            {formatBlogDate(new Date(content.meta.published_at), i18n.language, 'long')}
+                                        <time dateTime={blogDayOnly(content.meta) ?? content.meta.published_at}>
+                                            {formatBlogRowDate(content.meta, i18n.language, 'long')}
                                         </time>
                                         {translationEnabled && (
-                                            <span className="ml-auto">
+                                            <span className="ml-auto flex items-center gap-2">
+                                                {translationPartial && !isTranslating && !translationError && (
+                                                    <Button variant="ghost" size="sm" onClick={handleTranslate}>
+                                                        {t('translation.rerun')}
+                                                    </Button>
+                                                )}
                                                 <TranslateButton
                                                     state={
                                                         isTranslating ? 'loading'
@@ -375,7 +415,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
                                                             : blogTranslations.length > 0 ? 'done'
                                                             : 'idle'
                                                     }
-                                                    onClick={handleTranslateAll}
+                                                    onClick={handleTranslate}
                                                     error={translationError}
                                                     doneLabel={t(translationPartial ? 'translation.translatedPartial' : 'translation.translated')}
                                                     expanded={translationsExpanded}

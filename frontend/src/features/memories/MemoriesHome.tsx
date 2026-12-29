@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Skeleton } from '../../design/primitives';
 import { cn } from '../../utils/classnames';
 import { useTranslation } from '../../i18n';
@@ -51,7 +51,8 @@ interface MemoriesHomeProps {
  * screen is `refreshing` and still re-polled, the gathering line says so (`HubGatheringLine`, its
  * empty status region always mounted). A zero count shows no number; a parked card (the gacha)
  * wears a "Coming soon" corner label and is not a button; a `null` moment or countdown leaves its
- * card out.
+ * card out. After the recap card's Retry, focus left on `<body>` goes to the control that replaces
+ * it once the read ends (`data-recap-action`), or to the page heading when that has none.
  */
 export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOpenRecap, onRetry, go, recapFirst = false }) => {
     const { t } = useTranslation();
@@ -86,10 +87,30 @@ export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOp
     }
 
     const hero = recapFirst && recap.kind === 'open' ? recap : null;
+
+    // The recap card's Retry is replaced by what the read brings (it leaves the DOM, so focus falls
+    // to <body>). Once the read ends, focus that is still on <body> goes to the control that took its
+    // place: the card's open button, the hero's Start the recap (in the season), Retry again when it
+    // failed, or the page heading when nothing is open yet (the card has no control). Focus the fan
+    // moved elsewhere meanwhile stays there.
+    const groundRef = useRef<HTMLDivElement>(null);
+    const recapFocusOwed = useRef(false);
+    const retryRecap = () => {
+        recapFocusOwed.current = true;
+        onRetry();
+    };
+    useEffect(() => {
+        if (!recapFocusOwed.current || recap.kind === 'loading') return;
+        recapFocusOwed.current = false;
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        const ground = groundRef.current;
+        (ground?.querySelector<HTMLElement>('[data-recap-action]') ?? ground?.querySelector<HTMLElement>('h1'))?.focus();
+    }, [recap.kind]);
     const countdown = data?.countdown ?? null;
 
     return (
-        <PaperGround data-testid="memories-home" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PaperGround ref={groundRef} data-testid="memories-home" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <PageHeader service={service} title={t('memories.home.title')} titleSize="home">
                 <SameTimeLine service={service} initial={data?.same_time ?? null} go={go} />
                 <HubGatheringLine key={service} refreshing={hub.status === 'ready' && data?.refreshing === true} polling={hub.polling} capped={hub.pollCapped} />
@@ -118,7 +139,7 @@ export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOp
                 <div data-testid="memories-hub-grid" className="grid auto-rows-min grid-cols-2 gap-3 lg:grid-cols-3">
                     {HUB_CARDS.map((card) => {
                         if (card.action === 'recap') {
-                            return hero ? null : <RecapHubCard key={card.id} recap={recap} onOpenRecap={onOpenRecap} onRetry={onRetry} />;
+                            return hero ? null : <RecapHubCard key={card.id} recap={recap} onOpenRecap={onOpenRecap} onRetry={retryRecap} />;
                         }
                         if (card.parked) return <HubParkedCard key={card.id} card={card} />;
                         return <HubEntryCard key={card.id} card={card} line={hubCardLine(card, counts)} onOpen={() => go(card.route)} />;

@@ -22,9 +22,12 @@ import httpx
 
 from backend.services.ai_errors import (
     EmptyOutputError,
+    IncompleteOutputError,
     ProviderError,
     SafetyBlockedError,
+    raise_no_candidates,
 )
+from backend.services.quarantine import set_aside
 from backend.services.service_utils import atomic_write_json
 
 logger = structlog.get_logger(__name__)
@@ -331,13 +334,13 @@ class GeminiTranscriptionProvider:
                 if uploaded_file_uri:
                     await self._delete_file(uploaded_file_uri, client)
 
-        # Check for safety filter blocks
+        # Refuse blocked, empty or cut-off output
         candidates = data.get("candidates", [])
         if not candidates:
-            raise EmptyOutputError("Gemini returned no candidates")
+            raise_no_candidates(data)
 
         candidate = candidates[0]
-        finish_reason = candidate.get("finishReason", "")
+        finish_reason = candidate.get("finishReason") or ""
         if finish_reason == "SAFETY":
             safety_ratings = candidate.get("safetyRatings", [])
             blocked_cats = [r["category"] for r in safety_ratings if r.get("blocked")]
@@ -348,20 +351,35 @@ class GeminiTranscriptionProvider:
             raise EmptyOutputError(
                 f"Gemini returned no content (finishReason: {finish_reason})"
             )
+        # Same rule as translation: any other finish (MAX_TOKENS, RECITATION, ...)
+        # means the output was cut off, and saving it would show a partial
+        # transcript as complete. An absent or empty reason is normal.
+        if finish_reason not in ("STOP", ""):
+            raise IncompleteOutputError(
+                f"Transcription incomplete (finishReason: {finish_reason})"
+            )
 
-        raw_text = candidate["content"]["parts"][0]["text"]
-
-        # Parse structured JSON response
-        import json as _json
-
-        parsed = _json.loads(raw_text)
-        raw_segments = parsed.get("segments", [])
+        # Parse the structured JSON response. Only an explicit empty list means
+        # "no speech"; an answer without a segment list, or with a segment that
+        # lacks its text, is malformed (skipping it would save a transcript with
+        # gaps). The parse error is dropped: it holds the transcript text.
+        try:
+            raw_segments = json.loads(candidate["content"]["parts"][0]["text"])[
+                "segments"
+            ]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            raw_segments = None
+        if not isinstance(raw_segments, list) or not all(
+            isinstance(seg, dict) and isinstance(seg.get("text"), str)
+            for seg in raw_segments
+        ):
+            raise EmptyOutputError("Provider returned invalid JSON for transcription")
 
         segments: list[TranscriptionSegment] = []
         full_text_parts: list[str] = []
 
         for seg in raw_segments:
-            text = seg.get("text", "").strip()
+            text = seg["text"].strip()
             if not text:
                 continue
 
@@ -422,8 +440,32 @@ def _clean_cjk_spaces(text: str) -> str:
     return text
 
 
+class _UnreadableTranscripts(Exception):
+    """transcriptions.json exists but cannot be understood (``reason`` is a code)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class TranscriptsBlockedError(OSError):
+    """The unreadable transcriptions.json could not be moved, so nothing is written."""
+
+
+def _entry_id(entry: object) -> object:
+    """The message id of a stored entry, or None for a damaged one."""
+    return entry.get("message_id") if isinstance(entry, dict) else None
+
+
 class TranscriptionStorage:
-    """Read/write transcriptions.json sidecar files."""
+    """Read/write transcriptions.json sidecar files.
+
+    A file that exists but cannot be understood is never overwritten: it is set
+    aside (:func:`quarantine.set_aside`) and the room starts with a new one. A
+    result that could not be saved is kept in memory by this instance
+    (:meth:`is_unsaved`), so it is not paid for again in this run. Reading it, or
+    saving another result of the room, tries to write it again.
+    """
 
     FILENAME = "transcriptions.json"
 
@@ -435,9 +477,17 @@ class TranscriptionStorage:
     _dir_locks: dict[str, threading.Lock] = {}
     _dir_locks_guard = threading.Lock()
 
+    def __init__(self) -> None:
+        # Results whose save failed: member dir key -> message id -> result.
+        self._unsaved: dict[str, dict[int, TranscriptionResult]] = {}
+
+    @staticmethod
+    def _dir_key(member_dir: Path) -> str:
+        return str(member_dir.resolve())
+
     @classmethod
     def _lock_for(cls, member_dir: Path) -> threading.Lock:
-        key = str(member_dir.resolve())
+        key = cls._dir_key(member_dir)
         with cls._dir_locks_guard:
             lock = cls._dir_locks.get(key)
             if lock is None:
@@ -446,38 +496,93 @@ class TranscriptionStorage:
             return lock
 
     def save(self, member_dir: Path, result: TranscriptionResult) -> None:
-        """Save a transcription result to the member's transcriptions.json."""
-        file_path = member_dir / self.FILENAME
+        """Save a transcription result to the member's transcriptions.json.
+
+        On any failure the result is kept in memory (:meth:`load` returns it) and
+        the error is raised. :class:`TranscriptsBlockedError` means the existing
+        file is unreadable and could not be set aside; it is left untouched.
+        """
+        key = self._dir_key(member_dir)
 
         # Serialize the load→mutate→write against other saves in this member dir
         # so concurrent transcriptions can't drop each other's entries, and use a
         # unique temp file + atomic replace (via the shared helper) rather than a
         # shared "transcriptions.tmp" two writers would collide on.
         with self._lock_for(member_dir):
-            # Load existing
-            data = self._load_raw(file_path)
+            # This result, and any earlier one of this room that could not be saved
+            pending = {**self._unsaved.get(key, {}), result.message_id: result}
+            try:
+                self._write(member_dir / self.FILENAME, pending)
+            except Exception:
+                self._unsaved[key] = pending
+                raise
+            self._unsaved.pop(key, None)
 
-            # Remove existing entry for same message_id (re-transcription)
-            data["transcriptions"] = [
-                t
-                for t in data["transcriptions"]
-                if t["message_id"] != result.message_id
-            ]
+    def _write(self, file_path: Path, results: dict[int, TranscriptionResult]) -> None:
+        """Merge ``results`` into the file. Call with the member dir's lock held."""
+        # Load existing
+        data, writable = self._read_or_set_aside(file_path)
+        if not writable:
+            raise TranscriptsBlockedError("transcripts file not writable")
 
-            # Append new
-            entry = asdict(result)
-            data["transcriptions"].append(entry)
+        # Remove existing entries for the same messages (re-transcription). An
+        # entry without an id is kept: it must not make every save fail.
+        data["transcriptions"] = [
+            t for t in data["transcriptions"] if _entry_id(t) not in results
+        ]
 
-            # Write atomically (unique tmp in the same dir + os.replace w/ retry)
-            atomic_write_json(file_path, data)
+        # Append new
+        data["transcriptions"].extend(asdict(r) for r in results.values())
+
+        # Write atomically (unique tmp in the same dir + os.replace w/ retry)
+        atomic_write_json(file_path, data)
+
+    def is_unsaved(self, member_dir: Path, message_id: int) -> bool:
+        """True while this message's latest transcript is only in memory."""
+        if not self._unsaved:
+            return False
+        return message_id in self._unsaved.get(self._dir_key(member_dir), {})
+
+    def _retry_unsaved(self, member_dir: Path) -> dict[int, TranscriptionResult]:
+        """Try again to write the room's unsaved results; a failure keeps them.
+
+        Returns the results that were unsaved, as read under the lock.
+        """
+        key = self._dir_key(member_dir)
+        with self._lock_for(member_dir):
+            pending = self._unsaved.get(key)
+            if not pending:
+                return {}
+            try:
+                self._write(member_dir / self.FILENAME, pending)
+            except Exception as e:  # noqa: BLE001 - still in memory, tried again later
+                logger.info(
+                    "transcription_save_retry_failed",
+                    count=len(pending),
+                    error_type=type(e).__name__,
+                )
+                return pending
+            self._unsaved.pop(key, None)
+        logger.info("transcription_saved_late", count=len(pending))
+        return pending
 
     def load(self, member_dir: Path, message_id: int) -> Optional[TranscriptionResult]:
-        """Load a specific transcription by message_id."""
+        """Load a specific transcription by message_id.
+
+        One that could not be saved comes from memory, after another try to save it.
+        """
+        if self.is_unsaved(member_dir, message_id):
+            # Not there any more when another save has just written it: the file
+            # then holds the latest one.
+            unsaved = self._retry_unsaved(member_dir)
+            if message_id in unsaved:
+                return unsaved[message_id]
+
         file_path = member_dir / self.FILENAME
         data = self._load_raw(file_path)
 
         for entry in data["transcriptions"]:
-            if entry["message_id"] == message_id:
+            if _entry_id(entry) == message_id:
                 return TranscriptionResult(
                     message_id=entry["message_id"],
                     media_type=entry["media_type"],
@@ -494,7 +599,7 @@ class TranscriptionStorage:
         return None
 
     def load_all(self, member_dir: Path) -> list[TranscriptionResult]:
-        """Load all transcriptions for a member."""
+        """Load all transcriptions in a member's transcriptions.json."""
         file_path = member_dir / self.FILENAME
         data = self._load_raw(file_path)
         results = []
@@ -517,19 +622,48 @@ class TranscriptionStorage:
         return results
 
     def _load_raw(self, file_path: Path) -> dict:
-        if file_path.exists():
-            try:
-                data = json.loads(file_path.read_text(encoding="utf-8"))
-                # SD-BE-API-16: validate the shape, not just that it parsed. A
-                # well-formed JSON that isn't the expected object (e.g. `{}` from
-                # a partial write or a manual edit) would otherwise KeyError on
-                # every save/load for this member and never self-heal.
-                if isinstance(data, dict) and isinstance(
-                    data.get("transcriptions"), list
-                ):
-                    return cast(dict, data)
-                # Spec 1.7: never log the path (it names the member's room).
-                logger.warning("transcriptions_unreadable", reason="malformed")
-            except (json.JSONDecodeError, KeyError):
-                logger.warning("transcriptions_unreadable", reason="corrupt")
-        return {"version": 1, "transcriptions": []}
+        """The file's data; empty when it is absent or unreadable (then set aside).
+
+        Do not call with the member dir's lock held.
+        """
+        try:
+            return self._read(file_path)
+        except _UnreadableTranscripts:
+            # Read again under the lock: a save may have replaced the file since,
+            # and a good file must not be moved away.
+            with self._lock_for(file_path.parent):
+                return self._read_or_set_aside(file_path)[0]
+
+    def _read_or_set_aside(self, file_path: Path) -> tuple[dict, bool]:
+        """The file's data, and whether the file may be written.
+
+        An unreadable file is set aside and reads as empty; when it cannot be
+        moved it must not be written. Call with the member dir's lock held.
+        """
+        try:
+            return self._read(file_path), True
+        except _UnreadableTranscripts as e:
+            # Spec 1.7: never log the path (it names the member's room).
+            logger.warning("transcriptions_unreadable", reason=e.reason)
+        moved = set_aside(file_path, kind="transcript")
+        return {"version": 1, "transcriptions": []}, moved is not None
+
+    @staticmethod
+    def _read(file_path: Path) -> dict:
+        """Parse the file. An absent one is empty; a failed read (``OSError``, e.g.
+        a locked file) is raised as it is, since the content may be fine."""
+        if not file_path.exists():
+            return {"version": 1, "transcriptions": []}
+        try:
+            data = json.loads(file_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # The parse error is dropped: it holds the file's text.
+            raise _UnreadableTranscripts("corrupt") from None
+        # SD-BE-API-16: validate the shape, not just that it parsed. A
+        # well-formed JSON that isn't the expected object (e.g. `{}` from
+        # a manual edit) would otherwise KeyError on every save/load.
+        if not isinstance(data, dict) or not isinstance(
+            data.get("transcriptions"), list
+        ):
+            raise _UnreadableTranscripts("malformed")
+        return cast(dict, data)

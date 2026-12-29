@@ -11,6 +11,7 @@ import { TranscribeButton } from '../../../core/media/TranscribeButton';
 import { TranscriptPanel } from '../../../core/media/TranscriptPanel';
 import { useTranscription } from '../../../hooks/useTranscription';
 import { useMessageTranslation } from '../../../hooks/useMessageTranslation';
+import { useFormerTranslationTarget, useTranslationTarget } from '../../../hooks/useTranslationTarget';
 import { TranslateButton } from '../../../core/common/TranslateButton';
 import { InlineTranslation } from '../../../core/common/InlineTranslation';
 import { useAppStore } from '../../../store/appStore';
@@ -321,6 +322,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         trigger: triggerTranscription,
         retrigger: retriggerTranscription,
         error: transcriptionError,
+        notSaved: transcriptNotSaved,
     } = useTranscription(
         lookupTranscript ? service : undefined,
         lookupTranscript ? message.id : undefined,
@@ -333,9 +335,12 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
     // Translation — active for messages with text content
     const hasTextContent = !!message.content && message.content.trim().length > 0;
-    const translationTargetLanguage = useAppStore(s => s.translationTargetLanguage) ?? 'en';
+    const translationTargetLanguage = useTranslationTarget();
+    // Translations stored before the interface language became the default stay visible.
+    const formerTranslationTarget = useFormerTranslationTarget();
     const {
         translation,
+        language: translationLanguage,
         state: translationState,
         trigger: triggerTranslation,
         retrigger: retriggerTranslation,
@@ -345,12 +350,17 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         messageId: hasTextContent && !isUnread ? message.id : undefined,
         memberPath: hasTextContent && !isUnread ? memberPath : undefined,
         targetLanguage: translationTargetLanguage,
+        storedLanguage: formerTranslationTarget,
         userNickname,
     });
 
     // Playback time sync between player and transcript panel
     const [playerTime, setPlayerTime] = useState(0);
-    const [seekTarget, setSeekTarget] = useState<number | undefined>(undefined);
+    // `seq` grows with every click, so clicking the same transcript line again seeks again.
+    const [seekTarget, setSeekTarget] = useState<{ time: number; seq: number } | undefined>(undefined);
+    const handleTranscriptSeek = useCallback((time: number) => {
+        setSeekTarget(prev => ({ time, seq: (prev?.seq ?? 0) + 1 }));
+    }, []);
 
     // Auto-expand only on user-triggered completions (loading → done
     // transition). Prevents Virtuoso remounts from re-expanding cached
@@ -573,7 +583,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                             <InlineTranslation
                                 translation={translation}
                                 variant="message"
-                                lang={translationTargetLanguage}
+                                lang={translationLanguage}
                                 onRerun={retriggerTranslation}
                                 defaultExpanded={translationJustCompleted}
                                 messageId={message.id}
@@ -607,8 +617,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                                 <TranscriptPanel
                                     segments={transcription.segments}
                                     noSpeech={transcription.no_speech}
+                                    notSaved={transcriptNotSaved}
                                     currentTime={playerTime}
-                                    onSeek={setSeekTarget}
+                                    onSeek={handleTranscriptSeek}
                                     onRerun={retriggerTranscription}
                                     variant="dark"
                                     defaultExpanded={transcriptionJustCompleted}

@@ -5,6 +5,7 @@ import { SERVICE_FEATURES, FEATURE_DEFINITIONS } from '../config/features';
 import { Atmosphere, Button, Sheet } from '../design/primitives';
 import { BrandScope } from '../design/brandScope';
 import { useGroupMarker } from '../design/useGroupMarker';
+import { BELOW_NOTICE_PADDING_TOP } from '../design/noticeInset';
 import { cn } from '../utils/classnames';
 import { useTranslation } from '../i18n';
 
@@ -125,7 +126,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onComplete }) => {
     return (
         <BrandScope className="h-screen overflow-y-auto overscroll-contain bg-window">
             <Atmosphere className="min-h-full">
-                <div className="flex min-h-full items-center justify-center p-4">
+                {/* The top padding keeps the heading below the start-up notice while it shows; without it, 1rem as p-4. */}
+                <div className="flex min-h-full items-center justify-center p-4" style={{ paddingTop: BELOW_NOTICE_PADDING_TOP }}>
                     <Sheet className="flex w-full max-w-4xl flex-col gap-8 p-10 animate-reveal motion-reduce:animate-none">
                         <header className="flex flex-col gap-2 text-center">
                             <h1 className="text-balance font-display text-display font-bold text-primary">{t('landing.welcome')}</h1>

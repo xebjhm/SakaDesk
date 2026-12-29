@@ -690,7 +690,8 @@ Every dialog renders through `Modal` (`design/primitives/Modal.tsx`) on the dial
   top dialog too, not only Tab. Dialogs, portaled menus and the lifted call render in `<body>`
   outside `#root` and stay usable; anything rendered inside `#root` (a toast) does not respond
   while a dialog is open, so it waits (`useAnyDialogOpen`): the settings error toast appears
-  once the dialogs close.
+  once the dialogs close. The start-up notice is the one message that does not wait (see
+  "Layering").
 - **Nested stacks:** dialogs stack in opening order (`dialogStack.ts`), even when a parent
   and a child open in the same render. Each level is `Z_INDEX.DIALOG` + depth ×
   `Z_INDEX.DIALOG_STEP`, the body scroll is locked while any dialog is open, and closing the
@@ -979,8 +980,11 @@ as that Tab can leave the page without a `focusin`), once focus lands outside th
 note, or on the next press outside. The pointer can
 move onto the note: its layer touches the button (the 4 px gap is the layer's own padding). No
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
-`Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
-clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
+`Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below; beside it,
+right then left, in a window too short for both) and clamped inside the window with
+`clampToViewport`, so no ancestor's `overflow` clips it. When no side has room it goes below or
+above, wherever there is more room, and may run past the window's edge: it never covers its
+button, so the button stays reachable. It is
 placed again on scroll and resize while open, and it closes (a pin ends) once the button leaves
 the visible area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button),
 so a note never stays clamped at the edge without its button. It fades in and out on `duration-fast`: opacity and
@@ -1045,6 +1049,22 @@ D2b replacements were rejected. Its values live in `design/tokens/blogFeed.ts`.
   is `text-muted` on the track (`hover:text-secondary`); the selected one is a raised white pill
   (`bg-pill shadow-segment`) in the oshi colour (`text-semantic-oshi`; the Favorite heart
   `text-semantic-oshi-solid`), for All as well, as in the original: the control is the 推 filter.
+- **Resting line** (`RecentPostsFeed`): while the backend says that blog checks are resting,
+  one line under the filter says so (`role="note"`, `text-small text-secondary`): a note, not
+  an alert, so no icon, no accent, no danger colour, no live region and no countdown. It has
+  one text per kind (the site is busy, the site cannot be reached, anything else) and, while
+  posts are listed, a second sentence that they stay listed. During a rest an empty feed shows
+  no empty text, under All and under Favorite, because an empty list proves nothing then; only
+  the "anything else" kind keeps a quiet Retry (`Button variant="secondary" size="sm"`), since
+  reading the stored list again can help there. When the rest ends while the feed is on
+  screen, the feed checks once by itself.
+- **A post whose time is not known** (`date_only` on the row: only its day came from the
+  site's list) shows that day as it is in Japan, with no time and no conversion to the local
+  time zone, and is grouped under that day, month and year. Every blog date goes through one
+  helper (`formatBlogRowDate` / `blogRowDate` in `utils/dateFormatters.ts`): the card, the
+  reader header, the timeline rail, the member timeline, the navigation footer and the photo
+  gallery. A blog search result carries no such mark, so a result at exactly 0:00:00 in Japan
+  is read as a day-only post (`blogSearchResultDate`).
 
 - **Timeline rail** (`TimelineRail`): the current post is a `bg-accent-strong` dot with
   `shadow-accent-beacon` (the strong colour glowing at 38 % / 25 %). After an 800 ms dwell the
@@ -1759,6 +1779,43 @@ everything, e.g. the settings error toast, which waits for open dialogs to close
 `z-[…]`, `z-40` or `z-50` classes; `z-10` / `z-20` stay for stacking inside one frame (sticky
 headers, viewer chrome).
 
+**The start-up notice** (`shell/components/StartupNotice.tsx`) is the exception to "a toast
+waits": one quiet card at the top centre of the window that says a saved file could not be read
+(settings, preferences and notes). A start like that usually opens on the terms or the setup
+dialog, so the card cannot wait for the dialogs to close. It is portaled to `<body>` at
+`Z_INDEX.TOAST`, outside the inert `#root`, in brand scope (`bg-card`, `shadow-card`,
+`text-small text-secondary`, an `Info` icon in `text-muted`: a note, with no danger colour), and
+its text is announced through `LiveRegion`. Above an open dialog it can be read and dismissed
+with the pointer; the keyboard reaches its Dismiss button only once the dialogs are closed,
+because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed.
+
+While it shows, sheet dialogs and the welcome page open below it, so it does not cover their
+heading. The notice publishes the bottom edge of the fixed frame around its card (px from the
+top of the window, rounded up) as `--sd-notice-inset` on the root element, updates it when the
+frame or the window changes size and removes it when the notice goes. The card itself is not
+measured: it slides up as it enters, so its own rectangle is not its resting place. The
+property name and the padding built from it are defined once, in
+`frontend/src/design/noticeInset.ts`. `Modal` uses the value as the
+top padding of its backdrop: `calc(var(--sd-notice-inset, 0px) + 1rem)` for the standard
+placement and `max(15vh, calc(var(--sd-notice-inset, 0px) + 1rem))` for `placement="top"`,
+which without a notice are the usual 1rem and 15vh. A standard dialog is then centred in the
+space below the card and, through `max-h-full`, no taller than that space. A dialog that
+sets its own max height writes it as `max-h-[min(<value>,100%)]` (Settings, the blog member
+dialogs), so it stays inside that space too: a plain `max-h-[90vh]` replaces `max-h-full`
+and would let the dialog's top reach under the card and its bottom leave the window. Two
+dialogs keep their own value. The poster picker (`h-full max-h-[40rem]`) is already limited
+to that space by `h-full`. The search dialog (`placement="top"`, `max-h-[60vh]`, with a
+result list sized from the window height) is left as it is: it stays inside the window
+unless the notice's bottom edge is lower than about 40% of the window height, and then the
+end of a full result list is below the window until the notice is dismissed. The dark
+viewer (`tone="viewer"`) stays full-bleed, so the notice lies over it.
+
+The welcome page (`LandingPage`) is a page, not a dialog, and can follow the Terms dialog
+while the notice still shows. The wrapper that centres its sheet takes the same top padding,
+`calc(var(--sd-notice-inset, 0px) + 1rem)`: the sheet starts below the card, and the page
+scrolls when the sheet is taller than the space left. No other page is moved: over the main
+view the notice lies above the content until it is dismissed.
+
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,
 visually hidden polite `role="status"` mounted once beside `App` (`shell/main.tsx`). Components
@@ -1827,7 +1884,8 @@ choice, as the UA draws a `Canvas` backplate behind every text run (ring the mar
   3-4 (and an unlevelled message day) `CanvasText`, a quiet day keeps its ring, a day not subscribed
   a 2 px dashed `GrayText` ring, the faint dot (`[data-year-map-dot]`) `GrayText`; pinned days and
   the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
-- Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
+- Playback progress (`[data-voice-progress]`: the progress bar of the chat, gallery and viewer
+  players, and the voice slide's call meter): a `GrayText` track and a `CanvasText` fill.
 - Memoir hero: the binder bar (`[data-memoir-progress]`) a `GrayText` track and a `CanvasText` fill.
 - The dark tooltip token (`.bg-toast`: the rail and calendar name tooltips, the `InfoTip` note,
   the chips over photos and the inline toasts): one rule on the utility, so every user is covered

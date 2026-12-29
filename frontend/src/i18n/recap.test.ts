@@ -80,7 +80,7 @@ const POSTER_KEYS: readonly string[] = [
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'paperTooLong', 'soft', 'showNickname', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingSoft',
-    'softUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'saveFailedPhotoFixed', 'choiceFailed', 'choiceUnconfirmed', 'photoUnshown', 'heldSaving', 'heldStoring',
+    'softUnavailable', 'saveFailedRender', 'saveFailedChanged', 'saveFailedWrite', 'saveFailedPhoto', 'saveFailedPhotoFixed', 'choiceFailed', 'choiceUnconfirmed', 'photoUnshown', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [
@@ -716,7 +716,7 @@ describe('recap strings', () => {
             }
         });
 
-        it.each(Object.entries(locales))('%s: the count line says only how often she wrote it this year', (code, data) => {
+        it.each(Object.entries(locales))('%s: the count line says only how often she wrote it over the year', (code, data) => {
             const times = String(lookup(data, 'recap.sentence.times'));
             expect(times, code).toContain('{{count, number}}');
             for (const dotted of ['recap.sentence.times', 'recap.sentence.timesPlain']) {
@@ -741,8 +741,8 @@ describe('recap strings', () => {
         });
 
         it('English names the line once, in both plural forms', () => {
-            expect(lookup(en, 'recap.sentence.times')).toBe('She wrote this line {{count, number}} time this year');
-            expect(lookup(en, 'recap.sentence.times_other')).toBe('She wrote this line {{count, number}} times this year');
+            expect(lookup(en, 'recap.sentence.times')).toBe('She wrote this line {{count, number}} time over the year');
+            expect(lookup(en, 'recap.sentence.times_other')).toBe('She wrote this line {{count, number}} times over the year');
         });
 
         it.each(Object.entries(locales))('%s: the ★ beside the label is decorative, so it has no name', (code, data) => {
@@ -836,14 +836,14 @@ describe('recap strings', () => {
                 ja: '<c>この一年は、</c>\n<c>「<f1></f1>」とも</c><c>「<f2></f2>」とも呼んでくれました。</c>',
                 'zh-CN': '<c>这一年，</c>\n<c>她叫你「<f1></f1>」，</c><c>也叫你「<f2></f2>」。</c>',
                 yue: '<c>呢一年，</c>\n<c>佢叫你「<f1></f1>」，</c><c>又叫你「<f2></f2>」。</c>',
-                en: '<c>This year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>',
+                en: '<c>Over the year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>',
             },
             'recap.you.titlePronounNone': {
                 'zh-TW': '<c>這一年，</c>\n<c>她叫你「<f1></f1>」。</c>',
                 ja: '<c>この一年は、</c>\n<c>「<f1></f1>」と呼んでくれました。</c>',
                 'zh-CN': '<c>这一年，</c>\n<c>她叫你「<f1></f1>」。</c>',
                 yue: '<c>呢一年，</c>\n<c>佢叫你「<f1></f1>」。</c>',
-                en: '<c>This year,</c>\n<c>she called you “<f1></f1>”.</c>',
+                en: '<c>Over the year,</c>\n<c>she called you “<f1></f1>”.</c>',
             },
             'recap.you.asks': { ja: 'あなたのことを尋ねてくれたのは、<b>{{count, number}}回</b>でした。' },
             'recap.you.titleHonorific': { ja: '敬称をつけて、{{count, number}}回こう呼んでくれました。' },

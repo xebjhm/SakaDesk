@@ -7,11 +7,12 @@ breaks, spacing and aliases do not hide a call. Outside ``session_store.py``
 it fails on:
 
 - any attribute named ``load_session`` / ``save_session`` /
-  ``delete_session`` (a call such as ``tm.save_session(...)``, or a bound
-  method kept for later such as ``store = tm.save_session``);
+  ``delete_session`` / ``load_session_strict`` / ``delete_session_strict``
+  (a call such as ``tm.save_session(...)``, or a bound method kept for later
+  such as ``store = tm.save_session``);
 - an import of one of those names (``from m import save_session as put``),
   and every call of the alias it binds;
-- ``getattr(obj, "save_session")`` (and the other two) with the name as a
+- ``getattr(obj, "save_session")`` (and the other names) with the name as a
   string literal.
 
 Tests are exempt.
@@ -23,7 +24,15 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 ALLOWED = BACKEND / "services" / "session_store.py"
 TESTS = BACKEND / "tests"
-NAMES = frozenset({"load_session", "save_session", "delete_session"})
+NAMES = frozenset(
+    {
+        "load_session",
+        "save_session",
+        "delete_session",
+        "load_session_strict",
+        "delete_session_strict",
+    }
+)
 
 
 def _backend_sources() -> list[Path]:
@@ -88,6 +97,8 @@ def test_the_guard_matches_every_form_of_the_call():
     assert offenders_in("get_token_manager().save_session(\n    s, t)") == [1]
     assert offenders_in("tm.delete_session\\\n(s)") == [1]
     assert offenders_in("store = tm.save_session\nstore(s, t)") == [1]
+    assert offenders_in("tm.load_session_strict(s)") == [1]
+    assert offenders_in("tm.delete_session_strict(s)") == [1]
     assert offenders_in(
         "from pysaka.credentials import TokenManager\n"
         "TokenManager.save_session(tm, s, t)"

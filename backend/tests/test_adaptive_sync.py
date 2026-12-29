@@ -9,7 +9,6 @@ from backend.services.adaptive_sync import (
     add_jitter,
     calculate_next_sync_interval,
     get_jst_hour,
-    get_sync_interval_description,
     get_time_multiplier,
 )
 
@@ -178,46 +177,3 @@ class TestCalculateNextSyncInterval:
             result = calculate_next_sync_interval()
         # 10 * 1.0 = 10 + jitter
         assert 5.0 <= result <= 60.0
-
-
-# ── get_sync_interval_description ────────────────────────────────────
-
-
-class TestGetSyncIntervalDescription:
-    """Tests for the human-readable interval descriptions."""
-
-    def test_very_frequent(self):
-        result = get_sync_interval_description(5.0)
-        assert "Very frequent" in result
-
-    def test_frequent(self):
-        result = get_sync_interval_description(15.0)
-        assert result == "Frequent"
-
-    def test_normal(self):
-        result = get_sync_interval_description(25.0)
-        assert result == "Normal"
-
-    def test_relaxed(self):
-        result = get_sync_interval_description(40.0)
-        assert result == "Relaxed"
-
-    def test_infrequent(self):
-        result = get_sync_interval_description(50.0)
-        assert "Infrequent" in result
-
-    def test_boundary_10(self):
-        result = get_sync_interval_description(10.0)
-        assert result == "Frequent"
-
-    def test_boundary_20(self):
-        result = get_sync_interval_description(20.0)
-        assert result == "Normal"
-
-    def test_boundary_30(self):
-        result = get_sync_interval_description(30.0)
-        assert result == "Relaxed"
-
-    def test_boundary_45(self):
-        result = get_sync_interval_description(45.0)
-        assert "Infrequent" in result

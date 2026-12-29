@@ -7,6 +7,7 @@ import { downloadMedia } from '../../utils/download';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
+import { useOnePlayer } from './onePlayer';
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
@@ -34,7 +35,8 @@ interface VoicePlayerProps {
      * `gallery` and `fullscreen` own their transcription: pass
      * `messageId`, `service`, `memberPath` and the component will wire
      * `useTranscription` + playerTime/seek internally. Callers don't need
-     * to render `TranscribeButton` / `TranscriptPanel` separately.
+     * to render `TranscribeButton` / `TranscriptPanel` separately. With
+     * transcription switched off in Settings neither shows, as in the chat.
      */
     variant?: 'compact' | 'premium' | 'gallery' | 'fullscreen';
     /** Avatar URL for premium-family variants */
@@ -51,12 +53,15 @@ interface VoicePlayerProps {
     messageTimestamp?: string;
     /** Auto-start playing when component mounts */
     autoPlay?: boolean;
-    /** Enable keyboard shortcuts at window level (skip focus check). Only for viewer/modal, not chat bubbles. */
+    /**
+     * Enable keyboard shortcuts at window level (skip focus check). Only for viewer/modal, not chat bubbles.
+     * Up / Down change the volume, except in the `gallery` variant: there they scroll the voice list above.
+     */
     viewerMode?: boolean;
     /** Called on each time update with current playback time in seconds */
     onTimeUpdate?: (time: number) => void;
-    /** Called externally to seek to a specific time */
-    seekTo?: number;
+    /** Seek request from the parent, in seconds. A new `seq` repeats a seek to the same time. */
+    seekTo?: { time: number; seq: number };
     /**
      * When provided, the timestamp label becomes a clickable link that calls
      * this handler. Used in the media gallery to jump back to the owning
@@ -150,8 +155,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
     const loggedSpaceRef = useRef(false);
 
     // Only gallery/fullscreen own transcription; callers must supply all
-    // three ids or none.
-    const ownsTranscription = (variant === 'gallery' || variant === 'fullscreen')
+    // three ids or none. Never while the user has transcription switched off.
+    const transcriptionEnabled = useAppStore(s => s.transcriptionEnabled);
+    const ownsTranscription = transcriptionEnabled && (variant === 'gallery' || variant === 'fullscreen')
         && messageId !== undefined && service !== undefined && memberPath !== undefined;
     const {
         transcription,
@@ -159,6 +165,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         trigger: triggerTranscription,
         retrigger: retriggerTranscription,
         error: transcriptionError,
+        notSaved: transcriptNotSaved,
     } = useTranscription(
         ownsTranscription ? service : undefined,
         ownsTranscription ? messageId : undefined,
@@ -178,7 +185,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
 
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
-    const { volume, setVolume, isMuted: isVolumeMuted, toggleMute: handleMuteToggle, connectElement, prepareForPlayback } = useAmplifiedVolume(VOLUME_STORAGE_KEY);
+    const { volume, setVolume, isMuted: isVolumeMuted, toggleMute: handleMuteToggle, startVolumeDrag, endVolumeDrag, connectElement, prepareForPlayback } = useAmplifiedVolume(VOLUME_STORAGE_KEY);
     const { status: playbackStatus, play, retry } = useMediaPlayback(audioRef, 'voice', src, variant);
     const isBuffering = playbackStatus === 'buffering';
     const [showVolume, setShowVolume] = useState(false);
@@ -228,6 +235,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
     // `variant` renders a different <audio> element, so it rebinds the source too.
     useMediaSource(audioRef, src, variant);
     const duration = useMediaDuration(audioRef, src, variant);
+    useOnePlayer(audioRef, 'voice', variant);
 
     // Build the amplification graph (first play) before starting playback.
     const startPlayback = useCallback(() => {
@@ -257,9 +265,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
 
     // External seek request (parent-controlled position, e.g. subtitle sync)
     useEffect(() => {
-        if (seekTo != null && audioRef.current) {
-            audioRef.current.currentTime = seekTo;
-            setCurrentTime(seekTo);
+        if (seekTo && audioRef.current) {
+            audioRef.current.currentTime = seekTo.time;
+            setCurrentTime(seekTo.time);
         }
     }, [seekTo]);
 
@@ -331,6 +339,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
     // Player shortcuts. Viewer mode: window-wide (the viewer has no focusable player box), except in a
     // field or menu, and Space on a focused button keeps that button's action. Inline bubbles: on their
     // own box only (one window listener per voice bubble before).
+    const arrowsSetVolume = viewerMode && variant !== 'gallery';
     const handleShortcut = useCallback((e: KeyboardEvent | React.KeyboardEvent): void => {
         if (e.defaultPrevented) return;
         const el = e.target instanceof HTMLElement ? e.target : null;
@@ -367,13 +376,13 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                 }
                 break;
             case 'ArrowUp':
-                if (viewerMode) {
+                if (arrowsSetVolume) {
                     e.preventDefault();
                     setVolume(Math.min(volume + 0.05, 1));
                 }
                 break;
             case 'ArrowDown':
-                if (viewerMode) {
+                if (arrowsSetVolume) {
                     e.preventDefault();
                     setVolume(Math.max(volume - 0.05, 0));
                 }
@@ -384,7 +393,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                 handleMuteToggle();
                 break;
         }
-    }, [viewerMode, togglePlay, handleSkipBack, handleSkipForward, handleMuteToggle, volume, setVolume]);
+    }, [viewerMode, arrowsSetVolume, togglePlay, handleSkipBack, handleSkipForward, handleMuteToggle, volume, setVolume]);
 
     useEffect(() => {
         if (!viewerMode) return;
@@ -562,12 +571,13 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                     </button>
                 </div>
 
-                {/* Row 2: Progress Bar */}
+                {/* Row 2: Progress Bar. data-voice-progress: High Contrast redraws the track and the played part,
+                    whose colour is `bg-current` because an inline background would beat that rule. */}
                 <div className="mb-2">
-                    <div className="relative h-1 bg-sunken rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
+                    <div data-voice-progress="" className="relative h-1 bg-sunken rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
                         <div
-                            className="absolute inset-y-0 left-0 rounded-full"
-                            style={{ width: `${animatedProgress}%`, backgroundColor: accentColor }}
+                            className="absolute inset-y-0 left-0 rounded-full bg-current"
+                            style={{ width: `${animatedProgress}%`, color: accentColor }}
                         />
                         <input
                             type="range"
@@ -625,6 +635,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                                     step={0.01}
                                     value={volume}
                                     onChange={handleVolumeChange}
+                                    onPointerDown={startVolumeDrag}
+                                    onPointerUp={endVolumeDrag}
+                                    onPointerCancel={endVolumeDrag}
                                     aria-label={t('media.volume')}
                                     aria-valuetext={t('media.volumeValue', { percent: Math.round(volume * 100) })}
                                     className="w-full h-1 rounded-full appearance-none cursor-pointer"
@@ -717,6 +730,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                     key={messageId}
                     segments={transcription.segments}
                     noSpeech={transcription.no_speech}
+                    notSaved={transcriptNotSaved}
                     currentTime={currentTime}
                     onSeek={handleTranscriptSeek}
                     onRerun={retriggerTranscription}
@@ -764,12 +778,12 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
             {/* Hidden audio element */}
             <audio ref={audioRef} preload="metadata" />
 
-            {/* Row 1: Progress Slider with smooth animation */}
+            {/* Row 1: Progress Slider with smooth animation (High Contrast: as in the card above) */}
             <div className="mb-3">
-                <div className="relative h-1 bg-control-off rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
+                <div data-voice-progress="" className="relative h-1 bg-control-off rounded-full overflow-hidden ring-offset-0 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
                     <div
-                        className="absolute inset-y-0 left-0 rounded-full"
-                        style={{ width: `${animatedProgress}%`, backgroundColor: accentColor }}
+                        className="absolute inset-y-0 left-0 rounded-full bg-current"
+                        style={{ width: `${animatedProgress}%`, color: accentColor }}
                     />
                     <input
                         type="range"
@@ -823,6 +837,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                                 step={0.01}
                                 value={volume}
                                 onChange={handleVolumeChange}
+                                onPointerDown={startVolumeDrag}
+                                onPointerUp={endVolumeDrag}
+                                onPointerCancel={endVolumeDrag}
                                 aria-label={t('media.volume')}
                                 aria-valuetext={t('media.volumeValue', { percent: Math.round(volume * 100) })}
                                 className="w-full h-1 rounded-full appearance-none cursor-pointer"

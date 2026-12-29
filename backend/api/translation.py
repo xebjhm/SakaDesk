@@ -24,9 +24,9 @@ from backend.services.translation_service import (
     GeminiProvider,
     OpenAIProvider,
     TranslationProvider,
-    build_batch_translation_prompt,
     build_blog_translation_prompt,
     build_translation_prompt,
+    join_in_flight,
 )
 
 router = APIRouter()
@@ -85,19 +85,15 @@ class TranslateRequest(BaseModel):
     user_nickname: Optional[str] = None  # Replace %%% placeholders before translation
 
 
-class TranslateBatchRequest(BaseModel):
-    type: Literal["messages"]
-    message_ids: list[int]
-    service: str
-    member_path: str
-    target_language: str
-    user_nickname: Optional[str] = None  # Replace %%% placeholders before translation
-
-
 # --- Provider helpers ---
 
 
 _API_KEY_CREDENTIAL_GROUP = "llm_provider_api_key"
+
+
+def _trim_api_key(api_key: Optional[str]) -> Optional[str]:
+    """The key without surrounding whitespace, or ``None`` if nothing is left."""
+    return (api_key or "").strip() or None
 
 
 def _save_api_key(api_key: str, provider: Optional[str]) -> None:
@@ -116,12 +112,16 @@ def _save_api_key(api_key: str, provider: Optional[str]) -> None:
 
 
 def _load_api_key() -> Optional[str]:
-    """Load translation API key from the OS credential manager (under the store lock)."""
+    """Load translation API key from the OS credential manager (under the store lock).
+
+    Surrounding whitespace is dropped, so a key saved with a stray space or line
+    break works; a key with nothing else in it reads as ``None``.
+    """
     tm = get_token_manager()
     with credential_lock():
         data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
     if data:
-        return cast(Optional[str], data.get("api_key"))
+        return _trim_api_key(cast(Optional[str], data.get("api_key")))
     return None
 
 
@@ -250,7 +250,7 @@ def _replace_token_with_nickname(text: str, nickname: str) -> str:
     return text.replace(_NICKNAME_TOKEN, nickname)
 
 
-def _provider_http_error(exc: Exception) -> HTTPException:
+def _provider_http_error(exc: Exception) -> CodedHTTPException:
     """Map a provider/transport exception to a coded HTTPException.
 
     Delegates to the shared AI error mapper so translation and transcription
@@ -278,6 +278,23 @@ def _instantiate_provider(
         raise CodedHTTPException(
             400, "unknown_provider", f"Unknown provider: {provider_name}"
         )
+
+
+async def _translate_once(
+    provider: TranslationProvider, prompt: str, system_instruction: str, *, kind: str
+) -> str:
+    """``provider.translate``, joining an equal call that is still running.
+
+    Equal means the same provider, model, prompt and system instruction (which
+    carry the text, target language, member and group), so a repeated request is
+    paid for once (:func:`join_in_flight`).
+    """
+    model = getattr(provider, "_model", None)
+    return await join_in_flight(
+        ("translation", type(provider), model, prompt, system_instruction),
+        lambda: provider.translate(prompt, system_instruction),
+        kind=kind,
+    )
 
 
 async def _get_provider_from_config() -> TranslationProvider:
@@ -342,6 +359,32 @@ def _strip_markdown_fences(text: str) -> str:
     # Remove closing fence
     text = re.sub(r"\n?```\s*$", "", text)
     return text.strip()
+
+
+def _parse_translation_map(raw: str) -> dict:
+    """The JSON object in a model's blog answer (markdown fences allowed).
+
+    Broken JSON, or JSON of another shape (a list, a bare string), raises 502
+    ``bad_response`` and logs ``translation_parse_failed``. The answer is a
+    translation of private paid content, so only its length is logged.
+    """
+    try:
+        parsed = json.loads(_strip_markdown_fences(raw))
+        if not isinstance(parsed, dict):
+            raise TypeError("not a JSON object")
+    except (json.JSONDecodeError, TypeError) as e:
+        logger.error(
+            "translation_parse_failed",
+            kind="blog",
+            error_type=type(e).__name__,
+            length=len(raw),
+        )
+        raise CodedHTTPException(
+            502,
+            "bad_response",
+            "Provider returned invalid JSON for blog translation",
+        )
+    return parsed
 
 
 # --- Endpoints ---
@@ -425,8 +468,13 @@ async def configure(request: ConfigureRequest):
     written. Previously every field defaulted to None and was written
     unconditionally, so a caller POSTing only ``{"target_language": "en"}`` nulled
     provider+model *and* deleted the stored API key. Now an omitted field is left
-    untouched; the API key is only cleared when the caller explicitly sets
-    ``provider`` to null.
+    untouched. The key is trimmed; one that is only whitespace counts as not sent.
+
+    A null ``provider`` keeps the stored key (only the user removes it, with
+    ``/clear-api-key``); it stays bound to the provider it was saved for, so it is
+    not used until that provider is chosen again. A key that was never bound to
+    a provider is bound to Gemini when that is chosen (the only provider the app
+    offers). Changing to another provider without a new key deletes the key.
     """
     provided = request.model_fields_set
 
@@ -448,16 +496,22 @@ async def configure(request: ConfigureRequest):
 
     # Store API key securely in keyring, bound to the provider it is for.
     # The credential store (and its lock) is only touched in a worker thread.
-    if request.api_key:
-        await asyncio.to_thread(_save_api_key, request.api_key, seen.get("after"))
+    api_key = _trim_api_key(request.api_key)
+    if request.api_key and not api_key:
+        logger.info("llm_key_ignored", reason="blank")
+    if api_key:
+        await asyncio.to_thread(_save_api_key, api_key, seen.get("after"))
     elif "provider" in provided:
-        # A key is only valid for the provider it was saved for: clear it when
-        # the provider is cleared or changed without a new key. (An omitted
-        # provider leaves it alone.)
-        if request.provider is None or (
-            await asyncio.to_thread(_stored_key_provider, seen.get("before"))
-            not in (None, request.provider)
-        ):
+        # A key is only valid for the provider it was saved for. This read also
+        # binds a key stored before its provider was recorded, before the
+        # provider is forgotten.
+        bound = await asyncio.to_thread(_stored_key_provider, seen.get("before"))
+        if request.provider is None:
+            logger.info("llm_key_kept", reason="provider_cleared")
+        elif bound == "" and request.provider == "gemini":
+            # Only for Gemini: a key of unknown origin must not reach another host.
+            await asyncio.to_thread(_stored_key_provider, request.provider)
+        elif bound not in (None, request.provider):
             await asyncio.to_thread(_delete_api_key)
             logger.info("llm_key_cleared", reason="provider_changed")
 
@@ -491,7 +545,7 @@ async def test_connection(request: TestConnectionRequest):
     if request.provider == "gemini" and request.model not in _valid_model_ids():
         logger.info("translation_test_refused", reason="model")
         raise CodedHTTPException(400, "invalid_model", "Unknown model.")
-    api_key = request.api_key
+    api_key = _trim_api_key(request.api_key)
     if not api_key:
         config = await load_config()
         if config.get("translation_provider") == request.provider:
@@ -619,12 +673,19 @@ async def translate(request: TranslateRequest):
         )
 
         try:
-            translation = await provider.translate(prompt, system_instruction)
-        except Exception as e:
-            logger.error(
-                "Translation failed", message_id=request.message_id, error=str(e)
+            translation = await _translate_once(
+                provider, prompt, system_instruction, kind="message"
             )
-            raise _provider_http_error(e) from e
+        except Exception as e:
+            # The exception text can hold provider output or a header value.
+            http_error = _provider_http_error(e)
+            logger.error(
+                "Translation failed",
+                message_id=request.message_id,
+                error_type=type(e).__name__,
+                code=http_error.code,
+            )
+            raise http_error from e
 
         # Replace {{NICKNAME}} token back to actual nickname
         result = translation.strip()
@@ -658,35 +719,26 @@ async def translate(request: TranslateRequest):
         )
 
         try:
-            raw = await provider.translate(prompt, system_instruction)
+            raw = await _translate_once(
+                provider, prompt, system_instruction, kind="blog"
+            )
         except Exception as e:
-            logger.error("Blog full translation failed", error_type=type(e).__name__)
-            raise _provider_http_error(e) from e
+            http_error = _provider_http_error(e)
+            logger.error(
+                "Blog full translation failed",
+                error_type=type(e).__name__,
+                code=http_error.code,
+            )
+            raise http_error from e
 
         # Parse the JSON map (paragraph index -> translation) and re-align to the
         # source order. A paragraph the model merged/omitted stays empty instead of
         # shifting every later translation under the wrong source paragraph.
-        cleaned = _strip_markdown_fences(raw)
-        try:
-            translated_map: dict[str, str] = json.loads(cleaned)
-        except json.JSONDecodeError as e:
-            # Model output is a translation of private paid content: length only.
-            logger.error(
-                "translation_parse_failed",
-                kind="blog",
-                error_type=type(e).__name__,
-                length=len(raw),
-            )
-            raise CodedHTTPException(
-                502,
-                "bad_response",
-                "Provider returned invalid JSON for blog translation",
-            )
+        # So does an entry that is not text (a null would show as "None").
+        translated_map = _parse_translation_map(raw)
 
-        aligned = [
-            str(translated_map.get(str(i), "")).strip()
-            for i in range(len(request.paragraphs))
-        ]
+        entries = [translated_map.get(str(i)) for i in range(len(request.paragraphs))]
+        aligned = [e.strip() if isinstance(e, str) else "" for e in entries]
         missing = sum(1 for t in aligned if not t)
         logger.info(
             "Blog translated",
@@ -703,111 +755,3 @@ async def translate(request: TranslateRequest):
         raise HTTPException(
             status_code=422, detail=f"Unknown translation type: {request.type}"
         )
-
-
-@router.post("/translate-batch")
-async def translate_batch(request: TranslateBatchRequest):
-    """Batch translate multiple messages at once."""
-    try:
-        validate_service(request.service)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    provider = await _get_provider_from_config()
-
-    output_dir = get_output_dir()
-    member_dir = resolve_service_path_or_http(
-        output_dir, request.member_path, route="translate_batch"
-    )
-
-    if not member_dir.is_dir():
-        raise HTTPException(status_code=404, detail="Member directory not found")
-
-    messages_file = member_dir / "messages.json"
-    if not messages_file.exists():
-        raise HTTPException(status_code=404, detail="messages.json not found")
-
-    data = await asyncio.to_thread(_read_json_file, messages_file)
-
-    messages = data.get("messages", [])
-    message_map: dict[int, dict] = {m["id"]: m for m in messages if "id" in m}
-
-    # Collect non-empty texts for requested IDs.
-    # SD-BE-API-09: apply the same %%% -> {{NICKNAME}} tokenization the single
-    # translate path does, but ONLY when a nickname is configured to swap back in.
-    # Tokenizing unconditionally would return a literal "{{NICKNAME}}" to the user
-    # when no nickname is set (the token is never restored) — a regression vs
-    # leaving %%% raw. Gated on user_nickname to match the single path.
-    tokenize = bool(request.user_nickname)
-    texts_to_translate: dict[str, str] = {}
-    for msg_id in request.message_ids:
-        msg = message_map.get(msg_id)
-        if msg:
-            text = msg.get("content", "") or ""
-            if text.strip():
-                texts_to_translate[str(msg_id)] = (
-                    _replace_placeholders_with_token(text) if tokenize else text
-                )
-
-    if not texts_to_translate:
-        return {"ok": True, "translations": {}}
-
-    member_name = _extract_member_name(request.member_path)
-    try:
-        group_name = get_service_display_name(request.service)
-    except (ValueError, KeyError):
-        group_name = request.service
-
-    prompt, system_instruction = build_batch_translation_prompt(
-        texts=texts_to_translate,
-        target_language=request.target_language,
-        member_name=member_name,
-        group_name=group_name,
-    )
-
-    try:
-        raw_response = await provider.translate(prompt, system_instruction)
-    except Exception as e:
-        logger.error("Batch translation failed", error_type=type(e).__name__)
-        raise _provider_http_error(e) from e
-
-    # Parse JSON from LLM response (strip markdown fences if present)
-    cleaned = _strip_markdown_fences(raw_response)
-    try:
-        translations: dict[str, str] = json.loads(cleaned)
-    except json.JSONDecodeError as e:
-        logger.error(
-            "translation_parse_failed",
-            kind="batch",
-            error_type=type(e).__name__,
-            length=len(raw_response),
-        )
-        raise CodedHTTPException(
-            502, "bad_response", "Provider returned invalid JSON for batch translation"
-        )
-
-    # Restore the {{NICKNAME}} token back to the user's actual nickname in each
-    # translation (mirrors the single-message path). The model is instructed to
-    # keep the token verbatim, so this swap re-personalizes the output.
-    if request.user_nickname:
-        translations = {
-            k: _replace_token_with_nickname(v, request.user_nickname)
-            for k, v in translations.items()
-        }
-
-    # Surface any requested messages the model silently dropped, rather than
-    # returning "success" while some messages stay quietly untranslated.
-    missing = sorted(set(texts_to_translate) - set(translations))
-    if missing:
-        logger.warning(
-            "Batch translation omitted requested messages",
-            missing_ids=missing,
-            missing_count=len(missing),
-        )
-
-    logger.info(
-        "Batch translation complete",
-        count=len(translations),
-        target_language=request.target_language,
-    )
-    return {"ok": True, "translations": translations, "missing": missing}

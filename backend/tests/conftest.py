@@ -78,6 +78,21 @@ def _reset_memory_index_listing():
 
 
 @pytest.fixture(autouse=True)
+def _reset_memories_unlisted_log():
+    """The service-wide check remembers which state it logged; never leak it.
+    Only when a test imported the API module (this fixture imports nothing)."""
+
+    def reset() -> None:
+        memories = sys.modules.get("backend.api.memories")
+        if memories is not None:
+            memories._reset_unlisted_log_for_tests()
+
+    reset()
+    yield
+    reset()
+
+
+@pytest.fixture(autouse=True)
 def _reset_text_memo():
     """attach_texts memoises texts per room file; never leak them between tests."""
     from backend.services.memories import people
@@ -105,6 +120,17 @@ def _reset_session_store():
     session_store._reset_for_tests()
     yield
     session_store._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def _reset_store_outage_logs():
+    """auth_service limits its store-outage lines per process; never let one test's
+    lines use up another's."""
+    from backend.services import auth_service
+
+    auth_service._store_outage_logs.reset()
+    yield
+    auth_service._store_outage_logs.reset()
 
 
 @pytest.fixture(autouse=True)

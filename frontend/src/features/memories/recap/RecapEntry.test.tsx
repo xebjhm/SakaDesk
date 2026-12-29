@@ -39,6 +39,11 @@ vi.mock('../shared/PageHeader', async (importOriginal) => {
     return { ...real, PageHeader: vi.fn(real.PageHeader) };
 });
 import { PageHeader } from '../shared/PageHeader';
+// The calm wait before the quiet re-read of the home's "My year" is 0 here, so a read that fails
+// twice shows its failed state at once (its length is pinned in MemoriesFeature.quietReread.test.tsx).
+vi.mock('../shared/useMemoriesQuery', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../shared/useMemoriesQuery')>(), REFRESH_WHILE_MS: 0,
+}));
 
 const loadLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_load');
 const playLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play');
@@ -675,6 +680,29 @@ describe('RecapEntry', () => {
             expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'skip', reason: 'list_shown', count: 2 }]);
         });
 
+        // `list_shown` is for a year whose opening never played: after one that played, a later
+        // read of that year with two members has no opening to leave out, so it logs no skip.
+        it('after an opening that played, a later read of that year with two leaves no list_shown line', async () => {
+            const seen = serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} years={[2025, 2026]} nickname="ゆき" onBack={() => {}} />);
+            await screen.findByTestId('recap-stage');
+            await userEvent.keyboard('{Escape}');
+            await screen.findByRole('button', { name: NAME_A });
+            await userEvent.click(screen.getByRole('button', { name: '前の年' }));
+            await waitFor(() => expect(seen.members).toContain(2025));
+            // 2025 has two as well: its own opening plays; close it and step back.
+            await screen.findByTestId('recap-stage');
+            await userEvent.keyboard('{Escape}');
+            await screen.findByRole('button', { name: NAME_A });
+            await userEvent.click(screen.getByRole('button', { name: '次の年' }));
+            await waitFor(() => expect(seen.members.filter((y) => y === 2026)).toHaveLength(2));
+            expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+            expect(screen.queryByTestId('recap-stage')).toBeNull();
+            const phases = openingLogs().map(([, f]) => f as { phase: string; reason?: string });
+            expect(phases.filter((f) => f.reason === 'list_shown')).toEqual([]);
+            expect(phases.filter((f) => f.phase === 'skip')).toEqual([]);
+        });
+
         it('puts focus on the list heading when the opening ends, never on <body>', async () => {
             serve({ overview: (year) => ({ ...TWO(), year }) });
             render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
@@ -875,7 +903,7 @@ describe('RecapEntry: a recap that cannot be opened', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
         expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
         noRetry();
-        expect(loadLogs()).toContainEqual(['recap_load', { target: 'personal', outcome: 'rejected', error_code: 400, reason: 'cannot_open' }]);
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'personal', outcome: 'rejected', error_code: 400, reason: 'cannot_open', attempt: 0 }]);
         await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
         expect(onBack).toHaveBeenCalledOnce();
     });
@@ -1546,7 +1574,9 @@ describe('the personal poster opened from the home', () => {
         ['failed', { status: 'failed' }, 'error'],
         ['skipped', { status: 'skipped' }, 'error'],
     ] as const)('a %s personal load shows the quiet failed state with Retry, never the list, and logs its reason', async (reason, res, kind) => {
+        // A failure that can heal by itself is shown only when its quiet re-read fails the same.
         vi.mocked(fetchPersonal).mockResolvedValueOnce(res as PollResult<RecapPersonal>);
+        if (reason !== 'timeout') vi.mocked(fetchPersonal).mockResolvedValueOnce(res as PollResult<RecapPersonal>);
         server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
         serveTwo();
         const onBack = vi.fn();
@@ -1565,7 +1595,7 @@ describe('the personal poster opened from the home', () => {
     });
 
     it('Back from the failed "My year" state returns to the home', async () => {
-        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'failed', error: new Error('x') } as PollResult<RecapPersonal>);
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'timeout' });
         serveTwo();
         const onBack = vi.fn();
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
@@ -1578,7 +1608,7 @@ describe('the personal poster opened from the home', () => {
         vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'ok', data: { ...PERSONAL_VARIANTS['two-four'](), year: 2025 } });
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
-        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'personal', outcome: 'year_mismatch' }));
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'personal', outcome: 'year_mismatch', attempt: 0 }));
         expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'ok' }));
         await screen.findByRole('button', { name: NAME_A });
         expect(screen.queryByTestId('recap-personal-card')).toBeNull();

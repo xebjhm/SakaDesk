@@ -7,7 +7,7 @@
 /**
  * Set (`on`) or clear a message's favourite. Resolves `true` when the server saved it, `false` on
  * an HTTP error, a network failure, or a 200 whose body says `success: false` (SD-CONTRACT-01:
- * the backend answers 200 with `{success: false, error}` when the upstream official-API call
+ * the backend answers 200 with `{success: false, error}`, `error` a code, when the official-API call
  * fails, e.g. an expired session; checking only `res.ok` would leave an optimistic star lit for a
  * favourite that was never saved). A 200 without a readable body counts as saved. Rejects only
  * with an `AbortError` when `signal` aborts, also while the body is being read (never `true`).
