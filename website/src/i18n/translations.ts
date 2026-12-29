@@ -147,10 +147,10 @@ const en: Dict = {
   'faq4.a': 'No. What is already backed up stays on your PC, and you can keep opening it.',
   'faq5.q': 'Is my account safe, and where does my data go?',
   'faq5.a':
-    'Your sign-in is kept by Windows Credential Manager and is sent only to the service it belongs to. Your messages and files stay on your PC, and the app collects no usage data. This website counts page views and download clicks with Vercel Web Analytics.',
+    'Your sign-in is kept by Windows Credential Manager and is sent only to the service it belongs to. Your messages and files stay on your PC, and the app collects no usage data. Before a Yodel sign-in the app asks ipwho.is which country you are connecting from, because Yodel works only in Japan. This website counts page views and download clicks with Vercel Web Analytics.',
   'faq6.q': 'Does it use AI?',
   'faq6.a':
-    'Memories and the year recap don’t. They are worked out by fixed rules on your PC. Voice transcription and translation are optional and only run after you add your own Google Gemini or OpenAI API key. When you use them, that one item is sent to the provider you chose.',
+    'Memories and the year recap don’t. They are worked out by fixed rules on your PC. Voice transcription and translation are optional and only run after you add your own Google Gemini API key. When you use them, that one item is sent to Google.',
 
   'footer.heart': 'If you like SakaDesk, open About and give the heart a few clicks.',
   'footer.notice':
@@ -276,10 +276,10 @@ const ja: Dict = {
   'faq4.a': 'そのまま残ります。すでに PC にバックアップした分は、あとからでも開けます。',
   'faq5.q': 'アカウントやデータは安全ですか？',
   'faq5.a':
-    'ログイン情報は Windows の資格情報マネージャーに保存され、そのサービスにだけ送られます。メッセージやファイルは PC の中に置かれ、アプリが利用状況を集めることはありません。なお、このサイトでは Vercel Web Analytics でページの閲覧数とダウンロードのクリック数を数えています。',
+    'ログイン情報は Windows の資格情報マネージャーに保存され、そのサービスにだけ送られます。メッセージやファイルは PC の中に置かれ、アプリが利用状況を集めることはありません。Yodel にログインするときだけ、日本からの接続かどうかを ipwho.is に問い合わせます（Yodel は日本国内でのみ使えるためです）。なお、このサイトでは Vercel Web Analytics でページの閲覧数とダウンロードのクリック数を数えています。',
   'faq6.q': 'AI は使われていますか？',
   'faq6.a':
-    '「思い出」と「一年の振り返り」には使っていません。どちらも PC の中で、決まったルールだけで作られます。ボイスの文字起こしと翻訳は任意の機能で、ご自身の Google Gemini または OpenAI の API キーを登録したときだけ動きます。使うときは、その内容が選んだサービスへ送られます。',
+    '「思い出」と「一年の振り返り」には使っていません。どちらも PC の中で、決まったルールだけで作られます。ボイスの文字起こしと翻訳は任意の機能で、ご自身の Google Gemini の API キーを登録したときだけ動きます。使うときは、その内容が Google へ送られます。',
 
   'footer.heart':
     'SakaDesk を気に入っていただけたら、「アプリについて」のハートを何度か押してみてください。',
@@ -399,10 +399,10 @@ const zhTw: Dict = {
   'faq4.a': '還在。已經備份到電腦裡的不會消失，一樣可以打開來看。',
   'faq5.q': '我的帳號和資料安全嗎？',
   'faq5.a':
-    '登入資訊交給 Windows 認證管理員保管，只會傳給它所屬的服務。訊息和檔案都留在你的電腦，軟體本身不蒐集使用資料。這個網站則用 Vercel Web Analytics 計算瀏覽和下載的次數。',
+    '登入資訊交給 Windows 認證管理員保管，只會傳給它所屬的服務。訊息和檔案都留在你的電腦，軟體本身不蒐集使用資料。只有登入 Yodel 之前，會先向 ipwho.is 查一下你的連線來自哪個國家，因為 Yodel 只能在日本使用。這個網站則用 Vercel Web Analytics 計算瀏覽和下載的次數。',
   'faq6.q': '有用到 AI 嗎？',
   'faq6.a':
-    '回憶和年度回顧沒有，都是在你的電腦上照固定規則算出來的。語音轉文字和翻譯是另外的選用功能，要填你自己的 Google Gemini 或 OpenAI API 金鑰才會動。用的時候，那一則內容會送到你選的那一家。',
+    '回憶和年度回顧沒有，都是在你的電腦上照固定規則算出來的。語音轉文字和翻譯是另外的選用功能，要填你自己的 Google Gemini API 金鑰才會動。用的時候，那一則內容會送到 Google。',
 
   'footer.heart': '喜歡 SakaDesk 的話，打開「關於」，幫它多按幾下愛心吧。',
   'footer.notice':
@@ -521,10 +521,10 @@ const zhCn: Dict = {
   'faq4.a': '还在。已经备份到电脑里的不会消失，照样可以打开来看。',
   'faq5.q': '我的账号和数据安全吗？',
   'faq5.a':
-    '登录信息交给 Windows 凭据管理器保管，只会发给它所属的服务。消息和文件都留在你的电脑上，软件本身不收集使用数据。这个网站则用 Vercel Web Analytics 统计浏览和下载的次数。',
+    '登录信息交给 Windows 凭据管理器保管，只会发给它所属的服务。消息和文件都留在你的电脑上，软件本身不收集使用数据。只有登录 Yodel 之前，会先向 ipwho.is 查一下你的连接来自哪个国家，因为 Yodel 只能在日本使用。这个网站则用 Vercel Web Analytics 统计浏览和下载的次数。',
   'faq6.q': '用到 AI 了吗？',
   'faq6.a':
-    '回忆和年度回顾没有，都是在你的电脑上按固定规则算出来的。语音转文字和翻译是另外的可选功能，要填你自己的 Google Gemini 或 OpenAI API 密钥才会工作。用的时候，那一条内容会发到你选的那一家。',
+    '回忆和年度回顾没有，都是在你的电脑上按固定规则算出来的。语音转文字和翻译是另外的可选功能，要填你自己的 Google Gemini API 密钥才会工作。用的时候，那一条内容会发到 Google。',
 
   'footer.heart': '喜欢 SakaDesk 的话，打开“关于”，帮它多点几下爱心吧。',
   'footer.notice':
