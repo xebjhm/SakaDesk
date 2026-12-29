@@ -257,6 +257,36 @@ def test_an_unknown_id_is_expired(receiver):
     ]
 
 
+@pytest.mark.parametrize(
+    "body", ['{"id": ["秘"]}', '{"id": 5}', "{}", '["秘"]', '"秘"', "null", "", "{秘"]
+)
+@pytest.mark.parametrize("url", [RECEIVER, None])
+def test_a_body_without_an_id_is_refused_without_an_echo(
+    receiver, monkeypatch, body, url
+):
+    monkeypatch.setattr(report, "REPORT_RECEIVER_URL", url)
+    with capture_logs() as logs:
+        response = client.post(
+            "/api/report/send",
+            content=body.encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Report send refused",
+        "code": "invalid_request",
+    }
+    assert not receiver.called
+    assert _report_events(logs) == [
+        {
+            "event": "report_send_refused",
+            "reason": "invalid_request",
+            "log_level": "info",
+        }
+    ]
+
+
 def test_a_preview_can_be_sent_for_ten_minutes(receiver):
     receiver.respond(503)
     with time_machine.travel(T0, tick=False):
@@ -284,7 +314,7 @@ def test_two_sends_at_the_same_moment_make_one_request(receiver, status, expecte
         return httpx.Response(status, json={"ref": REF})
 
     receiver.mock(side_effect=slow)
-    wanted = report.SendRequest(id=_keep())
+    wanted = {"id": _keep()}
 
     async def both() -> list[report.SendResponse]:
         return await asyncio.gather(
@@ -307,7 +337,7 @@ def test_a_caller_that_goes_away_does_not_stop_the_send(receiver):
         return httpx.Response(201, json={"ref": REF})
 
     receiver.mock(side_effect=slow)
-    wanted = report.SendRequest(id=_keep())
+    wanted = {"id": _keep()}
 
     async def leave_and_return() -> report.SendResponse:
         first = asyncio.create_task(report.send_report(wanted))

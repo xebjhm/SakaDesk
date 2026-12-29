@@ -15,6 +15,7 @@ import time_machine
 from backend import main as backend_main
 from backend.services import report_trail
 from backend.services.report_trail import TrailHandler
+from backend.services.service_utils import get_all_services
 
 LOGGER = "backend.tests.trail_probe"
 T0 = datetime(2026, 12, 30, 3, 0, tzinfo=timezone.utc)
@@ -102,7 +103,7 @@ def test_a_line_has_time_level_logger_event_and_safe_fields(trail):
         (False, False),
         (-34, -34),
         ("http_403", "http_403"),
-        ("0.5.3", "0.5.3"),
+        ("v0.5.3", "v0.5.3"),
         ("a" * 40, "a" * 40),
         ("a" * 41, "<str:41>"),
         ("", "<str:0>"),
@@ -160,6 +161,65 @@ def test_keys_that_name_a_path_a_person_or_an_id_are_dropped(trail):
 
     (line,) = _lines(trail)
     assert line["fields"] == {"kept": 7}
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        *("key", "Key", "state_key", "stateKey", "State-Key", "STATE.KEY"),
+        *("sortKey", "cookie_keys", "cookieKeys"),
+        *("username", "UserName", "USERID", "filepath", "filePath", "FilePath"),
+        *("hostname", "Host", "email", "Mail", "gid", "GID", "mid", "Uid"),
+        *("group", "Room", "title", "query", "Keyword", "text", "Caption"),
+        *("member_names", "displayNames", "cache_paths", "imageUrls", "data-dirs"),
+        *("log_file", "missingFiles", "archive_folder", "current.user"),
+        *("error", "old", "New", "kept_as", "country", "Country"),
+    ],
+)
+@pytest.mark.parametrize("value", ["hanako", 58])
+def test_more_keys_that_can_name_somebody_are_dropped(trail, key, value):
+    log.info("key_checked", count=7, **{key: value})
+    (line,) = _lines(trail)
+    assert line["fields"] == {"count": 7}
+
+
+@pytest.mark.parametrize(
+    "value", ["34_58", "58", "2026-12-30", "2026.12.30", "-34", "0.5.3", "_", "-"]
+)
+def test_digits_and_separators_alone_are_no_code(trail, value):
+    log.info("value_checked", detail=value)
+    (line,) = _lines(trail)
+    assert line["fields"] == {"detail": f"<str:{len(value)}>"}
+
+
+@pytest.mark.parametrize("key", ["service", "new_service", "newService", "site"])
+@pytest.mark.parametrize(
+    ("value", "kept"),
+    [
+        ("hinatazaka46", "hinatazaka46"),
+        ("nogizaka46", "nogizaka46"),
+        ("sakurazaka46", "sakurazaka46"),
+        ("yodel", "yodel"),
+        ("HanakoBackup", "<str:12>"),
+        ("日向坂46", "<str:5>"),
+        ("花子の棚", "<str:4>"),
+        ("", "<str:0>"),
+        (34, "<int>"),
+        (None, "<NoneType>"),
+        (["yodel"], "<list:1>"),
+    ],
+)
+def test_a_service_passes_only_when_the_app_knows_it(trail, key, value, kept):
+    log.info("service_checked", **{key: value})
+    (line,) = _lines(trail)
+    assert line["fields"] == {key: kept}
+
+
+def test_every_service_of_the_app_is_known(trail):
+    for service in get_all_services():
+        log.info("service_checked", service=service)
+    kept = [line["fields"]["service"] for line in _lines(trail)]
+    assert kept == get_all_services()
 
 
 def test_an_event_has_a_bounded_number_of_fields(trail):
@@ -227,13 +287,48 @@ def test_a_plain_logging_call_never_shows_its_arguments(trail):
 
 
 def test_a_line_of_the_sdk_goes_by_the_same_rules(tmp_path, attach):
+    """The events and fields of ``pysaka.manager`` that carry a room's state key."""
     handler = attach(TrailHandler(tmp_path / "t.log"), "pysaka")
-    structlog.get_logger("pysaka.client").info(
-        "Media given up", reason="http_404", member_id=34, url="https://x.invalid/a"
+    gid, mid, message_id = 34, 58, 902210
+    state_key = f"{gid}_{mid}"
+    sdk = structlog.get_logger("pysaka.manager")
+    sdk.info("Given up media has a new URL", state_key=state_key, message_id=message_id)
+    sdk.warning(
+        "Media given up",
+        state_key=state_key,
+        message_id=message_id,
+        reason="http_404",
+        tries=3,
     )
-    (line,) = _lines(handler)
-    assert (line["logger"], line["event"]) == ("pysaka.client", "Media given up")
-    assert line["fields"] == {"reason": "http_404"}
+    sdk.warning(
+        "Media unavailable",
+        state_key=state_key,
+        message_id=message_id,
+        reason="http_410",
+        tries=1,
+    )
+    sdk.info(
+        "Deferred media left pending",
+        state_key=state_key,
+        kind="letters",
+        reason="media_missing",
+        missing=2,
+    )
+
+    lines = _lines(handler)
+    assert {line["logger"] for line in lines} == {"pysaka.manager"}
+    assert [(line["event"], line["fields"]) for line in lines] == [
+        ("Given up media has a new URL", {}),
+        ("Media given up", {"reason": "http_404", "tries": 3}),
+        ("Media unavailable", {"reason": "http_410", "tries": 1}),
+        (
+            "Deferred media left pending",
+            {"kind": "letters", "reason": "media_missing", "missing": 2},
+        ),
+    ]
+    for line in lines:
+        kept = json.dumps([line["event"], line["fields"]])
+        assert not [i for i in (gid, mid, message_id) if str(i) in kept]
 
 
 # --- The file ---
@@ -360,6 +455,38 @@ def test_a_failure_inside_the_handler_never_reaches_the_log_call(
     log.info("event_counted", n=1)
     log.info("event_counted", n=2)
     assert normal_log.events == [("report_trail_event_failed", "RecursionError")]
+
+
+def test_without_a_new_thread_the_lines_wait_for_the_next_flush(
+    trail, attach, monkeypatch
+):
+    normal_log = attach(_Collect(), report_trail.__name__)
+    tried: list[int] = []
+
+    class NoThread(threading.Timer):
+        def start(self) -> None:
+            tried.append(1)
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(report_trail.threading, "Timer", NoThread)
+    _keep_from_the_app(monkeypatch)
+    log.info("event_counted", n=1)
+    log.info("event_counted", n=2)
+
+    assert len(tried) == 2  # the second event plans a write again
+    assert not trail.path.exists()
+    assert normal_log.events == [("report_trail_event_failed", "RuntimeError")]
+    assert [line["fields"]["n"] for line in _lines(trail)] == [1, 2]
+
+
+def test_closing_writes_the_waiting_lines(trail, monkeypatch):
+    monkeypatch.setattr(report_trail, "FLUSH_DELAY_S", 60)
+    _keep_from_the_app(monkeypatch)
+    log.info("app_stopped")
+    assert not trail.path.exists()
+    trail.close()
+    (line,) = trail.path.read_text(encoding="utf-8").splitlines()
+    assert json.loads(line)["event"] == "app_stopped"
 
 
 # --- The app ---

@@ -83,22 +83,24 @@ def check_draft(kind: Any, area: Any, text: Any, contact: Any, locale: Any) -> D
 
     Lengths are counted in Unicode code points: the text after trimming, the
     contact as typed. A contact that is absent, empty or blank becomes ``None``.
+    A field of the wrong type, or a missing one other than the contact, is
+    ``invalid_request``.
     """
+    if not all(isinstance(value, str) for value in (kind, area, text, locale)):
+        raise ReportRefused("invalid_request")
+    if contact is not None and not isinstance(contact, str):
+        raise ReportRefused("invalid_request")
     if kind not in KINDS:
         raise ReportRefused("invalid_kind")
     if area not in AREAS:
         raise ReportRefused("invalid_area")
     if locale not in LOCALES:
         raise ReportRefused("invalid_locale")
-    if not isinstance(text, str):
-        raise ReportRefused("invalid_text")
     trimmed = _encodable(text.strip())
     if not trimmed:
         raise ReportRefused("text_required")
     if len(trimmed) > MAX_TEXT_CHARS:
         raise ReportRefused("text_too_long")
-    if contact is not None and not isinstance(contact, str):
-        raise ReportRefused("invalid_contact")
     if contact is not None and len(contact) > MAX_CONTACT_CHARS:
         raise ReportRefused("contact_too_long")
     kept_contact = _encodable(contact) if contact and contact.strip() else None
@@ -159,8 +161,8 @@ def _render(
     """The person's text, a blank line, then one ``name: value`` line per fact.
 
     The names are the payload's own keys, the same in every language. ``public``
-    leaves only the versions (app, SDK, operating system) as facts and defuses the
-    text's mentions (:func:`_without_mentions`). ``keep`` cuts
+    leaves only the kind, the area and the versions (app, SDK, operating system) as
+    facts and defuses the text's mentions (:func:`_without_mentions`). ``keep`` cuts
     the text to that many characters plus :data:`CUT_MARK`, and a ``text cut``
     line then gives the kept and the full length.
     """
@@ -172,8 +174,10 @@ def _render(
     if public:
         text = _without_mentions(text)
     if not public:
-        facts += [("kind", payload["kind"]), ("area", payload["area"])]
+        facts.append(("schema", payload["schema"]))
     facts += [
+        ("kind", payload["kind"]),
+        ("area", payload["area"]),
         ("app.version", payload["app"]["version"]),
         ("app.sdk", payload["app"]["sdk"]),
         ("os.name", payload["os"]["name"]),
@@ -204,10 +208,11 @@ def build_github_url(body: bytes) -> GithubAddress:
     """The public repository's new-issue address for the kept payload.
 
     The title is the text's first line, cut to :data:`MAX_TITLE_CHARS`; the issue
-    body is the text and the versions (:func:`_render`, ``public``). Neither can
-    mention an account (:func:`_without_mentions`). The contact
-    field is never in it. When the percent-encoded address would exceed
-    :data:`MAX_GITHUB_URL_CHARS`, the text is cut to the longest start that fits.
+    body is the text, the kind, the area and the versions (:func:`_render`,
+    ``public``). Neither can mention an account (:func:`_without_mentions`). The
+    schema, the locale and the contact field are never in it. When the
+    percent-encoded address would exceed :data:`MAX_GITHUB_URL_CHARS`, the text is
+    cut to the longest start that fits.
     """
     payload = json.loads(body)
     text = payload["text"]

@@ -1,11 +1,22 @@
-"""The trail: a second, small record of log events that is safe by construction.
+"""The trail: a second, small record of log events, much narrower than debug.log.
 
 debug.log holds free text, paths and ids. The trail holds, for each event at INFO and
-above (:data:`TRAIL_LEVEL`), only what an allow-list lets through: the time (UTC), the
-level, the logger, the event name when it is a constant, and values that are booleans,
-integers or short code-like strings. A key that names a path, a person or an id is
-dropped with its value; any other value is replaced by its type and length, such as
-``<str:57>``.
+above (:data:`TRAIL_LEVEL`), the time (UTC), the level, the logger, the event name and
+the fields that pass these rules. A field whose key is in :data:`_DROPPED_KEYS` or ends
+in one of :data:`_DROPPED_SUFFIXES` (keys that name a path, a person, a room, a country
+or an id) is dropped with its value. Under :data:`_SERVICE_KEYS` only one of the app's
+own service identifiers passes. Under any other key, booleans, integers and short
+code-like strings with a letter in them pass. Everything else is replaced by its type,
+with the length when it has one, such as ``<str:57>``.
+
+The rules look at the form, not at the meaning, so two things can still pass:
+
+* an event name that has the form of a lower-case code (``synced_34``), also when it
+  was put together at run time;
+* a short Latin word, such as a name, or an integer, as a value under any other key
+  that is not dropped.
+
+An excerpt that is shown or sent must therefore still go through the scrubbers.
 
 One JSON object per line, at most :data:`MAX_LINES` lines, in ``report_trail.log``
 in the app's log folder. Nothing reads the file yet.
@@ -31,6 +42,8 @@ from typing import Any, Optional
 
 import structlog
 
+from backend.services.service_utils import get_all_services
+
 logger = structlog.get_logger(__name__)
 
 TRAIL_FILE = "report_trail.log"
@@ -46,6 +59,7 @@ MAX_FIELDS = 30
 MAX_EVENT_CHARS = 80
 
 _CODE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+_LETTER = re.compile(r"[A-Za-z]")
 _LOGGER_NAME = re.compile(r"[A-Za-z0-9_.-]{1,80}")
 _EVENT_CHARS = re.compile(r"[A-Za-z0-9_. -]{1,80}")
 _EVENT_CODE = re.compile(r"[a-z0-9]+(?:[_.-][a-z0-9]+)+")
@@ -71,9 +85,43 @@ _DROPPED_KEYS = frozenset(
         "blog_id",
         "user",
         "url",
+        "key",
+        "state_key",
+        "username",
+        "userid",
+        "filepath",
+        "hostname",
+        "host",
+        "email",
+        "mail",
+        "gid",
+        "mid",
+        "uid",
+        "group",
+        "room",
+        "title",
+        "query",
+        "keyword",
+        "text",
+        "caption",
+        # The SDK logs exception texts, folder names and names of files under these.
+        "error",
+        "old",
+        "new",
+        "kept_as",
+        # Where the person's connection is.
+        "country",
     }
 )
-_DROPPED_SUFFIXES = ("_path", "_name", "_id", "_ids", "_url", "_dir")
+_DROPPED_SUFFIXES = (
+    *("_path", "_paths", "_file", "_files", "_dir", "_dirs", "_folder"),
+    *("_name", "_names", "_user", "_url", "_urls"),
+    *("_id", "_ids", "_key", "_keys"),
+)
+# ``service`` can be a folder's name or what a page asked for. ``site`` (the SDK's blog
+# readers) holds three of the same identifiers.
+_SERVICE_KEYS = frozenset({"service", "new_service", "site"})
+_SERVICES = frozenset(get_all_services())
 # Written on their own, or added by the logging set-up to every event.
 _STANDARD_KEYS = frozenset({"event", "level", "logger", "timestamp"})
 
@@ -101,24 +149,51 @@ def _looks_like_a_token(text: str) -> bool:
 
 
 def _safe_value(value: Any) -> bool | int | str:
-    """A boolean, a 64-bit integer or a short code-like string as is, else a marker."""
+    """A boolean, an integer of less than 64 bits or a code-like string as is, else a
+    marker.
+
+    Code-like: 1 to 40 ASCII letters, digits, ``_``, ``.`` and ``-`` with at least
+    one letter, and no token in it (:func:`_looks_like_a_token`). Digits with
+    separators only (``34_58``, a date) could be ids and become a marker. A short
+    Latin word is code-like, whatever it means.
+    """
     if isinstance(value, bool):
         return value
     if isinstance(value, int) and value.bit_length() < 64:
         return int(value)
     if isinstance(value, str) and not _looks_like_a_token(value):
         code = _CODE.fullmatch(value)
-        if code:
+        if code and _LETTER.search(value):
             return code.group()
     return _marker(value)
 
 
+def _plain_key(key: str) -> str:
+    """The key in lower case with ``_`` between its parts (``memberId``, ``Member-ID``
+    and ``member.id`` are all ``member_id``)."""
+    return _CAMEL_STEP.sub("_", key).lower().replace("-", "_").replace(".", "_")
+
+
+def _safe_field(key: str, value: Any) -> bool | int | str:
+    """The value as the trail holds it under this key, which is not a dropped one.
+
+    Under :data:`_SERVICE_KEYS`, in any spelling, one of :data:`_SERVICES` as is and
+    anything else as a marker; under every other key :func:`_safe_value`.
+    """
+    if _plain_key(key) in _SERVICE_KEYS:
+        known = isinstance(value, str) and value in _SERVICES
+        return str(value) if known else _marker(value)
+    return _safe_value(value)
+
+
 def _is_dropped(key: Any) -> bool:
-    """Whether a field goes with its key: the key is not code-like, or it names a
-    path, a person or an id in any spelling (``Member_ID``, ``memberId``)."""
+    """Whether a field goes with its key: the key is not code-like, or it is one of
+    :data:`_DROPPED_KEYS` or ends in one of :data:`_DROPPED_SUFFIXES`.
+
+    The spelling makes no difference (:func:`_plain_key`)."""
     if not isinstance(key, str) or not _CODE.fullmatch(key):
         return True
-    plain = _CAMEL_STEP.sub("_", key).lower().replace("-", "_").replace(".", "_")
+    plain = _plain_key(key)
     return plain in _DROPPED_KEYS or plain.endswith(_DROPPED_SUFFIXES)
 
 
@@ -138,12 +213,13 @@ def _is_constant_of_the_caller(text: str) -> bool:
 
 
 def _safe_event(event: Any) -> str:
-    """The event name when it is a plain constant, else a marker.
+    """The event name when it passes, else a marker.
 
-    At most :data:`MAX_EVENT_CHARS` letters, digits, ``_``, ``.``, ``-`` and
-    spaces. A lower-case code of several parts (``sync_started``) passes on its
-    form. Anything else in these characters could be a sentence with a name in it,
-    so it passes only as a literal of the calling function.
+    Only a name of at most :data:`MAX_EVENT_CHARS` ASCII letters, digits, ``_``,
+    ``.``, ``-`` and spaces with no token in it can pass. A lower-case code of
+    several parts (``sync_started``) passes on its form, also when it was put
+    together at run time. Anything else could be a sentence with a name in it, so
+    it passes only as a literal of the calling function.
     """
     if (
         not isinstance(event, str)
@@ -172,7 +248,7 @@ def _trail_line(record: logging.LogRecord) -> str:
                 continue
             if len(fields) == MAX_FIELDS:
                 break
-            fields[key] = _safe_value(value)
+            fields[key] = _safe_field(key, value)
     else:
         event = message
     level = record.levelname.lower()

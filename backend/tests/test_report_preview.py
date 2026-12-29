@@ -24,10 +24,12 @@ client = TestClient(app)
 
 T0 = datetime(2026, 12, 30, 3, 0, tzinfo=timezone.utc)
 LOGIN = "alice"
+HOME = f"C:\\Users\\{LOGIN}"
 NICK = "そらまめ🌻"
 ARCHIVE = "D:\\架空の保管庫\\Saka"
 FORMER = "E:\\むかしの棚\\Saka"
 CONTACT = f"{NICK} <{LOGIN}@example.com> C:\\Users\\{LOGIN}"
+INDEXED_OUTPUT_DIRS = report._indexed_output_dirs  # the fixture stands in for it
 DRAFT = {
     "kind": "problem",
     "area": "messages",
@@ -40,6 +42,7 @@ DRAFT = {
 def report_world(monkeypatch):
     """Known private values and versions, no kept preview, and no way out."""
     monkeypatch.setattr(report, "_get_username", lambda: LOGIN)
+    monkeypatch.setattr(report, "_home_text", lambda: HOME)
     monkeypatch.setattr(report, "_get_nicknames", lambda: [NICK])
     monkeypatch.setattr(report, "_get_output_dir", lambda: ARCHIVE)
     monkeypatch.setattr(report, "_indexed_output_dirs", lambda: [FORMER])
@@ -150,10 +153,10 @@ def test_a_long_token_like_run_comes_back_as_the_redaction_mark():
     data = _preview(text="x" * 4000)
 
     assert json.loads(data["body"])["text"] == "[REDACTED_SECRET]"
-    assert data["text"].startswith("[REDACTED_SECRET]\n\nkind: ")
+    assert data["text"].startswith("[REDACTED_SECRET]\n\nschema: 1\nkind: ")
     title, issue = _issue(data)
     assert title == "[REDACTED_SECRET]"
-    assert issue.startswith("[REDACTED_SECRET]\n\napp.version: ")
+    assert issue.startswith("[REDACTED_SECRET]\n\nkind: problem\n")
     assert "xx" not in data["body"] + data["text"] + data["github_url"]
 
 
@@ -216,6 +219,74 @@ def test_nothing_is_built_when_the_text_cannot_be_scrubbed(
     ]
 
 
+def test_nothing_is_built_without_the_login_name_and_the_home_folder(monkeypatch):
+    monkeypatch.setattr(report, "_get_username", lambda: "")
+    monkeypatch.setattr(report, "_home_text", lambda: "")
+    with capture_logs() as logs:
+        response = client.post("/api/report/preview", json=DRAFT)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "redaction_unavailable"
+    assert len(report_payload.previews) == 0
+    assert [e for e in logs if e["event"].startswith("report_")] == [
+        {
+            "event": "report_redaction_unavailable",
+            "cause": "user_folder_unknown",
+            "error_type": None,
+            "log_level": "warning",
+        },
+        {
+            "event": "report_preview_refused",
+            "reason": "redaction_unavailable",
+            "log_level": "info",
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    ("login", "home", "unreadable"),
+    [("", HOME, "login_name"), (LOGIN, "", "home_folder")],
+)
+def test_one_of_login_name_and_home_folder_is_enough(
+    monkeypatch, login, home, unreadable
+):
+    monkeypatch.setattr(report, "_get_username", lambda: login)
+    monkeypatch.setattr(report, "_home_text", lambda: home)
+    with capture_logs() as logs:
+        data = _preview(text=f"{HOME}\\a.m4a 😢")
+
+    assert json.loads(data["body"])["text"] == "/[REDACTED]\\a.m4a 😢"
+    partial, built = [e for e in logs if e["event"].startswith("report_")]
+    assert partial == {
+        "event": "report_redaction_partial",
+        "unreadable": unreadable,
+        "log_level": "warning",
+    }
+    assert built["event"] == "report_preview_built"
+
+
+def test_unreadable_earlier_archive_folders_do_not_stop_a_preview(
+    monkeypatch, tmp_path
+):
+    """Decided for typed text only: the folder then stays as the person wrote it."""
+    damaged = tmp_path / "index.db"
+    damaged.write_text("壊れた索引" * 1000, encoding="utf-8")
+    monkeypatch.setattr(report.memory_index, "_path", lambda: damaged)
+    monkeypatch.setattr(report, "_indexed_output_dirs", INDEXED_OUTPUT_DIRS)
+    typed = f"{FORMER}\\a.m4a"
+    with capture_logs() as logs:
+        data = _preview(text=typed)
+
+    assert json.loads(data["body"])["text"] == typed
+    failed, built = [e for e in logs if e["event"].startswith("report_")]
+    assert failed == {
+        "event": "report_former_dirs_read_failed_redaction_partial",
+        "error_type": "DatabaseError",
+        "log_level": "warning",
+    }
+    assert built["event"] == "report_preview_built"
+
+
 # --- Refusals ---
 
 
@@ -223,14 +294,16 @@ def test_nothing_is_built_when_the_text_cannot_be_scrubbed(
     ("changes", "code"),
     [
         ({"kind": "praise"}, "invalid_kind"),
-        ({"kind": ["problem"]}, "invalid_kind"),
+        ({"kind": ["problem"]}, "invalid_request"),
         ({"area": "messages "}, "invalid_area"),
+        ({"area": None}, "invalid_request"),
         ({"locale": "ko"}, "invalid_locale"),
-        ({"text": 5}, "invalid_text"),
-        ({"text": None}, "invalid_text"),
+        ({"locale": 1}, "invalid_request"),
+        ({"text": 5}, "invalid_request"),
+        ({"text": None}, "invalid_request"),
         ({"text": " \n\u3000"}, "text_required"),
         ({"text": "秘" * 4001}, "text_too_long"),
-        ({"contact": {"mail": "秘"}}, "invalid_contact"),
+        ({"contact": {"mail": "秘"}}, "invalid_request"),
         ({"contact": "秘" * 201}, "contact_too_long"),
         # Redaction makes this one longer than the limit.
         ({"text": NICK + "あ" * 3995}, "text_too_long"),
@@ -247,6 +320,34 @@ def test_a_refused_draft_has_a_code_and_keeps_nothing(changes, code):
     assert refused == [
         {"event": "report_preview_refused", "reason": code, "log_level": "info"}
     ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['["秘"]', '"秘"', "5", "null", "", '{"text": "秘', "{}", '{"text": "秘"}'],
+)
+def test_a_body_that_is_no_draft_is_refused_without_an_echo(body):
+    with capture_logs() as logs:
+        response = client.post(
+            "/api/report/preview",
+            content=body.encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Report preview refused",
+        "code": "invalid_request",
+    }
+    assert len(report_payload.previews) == 0
+    assert [e for e in logs if e["event"].startswith("report_")] == [
+        {
+            "event": "report_preview_refused",
+            "reason": "invalid_request",
+            "log_level": "info",
+        }
+    ]
+    assert "秘" not in str(logs)
 
 
 @pytest.mark.parametrize("kind", ["problem", "idea"])
@@ -290,6 +391,7 @@ def test_the_readable_text_shows_every_fact_of_the_body():
     assert _preview(contact="@はな🌸")["text"] == (
         "ボイスが再生できません🎧\n"
         "\n"
+        "schema: 1\n"
         "kind: problem\n"
         "area: messages\n"
         "app.version: 9.8.7\n"
@@ -301,6 +403,21 @@ def test_the_readable_text_shows_every_fact_of_the_body():
     )
 
 
+def test_every_key_of_the_body_is_named_in_the_readable_text():
+    def names(part: dict, prefix: str = "") -> list[str]:
+        found: list[str] = []
+        for key, value in part.items():
+            inner = isinstance(value, dict)
+            found += names(value, f"{prefix}{key}.") if inner else [prefix + key]
+        return found
+
+    data = _preview(contact="@はな🌸")
+    text, facts = data["text"].split("\n\n")
+    assert text == DRAFT["text"]  # the one value that stands without its name
+    shown = [line.split(": ")[0] for line in facts.splitlines()]
+    assert sorted(["text", *shown]) == sorted(names(json.loads(data["body"])))
+
+
 def test_the_file_is_the_readable_text_as_an_attachment():
     data = _preview(contact=CONTACT)
     for _ in range(2):  # the webview may ask more than once
@@ -309,6 +426,7 @@ def test_the_file_is_the_readable_text_as_an_attachment():
         assert response.content == data["text"].encode("utf-8")
         assert response.headers["content-type"] == "text/plain; charset=utf-8"
         assert response.headers["cache-control"] == "no-store"
+        assert response.headers["x-content-type-options"] == "nosniff"
         assert response.headers["content-disposition"] == (
             'attachment; filename="sakadesk-report.txt"'
         )
@@ -362,7 +480,7 @@ def test_an_expired_preview_goes_even_when_nothing_asks_again(monkeypatch):
     monkeypatch.setattr(report_payload, "PREVIEW_TTL_SECONDS", 0.05)
 
     async def scenario() -> None:
-        await report.preview_report(report.PreviewRequest(**DRAFT))
+        await report.preview_report(dict(DRAFT))
         assert len(report_payload.previews) == 1
         while len(report_payload.previews):
             await asyncio.sleep(0.01)
@@ -383,7 +501,7 @@ def test_can_send_follows_the_receiving_address(monkeypatch):
 # --- The GitHub address ---
 
 
-def test_the_github_address_holds_the_text_and_the_versions_only():
+def test_the_github_address_holds_the_text_and_the_public_facts_only():
     data = _preview(text="止まりました😢\n二行目です", contact="hana@example.com")
 
     parts = urlsplit(data["github_url"])
@@ -394,11 +512,20 @@ def test_the_github_address_holds_the_text_and_the_versions_only():
         "止まりました😢",
         "止まりました😢\n二行目です\n"
         "\n"
+        "kind: problem\n"
+        "area: messages\n"
         "app.version: 9.8.7\n"
         "app.sdk: 6.5.4\n"
         "os.name: Windows\n"
         "os.release: 11\n",
     )
+
+
+def test_an_idea_is_told_from_a_problem_in_the_github_address():
+    _, issue = _issue(_preview(kind="idea", area="sign_in"))
+    text, facts = issue.split("\n\n")
+    assert text == DRAFT["text"]
+    assert facts.startswith("kind: idea\narea: sign_in\napp.version: ")
 
 
 # Runs of letters short enough to be no secret; one address character each.
@@ -444,10 +571,10 @@ def test_the_public_address_mentions_nobody(typed, public):
 
     title, issue = _issue(data)
     assert title == public
-    assert issue.startswith(f"{public}\n\napp.version: ")
+    assert issue.startswith(f"{public}\n\nkind: problem\n")
     # Everything that is not public stays as typed.
     assert json.loads(data["body"])["text"] == typed
-    assert data["text"].startswith(f"{typed}\n\nkind: ")
+    assert data["text"].startswith(f"{typed}\n\nschema: 1\nkind: ")
     saved = client.get(f"/api/report/file/{data['id']}").content.decode("utf-8")
     assert saved == data["text"]
     assert "\u200b" not in data["body"] + data["text"]
