@@ -1252,6 +1252,167 @@ def test_a_refused_renewal_is_unwritten_until_it_is_replaced_or_forgotten(ending
     assert session_store.is_unwritten(H) is False
 
 
+# --- a save the store accepted and never showed back ---------------------------
+
+NEVER_SHOWN_BACK = ["retry_raises", "both_differ"]
+
+
+def never_shown_back(ending: str, service: str = H) -> FakeTM:
+    """A store that holds OLD for ``service`` and accepts the next save without
+    ever reading it back as written: the first write is lost and the retry write
+    raises (``retry_raises``), or both writes are lost (``both_differ``). Later
+    writes are kept."""
+    tm = FailingSaves(fail_on=(2,)) if ending == "retry_raises" else FakeTM()
+    tm.put(service, OLD)
+    tm.drop_saves[service] = 1 if ending == "retry_raises" else 2
+    return tm
+
+
+def _saved_without_confirmation(ending: str) -> FakeTM:
+    tm = never_shown_back(ending)
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm, login=True)
+    assert tm.data[H]["access_token"] == OLD
+    return tm
+
+
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+def test_a_save_never_read_back_as_written_is_not_confirmed(ending):
+    with capture_logs() as logs:
+        _saved_without_confirmation(ending)
+    assert session_store.not_stored_reason(H) == "not_confirmed"
+    assert session_store.not_stored_reason(N) is None  # each service has its own
+    # The store accepted the write, so the session is not unwritten.
+    assert session_store.is_unwritten(H) is False
+    _assert_no_secret(logs)
+
+
+def test_what_is_stored_and_what_is_not_are_told_apart(tm):
+    assert session_store.not_stored_reason(H) is None  # nothing remembered
+    session_store.save(H, NEW, tm=tm, login=True)
+    assert session_store.not_stored_reason(H) is None  # read back as written
+
+    away = AlwaysFailingWrites()
+    away.failing = True
+    away.trouble[S] = "unavailable"
+    session_store.save(S, NEW, tm=away, login=True)
+    assert session_store.not_stored_reason(S) == "not_written"
+
+
+def test_a_first_mismatch_healed_by_the_second_save_is_confirmed(tm):
+    tm.put(H, OLD)
+    tm.drop_saves[H] = 1
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm, login=True)
+    assert tm.data[H]["access_token"] == NEW
+    assert session_store.not_stored_reason(H) is None
+
+
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+@pytest.mark.parametrize("later", ["renewal", "write_back", "adopt", "delete"])
+def test_not_confirmed_ends_with_a_save_that_is_read_back_or_with_the_session(
+    ending, later
+):
+    tm = _saved_without_confirmation(ending)
+    if later == "renewal":
+        session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)
+        assert tm.data[H]["access_token"] == NEWER
+    elif later == "write_back":
+        # The read of the older token is stale: the remembered one is written back.
+        assert _token(session_store.load(H, tm=tm)) == NEW
+        assert tm.data[H]["access_token"] == NEW
+    elif later == "adopt":
+        tm.put(H, NEWER)  # e.g. a new login by the CLI
+        assert _token(session_store.load(H, tm=tm)) == NEWER
+    else:
+        session_store.delete(H, tm=tm)
+    assert session_store.not_stored_reason(H) is None
+
+
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+def test_a_later_save_that_is_not_read_back_either_stays_not_confirmed(ending):
+    tm = _saved_without_confirmation(ending)
+    tm.drop_saves[H] = 2
+    session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)
+    assert session_store.not_stored_reason(H) == "not_confirmed"
+    # A read of the token this run holds changes nothing about that save.
+    tm.put(H, NEWER)
+    assert _token(session_store.load(H, tm=tm)) == NEWER
+    assert session_store.not_stored_reason(H) == "not_confirmed"
+
+
+def test_a_write_back_the_store_accepts_is_not_confirmed_before_its_read_back():
+    """``credential_write_recovered`` says a write was accepted, not that it was
+    read back: an unwritten sign-in then stops being unwritten and stays unknown."""
+    tm = AlwaysFailingWrites()
+    tm.failing = True
+    tm.trouble[H] = "unavailable"
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm, login=True)
+    assert session_store.not_stored_reason(H) == "not_written"
+
+    tm.failing = False
+    del tm.trouble[H]
+    tm.drop_saves[H] = 2  # accepted and lost, twice
+    with capture_logs() as logs:
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    assert _events(logs, "credential_write_recovered")
+    assert session_store.is_unwritten(H) is False
+    assert session_store.not_stored_reason(H) == "not_confirmed"
+
+    session_store.delete(H, tm=tm)
+    assert session_store.not_stored_reason(H) is None
+
+
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+def test_load_treats_a_save_that_is_not_confirmed_like_any_other_save(
+    ending, monkeypatch
+):
+    """Unlike an unwritten session, which is written again whenever the store has
+    nothing, and is returned when the read raises."""
+    # A read of the older token is stale: written back once, the saved one returned.
+    tm = _saved_without_confirmation(ending)
+    saves = len(tm.saves)
+    with capture_logs() as logs:
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    assert _events(logs, "credential_store_stale")
+    assert len(tm.saves) == saves + 1
+
+    # A store out of reach: the saved one is returned and stays remembered.
+    session_store._reset_for_tests()
+    tm = _saved_without_confirmation(ending)
+    tm.trouble[H] = "unavailable"
+    assert _token(session_store.load(H, tm=tm)) == NEW
+    del tm.trouble[H]
+
+    # A read that raises is raised.
+    with monkeypatch.context() as m:
+        m.setattr(tm, "load_session", _raise_runtime_error)
+        with pytest.raises(RuntimeError):
+            session_store.load(H, tm=tm)
+
+    # Nothing stored: signed out. It is forgotten and never written back.
+    tm.data.pop(H)
+    saves = len(tm.saves)
+    with capture_logs() as logs:
+        assert session_store.load(H, tm=tm) is None
+    assert _events(logs, "credential_store_missing")
+    assert len(tm.saves) == saves
+    tm.put(H, OLD)
+    assert _token(session_store.load(H, tm=tm)) == OLD
+
+
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+def test_delete_forgets_a_save_that_is_not_confirmed(ending, monkeypatch):
+    """Also when the store keeps its entry; an unwritten session would be kept."""
+    tm = _saved_without_confirmation(ending)
+    monkeypatch.setattr(tm, "delete_session", lambda group: None)
+    with capture_logs() as logs:
+        session_store.delete(H, tm=tm)
+    assert _events(logs, "credential_delete_kept") == []
+    # Forgotten: what the store holds is returned as it is, and nothing is written.
+    saves = len(tm.saves)
+    assert _token(session_store.load(H, tm=tm)) == OLD
+    assert len(tm.saves) == saves
+
+
 def test_a_manager_that_cannot_be_made_reads_as_out_of_reach():
     with capture_logs() as logs:
         away = session_store.open_store(_raise_runtime_error)

@@ -65,7 +65,15 @@ import pytest  # noqa: E402
 from structlog.testing import capture_logs  # noqa: E402
 
 from backend.api import auth as auth_api  # noqa: E402
-from backend.tests.test_session_store import AlwaysFailingWrites, FakeTM  # noqa: E402
+from backend.services import session_store  # noqa: E402
+from backend.tests.test_session_store import (  # noqa: E402
+    NEVER_SHOWN_BACK,
+    NEW,
+    OLD,
+    AlwaysFailingWrites,
+    FakeTM,
+    never_shown_back,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -243,9 +251,11 @@ def _no_manager():
     raise RuntimeError("C:\\Users\\花子")
 
 
-async def _sign_in_over_the_api(get_manager, service: str = SERVICE):
+async def _sign_in_over_the_api(
+    get_manager, service: str = SERVICE, token: str = "fixture-token"
+):
     with patch("backend.services.auth_service.BrowserAuth") as mock_auth:
-        mock_auth.login = AsyncMock(return_value={"access_token": "fixture-token"})
+        mock_auth.login = AsyncMock(return_value={"access_token": token})
         with patch("backend.services.auth_service.get_token_manager", get_manager):
             async with _async_client() as ac:
                 return await ac.post(f"/api/auth/login?service={service}")
@@ -253,6 +263,16 @@ async def _sign_in_over_the_api(get_manager, service: str = SERVICE):
 
 def _not_stored_lines(logs) -> list[dict]:
     return [e for e in logs if e["event"] == "login_not_stored"]
+
+
+def _not_stored_line(reason: str) -> dict:
+    """The whole line: the service id and a reason code, nothing else."""
+    return {
+        "event": "login_not_stored",
+        "log_level": "warning",
+        "service": SERVICE,
+        "reason": reason,
+    }
 
 
 @pytest.mark.asyncio
@@ -274,10 +294,39 @@ async def test_login_answers_not_stored_when_only_memory_holds_the_sign_in(opens
         response = await _sign_in_over_the_api((lambda: tm) if opens else _no_manager)
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": SERVICE, "stored": False}
-    assert _not_stored_lines(logs) == [
-        {"event": "login_not_stored", "log_level": "warning", "service": SERVICE}
-    ]
+    assert _not_stored_lines(logs) == [_not_stored_line("not_written")]
     assert "fixture-token" not in str(logs) and "花子" not in str(logs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+async def test_login_answers_not_stored_when_the_store_never_showed_it_back(ending):
+    tm = never_shown_back(ending, SERVICE)
+    with capture_logs() as logs:
+        response = await _sign_in_over_the_api(lambda: tm, token=NEW)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": False}
+    assert _not_stored_lines(logs) == [_not_stored_line("not_confirmed")]
+    assert not [e for e in logs if e["event"] == "Credentials saved to TokenManager"]
+    assert NEW not in str(logs)
+    # The sign-in works in this run: the older stored one is corrected, not used.
+    assert tm.data[SERVICE]["access_token"] == OLD
+    loaded = session_store.load(SERVICE, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+
+
+@pytest.mark.asyncio
+async def test_login_answers_stored_when_the_second_save_was_shown_back():
+    tm = FakeTM()
+    tm.put(SERVICE, OLD)
+    tm.drop_saves[SERVICE] = 1
+    with capture_logs() as logs:
+        response = await _sign_in_over_the_api(lambda: tm, token=NEW)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": True}
+    assert tm.data[SERVICE]["access_token"] == NEW
+    assert _not_stored_lines(logs) == []
+    assert [e for e in logs if e["event"] == "Credentials saved to TokenManager"]
 
 
 @pytest.mark.asyncio

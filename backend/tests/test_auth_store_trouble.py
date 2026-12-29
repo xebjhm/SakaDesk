@@ -20,7 +20,15 @@ from backend.services.auth_service import AuthService
 from backend.services.log_throttle import LogThrottle
 from backend.services.memories import notify_scheduler
 from backend.tests.test_log_throttle import FakeClock
-from backend.tests.test_session_store import NOW, AlwaysFailingWrites, FakeTM, jwt
+from backend.tests.test_session_store import (
+    NEVER_SHOWN_BACK,
+    NOW,
+    OLD,
+    AlwaysFailingWrites,
+    FakeTM,
+    jwt,
+    never_shown_back,
+)
 
 SVC = "hinatazaka46"
 LIVE = jwt(NOW + 3600, "live")
@@ -184,12 +192,63 @@ async def test_a_sign_in_the_store_did_not_take_is_not_logged_as_saved(
     with capture_logs() as logs:
         assert await svc.login_with_browser(SVC) is True
     assert _sign_in_lines(logs) == [
-        {"event": NOT_STORED, "log_level": "warning", "service": SVC},
+        {
+            "event": NOT_STORED,
+            "log_level": "warning",
+            "service": SVC,
+            "reason": "not_written",
+        },
         {"event": SIGNED_IN, "log_level": "info", "service": SVC},
     ]
     assert not [e["event"] for e in logs if "saved" in e["event"].lower()]
     assert LIVE not in str(logs) and "花子" not in str(logs)
     assert session_store.is_unwritten(SVC) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+async def test_a_sign_in_the_store_never_showed_back_is_not_logged_as_saved(
+    svc, monkeypatch, ending
+):
+    tm = never_shown_back(ending, SVC)
+    monkeypatch.setattr(auth_mod, "get_token_manager", lambda: tm)
+    _browser_signs_in(monkeypatch)
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+    assert _sign_in_lines(logs) == [
+        {
+            "event": NOT_STORED,
+            "log_level": "warning",
+            "service": SVC,
+            "reason": "not_confirmed",
+        },
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
+    assert not [e["event"] for e in logs if "saved" in e["event"].lower()]
+    assert LIVE not in str(logs)
+    assert session_store.not_stored_reason(SVC) == "not_confirmed"
+    assert session_store.is_unwritten(SVC) is False
+    assert tm.data[SVC]["access_token"] == OLD
+
+    # The sign-in works in this run: the older stored one is corrected, not used.
+    assert (await svc.get_status(SVC))["authenticated"] is True
+    assert tm.data[SVC]["access_token"] == LIVE
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_shown_back_at_the_second_save_is_logged_as_saved(
+    tm, svc, monkeypatch
+):
+    tm.put(SVC, OLD)
+    tm.drop_saves[SVC] = 1
+    _browser_signs_in(monkeypatch)
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+    assert tm.data[SVC]["access_token"] == LIVE
+    assert _sign_in_lines(logs) == [
+        {"event": SAVED, "log_level": "info", "service": SVC},
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
 
 
 @pytest.mark.asyncio

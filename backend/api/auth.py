@@ -53,8 +53,10 @@ async def login(
     """Login to a specific service via browser OAuth.
 
     Answers 200 ``{"status": "ok", "service": ..., "stored": ...}`` once the
-    sign-in can be used. ``stored`` is false when the credential store did not
-    take it and only memory holds it, for this run; true otherwise. 400 for an
+    sign-in can be used. ``stored`` is true when the credential store took it
+    and read it back as written. It is false when the store did not take it,
+    or took it and never showed it back as written: this run then holds it in
+    memory, and whether a later run finds it is not known. 400 for an
     unknown service, 401 when the login failed (also when a store that can be
     read refused the credentials), 503
     ``{"detail": "chrome_not_found"}`` when Google Chrome is not installed, and 409
@@ -91,10 +93,10 @@ async def login(
     if not success:
         raise HTTPException(status_code=401, detail="Login failed")
     # The read takes the store lock, which can block: off the event loop.
-    unwritten = await asyncio.to_thread(
-        session_store.is_unwritten, get_service_enum(service).value
+    reason = await asyncio.to_thread(
+        session_store.not_stored_reason, get_service_enum(service).value
     )
-    return {"status": "ok", "service": service, "stored": not unwritten}
+    return {"status": "ok", "service": service, "stored": reason is None}
 
 
 @router.post("/login/cancel")

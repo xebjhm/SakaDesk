@@ -41,7 +41,13 @@ save:
   first read-back logs at debug. Only the first write of a save may raise,
   and only some logins' (see below; then nothing new is remembered); a
   failing retry write, or a failing write-back during a stale correction, is
-  logged and the remembered session is kept and used.
+  logged and the remembered session is kept and used. A session the store
+  accepted, of which no read-back of its save showed the same token, is
+  remembered as *unconfirmed*: nobody knows whether it was stored. It stays so
+  until a later save of that service (the write-back of a stale read is one)
+  is read back as written, another stored session is adopted, or it is
+  forgotten. :func:`load` and :func:`delete` treat it like any other session
+  saved here; :func:`not_stored_reason` reports it.
 - **Keeps a renewed session the store refused.** The service has already
   replaced the old session, so a failing first write does not raise:
   ``credential_save_kept_in_memory`` (warning, throttled like the write lines
@@ -241,6 +247,8 @@ class _Remembered:
     unwritten: bool = False  # True: the store refused it, only memory holds it
     # while unwritten: fingerprints of the tokens it replaced
     replaced: frozenset[str] = frozenset()
+    # True: the store accepted it, but no read-back of that save showed it as written
+    unconfirmed: bool = False
 
 
 _remembered: Dict[str, _Remembered] = {}
@@ -355,7 +363,9 @@ def _save_verified_locked(
     (warning, ``service``, ``error_type``, ``failures``; throttled, see the
     module doc) and returns normally. A read-back
     that still differs after the retry is logged at error level. In both
-    cases the remembered session stays the truth for this run.
+    cases the remembered session stays the truth for this run, and it stays
+    unconfirmed: it is remembered as that from the first write on, until a
+    read-back of this save shows the same token.
     """
     token = session.get("access_token")
     saved_fp = _fingerprint(token)
@@ -376,13 +386,16 @@ def _save_verified_locked(
     held_before = _held_fp.get(service)
     if held_before != saved_fp:
         _previous_fp[service] = held_before
-    _remembered[service] = _Remembered(copy.deepcopy(session), time.monotonic())
+    entry = _Remembered(copy.deepcopy(session), time.monotonic(), unconfirmed=True)
+    _remembered[service] = entry
     _held_fp[service] = saved_fp
 
     for attempt in (1, 2):
         read = _readback_locked(tm, service)
         read_token = _token(read)
         match = read_token == token
+        if match:
+            entry.unconfirmed = False
         fields: Dict[str, Any] = {
             "service": service,
             "attempt": attempt,
@@ -768,6 +781,29 @@ def is_unwritten(service: str) -> bool:
     with _LOCK:
         entry = _remembered.get(service)
         return entry is not None and entry.unwritten
+
+
+def not_stored_reason(service: str) -> Optional[str]:
+    """Why the session remembered for ``service`` does not count as stored.
+
+    ``not_written``: it is unwritten (:func:`is_unwritten`). ``not_confirmed``:
+    the store accepted its save, but no read-back of that save showed the same
+    token (the retry write may have raised), so whether it was stored is not
+    known. ``None``: its save was read back as written, or it was read from the
+    store (adopted); also when nothing is remembered. A later :func:`load` that
+    reads the same token does not end ``not_confirmed``; a later save of the
+    service that is read back as written does (a renewal, or the write-back of
+    a stale read), and so does forgetting it. Reads memory only, never the
+    store, but takes the store lock: a caller on the event loop runs it in a
+    worker thread.
+    """
+    with _LOCK:
+        entry = _remembered.get(service)
+        if entry is None:
+            return None
+        if entry.unwritten:
+            return "not_written"
+        return "not_confirmed" if entry.unconfirmed else None
 
 
 async def aload(
