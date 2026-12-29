@@ -46,6 +46,8 @@ interface AuthStatus {
     token_expires_in?: string;
     token_expiry_seconds?: number;
     groups_configured: string[];
+    /** Services whose stored sign-in could not be read. */
+    groups_unreadable?: string[];
 }
 
 interface ServiceSyncInfo {
@@ -180,6 +182,10 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
 
     // Get live auth status from context
     const { connectedServices, disconnectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, getServiceExpiresAt, getScheduledRefreshServices } = useAuth();
+
+    // The groups on the rail whose stored sign-in the backend could not read.
+    const selectedServices = useAppStore((s) => s.selectedServices);
+    const unreadableServices = (data?.auth_status.groups_unreadable ?? []).filter((id) => selectedServices.includes(id));
 
     // Helper to format remaining time
     const formatRemainingTime = (expiresAtMs: number | null): string => {
@@ -370,18 +376,20 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                 <Card className="p-4">
                                     <h4 className="mb-3 text-caption font-semibold uppercase tracking-wider text-muted">SERVICE AUTHENTICATION</h4>
                                     <div className="flex flex-col gap-1 text-small">
-                                        {data.auth_status.groups_configured.length === 0 && connectedServices.length === 0 ? (
+                                        {data.auth_status.groups_configured.length === 0 && connectedServices.length === 0 && unreadableServices.length === 0 ? (
                                             <div className="text-muted text-caption">No services configured</div>
                                         ) : (
                                             // Show all known services from backend + live status from context, sorted by global order
                                             sortByServiceOrder(
-                                                [...new Set([...data.auth_status.groups_configured, ...connectedServices, ...disconnectedServices])],
+                                                [...new Set([...data.auth_status.groups_configured, ...unreadableServices, ...connectedServices, ...disconnectedServices])],
                                                 useAppStore.getState().getServiceOrder(),
                                                 (id) => id,
                                             ).map(serviceId => {
                                                 const service = getServiceById(serviceId);
                                                 const displayName = service?.displayName ?? serviceId;
                                                 const connected = isServiceConnected(serviceId);
+                                                // The stored sign-in cannot be read: whether there is one is unknown.
+                                                const unreadable = !connected && unreadableServices.includes(serviceId);
                                                 // Token expired, the backend retries the renewal: signed in, not lost.
                                                 const renewing = !connected && isServiceRenewing(serviceId);
                                                 const disconnected = isServiceDisconnected(serviceId);
@@ -399,10 +407,15 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                                                         <CheckCircle2 className="h-4 w-4" />
                                                                         Connected
                                                                     </span>
+                                                                ) : unreadable ? (
+                                                                    <span className="flex items-center gap-1 text-muted text-caption">
+                                                                        <AlertCircle className="h-4 w-4" />
+                                                                        {t('diagnostics.sessionUnreadable')}
+                                                                    </span>
                                                                 ) : renewing ? (
                                                                     <span className="flex items-center gap-1 text-muted text-caption">
                                                                         <RefreshCw className="h-4 w-4" />
-                                                                        Renewing
+                                                                        {t('diagnostics.sessionRenewing')}
                                                                     </span>
                                                                 ) : disconnected ? (
                                                                     <span className="flex items-center gap-1 text-status-warning text-caption">
@@ -529,25 +542,21 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                             <div key={service.service_id} className="rounded-card bg-sunken p-3">
                                                 <div className="flex items-center justify-between mb-2">
                                                     <span className="font-medium text-primary">{service.display_name}</span>
-                                                    {service.last_error ? (
+                                                    {/* The only verdict is a known failure. Its absence proves nothing (a restart,
+                                                        a retry or Verify & Fix forgets one), and neither does a missing time
+                                                        (a partial sync or unreadable metadata leaves none). */}
+                                                    {service.last_error && (
                                                         <span className="flex items-center gap-1 text-status-danger text-caption">
                                                             <AlertCircle className="h-4 w-4" />
                                                             Error
                                                         </span>
-                                                    ) : service.last_sync ? (
-                                                        <span className="flex items-center gap-1 text-status-success text-caption">
-                                                            <CheckCircle2 className="h-4 w-4" />
-                                                            OK
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-muted text-caption">Never synced</span>
                                                     )}
                                                 </div>
                                                 <div className="grid grid-cols-3 gap-2 text-caption">
                                                     <div>
                                                         <span className="text-muted">Last sync:</span>
                                                         <span className="ml-1 font-mono text-secondary">
-                                                            {service.last_sync || 'Never'}
+                                                            {service.last_sync || '—'}
                                                         </span>
                                                     </div>
                                                     <div>

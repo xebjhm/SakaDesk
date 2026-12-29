@@ -512,6 +512,28 @@ async def test_a_failing_job_setup_never_wedges_the_queue(h):
     assert (seq["failed"], seq["completed"]) == (["hinatazaka46"], ["yodel"])
 
 
+async def test_queue_errors_log_where_they_were_raised_without_their_text(h):
+    from structlog.testing import capture_logs
+
+    c = h.coordinator()
+
+    def fail(*_args):
+        raise RuntimeError("C:\\Users\\花子")
+
+    c._register_task = fail
+    c._on_sequence_end = fail
+    with capture_logs() as logs:
+        c.start_sequence(["yodel"], blocking=True, origin="api")
+        await _settle()
+        h.release("yodel")
+        await c.wait_idle()
+    (runner,) = [e for e in logs if e.get("action") == "runner_failed"]
+    (hook,) = [e for e in logs if e["event"] == "sync_sequence_end_hook_failed"]
+    for line in (runner, hook):
+        assert line["origin"].startswith("test_sync_coordinator.py:")
+    assert "花子" not in repr(logs)
+
+
 async def test_stop_before_the_runner_stepped_frees_the_slot(h):
     c = h.coordinator()
     c.enqueue("yodel", origin="api")

@@ -1,0 +1,220 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { server } from '../../__tests__/mocks/server';
+import { persisted } from '../../core/persistence/persisted';
+import { pushDialog } from '../../design/dialog/dialogStack';
+import type { AppSettings } from '../../features/messages/MessagesFeature';
+import i18n from '../../i18n';
+import { clientLog } from '../../utils/clientLog';
+import { appSettingsStore } from '../hooks/useSettings';
+import { StartupNotice } from './StartupNotice';
+
+vi.mock('../../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../../utils/clientLog')>()), clientLog: vi.fn() }));
+
+const settingsRead = () => act(() => appSettingsStore.setState({ appSettings: { output_dir: 'x' } as AppSettings }));
+
+/** Answers the set-aside read with `kinds`; returns how often it was asked. */
+function answer(kinds: string[]) {
+    let asked = 0;
+    server.use(http.get('*/api/app-state/set-aside', () => { asked += 1; return HttpResponse.json({ kinds }); }));
+    return () => asked;
+}
+
+/** A stand-in for the held state of the preferences. */
+function stubHeld(initial: boolean) {
+    let held = initial;
+    const listeners = new Set<() => void>();
+    vi.spyOn(persisted, 'prefsUnavailable').mockImplementation(() => held);
+    vi.spyOn(persisted, 'onPrefsUnavailableChange').mockImplementation((fn) => {
+        listeners.add(fn);
+        return () => { listeners.delete(fn); };
+    });
+    return (next: boolean) => act(() => { held = next; listeners.forEach((fn) => fn()); });
+}
+
+const inset = () => document.documentElement.style.getPropertyValue('--sd-notice-inset');
+
+/** The fixed frame around the notice card: the child of <body> that holds it. */
+const isFrame = (el: Element) => el.parentElement === document.body && el.querySelector('[data-testid="startup-notice"]') !== null;
+
+/** jsdom lays nothing out: gives the frame around the notice card a bottom edge; returns how to move it. */
+function stubFrameBottom(initial: number) {
+    let bottom = initial;
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rect = original.call(this);
+        return isFrame(this) ? { ...rect, bottom } as DOMRect : rect;
+    });
+    return (next: number) => { bottom = next; };
+}
+
+describe('StartupNotice', () => {
+    beforeEach(() => { vi.mocked(clientLog).mockClear(); });
+    afterEach(() => {
+        act(() => appSettingsStore.setState({ appSettings: null }));
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it('asks once, after the settings were read, and names only the files the user is told about', async () => {
+        const asked = answer(['settings', 'transcript', 'app_state', 'blog_index']);
+        render(<StartupNotice />);
+        expect(asked()).toBe(0);
+        settingsRead();
+        const notice = await screen.findByTestId('startup-notice');
+        expect([...notice.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+            i18n.t('startupNotice.settingsSetAside'), i18n.t('startupNotice.appStateSetAside'),
+        ]);
+        settingsRead();
+        expect(asked()).toBe(1);
+    });
+
+    it('is dismissed for good: the backend is told what was read', async () => {
+        const sent: unknown[] = [];
+        server.use(http.post('*/api/app-state/set-aside/dismiss', async ({ request }) => {
+            sent.push(await request.json());
+            return HttpResponse.json({ ok: true });
+        }));
+        answer(['settings', 'transcript', 'app_state_partial']);
+        render(<StartupNotice />);
+        settingsRead();
+        await screen.findByTestId('startup-notice');
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+        await waitFor(() => expect(sent).toEqual([{ kinds: ['settings', 'app_state_partial'] }]));
+    });
+
+    it('the missing copy is told until it is dismissed, and the dismissal reaches the backend', async () => {
+        const sent: unknown[] = [];
+        server.use(http.post('*/api/app-state/set-aside/dismiss', async ({ request }) => {
+            sent.push(await request.json());
+            return HttpResponse.json({ ok: true });
+        }));
+        answer(['app_state_copy_missing']);
+        const { rerender } = render(<StartupNotice />);
+        settingsRead();
+        expect(await screen.findByTestId('startup-notice')).toHaveTextContent(i18n.t('startupNotice.appStateCopyMissing'));
+        settingsRead();
+        rerender(<StartupNotice />);
+        expect(screen.getByTestId('startup-notice')).toBeInTheDocument();
+        expect(sent).toEqual([]);
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+        await waitFor(() => expect(sent).toEqual([{ kinds: ['app_state_copy_missing'] }]));
+    });
+
+    it('a dismissal the backend cannot keep still closes the card, with a breadcrumb', async () => {
+        server.use(http.post('*/api/app-state/set-aside/dismiss', () => new HttpResponse(null, { status: 503 })));
+        answer(['settings']);
+        render(<StartupNotice />);
+        settingsRead();
+        await screen.findByTestId('startup-notice');
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'set_aside_dismiss', error_type: 'appstatehttperror' }));
+    });
+
+    it.each([
+        ['settings_run_only', 'startupNotice.settingsNotKept'],
+        ['app_state_partial', 'startupNotice.appStatePartial'],
+        ['app_state_copy_missing', 'startupNotice.appStateCopyMissing'],
+        ['app_state_run_only', 'startupNotice.appStateNotKept'],
+    ])('has its own line for %s', async (kind, key) => {
+        answer([kind]);
+        render(<StartupNotice />);
+        settingsRead();
+        expect((await screen.findByTestId('startup-notice')).querySelector('p')).toHaveTextContent(i18n.t(key));
+    });
+
+    it('stays outside the app root, so an open dialog neither hides nor blocks it', async () => {
+        const root = document.createElement('div');
+        root.id = 'root';
+        document.body.appendChild(root);
+        answer(['app_state']);
+        render(<StartupNotice />, { container: root });
+        act(() => { pushDialog({ node: () => null, dismissible: false }); });
+        settingsRead();
+        const notice = await screen.findByTestId('startup-notice');
+        expect(root).toHaveAttribute('inert');
+        expect(notice.closest('[inert]')).toBeNull();
+        root.remove();
+    });
+
+    it('shows a line while the saved preferences cannot be read, and only then', () => {
+        const setHeld = stubHeld(false);
+        render(<StartupNotice />);
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+        setHeld(true);
+        expect(screen.getByTestId('startup-notice')).toHaveTextContent(i18n.t('startupNotice.preferencesHeld'));
+        setHeld(false);
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+    });
+
+    it('publishes the bottom edge of the frame around the card while it shows, and removes it on Dismiss', async () => {
+        stubFrameBottom(91.2);
+        stubHeld(true);
+        render(<StartupNotice />);
+        expect(screen.getByTestId('startup-notice')).toBeInTheDocument();
+        expect(inset()).toBe('92px');
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+        expect(inset()).toBe('');
+    });
+
+    it('removes the published edge on unmount', () => {
+        const moveFrame = stubFrameBottom(80);
+        stubHeld(true);
+        const { unmount } = render(<StartupNotice />);
+        expect(inset()).toBe('80px');
+        unmount();
+        expect(inset()).toBe('');
+        moveFrame(120);
+        window.dispatchEvent(new Event('resize'));
+        expect(inset()).toBe('');
+    });
+
+    it('measures again on a window resize and when the frame changes size', () => {
+        let frameResized = () => {};
+        const observed: Element[] = [];
+        const disconnect = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(cb: () => void) { frameResized = cb; }
+            observe(target: Element) { observed.push(target); }
+            unobserve() {}
+            disconnect() { disconnect(); }
+        });
+        const moveFrame = stubFrameBottom(80);
+        stubHeld(true);
+        const { unmount } = render(<StartupNotice />);
+        expect(observed).toHaveLength(1);
+        expect(isFrame(observed[0])).toBe(true);
+        moveFrame(100);
+        window.dispatchEvent(new Event('resize'));
+        expect(inset()).toBe('100px');
+        moveFrame(120);
+        frameResized();
+        expect(inset()).toBe('120px');
+        unmount();
+        expect(disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('publishes no edge without a notice', async () => {
+        stubFrameBottom(80);
+        server.use(http.get('*/api/app-state/set-aside', () => new HttpResponse(null, { status: 500 })));
+        render(<StartupNotice />);
+        expect(inset()).toBe('');
+        settingsRead();
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'set_aside', error_type: 'appstatehttperror' }));
+        expect(inset()).toBe('');
+    });
+
+    it('shows nothing when nothing was set aside or the question fails', async () => {
+        server.use(http.get('*/api/app-state/set-aside', () => new HttpResponse(null, { status: 500 })));
+        render(<StartupNotice />);
+        settingsRead();
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'set_aside', error_type: 'appstatehttperror' }));
+        expect(screen.queryByTestId('startup-notice')).toBeNull();
+    });
+});

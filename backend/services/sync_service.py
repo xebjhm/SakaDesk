@@ -2,16 +2,18 @@ import asyncio
 import contextlib
 import json
 import tempfile
+import threading
 import time
+import uuid
 import aiohttp
 import aiofiles
-import traceback
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, NamedTuple, Optional
 from zoneinfo import ZoneInfo
 from pysaka import (
+    ApiError,
     Client,
     Group,
     RateLimitedError,
@@ -20,8 +22,11 @@ from pysaka import (
     SyncManager,
 )
 from pysaka.credentials import get_token_manager
+from pysaka.media import get_audio_metadata
+from pysaka.utils import media_file_is_present
 from backend.api.progress import progress_manager
 from backend.services import desktop_bridge, media_pregen, refresh_gate, session_store
+from backend.services.auth_service import renew_through_gate
 from backend.services.background_tasks import track_background_task
 from backend.services.call_popup import (
     PendingCall,
@@ -55,11 +60,14 @@ from backend.services.memories.subscriptions import archive_subscription_starts
 from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
 from backend.services.ui_state import get_ui_state
+from backend.services.shutdown_state import is_shutting_down
+from backend.services.sync_coordinator import error_origin, failure_code
 from backend.services.service_utils import (
     get_service_enum,
     get_service_display_name,
     validate_service,
     _replace_with_retry,
+    atomic_write_json,
 )
 import structlog
 
@@ -84,6 +92,32 @@ SCAN_TIMELINE_INTERVAL = 3.0
 # before the oldest member cursor, for messages that become visible a little
 # after a newer one was already fetched.
 SYNC_OVERLAP_SECONDS = 300
+
+# Files probed per messages.json write when lost length / mute data is filled in
+# (SyncService._fill_media_metadata).
+METADATA_FILL_BATCH = 50
+
+
+# Per-service file (next to sync_state.json) naming the members whose messages
+# may not be in the search index yet; absent when there is none.
+SEARCH_PENDING_FILE = "search_pending.json"
+
+# (group_id, member_id)
+_MemberKey = tuple[int, int]
+
+
+class _IndexPending(NamedTuple):
+    """One member of ``search_pending.json``.
+
+    ``full_scan``: rows may lie below her newest indexed one (recovered
+    history), so the indexer must compare every id. ``mark``: the run that
+    wrote the entry; an index job clears only entries that still carry its own.
+    """
+
+    group: dict[str, Any]
+    member: dict[str, Any]
+    full_scan: bool
+    mark: str
 
 
 def _count_member_dirs(group_dir: Path) -> int:
@@ -134,6 +168,35 @@ def _rows_newer_than(
         1
         for m in messages
         if author_id(m) == member_id and (m.get("published_at") or "") > cursor
+    )
+
+
+def _has_unsaved_rows(
+    messages: list[dict[str, Any]], member_id: int, cursor: Optional[str]
+) -> bool:
+    """Whether ``messages``, as handed to ``sync_member``, hold a row it should store.
+
+    Tells its two meanings of 0 apart: "she has no row" and "her rows could not
+    be saved" (a failed write or folder rename; pysaka does not raise). Only
+    rows pysaka would take count: hers, at or after ``cursor`` (inclusive, so a
+    member with messages normally has one on every sync; None for no cursor or a
+    room scan), with a usable id, and not an empty system entry.
+    """
+    from pysaka.net_policy import as_int_id
+    from pysaka.roster import author_id
+    from pysaka.utils import CANCELED_STATES
+
+    return any(
+        author_id(m) == member_id
+        and (cursor is None or (m.get("published_at") or "") >= cursor)
+        and as_int_id(m.get("id")) is not None
+        and bool(
+            m.get("text")
+            or m.get("file")
+            or m.get("thumbnail")
+            or m.get("state") in CANCELED_STATES
+        )
+        for m in messages
     )
 
 
@@ -233,7 +296,8 @@ class SyncService:
         self.service_data_dir = (
             get_default_output_dir()
         )  # Will be updated in start_sync
-        self._profile_refreshed = False  # Only refresh nickname once per session
+        # True once a refresh gave a nickname: it is asked for once per session.
+        self._profile_refreshed = False
         self.config_dir = Path(".")
         self.running = False
         # self.metadata_file will be resolved dynamically now based on configured output_dir
@@ -250,6 +314,12 @@ class SyncService:
         # run, keyed by (group_id, member_id, reason, action); repeats are
         # logged at debug. Cleared only by a restart.
         self._rows_missed_warned: set[tuple[int, int, str, str]] = set()
+        # Media files whose length could not be read by _fill_media_metadata in
+        # this app run; not probed again before a restart.
+        self._unprobeable_media: set[Path] = set()
+        # Guards search_pending.json: a background index job of an earlier run
+        # may clear its entries while the next run writes its own.
+        self._index_pending_lock = threading.Lock()
 
     def _get_group(self) -> Group:
         """Get Group enum for this service."""
@@ -315,7 +385,11 @@ class SyncService:
         return keep
 
     async def load_config(self):
-        """Load config: the stored session through ``session_store`` (WCM on Windows)."""
+        """Load config: the stored session through ``session_store`` (WCM on Windows).
+
+        ``{}`` when there is none or the read fails (``Config load error``,
+        ``error_type`` only). A store that cannot be opened still gives a sign-in
+        kept in memory (``session_store.open_store``)."""
         # Test mode uses fixtures
         if is_test_mode():
             from backend.fixtures.test_data import TEST_AUTH_CONFIG
@@ -324,12 +398,13 @@ class SyncService:
 
         try:
             token_data = await session_store.aload(
-                self._service, tm=get_token_manager()
+                self._service, tm=session_store.open_store(get_token_manager)
             )
             if token_data:
                 return token_data
         except Exception as e:
-            logger.error("Config load error", error=str(e))
+            # the type only: a credential-store error's text can hold secrets
+            logger.error("Config load error", error_type=type(e).__name__)
         return {}
 
     async def load_app_settings(self):
@@ -343,11 +418,14 @@ class SyncService:
         settings = await self.load_app_settings()
         return output_dir_value(settings.get("output_dir"), get_default_output_dir())
 
-    async def load_metadata(self):
-        """Load sync metadata for quick checks (per-service location)."""
-        output_dir = await self.get_output_dir()
-        service_display = get_service_display_name(self._service)
-        metadata_file = output_dir / service_display / "sync_metadata.json"
+    async def load_metadata(self, metadata_file: Optional[Path] = None) -> Any:
+        """Load sync metadata: ``metadata_file``, or this service's file in the
+        output folder of the current settings. A run passes the file it saves to
+        (``self.metadata_file``): the folder may be changed while it runs."""
+        if metadata_file is None:
+            output_dir = await self.get_output_dir()
+            service_display = get_service_display_name(self._service)
+            metadata_file = output_dir / service_display / "sync_metadata.json"
 
         if metadata_file.exists():
             try:
@@ -362,8 +440,8 @@ class SyncService:
             except Exception as e:
                 logger.error(
                     "Failed to load sync metadata",
-                    error=str(e),
-                    metadata_file=str(metadata_file),
+                    service=self._service,
+                    error_type=type(e).__name__,
                 )
         return {"groups": {}, "last_sync": None}
 
@@ -385,11 +463,405 @@ class SyncService:
             # errors (AV / Search indexer holding sync_metadata.json), matching
             # blog_service / settings_store — a momentary hold must not fail the
             # whole sync at its very last step and discard the metadata update.
-            _replace_with_retry(tmp_path, str(self.metadata_file))
+            # Off the loop (the retries sleep), and finished even when this run
+            # is cancelled: nothing writes after cancel() has returned.
+            await session_store.finish_off_loop(
+                _replace_with_retry, tmp_path, str(self.metadata_file)
+            )
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
             raise
+
+    async def _given_up_media(
+        self, manager: SyncManager
+    ) -> Optional[set[tuple[Any, Any, Any]]]:
+        """The media files pysaka stopped asking for and that are still missing, as
+        (group id, member id, message id).
+
+        None when that is not known: ``sync_state.json`` could not be read, or
+        reading the list failed. Never raises for either."""
+        try:
+            # An unreadable state looks empty, and empty is not "none given up".
+            if manager.sync_state_problem == "unreadable":
+                logger.warning(
+                    "given_up_media_unknown",
+                    service=self._service,
+                    reason="sync_state_unreadable",
+                )
+                return None
+            # Off the loop: it looks at the disk.
+            files = await asyncio.to_thread(manager.given_up_media)
+            return {
+                (f.get("group_id"), f.get("member_id"), f.get("message_id"))
+                for f in files
+            }
+        except Exception as e:
+            logger.warning(
+                "given_up_media_unknown",
+                service=self._service,
+                reason="count_failed",
+                error_type=type(e).__name__,
+            )
+            return None
+
+    def _set_given_up(
+        self, metadata: dict[str, Any], files: Optional[set[tuple[Any, Any, Any]]]
+    ) -> None:
+        """Note how many ``files`` there are as ``given_up_files`` (shown by the
+        member list).
+
+        No key means none; None (not known) keeps the last known number."""
+        if files is None:
+            return  # logged by _given_up_media
+        if files:
+            metadata["given_up_files"] = len(files)
+        else:
+            metadata.pop("given_up_files", None)
+        logger.info("given_up_media", service=self._service, count=len(files))
+
+    async def _refresh_given_up(self, manager: SyncManager) -> None:
+        """Count again at the end of Verify & fix, so the member list does not go
+        on naming files that are here now. Never fails that run."""
+        try:
+            metadata = await self.load_metadata(self.metadata_file)
+            if not metadata.get("given_up_files"):
+                # Also when the stored file could not be read (logged there): it
+                # is never written over.
+                logger.info(
+                    "given_up_media_recount_skipped",
+                    service=self._service,
+                    reason="nothing_noted",
+                )
+                return
+            self._set_given_up(metadata, await self._given_up_media(manager))
+            await self.save_metadata(metadata)
+        except Exception as e:
+            logger.warning(
+                "given_up_media_not_saved",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
+
+    async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> None:
+        """Save what phase 1 learned (room state, unread counts, member entries)
+        before the long phases, so a run that stops later does not lose it.
+
+        Not the mark of a finished sync: ``last_sync`` is the time of the last
+        sync that left nothing out. It keeps its value here, and the key is left
+        out (never written as ``None``) when there is none. Skipped
+        (``sync_metadata_early_save_skipped``) when the stored file exists but
+        could not be read: only a completed sync may replace it. Never fails
+        the sync (``sync_metadata_early_save_failed``); the save at the end of
+        the run writes everything again.
+        """
+        early = dict(metadata)
+        try:
+            if "last_sync" in early and early["last_sync"] is None:
+                # load_metadata gives an explicit None for "no file" and for
+                # "file unreadable"; an early save itself leaves the key out.
+                if self.metadata_file is not None and self.metadata_file.exists():
+                    logger.warning(
+                        "sync_metadata_early_save_skipped",
+                        service=self._service,
+                        reason="stored_unreadable",
+                    )
+                    return
+                del early["last_sync"]
+            await self.save_metadata(early)
+        except Exception as e:
+            logger.warning(
+                "sync_metadata_early_save_failed",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
+            return
+        logger.debug(
+            "sync_metadata_saved_early",
+            service=self._service,
+            rooms=len(early.get("server_groups", {})),
+        )
+
+    async def _save_media_metadata(
+        self, by_dir: dict[Path, dict[int, dict[str, Any]]]
+    ) -> None:
+        """Write what ``process_media_queue`` learned about the files it fetched
+        (dimensions, length, mute flag) to each member's ``messages.json``.
+
+        Called after every chunk: a file already on disk is not queued again, so
+        data held only in memory would be lost when the run stops."""
+        if self.manager is None:
+            raise RuntimeError("SyncManager not initialized")
+        for member_dir, meta in by_dir.items():
+            await self.manager.update_message_metadata(
+                member_dir / "messages.json", meta
+            )
+
+    def _media_without_metadata(self, member_dir: Path) -> list[tuple[int, str, Path]]:
+        """``(message id, type, path)`` of the member's voices and videos that are
+        on disk while their row has no length (or, for a video, no mute flag).
+
+        Blocking. Leaves out paths outside this service's folder and files that
+        could not be probed earlier in this app run."""
+        try:
+            data = json.loads(
+                (member_dir / "messages.json").read_text(encoding="utf-8")
+            )
+        except FileNotFoundError:
+            return []
+        rows = data.get("messages") if isinstance(data, dict) else None
+        found: list[tuple[int, str, Path]] = []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not is_int_id(row.get("id")):
+                continue
+            kind, media_file = row.get("type"), row.get("media_file")
+            if kind not in ("voice", "video") or not isinstance(media_file, str):
+                continue
+            if row.get("media_duration") is not None and (
+                kind == "voice" or row.get("is_muted") is not None
+            ):
+                continue
+            path = self.service_data_dir / media_file
+            if (
+                path not in self._unprobeable_media
+                and is_within(self.service_data_dir, path)
+                and media_file_is_present(path)
+            ):
+                found.append((row["id"], kind, path))
+        return found
+
+    @staticmethod
+    def _probe_media(items: list[tuple[int, str, Path]]) -> dict[int, dict[str, Any]]:
+        """Length and mute flag by message id. Blocking. A file without a readable
+        length is left out: its mute flag would be a guess."""
+        out: dict[int, dict[str, Any]] = {}
+        for message_id, kind, path in items:
+            meta = get_audio_metadata(path, kind)
+            if meta.get("duration") is None:
+                continue
+            out[message_id] = {"media_duration": meta["duration"]}
+            if meta.get("is_muted") is not None:
+                out[message_id]["is_muted"] = meta["is_muted"]
+        return out
+
+    async def _fill_media_metadata(
+        self, member_dir: Path, on_write: Callable[[], None] | None = None
+    ) -> int:
+        """Fill in the length / mute data that an earlier stopped sync lost for
+        files already on disk; returns the number of messages that have it on
+        disk now.
+
+        pysaka reads that data only when it downloads a file. File work runs in
+        worker threads, ``METADATA_FILL_BATCH`` files per write. pysaka logs a
+        failed write but does not report it, so the rows are read again at the
+        end and only those that hold the data count; the others are logged
+        (``media_metadata_fill_failed``, ``reason=not_written``). ``on_write``
+        is called when ``messages.json`` changed, and when a cancellation
+        arrives after a write began. An error is logged and the data stays
+        absent; only a cancellation propagates."""
+        items: list[tuple[int, str, Path]] = []
+        found: set[int] = set()
+        try:
+            items = await asyncio.to_thread(self._media_without_metadata, member_dir)
+            if not items:
+                return 0
+            logger.info(
+                "media_metadata_fill_started", service=self._service, count=len(items)
+            )
+            for i in range(0, len(items), METADATA_FILL_BATCH):
+                batch = items[i : i + METADATA_FILL_BATCH]
+                probed = await asyncio.to_thread(self._probe_media, batch)
+                self._unprobeable_media.update(
+                    path for message_id, _, path in batch if message_id not in probed
+                )
+                if probed:
+                    found.update(probed)
+                    await self._save_media_metadata({member_dir: probed})
+        except asyncio.CancelledError:
+            if found and on_write is not None:
+                on_write()
+            raise
+        except Exception as e:
+            logger.warning(
+                "media_metadata_fill_failed",
+                service=self._service,
+                reason="error",
+                error_type=type(e).__name__,
+            )
+        if not items:
+            return 0
+        filled = 0
+        if found:
+            try:
+                left = await asyncio.to_thread(self._media_without_metadata, member_dir)
+                filled = len(found - {message_id for message_id, _, _ in left})
+            except asyncio.CancelledError:
+                if on_write is not None:
+                    on_write()
+                raise
+            except (OSError, ValueError) as e:
+                # Unreadable, so nothing can be counted as written.
+                logger.warning(
+                    "media_metadata_fill_failed",
+                    service=self._service,
+                    reason="unreadable",
+                    error_type=type(e).__name__,
+                )
+        if filled < len(found):
+            logger.warning(
+                "media_metadata_fill_failed",
+                service=self._service,
+                reason="not_written",
+                count=len(found) - filled,
+            )
+        if filled and on_write is not None:
+            on_write()
+        logger.info(
+            "media_metadata_filled",
+            service=self._service,
+            probed=len(items),
+            filled=filled,
+            not_written=len(found) - filled,
+        )
+        return filled
+
+    def _read_index_pending(self, path: Path) -> dict[_MemberKey, _IndexPending] | None:
+        """The entries of ``search_pending.json``; empty when there is no file.
+        Blocking. ``None`` when the file exists but cannot be read, logged as
+        ``search_pending_unreadable`` (``reason``: ``io_error`` / ``damaged``)."""
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8"))
+            return {
+                (row["group"]["id"], row["member"]["id"]): _IndexPending(
+                    row["group"], row["member"], bool(row["full_scan"]), row["mark"]
+                )
+                for row in rows
+            }
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            logger.warning(
+                "search_pending_unreadable",
+                service=self._service,
+                reason="io_error" if isinstance(e, OSError) else "damaged",
+            )
+            return None
+
+    def _change_index_pending(
+        self,
+        path: Path,
+        change: Callable[
+            [dict[_MemberKey, _IndexPending]], dict[_MemberKey, _IndexPending]
+        ],
+    ) -> dict[_MemberKey, _IndexPending] | None:
+        """Rewrite ``search_pending.json`` through ``change``; returns the entries
+        from before, ``None`` when they could not be read. Blocking. An empty
+        result removes the file, except one that could not be read: it stays,
+        so the next run learns that entries were lost. A failed write is logged
+        (``search_pending_save_failed``) and never raises."""
+        with self._index_pending_lock:
+            before = self._read_index_pending(path)
+            after = change(before or {})
+            if after == (before or {}):
+                return before
+            try:
+                if after:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write_json(path, [e._asdict() for e in after.values()])
+                else:
+                    path.unlink(missing_ok=True)
+            except Exception as e:
+                logger.warning(
+                    "search_pending_save_failed",
+                    service=self._service,
+                    count=len(after),
+                    error_type=type(e).__name__,
+                )
+            return before
+
+    @staticmethod
+    def _pending_entries(
+        members: dict[_MemberKey, tuple[dict[str, Any], dict[str, Any]]],
+        full_scan: set[_MemberKey],
+        mark: str,
+    ) -> dict[_MemberKey, _IndexPending]:
+        """Entries for ``members``, holding only the ids and names the indexer needs."""
+        return {
+            key: _IndexPending(
+                {"id": group["id"], "name": group.get("name", "")},
+                {"id": member["id"], "name": member.get("name", "")},
+                key in full_scan,
+                mark,
+            )
+            for key, (group, member) in members.items()
+        }
+
+    def _start_search_index(
+        self,
+        members: dict[_MemberKey, tuple[dict[str, Any], dict[str, Any]]],
+        full_scan: list[_MemberKey],
+        mark: str,
+        *,
+        keep: frozenset[_MemberKey] = frozenset(),
+    ) -> None:
+        """Index ``members`` in a tracked background task; never raises.
+
+        Not awaited: the index worker can be busy for minutes with a build.
+        Success clears the entries of ``mark`` from ``search_pending.json``
+        except those in ``keep`` and those the search service could not read
+        (``IndexedCount.unread``); after a failure (or when the app closes
+        first) all stay. The next sync of this service indexes what stayed.
+        """
+        path = self.service_data_dir / SEARCH_PENDING_FILE
+        try:
+            from backend.services.search_service import get_search_service
+
+            search_svc = get_search_service() if members else None
+
+            async def run() -> None:
+                unread: frozenset[_MemberKey] = frozenset()
+                if search_svc is not None:
+                    try:
+                        indexed = await search_svc.index_members(
+                            list(members.values()),
+                            self._service,
+                            full_member_scan=full_scan,
+                        )
+                    except Exception as e:
+                        logger.warning(
+                            "Search index update failed (non-fatal)",
+                            service=self._service,
+                            pending=len(members),
+                            error_type=type(e).__name__,
+                        )
+                        return
+                    unread = getattr(indexed, "unread", frozenset())
+                    logger.info(
+                        "Search index updated",
+                        service=self._service,
+                        indexed=indexed,
+                        unread=len(unread),
+                    )
+                await session_store.finish_off_loop(
+                    self._change_index_pending,
+                    path,
+                    lambda entries: {
+                        key: entry
+                        for key, entry in entries.items()
+                        if entry.mark != mark or key in keep or key in unread
+                    },
+                )
+
+            # SVC-M1: tracked, so it is not GC'd mid-run and its exceptions are
+            # not lost.
+            track_background_task(run(), name="sync_search_index")
+        except Exception as e:
+            logger.warning(
+                "Search index update failed (non-fatal)",
+                service=self._service,
+                pending=len(members),
+                error_type=type(e).__name__,
+            )
 
     def _reset_message_cursor(self) -> None:
         """Delete only the per-member sync cursor (sync_state.json) so a force
@@ -424,8 +896,21 @@ class SyncService:
 
     def _forget_session(self) -> None:
         """Delete the stored session and drop AuthService's copy. Blocking:
-        callers on the event loop run it through ``session_store.finish_off_loop``."""
-        session_store.delete(self._service, tm=get_token_manager())
+        callers on the event loop run it through ``session_store.finish_off_loop``.
+
+        A failed delete does not raise (``session_forget_failed``, ``error_type``
+        only): the caller goes on to report the expired session, which holds
+        whether or not the store let go of it."""
+        try:
+            session_store.delete(
+                self._service, tm=session_store.open_store(get_token_manager)
+            )
+        except Exception as e:
+            logger.warning(
+                "session_forget_failed",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
         self._invalidate_auth_cache()
 
     def _store_refreshed(
@@ -441,8 +926,9 @@ class SyncService:
             access_token,
             refresh_token,
             cookies,
-            tm=get_token_manager(),
+            tm=session_store.open_store(get_token_manager),
         )
+        refresh_gate.note_saved()
         self._invalidate_auth_cache()
 
     async def _authenticated_client(self, session: aiohttp.ClientSession) -> Client:
@@ -465,69 +951,99 @@ class SyncService:
                 auth_dir=auth_dir,
             )
 
+            # Cancel-safe as a whole: a cookie the service has already replaced
+            # must reach the store.
+            await refresh_gate.finish_on_cancel(
+                self._service, self._refresh_and_store(client, session, token)
+            )
+
+        # Only now that the gate is open: a 401 later in the run renews through it.
+        return renew_through_gate(client, self._service)
+
+    async def _refresh_and_store(
+        self, client: Client, session: aiohttp.ClientSession, token: str
+    ) -> None:
+        """Refresh ``client`` when its ``token`` is about to expire and save the result.
+
+        Part of :meth:`_authenticated_client`, which holds ``refresh_gate``. When
+        the service cannot be asked (pysaka's ``ApiError``), a token that is
+        still valid is used as it is; with an expired one the error propagates
+        and the run ends as a passing failure. After a refresh that failed, one
+        ``get_groups`` call checks the token: only ``SessionExpiredError``
+        deletes the stored session, an ``ApiError`` ends the run and keeps it."""
+        try:
+            await client.refresh_if_needed(session, min_seconds_remaining=300)
+        except (SessionExpiredError, RefreshFailedError) as refresh_err:
+            logger.warning(
+                "Token refresh failed - verifying token validity",
+                error_type=type(refresh_err).__name__,
+            )
             try:
-                await client.refresh_if_needed(session, min_seconds_remaining=300)
-            except (SessionExpiredError, RefreshFailedError) as refresh_err:
-                logger.warning(
-                    "Token refresh failed - verifying token validity",
-                    error_type=type(refresh_err).__name__,
-                    error=str(refresh_err),
-                )
-                try:
-                    test_groups = await client.get_groups(
-                        session, include_inactive=False
-                    )
-                    if test_groups is not None:
-                        logger.info(
-                            "Token is still valid despite refresh failure - continuing",
-                            groups_found=len(test_groups),
-                        )
-                    else:
-                        logger.error(
-                            "Token verification failed - session is truly expired"
-                        )
-                        await session_store.finish_off_loop(self._forget_session)
-                        raise SessionExpiredError("Session expired") from refresh_err
-                except SessionExpiredError:
-                    logger.error("Token verification confirmed session is expired")
-                    await session_store.finish_off_loop(self._forget_session)
-                    raise
-
-            if client.access_token != token:
+                test_groups = await client.get_groups(session, include_inactive=False)
                 logger.info(
-                    "Tokens refreshed during auth check - saving to storage",
-                    extra={
-                        "has_new_cookies": bool(client.cookies),
-                        "cookie_count": len(client.cookies) if client.cookies else 0,
-                        "cookie_keys": list(client.cookies.keys())
-                        if client.cookies
-                        else [],
-                    },
+                    "Token is still valid despite refresh failure - continuing",
+                    groups_found=len(test_groups),
                 )
-                try:
-                    access_token = client.access_token
-                    if access_token is None:
-                        logger.warning(
-                            "No access token to persist after refresh; skipping save"
-                        )
-                    else:
-                        await session_store.finish_off_loop(
-                            self._store_refreshed,
-                            access_token,
-                            client.refresh_token,
-                            client.cookies,
-                        )
-                        logger.info(
-                            "Refreshed tokens saved successfully to TokenManager"
-                        )
-                except Exception as e:
-                    logger.error(
-                        "Failed to save refreshed tokens", error=str(e), exc_info=True
-                    )
-            else:
-                logger.debug("Token unchanged after refresh check, no save needed")
+            except ApiError as unavailable:
+                # No answer about the session (refused, 5xx, 429): it is kept.
+                logger.warning(
+                    "sync_start_verification_unavailable",
+                    service=self._service,
+                    error_type=type(unavailable).__name__,
+                    status_code=getattr(unavailable, "status_code", None),
+                )
+                raise
+            except SessionExpiredError:
+                logger.error("Token verification confirmed session is expired")
+                await session_store.finish_off_loop(self._forget_session)
+                raise
+        except ApiError as unavailable:
+            # The service could not be asked (network, 5xx, 429): that says
+            # nothing about the session, so nothing is deleted or reported.
+            remaining = client.get_token_expiry_seconds()
+            token_valid = remaining is not None and remaining > 0
+            logger.warning(
+                "sync_start_renewal_unavailable",
+                service=self._service,
+                error_type=type(unavailable).__name__,
+                token_valid=token_valid,
+            )
+            if not token_valid:
+                raise
 
-        return client
+        if client.access_token != token:
+            logger.info(
+                "Tokens refreshed during auth check - saving to storage",
+                extra={
+                    "has_new_cookies": bool(client.cookies),
+                    "cookie_count": len(client.cookies) if client.cookies else 0,
+                    "cookie_keys": list(client.cookies.keys())
+                    if client.cookies
+                    else [],
+                },
+            )
+            try:
+                access_token = client.access_token
+                if access_token is None:
+                    logger.warning(
+                        "No access token to persist after refresh; skipping save"
+                    )
+                else:
+                    await session_store.finish_off_loop(
+                        self._store_refreshed,
+                        access_token,
+                        client.refresh_token,
+                        client.cookies,
+                    )
+                    logger.info("Refreshed tokens saved successfully to TokenManager")
+            except Exception as e:
+                # the type only (no text, no traceback): the error comes
+                # from the credential store
+                logger.error(
+                    "Failed to save refreshed tokens", error_type=type(e).__name__
+                )
+        else:
+            logger.debug("Token unchanged after refresh check, no save needed")
 
     async def start_sync(
         self,
@@ -546,7 +1062,8 @@ class SyncService:
           always keep full history, or the scan could never complete.
 
         Returns True only when the sync completed (``progress.complete()``,
-        including "no groups"), which proves the session works. Returns False
+        including "no groups" and a run that left some rooms or files for the
+        next sync), which proves the session works. Returns False
         when a sync was already running, configuration is incomplete, or a
         generic error was swallowed (reported through ``progress.error``).
         ``SessionExpiredError`` / ``RefreshFailedError`` / cancellation raise.
@@ -585,6 +1102,11 @@ class SyncService:
         # next sync (no cursor moves, no scan mark) instead of piling on.
         rate_limited = asyncio.Event()
         deferred_gids: list[int] = []
+        # Rooms this run could not read in full; the next sync tries them again.
+        # With the files that failed, they decide whether the end may be called
+        # complete and whether ``last_sync`` moves.
+        left_out_gids: set[int] = set()
+        left_out: dict[str, int] | None = None
         # C3: a popup call reserved by _notify_new_messages; dispatched after
         # its voice downloads, or abandoned if the run stops first.
         pending_call: PendingCall | None = None
@@ -594,6 +1116,14 @@ class SyncService:
         # so Memories reads serve the stored index instead of rebuilding on
         # every messages.json write (closed in the finally below).
         index_writer = contextlib.ExitStack()
+        # Whether the writing mark was opened, and whether the run completed
+        # (its refresh then asks for the recap pass; see the finally below).
+        writing = False
+        completed = False
+        # Set when phase 2 may start writing messages: the mark of this run's
+        # entries in search_pending.json, until its index job was started.
+        index_mark: str | None = None
+        index_started = False
 
         try:
             # Load Configuration FIRST - needed for force_resync and all subsequent operations
@@ -604,12 +1134,13 @@ class SyncService:
                     is_configured=app_settings.get("is_configured"),
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
-                progress.error("Output folder not configured")
+                progress.error("not_configured", code="not_configured")
                 return False
 
             self._resolve_service_paths(app_settings)
             assert self.metadata_file is not None  # set by _resolve_service_paths
             index_writer.enter_context(memory_index_sync_writing(self.service_data_dir))
+            writing = True
 
             # Handle Force Resync: reset only the per-member message cursor so every
             # member is re-fetched from scratch. Do NOT delete sync_metadata.json —
@@ -632,7 +1163,13 @@ class SyncService:
                 for f in existing_files
                 # "account" is written by archive_account_profile early in every
                 # sync, so a first sync that failed afterwards must stay fresh.
-                if f.name not in ["sync_metadata.json", "sync_state.json", "account"]
+                if f.name
+                not in [
+                    "sync_metadata.json",
+                    "sync_state.json",
+                    SEARCH_PENDING_FILE,
+                    "account",
+                ]
             ]
             is_fresh = len(existing_content) == 0
 
@@ -679,7 +1216,7 @@ class SyncService:
                 progress.set_completed(len(groups))
                 # Build task list
                 tasks = []
-                metadata = await self.load_metadata()
+                metadata = await self.load_metadata(self.metadata_file)
 
                 progress.start_phase(
                     "discovering", "Discovering", 1, len(groups), "group"
@@ -702,6 +1239,8 @@ class SyncService:
                         "unread_count": int(g.get("unread_count", 0)),
                     }
 
+                members_error: Exception | None = None
+                rooms_read = 0
                 for g in groups:
                     # S2: the discovering bar moves once per group handled
                     # (closed, failed or read), so it reaches its total.
@@ -722,10 +1261,13 @@ class SyncService:
                         logger.error(
                             "group_members_failed",
                             group_id=g["id"],
-                            error=str(e),
                             error_type=type(e).__name__,
+                            status_code=getattr(e, "status_code", None),
                         )
+                        left_out_gids.add(g["id"])
+                        members_error = members_error or e
                         continue
+                    rooms_read += 1
                     members = _int_id_rows(
                         members, kind="member", service=self._service
                     )
@@ -772,6 +1314,15 @@ class SyncService:
                     total_members=total_members,
                 )
 
+                await self._save_discovered_metadata(metadata)
+
+                # Not one open room answered: nothing can be synced, so this is
+                # a failure, never a sync that completed with nothing to do.
+                if members_error is not None and rooms_read == 0:
+                    raise RuntimeError(
+                        "No room's member list could be read"
+                    ) from members_error
+
                 # Global Media Queue
                 media_queue: list[dict[str, Any]] = []
 
@@ -800,6 +1351,40 @@ class SyncService:
                 backfilled_members: dict[
                     tuple[int, int], tuple[dict[str, Any], dict[str, Any]]
                 ] = {}
+                # Members for whom sync_member wrote rows, and those whose rows
+                # may be half written if the run is cancelled right now.
+                written_members: dict[
+                    _MemberKey, tuple[dict[str, Any], dict[str, Any]]
+                ] = {}
+                members_in_progress: dict[
+                    _MemberKey, tuple[dict[str, Any], dict[str, Any]]
+                ] = {}
+                # What earlier runs wrote and could not index. When their list
+                # is unreadable, every member of this run is owed instead.
+                carried_index: dict[_MemberKey, _IndexPending] = {}
+                owe_every_member = False
+
+                def members_to_index() -> tuple[
+                    dict[_MemberKey, tuple[dict[str, Any], dict[str, Any]]],
+                    list[_MemberKey],
+                ]:
+                    # The members to index, and those among them whose rows may
+                    # lie below their newest indexed one.
+                    members = {
+                        **{k: (e.group, e.member) for k, e in carried_index.items()},
+                        **members_in_progress,
+                        **backfilled_members,
+                        **written_members,
+                    }
+                    full = dict.fromkeys(backfilled_members)
+                    full.update(dict.fromkeys(members_in_progress))
+                    full.update(
+                        dict.fromkeys(
+                            k for k, e in carried_index.items() if e.full_scan
+                        )
+                    )
+                    return members, list(full)
+
                 # Every API member of this sync by id: names for room authors
                 # missing from a room's own member list (pysaka extra_room_members).
                 name_hints = {t["member"]["id"]: t["member"] for t in tasks}
@@ -856,6 +1441,7 @@ class SyncService:
                     # Nothing fetched, so no cursor moves and no scan mark: the
                     # next sync retries the room (and its scan) from scratch.
                     deferred_gids.append(gid)
+                    left_out_gids.add(gid)
                     # Count its members as handled so the member bar completes.
                     progress.update(n_tasks)
                     logger.warning(
@@ -1078,8 +1664,12 @@ class SyncService:
                     # before any cursor moves.
                     try:
                         return await sync_room(gid, group_tasks)
-                    except RateLimitedError as e:
-                        note_rate_limited(gid, e)
+                    except Exception as e:
+                        if isinstance(e, RateLimitedError):
+                            note_rate_limited(gid, e)
+                        # It ended by itself, so nothing is half written.
+                        for key in [k for k in members_in_progress if k[0] == gid]:
+                            del members_in_progress[key]
                         raise
 
                 async def sync_room(
@@ -1145,7 +1735,6 @@ class SyncService:
                     if none_count:
                         logger.debug(
                             "group_has_unsynced_members",
-                            group=g_name,
                             group_id=gid,
                             members=len(group_tasks),
                             unsynced_members=none_count,
@@ -1160,7 +1749,6 @@ class SyncService:
                                 return defer_room(gid, scan, len(group_tasks))
                             logger.info(
                                 "room_history_scan_started",
-                                group=g_name,
                                 group_id=gid,
                             )
                             scan_holder[0] = gid
@@ -1224,6 +1812,7 @@ class SyncService:
                         if not scan:
                             raise
                         extra_members = []
+                        left_out_gids.add(gid)
                     extra_members = _int_id_rows(
                         extra_members, kind="member", service=self._service
                     )
@@ -1282,6 +1871,19 @@ class SyncService:
                                 )
                                 member_prefetched = member_msgs[-initial_limit:]
 
+                        members_in_progress[(gid, member_id)] = (
+                            task["group"],
+                            task["member"],
+                        )
+                        if owe_every_member:
+                            # Also the extra authors, unknown until now.
+                            carried_index.update(
+                                self._pending_entries(
+                                    {(gid, member_id): (task["group"], task["member"])},
+                                    {(gid, member_id)},
+                                    run_mark,
+                                )
+                            )
                         # ignore_cursor only for scanned rooms; incremental
                         # calls keep their exact pre-scan arguments.
                         if scan:
@@ -1301,6 +1903,30 @@ class SyncService:
                                 media_queue,
                                 prefetched_messages=member_prefetched,
                                 on_new_messages=collector.on_new_messages,
+                            )
+                        # 0 is also what a failed write or folder rename returns:
+                        # with a row to store, her messages are not on disk.
+                        if (
+                            type(count) is int
+                            and count == 0
+                            and _has_unsaved_rows(
+                                member_prefetched,
+                                member_id,
+                                None if scan else member_ts,
+                            )
+                        ):
+                            left_out_gids.add(gid)
+                            logger.warning(
+                                "member_messages_not_saved",
+                                group_id=gid,
+                                member_id=member_id,
+                            )
+                        # None (she did not run) must not raise here: the room
+                        # fails below, after record_members_without_rows.
+                        if type(count) is int and count > 0:
+                            written_members[(gid, member_id)] = (
+                                task["group"],
+                                task["member"],
                             )
                         if not is_extra:
                             api_counts[member_id] = count
@@ -1349,6 +1975,7 @@ class SyncService:
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
+                            left_out_gids.add(gid)
                             logger.warning(
                                 "past_backfill_failed",
                                 member_id=member_id,
@@ -1368,12 +1995,14 @@ class SyncService:
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
+                            left_out_gids.add(gid)
                             logger.warning(
                                 "letters_sync_failed",
                                 member_id=member_id,
                                 error_type=type(e).__name__,
                             )
                         deferred_media[0] += len(media_queue) - queued_before
+                        members_in_progress.pop((gid, member_id), None)
                         m_name = task["member"]["name"]
                         if scan_holder[0] is None:
                             progress.update(
@@ -1396,6 +2025,7 @@ class SyncService:
                         else:
                             # pysaka logs which author is incomplete and why.
                             logger.warning("room_history_scan_incomplete", group_id=gid)
+                            left_out_gids.add(gid)
                         logger.info(
                             "room_history_scan_finished",
                             group_id=gid,
@@ -1422,7 +2052,6 @@ class SyncService:
                     group_new = sum(c for _, c in group_results)
                     logger.debug(
                         "group_sync_done",
-                        group=g_name,
                         group_id=gid,
                         members=len(group_tasks),
                         fetched_msgs=len(all_messages),
@@ -1449,6 +2078,36 @@ class SyncService:
                         scan_rooms=len(scan_gids),
                         interval=SCAN_TIMELINE_INTERVAL,
                     )
+                # Before any message is written: every member of this run is
+                # noted as "may be missing from search", so even a killed app
+                # indexes her next time. Narrowed to the real list below.
+                run_mark = uuid.uuid4().hex
+                run_members = {
+                    (t["group"]["id"], t["member"]["id"]): (t["group"], t["member"])
+                    for t in tasks
+                }
+                run_entries = self._pending_entries(
+                    run_members, set(run_members), run_mark
+                )
+                earlier = await session_store.finish_off_loop(
+                    self._change_index_pending,
+                    self.service_data_dir / SEARCH_PENDING_FILE,
+                    lambda entries: {
+                        **{k: e._replace(mark=run_mark) for k, e in entries.items()},
+                        **run_entries,
+                    },
+                )
+                if earlier is None:
+                    owe_every_member = True
+                    carried_index.update(run_entries)
+                elif earlier:
+                    carried_index.update(earlier)
+                    logger.info(
+                        "search_index_carried_over",
+                        service=self._service,
+                        count=len(earlier),
+                    )
+                index_mark = run_mark
                 try:
                     all_group_results = await asyncio.gather(
                         *[sync_group(gid, tasks_by_group[gid]) for gid in group_ids],
@@ -1459,21 +2118,27 @@ class SyncService:
                         client.timeline_min_interval = 0.0
 
                 # Aggregate per-group outcomes. Successful groups are kept even
-                # when a sibling failed (partial success). Session-expiry errors
-                # are re-raised so the api layer surfaces the re-login sentinel
-                # (SVC-I1); other failures are logged per group.
+                # when a sibling failed (partial success). An error that ends
+                # the run (run_error) is raised only after the toasts and the
+                # search index job: the written rows are not new to the next
+                # run. A session-expiry error is one, so the api layer surfaces
+                # the re-login sentinel (SVC-I1); others are logged per group.
                 results = []
+                run_error: Exception | None = None
                 group_errors: list[tuple[int, BaseException]] = []
                 for gid, res in zip(group_ids, all_group_results):
                     if isinstance(res, (SessionExpiredError, RefreshFailedError)):
-                        raise res
+                        run_error = run_error or res
+                        continue
                     if isinstance(res, BaseException):
                         group_errors.append((gid, res))
+                        left_out_gids.add(gid)
                         logger.error(
                             "group_sync_failed",
                             group_id=gid,
-                            error=str(res),
                             error_type=type(res).__name__,
+                            status_code=getattr(res, "status_code", None),
+                            origin=error_origin(res),
                         )
                         continue
                     results.extend(res)
@@ -1483,10 +2148,11 @@ class SyncService:
                 # deferred by the 429 breaker are not failures.
                 if group_errors and len(group_errors) == len(group_ids):
                     first_gid, first_err = group_errors[0]
-                    raise RuntimeError(
+                    run_error = RuntimeError(
                         f"All {len(group_errors)} group(s) failed to sync; "
                         f"first error (group {first_gid}): {first_err}"
                     )
+                    run_error.__cause__ = first_err  # read by failure_code
 
                 # New-message totals come from the collector (messages that
                 # were not on disk before), never from sync_member's return
@@ -1541,59 +2207,25 @@ class SyncService:
                     )
 
                 # Update search index in background (non-fatal, must not block
-                # sync). Covers members with new messages AND members whose
+                # sync). Covers members with new messages, members whose
                 # messages were recovered by backfill or by a room's one-time
                 # history scan (those are searchable but deliberately not
-                # counted as new above).
-                # The single-thread _write_executor can be contended by blog
-                # indexing; awaiting here would stall Phase 3 for minutes.
-                changed: dict[
-                    tuple[int, int], tuple[dict[str, Any], dict[str, Any]]
-                ] = {
-                    (task["group"]["id"], task["member"]["id"]): (
-                        task["group"],
-                        task["member"],
-                    )
-                    for task, count in results
-                    if count > 0
-                }
-                changed.update(
-                    (key, pair)
-                    for key, pair in backfilled_members.items()
-                    if key not in changed
+                # counted as new above), and members an earlier run left out.
+                to_index, full_scan = members_to_index()
+                await session_store.finish_off_loop(
+                    self._change_index_pending,
+                    self.service_data_dir / SEARCH_PENDING_FILE,
+                    lambda entries: {
+                        **{k: e for k, e in entries.items() if e.mark != run_mark},
+                        **self._pending_entries(to_index, set(full_scan), run_mark),
+                    },
                 )
-                members_with_changes = list(changed.values())
-                if members_with_changes:
-                    try:
-                        from backend.services.search_service import get_search_service
+                index_started = True
+                if to_index:
+                    self._start_search_index(to_index, full_scan, run_mark)
 
-                        search_svc = get_search_service()
-
-                        async def _bg_index():
-                            try:
-                                # Backfilled and scan-recovered messages sit
-                                # below the member's indexed watermark: scan
-                                # those members fully.
-                                indexed = await search_svc.index_members(
-                                    members_with_changes,
-                                    self._service,
-                                    full_member_scan=list(backfilled_members),
-                                )
-                                logger.info("Search index updated", indexed=indexed)
-                            except Exception as e:
-                                logger.warning(
-                                    "Search index update failed (non-fatal)",
-                                    error=str(e),
-                                )
-
-                        # SVC-M1: retain the task (feat's track_background_task)
-                        # so it is not GC'd mid-run and its exceptions are not
-                        # lost — mirrors the knowledge-index hook below.
-                        track_background_task(_bg_index(), name="sync_search_index")
-                    except Exception as e:
-                        logger.warning(
-                            "Search index update failed (non-fatal)", error=str(e)
-                        )
+                if run_error is not None:
+                    raise run_error
 
                 # Phase 3: Media Download (Queued)
                 phase3_t0 = time.monotonic()
@@ -1603,6 +2235,13 @@ class SyncService:
                     self._contained_media, media_queue, phase="sync"
                 )
                 media_count = len(media_queue)
+                # Members with media in this run; a run that stopped during
+                # downloads left files of theirs without length / mute data.
+                media_dirs = {
+                    Path(item["member_dir"])
+                    for item in media_queue
+                    if item.get("member_dir")
+                }
                 progress.start_phase(
                     "downloading", "Downloading Media", 3, media_count, "files"
                 )
@@ -1611,6 +2250,10 @@ class SyncService:
                 # apart) so it always reaches 100 %; Verify & Fix repairs them.
                 downloaded = [0]
                 failed = [0]
+                # Without downloads nothing can fail, so nothing to compare.
+                given_up_before = (
+                    await self._given_up_media(self.manager) if media_queue else None
+                )
 
                 async def on_item(ok: bool) -> None:
                     if ok:
@@ -1619,12 +2262,7 @@ class SyncService:
                         failed[0] += 1
                         progress.add_failed()
                     done = downloaded[0] + failed[0]
-                    progress.set_completed(done, detail=f"{done:,} files")
-
-                # Collect all dimensions for batch update. Keyed by member dir,
-                # then by message id (int) -> metadata, matching
-                # process_media_queue / update_message_metadata.
-                all_dimensions_by_dir: dict[Path, dict[int, dict[str, Any]]] = {}
+                    progress.set_completed(done)
 
                 if pending_call is not None:
                     # C3: download the diverted voice first, then ring. The
@@ -1646,10 +2284,7 @@ class SyncService:
                         voice_dims = await self.manager.process_media_queue(
                             session, voice_items, item_callback=on_item
                         )
-                        for member_dir, dims in voice_dims.items():
-                            all_dimensions_by_dir.setdefault(member_dir, {}).update(
-                                dims
-                            )
+                        await self._save_media_metadata(voice_dims)
                         voice_downloaded = downloaded[0]
                     logger.info(
                         "call_popup_voice_first",
@@ -1673,20 +2308,11 @@ class SyncService:
                         chunk_dimensions = await self.manager.process_media_queue(
                             session, chunk, item_callback=on_item
                         )
-
-                        # Merge chunk dimensions into all_dimensions_by_dir
-                        for member_dir, dims in chunk_dimensions.items():
-                            if member_dir not in all_dimensions_by_dir:
-                                all_dimensions_by_dir[member_dir] = {}
-                            all_dimensions_by_dir[member_dir].update(dims)
+                        # Now, not after the last chunk: a stop must not lose it.
+                        await self._save_media_metadata(chunk_dimensions)
 
                 else:
                     logger.info("No new media to download.")
-
-                # Update messages.json files with extracted metadata (dimensions, duration, is_muted)
-                for member_dir, meta in all_dimensions_by_dir.items():
-                    messages_file = member_dir / "messages.json"
-                    await self.manager.update_message_metadata(messages_file, meta)
 
                 logger.info(
                     "phase3_complete",
@@ -1720,10 +2346,40 @@ class SyncService:
                         "deferred_media_finalize_failed",
                         items=deferred_media[0],
                         error_type=type(e).__name__,
-                        exc_info=True,
+                        origin=error_origin(e),
                     )
 
-                metadata["last_sync"] = datetime.now(timezone.utc).isoformat()
+                # "Last synced" is the last sync that left nothing out. A run
+                # that did keeps the older time and is noted apart
+                # (``last_partial_sync``, shown by the member list), so it is
+                # not shown as a full success. One case is not known here: past
+                # messages or letters the SDK could not fetch (it logs that and
+                # answers 0, the same as "nothing new"), so such a run counts
+                # as full and they are asked for again at the next sync.
+                now_iso = datetime.now(timezone.utc).isoformat()
+                # A file given up in this run failed too, but no sync will ask for
+                # it again: it is not left for the next one. Not known: it counts.
+                given_up = await self._given_up_media(self.manager)
+                files_left = failed[0]
+                if given_up is not None and given_up_before is not None:
+                    files_left = max(0, failed[0] - len(given_up - given_up_before))
+                if left_out_gids or files_left:
+                    left_out = {"rooms": len(left_out_gids), "files": files_left}
+                    logger.warning(
+                        "sync_left_out",
+                        service=self._service,
+                        group_ids=sorted(left_out_gids),
+                        **left_out,
+                    )
+                    metadata["last_partial_sync"] = now_iso
+                    if metadata.get("last_sync") is None:
+                        metadata.pop("last_sync", None)  # never written as None
+                else:
+                    metadata.pop("last_partial_sync", None)
+                    metadata["last_sync"] = now_iso
+                # Files pysaka gave up on hold nothing back, so the sync is
+                # complete; the member list still says how many there are.
+                self._set_given_up(metadata, given_up)
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and
@@ -1740,24 +2396,35 @@ class SyncService:
                     subscription_state.active_states(metadata.get("server_groups")),
                 )
 
+                # Off the critical path too: the sync's own results are saved.
+                for media_dir in sorted(media_dirs):
+                    await self._fill_media_metadata(media_dir)
+
                 logger.info(
                     "sync_complete",
                     total_elapsed=f"{time.monotonic() - sync_t0:.1f}s",
                     new_messages=total_new_messages,
                     members_with_new=members_with_new,
-                    media_downloaded=media_count,
+                    media_downloaded=downloaded[0],
                 )
 
             # Cache user nickname so the frontend has it before rendering
             # messages.  First sync of the session uses refresh_profile to pick
             # up any nickname changes; subsequent syncs use get_profile (cached)
-            # since users rarely change nicknames mid-session.
+            # since users rarely change nicknames mid-session. A refresh that
+            # gave no nickname is asked for again by the next sync.
             try:
                 if not self._profile_refreshed:
                     from backend.api.profile import refresh_profile
 
-                    await refresh_profile(self._service)
-                    self._profile_refreshed = True
+                    # Failures are answered with a code, not raised.
+                    refreshed = await refresh_profile(self._service)
+                    self._profile_refreshed = bool(refreshed.nickname)
+                    logger.info(
+                        "sync_profile_refresh",
+                        service=self._service,
+                        outcome="ok" if self._profile_refreshed else refreshed.error,
+                    )
                 else:
                     from backend.api.profile import get_profile
 
@@ -1767,7 +2434,6 @@ class SyncService:
                     "Profile nickname cache failed — user may see %%% placeholders",
                     service=self._service,
                     error_type=type(e).__name__,
-                    error=str(e),
                 )
 
             # Auto-enqueue blog backup if enabled (runs in background after modal closes)
@@ -1785,10 +2451,16 @@ class SyncService:
                     )
             except Exception as e:
                 logger.warning(
-                    "Blog backup auto-enqueue failed (non-fatal)", error=str(e)
+                    "Blog backup auto-enqueue failed (non-fatal)",
+                    service=self._service,
+                    error_type=type(e).__name__,
                 )
 
-            progress.complete()
+            if left_out is None:
+                progress.complete()
+            else:
+                progress.complete(left_out=left_out)
+            completed = True
             self._schedule_memories_refresh()
             return True
 
@@ -1807,7 +2479,7 @@ class SyncService:
             # Surface the session-expiry sentinels so the api layer's
             # run_sync_task handler maps them to SESSION_EXPIRED/REFRESH_FAILED,
             # which the frontend keys on to open the re-login modal (SVC-I1).
-            # A generic progress.error(str(e)) here would make those detail
+            # A generic progress.error here would make those detail
             # strings unreachable, so re-raise instead.
             self._defer_scan_marks(scan_complete_gids, type(e).__name__)
             self._log_deferred_skip(
@@ -1819,12 +2491,40 @@ class SyncService:
             self._log_deferred_skip(
                 deferred_media[0], deferred_finalized, type(e).__name__
             )
-            logger.error("Sync error", error=str(e))
-            logger.error(traceback.format_exc())
-            progress.error(str(e))
+            logger.error(
+                "Sync error",
+                service=self._service,
+                error_type=type(e).__name__,
+                origin=error_origin(e),
+            )
+            code = failure_code(e)
+            progress.error(code, code=code)
             return False
         finally:
             index_writer.close()
+            if writing and not completed:
+                # Cancelled, session expired, any error: rooms may have been
+                # written, so the recap's answer is dropped as after a sync.
+                self._request_recap_prep_unless_shutdown()
+            if index_mark is not None and not index_started:
+                # Stopped inside phase 2 (never awaits). Without this job, or
+                # when it fails, every member stays noted for the next sync.
+                to_index, full_scan = members_to_index()
+                if is_shutting_down():
+                    logger.info(
+                        "search_index_deferred",
+                        service=self._service,
+                        reason="shutdown",
+                        count=len(to_index),
+                    )
+                else:
+                    # A cancelled write may land after the job read the file.
+                    self._start_search_index(
+                        to_index,
+                        full_scan,
+                        index_mark,
+                        keep=frozenset(members_in_progress),
+                    )
             if pending_call is not None and not call_dispatched:
                 # Never awaits: abandon spawns its fallback toast as a background
                 # task. A failure is logged and must not skip the bookkeeping below.
@@ -1868,7 +2568,8 @@ class SyncService:
             logger.warning("subscription_starts_failed", error_type=type(e).__name__)
 
     async def _refresh_memories(self) -> None:
-        """Refresh member profiles, rebuild the memory index, then warm the album.
+        """Refresh member profiles, rebuild the memory index, warm the album, end
+        the pending mark, then ask for a recap preparation pass.
 
         A built index also asks the thumbnail pre-generation worker for a
         pass over this service (``media_pregen.request_safely``; never
@@ -1877,7 +2578,11 @@ class SyncService:
         does nothing without a worker or outside the recap season). When the
         feed module cannot be imported (the face libraries are missing or
         broken), one ``faces.feed_failed`` (``service``, ``error_type``) is
-        logged and the refresh goes on to warm the album.
+        logged and the refresh goes on to warm the album. Last, after the
+        pending mark has ended and whatever the refresh's outcome (a step that
+        raised included), the recap preparation is asked for a pass of this
+        service (:meth:`_request_recap_prep`; never raises): the sync changed
+        the archive, so its earlier answer is dropped.
 
         Sequential on purpose: birthdays are part of each room's index hash,
         so building the index while the profile refresh is still running made
@@ -1913,6 +2618,43 @@ class SyncService:
             await warm_album(self._service, sdir)
         finally:
             memory_index.end_refresh(sdir)
+            # Whatever the refresh's outcome: the sync changed the archive.
+            self._request_recap_prep()
+
+    def _request_recap_prep(self) -> None:
+        """Ask the recap preparation for a pass of this service; never raises.
+
+        A ``sync`` request: it drops the service's earlier answer
+        (``recap_prep.FRESH_DATA_SOURCES``). ``recap_prep.request_safely``
+        never raises itself; a module that
+        cannot be imported logs ``prep.failed`` (``stage="sync_hook"``,
+        ``service``, ``error_type``).
+        """
+        try:
+            from backend.services.memories import recap_prep
+
+            recap_prep.request_safely(self._service, source="sync")
+        except Exception as e:
+            logger.warning(
+                "prep.failed",
+                stage="sync_hook",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
+
+    def _request_recap_prep_unless_shutdown(self) -> None:
+        """After a sync that opened its writing mark and did not complete, and
+        after a Verify & Fix run that reached a repair step: ask
+        the recap preparation for a pass (:meth:`_request_recap_prep`, which
+        drops the answer), except during shutdown, when nothing may be
+        scheduled (``recap_prep_request_skipped`` ``reason=shutdown``; the
+        answer lives in process and ends with it). Never raises."""
+        if is_shutting_down():
+            logger.info(
+                "recap_prep_request_skipped", service=self._service, reason="shutdown"
+            )
+            return
+        self._request_recap_prep()
 
     def _schedule_memories_refresh(self) -> None:
         """Refresh member profiles and the memory index in the background.
@@ -1921,7 +2663,9 @@ class SyncService:
         :meth:`_refresh_memories`) so it never blocks or fails the sync; it
         logs its own failures (``background_task.failed``). Then asks the
         Memories notifier for a foil card check of this service
-        (``request_card_check``, a no-op when no notifier runs).
+        (``request_card_check``, a no-op when no notifier runs). When the
+        refresh cannot be scheduled, the recap preparation is still asked for
+        a pass (:meth:`_request_recap_prep`): the sync changed the archive.
         """
         try:
             # Pending from now (not from when the task first runs), so the hub
@@ -1944,6 +2688,7 @@ class SyncService:
                 service=self._service,
                 error_type=type(e).__name__,
             )
+            self._request_recap_prep()
 
     async def _notify_new_messages(
         self, collector: NewMessageCollector, app_settings: dict[str, Any]
@@ -2154,133 +2899,17 @@ class SyncService:
         """
         await self.cancel()
 
-    async def check_new_messages(self):
-        """
-        Lightweight check for new messages.
-        Uses metadata to quickly check if any member has new messages.
-        """
-        if self.running:
-            return []
-
-        try:
-            config = await self.load_config()
-            token = config.get("access_token")
-            if not token:
-                return []
-
-            metadata = await self.load_metadata()
-            if not metadata.get("groups"):
-                return []
-
-            new_messages = []
-
-            # auth_dir for fallback headless refresh if needed
-            auth_dir = str(get_session_dir())
-
-            connector = aiohttp.TCPConnector(limit=10)
-            async with aiohttp.ClientSession(connector=connector) as session:
-                client = Client(
-                    group=self._get_group(),
-                    access_token=token,
-                    cookies=config.get("cookies"),
-                    app_id=config.get("x-talk-app-id"),
-                    user_agent=config.get("user-agent"),
-                    auth_dir=auth_dir,
-                )
-
-                # Group members by group_id for batch fetching
-                server_groups = metadata.get("server_groups", {})
-                members_by_group: dict[str, list[dict]] = defaultdict(list)
-                for key, info in metadata["groups"].items():
-                    gid = str(info.get("group_id", ""))
-                    sg = server_groups.get(gid, {})
-                    if not sg.get("is_active"):
-                        continue
-                    # Accept members with either timestamp or ID cursor
-                    if info.get("last_sync_ts") or info.get("last_message_id"):
-                        members_by_group[gid].append(info)
-
-                # ONE API call per group instead of per member
-                for gid_str, member_infos in members_by_group.items():
-                    try:
-                        gid_int = int(gid_str)
-                        # Prefer timestamp cursor; fall back to ID for old state
-                        ts_list = [
-                            m["last_sync_ts"]
-                            for m in member_infos
-                            if m.get("last_sync_ts")
-                        ]
-                        if ts_list:
-                            min_ts = min(ts_list)
-                            msgs = await client.get_messages(
-                                session, gid_int, since_ts=min_ts
-                            )
-                        else:
-                            min_last_id = min(
-                                m["last_message_id"] for m in member_infos
-                            )
-                            msgs = await client.get_messages(
-                                session, gid_int, since_id=min_last_id
-                            )
-
-                        for info in member_infos:
-                            member_ts = info.get("last_sync_ts")
-                            if member_ts:
-                                # SD-BE-SVC-12: strict `>` — the stored cursor IS
-                                # the newest already-synced message's
-                                # published_at, and get_messages(since_ts=) is
-                                # inclusive, so `>=` re-counted that boundary
-                                # message as "new" on every check (perpetual
-                                # false positive). This check has no id-dedupe,
-                                # so the boundary must be excluded here.
-                                member_msgs = [
-                                    m
-                                    for m in msgs
-                                    if m.get("member_id") == info["member_id"]
-                                    and (m.get("published_at") or "") > member_ts
-                                ]
-                            else:
-                                member_msgs = [
-                                    m
-                                    for m in msgs
-                                    if m.get("member_id") == info["member_id"]
-                                    and m["id"] > (info.get("last_message_id") or 0)
-                                ]
-                            if member_msgs:
-                                new_messages.append(
-                                    {
-                                        "member_name": info["member_name"],
-                                        "count": len(member_msgs),
-                                        "thumbnail": info.get("thumbnail"),
-                                    }
-                                )
-                    except Exception as e:
-                        # SD-BE-SVC-12: log the group actually being processed.
-                        # `gid` is a stale leak from the earlier grouping loop
-                        # (last member's group); the loop variable here is
-                        # `gid_str`.
-                        logger.debug(
-                            "Failed to check messages for group",
-                            group_id=gid_str,
-                            error=str(e),
-                        )
-
-            return new_messages
-
-        except Exception as e:
-            logger.error("Check for new messages error", error=str(e))
-            return []
-
-    async def sync_older_messages(self, group_id, member_id, limit):
-        """
-        Fetch older messages logic.
-        (Placeholder during architecture refactor)
-        """
-        return 0
-
     async def verify_and_fix_media(self) -> dict[str, Any]:
         """Scan every member's messages.json for missing media (absent/0-byte) and
-        backfill it using fresh timeline URLs. One-click, per-service, idempotent."""
+        backfill it using fresh timeline URLs. One-click, per-service, idempotent.
+
+        A run that reached a repair step (it may have written media and
+        ``messages.json``) ends, whatever its end, like a sync that did not
+        complete: :meth:`_request_recap_prep_unless_shutdown`. A run that
+        reached no repair step (no gap, or no group's timeline fetched)
+        leaves the recap preparation's answer alone. Filling in the length /
+        mute data of files already on disk (:meth:`_fill_media_metadata`, for
+        every member) is a repair step when it filled something."""
         totals: dict[str, Any] = {
             "members": 0,
             "checked": 0,
@@ -2321,6 +2950,15 @@ class SyncService:
         my_generation = self._generation
         self._task = asyncio.current_task()
         progress = progress_manager.get(self._service)
+        # Set before the first media repair, and by a metadata fill that wrote
+        # (also one cancelled halfway): media and messages.json may have changed
+        # (see the finally below).
+        repairing = False
+
+        def note_repair() -> None:
+            nonlocal repairing
+            repairing = True
+
         try:
             app_settings = await self.load_app_settings()
             if not app_settings.get("is_configured"):
@@ -2329,7 +2967,7 @@ class SyncService:
                     is_configured=app_settings.get("is_configured"),
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
-                progress.error("Output folder not configured")
+                progress.error("not_configured", code="not_configured")
                 return totals
 
             self._resolve_service_paths(app_settings)
@@ -2395,10 +3033,13 @@ class SyncService:
                         if missing:
                             totals["missing"] += len(missing)
                             gaps_by_group[gid].append((member_dir, missing))
-                        progress.update(1, detail=f"{member_dir.name}")
+                        await self._fill_media_metadata(member_dir, note_repair)
+                        progress.update(1, detail=member_name)
 
                 # Phase 2: per-group fresh timeline fetch + reconcile.
                 if totals["missing"] == 0:
+                    # The user may have put the files back.
+                    await self._refresh_given_up(manager)
                     progress.complete()
                     progress.set_result(totals)
                     return totals
@@ -2446,16 +3087,15 @@ class SyncService:
                         for _, missing in members:
                             totals["still_missing"] += len(missing)
                             done += len(missing)
-                        progress.set_completed(done, detail=f"{done:,} files")
+                        progress.set_completed(done)
                         continue
                     for member_dir, missing in members:
                         base = done
 
                         async def _cb(c, t, _base=base):
-                            progress.set_completed(
-                                _base + c, detail=f"{_base + c:,} files"
-                            )
+                            progress.set_completed(_base + c)
 
+                        repairing = True
                         report = await manager.reconcile_member_media(
                             session,
                             member_dir,
@@ -2468,9 +3108,15 @@ class SyncService:
                         totals["failed"] += report["failed"]
                         totals["still_missing"] += report["still_missing"]
 
+            await self._refresh_given_up(manager)
             progress.complete()
             progress.set_result(totals)
-            logger.info("verify_complete", service=self._service, **totals)
+            # Counts only: "unresolved_items" holds member names.
+            logger.info(
+                "verify_complete",
+                service=self._service,
+                **{k: v for k, v in totals.items() if k != "unresolved_items"},
+            )
             return totals
         except asyncio.CancelledError:
             # SD-BE-SVC-02: cooperative cancellation via cancel(). Report and
@@ -2479,8 +3125,19 @@ class SyncService:
             logger.warning("Verify cancelled", service=self._service)
             with contextlib.suppress(Exception):
                 progress.error("CANCELLED")
+            if repairing:
+                await self._refresh_given_up(manager)
+            raise
+        except Exception:
+            # For example a lost session: files may have been repaired before.
+            if repairing:
+                await self._refresh_given_up(manager)
             raise
         finally:
+            if repairing:
+                # Whatever the end: repaired media and messages.json move the
+                # recap's keys, so the answer is dropped as after a sync.
+                self._request_recap_prep_unless_shutdown()
             # SD-BE-SVC-02: mirror start_sync — only the run that still owns the
             # current generation may clear running/_task, so a stale (cancelled /
             # superseded) verify cannot clobber a newer run's ownership.

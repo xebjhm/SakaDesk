@@ -140,7 +140,18 @@ from window_diagnostics import attach_window_diagnostics  # noqa: E402
 from window_placement import WindowPlacement, attach_window_placement  # noqa: E402
 from window_zoom import apply_ui_zoom, make_ui_zoom_loader  # noqa: E402
 import nav_guard  # noqa: E402
-from backend.services.desktop_runtime import harden_frozen_windows  # noqa: E402
+from backend.services.desktop_runtime import (  # noqa: E402
+    GRACEFUL_SHUTDOWN_TIMEOUT_S,
+    SERVER_JOIN_TIMEOUT_S,
+    UPDATE_INSTALL_S,
+    LifespanErrorRecorder,
+    error_fields,
+    harden_frozen_windows,
+    record_crash,
+    route_uvicorn_errors,
+    running_shutdown_steps,
+    update_is_installing,
+)
 
 # Setup logging
 import structlog  # noqa: E402
@@ -151,11 +162,11 @@ logger = structlog.get_logger()
 # Constants
 HOST = "127.0.0.1"
 # SD-AUX-01: must stay comfortably LARGER than the data-dir lock timeout awaited
-# inside lifespan startup (data_lock.acquire(timeout=10.0) in backend/main.py) --
-# uvicorn does not accept /health until lifespan startup completes, so during a
-# close->reopen drain the incoming instance can legitimately take ~10s to become
-# ready. A 10s health window collided with that exactly and produced a spurious
-# "Server failed to start" crash dialog on every second launch / quick reopen.
+# inside lifespan startup (DATA_LOCK_TIMEOUT_S in backend/main.py): uvicorn does
+# not accept /health until lifespan startup completes, so when something else
+# still holds that lock a healthy start takes that long. A reopened SakaDesk
+# normally does not meet it: it waits for the closing one first (see
+# _claim_instance).
 SERVER_STARTUP_TIMEOUT = 30  # seconds; > backend data-lock acquire timeout (10s)
 
 # How long the server keeps an idle HTTP connection open. It must outlast
@@ -207,8 +218,44 @@ _ERROR_ALREADY_EXISTS = 183
 _SW_RESTORE = 9  # un-minimize (also un-maximizes a maximized window)
 _SW_SHOW = 5  # show in its current size state
 
+# How long a second launch waits for a SakaDesk that is closing, and how often
+# it looks. Longer than SERVER_JOIN_TIMEOUT_S plus one worker process that has
+# to be killed (5 s), and longer than Setup's own wait (PrepareToInstall in
+# tooling/windows/setup.iss, about 30 s): once it is over, Setup has given up, so
+# a notice that stays open cannot hold files Setup is replacing. The interval is
+# shorter than the half second Setup allows between the mutex and the files.
+INSTANCE_WAIT_S = 35.0
+INSTANCE_POLL_S = 0.25
 
-def _acquire_instance_mutex() -> bool:
+# Microsoft's page for the WebView2 runtime, which SakaDesk's window needs.
+WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
+
+# Last resort for the native notices, used only when backend/i18n/<lang>/desktop.json
+# itself cannot be read (a damaged or half-replaced install), which is when a
+# start-up crash is likely: a window without words helps nobody. Everything else
+# takes its text from the catalogue. Must equal backend/i18n/en/desktop.json
+# (tests/test_desktop_start.py compares them).
+_NOTICE_FALLBACK = {
+    "still_closing": (
+        "SakaDesk is not ready yet. Please wait a moment, then open it again."
+    ),
+    "notice_title": "SakaDesk notice",
+    "crash": (
+        "SakaDesk ran into a problem and had to stop. Please open it again. "
+        "If this keeps happening, the log folder has the details."
+    ),
+    "open_logs": "Open log folder",
+    "webview2_missing": (
+        "SakaDesk needs Microsoft Edge WebView2 to show its window, and this PC "
+        "does not have it yet. Install it from Microsoft's page, then open "
+        "SakaDesk again."
+    ),
+    "webview2_get": "Open Microsoft's page",
+    "close": "Close",
+}
+
+
+def _acquire_instance_mutex(*, on_failure: bool = True) -> bool:
     """Create a named mutex the Windows installer waits on (``MyAppMutex``).
 
     Windows keeps the mutex alive until every handle is closed — i.e. until this
@@ -221,12 +268,15 @@ def _acquire_instance_mutex() -> bool:
     SD-AUX-01: the same mutex now also serves as the single-instance guard.
     ``CreateMutexW`` succeeds even when the named mutex already exists (returning
     a handle to it) but sets ``GetLastError()==ERROR_ALREADY_EXISTS``; checking
-    that lets a second launch bail out cleanly instead of racing the running
-    instance for the port/data-lock and then dying with a crash dialog.
+    that lets a second launch step back cleanly instead of racing the running
+    instance for the data lock.
 
     Returns ``True`` if this process is the first/only instance (or on
-    non-Windows / on failure — fail-open so the app still starts), ``False`` if
-    another instance already holds the mutex.
+    non-Windows), ``False`` if another instance already holds the mutex, and
+    ``on_failure`` when Windows could not be asked: by default ``True``, so the
+    app still starts; a caller that knows of another instance passes ``False``.
+    When another instance has it, this process holds a handle too, which keeps the
+    name alive: call ``_release_instance_mutex`` before trying again.
     """
     global _instance_mutex_handle
     if platform.system() != "Windows":
@@ -237,14 +287,82 @@ def _acquire_instance_mutex() -> bool:
         _instance_mutex_handle = kernel32.CreateMutexW(None, False, INSTANCE_MUTEX_NAME)
         if not _instance_mutex_handle:
             # NULL handle: CreateMutexW failed (does not raise). The installer's
-            # wait-for-exit protection is then absent — surface it, but fail open.
+            # wait-for-exit protection is then absent — surface it.
             logger.warning("CreateMutexW returned NULL; instance mutex not held")
-            return True
+            return on_failure
         last_error: int = kernel32.GetLastError()
         return last_error != _ERROR_ALREADY_EXISTS
-    except Exception:
-        logger.warning("Failed to create instance mutex", exc_info=True)
+    except Exception as e:
+        logger.warning("instance_mutex_failed", error_type=type(e).__name__)
+        return on_failure
+
+
+def _release_instance_mutex() -> None:
+    """Close this process's handle to the instance mutex, if any. Never raises."""
+    global _instance_mutex_handle
+    handle, _instance_mutex_handle = _instance_mutex_handle, None
+    if not handle:
+        return
+    try:
+        ctypes.windll.kernel32.CloseHandle(handle)  # type: ignore[attr-defined]
+    except Exception as e:
+        logger.warning("instance_mutex_release_failed", error_type=type(e).__name__)
+
+
+def _claim_instance() -> bool:
+    """Whether this process may start: True once it is the only SakaDesk.
+
+    When another SakaDesk has a window (also one hidden in the tray), that window
+    is brought forward and the answer is False. When it has none, it is closing
+    (or has only just started): this waits up to ``INSTANCE_WAIT_S`` for it to
+    end, or for its window to appear. After that it tells the user that SakaDesk
+    is not ready yet and returns False. Logs which of these happened.
+
+    While Setup replaces this version (``update_is_installing``), a process of it
+    would block Setup or hold its files, even one that only shows a notice. So with
+    no other SakaDesk left, this leaves at once and without a word (False); Setup
+    opens the new version, which this does not stop. When the other one outlasts
+    Setup's wait, the update is off and the rules above apply: this starts, or shows
+    the notice.
+    """
+    if _acquire_instance_mutex():
+        if update_is_installing(UPDATE_INSTALL_S):
+            _release_instance_mutex()
+            logger.info("instance_left_to_setup", waited_s=0)
+            return False
         return True
+    logger.info("instance_already_running")
+    if _focus_existing_window():
+        logger.info("instance_window_focused")
+        return False
+    began = time.monotonic()
+    while time.monotonic() - began < INSTANCE_WAIT_S:
+        # Our own handle would keep the mutex alive after the other process ends.
+        _release_instance_mutex()
+        time.sleep(INSTANCE_POLL_S)
+        if _acquire_instance_mutex(on_failure=False):
+            waited_s = round(time.monotonic() - began, 1)
+            if update_is_installing():
+                _release_instance_mutex()
+                logger.info("instance_left_to_setup", waited_s=waited_s)
+                return False
+            logger.info("instance_wait_finished", waited_s=waited_s)
+            return True
+        if _focus_existing_window():
+            logger.info("instance_window_focused")
+            return False
+    _release_instance_mutex()
+    logger.warning("instance_wait_timed_out", limit_s=INSTANCE_WAIT_S)
+    strings = _notice_strings()
+    # Not titled "SakaDesk": this process is not the running app, so neither a later
+    # launch nor Setup may find this window by that title.
+    _show_notice(
+        "still_closing",
+        strings["still_closing"],
+        close=strings["close"],
+        title=strings["notice_title"],
+    )
+    return False
 
 
 def _native_hwnd(window) -> int | None:
@@ -285,7 +403,7 @@ def _configure_user32(user32) -> None:
     user32.SetForegroundWindow.restype = wintypes.BOOL
 
 
-def _focus_window(hwnd: int | None = None, *, user32=None) -> None:
+def _focus_window(hwnd: int | None = None, *, user32=None) -> bool:
     """Bring the SakaDesk window to the foreground (best-effort, never raises).
 
     Uses ``hwnd`` when given, else ``FindWindowW(None, "SakaDesk")`` (pywebview's
@@ -296,10 +414,11 @@ def _focus_window(hwnd: int | None = None, *, user32=None) -> None:
     is a no-op off Windows.
     Logs ``window_focus`` (``minimized``, ``visible``, ``source``,
     ``foreground`` = the ``SetForegroundWindow`` result), ``window_focus_skipped`` or
-    ``window_focus_failed`` (error type only).
+    ``window_focus_failed`` (error type only). Returns whether there is such a
+    window, also when bringing it forward failed.
     """
     if user32 is None and platform.system() != "Windows":
-        return
+        return False
     try:
         if user32 is None:
             user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -309,8 +428,8 @@ def _focus_window(hwnd: int | None = None, *, user32=None) -> None:
             source = "find_window"
             hwnd = user32.FindWindowW(None, "SakaDesk")
         if not hwnd:
-            logger.info("window_focus_skipped", reason="no_window")
-            return
+            logger.debug("window_focus_skipped", reason="no_window")
+            return False
         visible = bool(user32.IsWindowVisible(hwnd))
         minimized = bool(user32.IsIconic(hwnd))
         # A hidden window needs SW_SHOW to appear at all; SW_RESTORE would
@@ -326,16 +445,17 @@ def _focus_window(hwnd: int | None = None, *, user32=None) -> None:
         )
     except Exception as e:
         logger.warning("window_focus_failed", error_type=type(e).__name__)
+    return bool(hwnd)
 
 
-def _focus_existing_window() -> None:
+def _focus_existing_window() -> bool:
     """Bring the already-running SakaDesk window to the foreground (best-effort).
 
     Called when the single-instance guard (SD-AUX-01) detects a second launch,
-    so a re-click of the taskbar/desktop icon focuses the live window instead of
-    silently doing nothing. Finds the window by pywebview's title ("SakaDesk").
+    so a re-click of the taskbar/desktop icon focuses the live window. Finds the
+    window by pywebview's title ("SakaDesk"); returns whether there is one.
     """
-    _focus_window(None)
+    return _focus_window(None)
 
 
 def make_open_chat_handler(
@@ -949,14 +1069,33 @@ def _reconcile_autostart() -> None:
         logger.warning("autostart", action="failed", error_type=type(e).__name__)
 
 
-def _tray_strings() -> dict[str, str]:
-    """The tray menu strings in the UI language (English if it cannot be read)."""
+def _native_strings(section: str) -> dict[str, str]:
+    """The ``section`` strings in the UI language (English if it cannot be read,
+    logged as ``<section>_language_failed``)."""
     try:
         language = resolve_ui_language(settings_store.read_config_sync())
     except Exception as e:
-        logger.warning("tray_language_failed", error_type=type(e).__name__)
+        logger.warning(f"{section}_language_failed", error_type=type(e).__name__)
         language = None
-    return get_strings("tray", language)
+    return get_strings(section, language)
+
+
+def _tray_strings() -> dict[str, str]:
+    """The tray menu strings in the UI language."""
+    return _native_strings("tray")
+
+
+def _notice_strings() -> dict[str, str]:
+    """The texts of the native notices in the UI language, never empty.
+
+    A text the catalogue cannot give (``get_strings`` reads it as ``""``) comes from
+    ``_NOTICE_FALLBACK``; that is logged as ``notice_text_missing``.
+    """
+    strings = _native_strings("desktop")
+    missing = [key for key in _NOTICE_FALLBACK if not strings[key]]
+    if missing:
+        logger.error("notice_text_missing", keys=missing)
+    return {key: strings[key] or text for key, text in _NOTICE_FALLBACK.items()}
 
 
 def _register_app_identity() -> None:
@@ -986,21 +1125,109 @@ def _register_app_identity() -> None:
 
 
 def _kill_children(children: list) -> None:
-    """Terminate then kill a list of multiprocessing.Process objects."""
+    """Terminate, then kill, a list of multiprocessing.Process objects.
+
+    Never raises. A child that outlives ``terminate`` or ``kill`` is logged
+    (pid and process name): it keeps app files open, so an upgrade can fail.
+    """
     for child in children:
         try:
             if child.is_alive():
                 child.terminate()
                 child.join(timeout=3)
                 if child.is_alive():
+                    logger.warning(
+                        "child_alive_after_terminate", pid=child.pid, name=child.name
+                    )
                     child.kill()
+                    child.join(timeout=2)
+                    if child.is_alive():
+                        logger.error(
+                            "child_alive_after_kill", pid=child.pid, name=child.name
+                        )
+        except Exception as e:
+            logger.warning(
+                "child_terminate_failed",
+                pid=getattr(child, "pid", None),
+                error_type=type(e).__name__,
+            )
+
+
+def _shutdown_search_fallback() -> None:
+    """Stop the search service in case the lifespan ended early. Never raises.
+
+    Only for a server thread that has ended: a second teardown beside one still
+    running there would wait on the same executors without a limit.
+    """
+    try:
+        from backend.services.search_service import shutdown_search_service
+
+        shutdown_search_service()
+    except Exception as e:
+        logger.warning("shutdown_search_failed", error_type=type(e).__name__)
+
+
+def _wait_for_shutdown(thread: threading.Thread) -> bool:
+    """Wait for the server thread, which runs the lifespan's shutdown steps.
+
+    Returns whether it ended within SERVER_JOIN_TIMEOUT_S (the sum of the
+    limits below it, see ``desktop_runtime``). Logs ``shutdown_finished``, or
+    ``shutdown_timed_out`` with the limit, the names of the steps and the number
+    of requests still running.
+    """
+    began = time.monotonic()
+    thread.join(timeout=SERVER_JOIN_TIMEOUT_S)
+    if not thread.is_alive():
+        logger.info("shutdown_finished", elapsed_s=round(time.monotonic() - began, 1))
+        return True
+    requests = 0
+    if _uvicorn_server is not None:
+        requests = len(_uvicorn_server.server_state.tasks)
+    logger.error(
+        "shutdown_timed_out",
+        limit_s=SERVER_JOIN_TIMEOUT_S,
+        steps=running_shutdown_steps(),
+        requests=requests,
+    )
+    return False
+
+
+def _stop_server_and_exit(server_thread: threading.Thread) -> None:
+    """End the process once the GUI is done; does not return.
+
+    Asks uvicorn to stop, waits for the lifespan's shutdown steps, ends the
+    child processes and closes the log files.
+    """
+    # Snapshot child processes NOW, before any shutdown logic can
+    # clear the tracking set.  Python's ProcessPoolExecutor management
+    # thread removes workers from multiprocessing._children when it
+    # joins them during shutdown(). Capturing first ensures we can
+    # still kill them even after the reference is gone.
+    children_snapshot = list(multiprocessing.active_children())
+
+    # Signal uvicorn to shut down gracefully so it releases the socket, then
+    # wait for the lifespan's shutdown steps.
+    if _uvicorn_server is not None:
+        _uvicorn_server.should_exit = True
+    if _wait_for_shutdown(server_thread):
+        _shutdown_search_fallback()
+
+    import logging
+
+    # Also the fallback for a shutdown that did not finish in time.
+    _kill_children(children_snapshot)
+
+    for handler in logging.root.handlers[:]:
+        try:
+            handler.flush()
+            handler.close()
         except Exception:
-            pass
+            pass  # The log itself failed to close: nowhere to record it
 
-
-def _get_port_file():
-    """Path to the persisted port file."""
-    return get_app_data_dir() / ".port"
+    # Force-exit to kill any lingering threads (e.g. asyncio loops,
+    # background tasks). On Windows, daemon threads aren't reliably
+    # terminated by normal exit and can keep the process alive.
+    os._exit(0)
 
 
 def _bind_option() -> int:
@@ -1049,79 +1276,16 @@ def _install_navigation_guard(
     return install(host=HOST, port=port)
 
 
-def create_server_socket() -> tuple:
-    """Create a bound, listening server socket, reusing the saved port when it's free.
+def create_server_socket() -> tuple[int, socket.socket]:
+    """Create a bound, listening server socket on a free port the system picks.
 
-    Persistent app state now lives in the backend SQLite app-state store, so a
-    port change no longer loses anything (the store is read at startup regardless
-    of origin). The saved-port reuse is kept for ONE transitional reason: on the
-    first launch after upgrading from a build that stored state in origin-scoped
-    localStorage, reusing the old port makes the webview load on the origin that
-    still holds that localStorage, so the one-time localStorage->backend migration
-    can read it. Without the reuse the app would take a fresh port (a fresh, empty
-    origin) and the migration would find nothing to carry over.
-
-    On Windows the socket is bound with SO_EXCLUSIVEADDRUSE (see _bind_option).
-    If the saved port cannot be bound exclusively (for example another socket
-    still holds it), a fresh port is allocated and written to the port file,
-    replacing the saved port for later launches.
-
-    TODO(next release): once upgraders have migrated, drop this reuse entirely and
-    bind an ephemeral port (this was briefly done, then reverted for the migration
-    window above).
+    The port differs between launches. Nothing depends on it: the app's state
+    lives in the backend's app-state store, not in the page's localStorage. On
+    Windows the socket is bound with SO_EXCLUSIVEADDRUSE (see _bind_option).
 
     Returns (port, socket) — bound AND listening, so no other socket can win the
     address between bind and uvicorn's start.
     """
-    port_file = _get_port_file()
-
-    def _port_is_active(port: int) -> bool:
-        """Check if something is actually listening on the port.
-
-        On Windows the listener uses SO_EXCLUSIVEADDRUSE (see _bind_option), so
-        bind() on a port a live listener holds fails anyway. The TCP connect check
-        still detects a previous SakaDesk instance that is still listening on the
-        saved port, so we move to a fresh port instead of failing the bind.
-        """
-        try:
-            conn = socket.create_connection((HOST, port), timeout=0.5)
-            conn.close()
-            return True
-        except (ConnectionRefusedError, OSError, TimeoutError):
-            return False
-
-    def _try_bind(port: int):
-        """Try to bind and listen on the given port; None (socket closed) on OSError."""
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            sock.setsockopt(socket.SOL_SOCKET, _bind_option(), 1)
-            sock.bind((HOST, port))
-            sock.listen(128)
-            return sock
-        except OSError:
-            sock.close()
-            return None
-
-    # Try to reuse saved port
-    if port_file.exists():
-        try:
-            saved = int(port_file.read_text(encoding="utf-8").strip())
-        except (ValueError, OSError):
-            logger.info("server_port_saved_unreadable")  # corrupt or unreadable file
-        else:
-            if not 1024 < saved < 65536:
-                logger.info("server_port_saved_out_of_range")
-            # A previous SakaDesk instance may still be listening on the saved
-            # port: connect first and move to a fresh port if so.
-            elif _port_is_active(saved):
-                logger.info("server_port_saved_in_use")
-            else:
-                sock = _try_bind(saved)
-                if sock is not None:
-                    return saved, sock
-                logger.info("server_port_saved_unavailable")
-
-    # Allocate a new port and persist it
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, _bind_option(), 1)
@@ -1131,17 +1295,16 @@ def create_server_socket() -> tuple:
         sock.close()
         logger.error("server_port_allocate_failed")
         raise  # startup cannot continue without a socket
-    port = sock.getsockname()[1]
     logger.info("server_port_allocated")
-    try:
-        port_file.write_text(str(port), encoding="utf-8")
-    except OSError:
-        logger.warning("server_port_persist_failed")  # non-fatal
-    return port, sock
+    return sock.getsockname()[1], sock
 
 
 def wait_for_server(
-    host: str, port: int, timeout: float = SERVER_STARTUP_TIMEOUT
+    host: str,
+    port: int,
+    timeout: float = SERVER_STARTUP_TIMEOUT,
+    *,
+    stopped: Callable[[], bool] | None = None,
 ) -> bool:
     """Wait until SakaDesk's own backend answers on the port.
 
@@ -1153,7 +1316,8 @@ def wait_for_server(
     Any answer that is not a valid proof (wrong or missing proof, non-JSON or
     non-object body, HTTP error status) logs ``server_identity_mismatch`` once and
     polling continues; connection refusals and timeouts retry silently. Returns
-    False when ``timeout`` elapses.
+    False when ``timeout`` elapses, or as soon as ``stopped()`` is true (the
+    server thread has ended, so nothing will ever answer).
     """
     nonce = secrets.token_urlsafe(24)
     expected = api_auth.health_proof(nonce)
@@ -1161,6 +1325,8 @@ def wait_for_server(
     warned = False
     start = time.time()
     while time.time() - start < timeout:
+        if stopped is not None and stopped():
+            return False
         answered = False  # something replied, but not with a valid proof
         try:
             with urllib.request.urlopen(url, timeout=1) as resp:
@@ -1188,10 +1354,21 @@ def build_server_config(asgi_app: Callable[..., Any]) -> uvicorn.Config:
     ``timeout_keep_alive`` is KEEP_ALIVE_TIMEOUT_S rather than uvicorn's
     5 s default: the browser always closes an idle connection before the
     server does, so the server never closes one the browser is reusing.
+    ``timeout_graceful_shutdown`` is GRACEFUL_SHUTDOWN_TIMEOUT_S rather than
+    no limit, so a long request cannot keep the shutdown hooks from running.
+    ``log_config=None`` leaves out uvicorn's own handlers, which write to a
+    stderr the packaged app does not have; its errors go to the app's log
+    (``route_uvicorn_errors``). ``log_level`` keeps request lines out.
     """
-    return uvicorn.Config(
-        asgi_app, log_level="error", timeout_keep_alive=KEEP_ALIVE_TIMEOUT_S
+    config = uvicorn.Config(
+        asgi_app,
+        log_config=None,
+        log_level="error",
+        timeout_keep_alive=KEEP_ALIVE_TIMEOUT_S,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_TIMEOUT_S,
     )
+    route_uvicorn_errors()
+    return config
 
 
 def start_server(sock: socket.socket) -> None:
@@ -1199,60 +1376,147 @@ def start_server(sock: socket.socket) -> None:
 
     By passing our own pre-bound, already-listening socket (see
     create_server_socket), uvicorn serves on exactly the address we claimed.
+
+    Returns when the server has ended. Never raises an ``Exception``: this is
+    the server thread's target, where nothing would see it. A server that
+    ended before it was ready logs ``server_start_failed``; one that failed
+    later (while running or in the lifespan's shutdown) logs
+    ``server_run_failed``. Both carry ``error_fields`` of the cause.
     """
     global _uvicorn_server
-    config = build_server_config(app)
-    logger.info("server_config", keep_alive_s=config.timeout_keep_alive)
-    _uvicorn_server = uvicorn.Server(config)
-    _uvicorn_server.run(sockets=[sock])
+    recorder = LifespanErrorRecorder(app)
+    started = False
+    error: BaseException | None = None
+    try:
+        config = build_server_config(recorder)
+        logger.info(
+            "server_config",
+            keep_alive_s=config.timeout_keep_alive,
+            graceful_shutdown_s=config.timeout_graceful_shutdown,
+        )
+        server = _uvicorn_server = uvicorn.Server(config)
+        try:
+            server.run(sockets=[sock])
+        finally:
+            started = bool(server.started)
+        error = recorder.error
+    except Exception as e:
+        error = e
+    if not started:
+        logger.error("server_start_failed", **error_fields(error))
+    elif error is not None:
+        logger.error("server_run_failed", **error_fields(error))
 
 
-def show_error_dialog(error_msg: str, tb: str):
-    """Show a simple error dialog with traceback."""
+def _require_server(port: int, thread: threading.Thread) -> None:
+    """Wait until the backend answers; raise ``RuntimeError`` when it does not.
+
+    Gives up at once when ``thread`` (running ``start_server``, which logs the
+    cause) has ended. ``server_wait_failed`` says which case it was:
+    ``server_stopped`` or ``timeout``. The error text (the same for both) goes
+    to ``crash.log``.
+    """
+    if wait_for_server(HOST, port, stopped=lambda: not thread.is_alive()):
+        return
+    reason = "timeout" if thread.is_alive() else "server_stopped"
+    logger.error("server_wait_failed", reason=reason)
+    raise RuntimeError(
+        f"Server failed to start on port {port} within {SERVER_STARTUP_TIMEOUT}s"
+    )
+
+
+def _show_notice(
+    name: str,
+    text: str,
+    *,
+    close: str,
+    action: tuple[str, Callable[[], Any]] | None = None,
+    title: str = "SakaDesk",
+) -> None:
+    """Show ``text`` in a small native window until the user closes it.
+
+    For moments without an app window. ``close`` labels the button that closes it;
+    ``action`` is a second button, ``(label, callback)``, that leaves it open. By
+    default the title is the app's, so a second launch finds this window and brings
+    it forward; that is right only for the process that holds the instance mutex.
+    Logs ``notice_shown`` or ``error_dialog_failed``, both with ``notice=name``.
+    Never raises.
+    """
     try:
         import tkinter as tk
-        from tkinter import scrolledtext
 
+        # One root window and no child window: closing it any way ends mainloop(),
+        # so the process cannot stay behind invisibly (SD-AUX-02).
         root = tk.Tk()
-        root.withdraw()
-
-        # Create a custom dialog
-        dialog = tk.Toplevel(root)
-        dialog.title("SakaDesk Error")
-        dialog.geometry("600x400")
-
-        # SD-AUX-02: the window-manager [X] on the Toplevel otherwise runs the
-        # default handler that destroys only the Toplevel, leaving the withdrawn
-        # root Tk alive so mainloop() never returns — the process hangs as an
-        # invisible zombie (holding the instance mutex / port). Route [X] to
-        # root.destroy so closing the dialog any way fully exits the loop.
-        dialog.protocol("WM_DELETE_WINDOW", root.destroy)
-
-        tk.Label(dialog, text="An error occurred:", font=("Arial", 12, "bold")).pack(
-            pady=10
+        root.title(title)
+        root.resizable(False, False)
+        tk.Label(root, text=text, wraplength=420, justify=tk.LEFT).pack(
+            padx=24, pady=(24, 16)
         )
+        buttons = tk.Frame(root)
+        buttons.pack(padx=24, pady=(0, 20), anchor=tk.E)
+        tk.Button(buttons, text=close, command=root.destroy).pack(side=tk.RIGHT)
+        if action is not None:
+            label, run = action
+            tk.Button(buttons, text=label, command=run).pack(side=tk.RIGHT, padx=(0, 8))
+        logger.info("notice_shown", notice=name)
+        root.mainloop()
+    except Exception as e:
+        logger.error("error_dialog_failed", notice=name, error_type=type(e).__name__)
 
-        text = scrolledtext.ScrolledText(dialog, width=70, height=20)
-        text.pack(padx=10, pady=5, fill=tk.BOTH, expand=True)
-        text.insert(tk.END, f"{error_msg}\n\n{tb}")
-        text.config(state=tk.DISABLED)
 
-        def copy_to_clipboard():
-            root.clipboard_clear()
-            root.clipboard_append(f"{error_msg}\n\n{tb}")
+def _open_logs_folder() -> None:
+    """Open the log folder in the file manager (Windows only). Never raises."""
+    start = getattr(os, "startfile", None)
+    if start is None:
+        logger.info("logs_folder_open_skipped", reason="platform")
+        return
+    try:
+        start(str(get_logs_dir()))
+        logger.info("logs_folder_opened")
+    except Exception as e:
+        logger.warning("logs_folder_open_failed", error_type=type(e).__name__)
 
-        tk.Button(dialog, text="Copy to Clipboard", command=copy_to_clipboard).pack(
-            pady=5
-        )
-        tk.Button(dialog, text="Close", command=root.destroy).pack(pady=5)
 
-        dialog.mainloop()
-    except Exception:
-        # If tkinter fails, just print to console
-        if "logger" in globals():
-            logger.error("FATAL ERROR", error=error_msg, traceback=tb)
-        else:
-            print(f"FATAL ERROR: {error_msg}\n{tb}")
+def show_error_dialog() -> None:
+    """Tell the user that SakaDesk had to stop, with a way to the log folder.
+
+    Shows nothing of the error itself: ``record_crash`` has logged it. Never
+    raises.
+    """
+    strings = _notice_strings()
+    _show_notice(
+        "crash",
+        strings["crash"],
+        close=strings["close"],
+        action=(strings["open_logs"], _open_logs_folder),
+    )
+
+
+def _leave_without_webview2(
+    stop_tray: Callable[[], None], server_thread: threading.Thread
+) -> None:
+    """Say that the WebView2 runtime is missing, then quit; does not return.
+
+    pywebview would otherwise open its old MSHTML window, where the app's page
+    stays blank. The second button opens Microsoft's download page in the
+    default browser.
+    """
+    logger.error("start_stopped", reason="webview2_missing")
+    _mark_quitting()
+    desktop_bridge.set_call_popup_host(None)
+    stop_tray()
+    strings = _notice_strings()
+    _show_notice(
+        "webview2_missing",
+        strings["webview2_missing"],
+        close=strings["close"],
+        action=(
+            strings["webview2_get"],
+            lambda: nav_guard.open_external(WEBVIEW2_URL),
+        ),
+    )
+    _stop_server_and_exit(server_thread)
 
 
 def _main_window_kwargs(
@@ -1309,8 +1573,8 @@ def _load_window_placement() -> Optional[window_geometry.SavedPlacement]:
             # never a half-swapped file on Windows.
             settings = settings_store.read_settings_file(settings_path)
             data = settings.get("window") if isinstance(settings, dict) else None
-        except Exception:
-            logger.warning("Failed to read window geometry from settings.json")
+        except Exception as e:
+            logger.warning("window_geometry_read_failed", error_type=type(e).__name__)
 
     # --- Migrate from legacy window.json if no window key in settings ---
     # Copied as-is; parse_saved_placement rejects an absurd size and drops the
@@ -1325,8 +1589,8 @@ def _load_window_placement() -> Optional[window_geometry.SavedPlacement]:
                 legacy_path.unlink(missing_ok=True)
             else:
                 logger.info("window_migration_deferred", reason="settings_unwritten")
-        except Exception:
-            logger.warning("Failed to migrate window.json", exc_info=True)
+        except Exception as e:
+            logger.warning("window_migration_failed", error_type=type(e).__name__)
             data = None
 
     return window_geometry.parse_saved_placement(data)
@@ -1351,8 +1615,8 @@ def _save_window_geometry(data: dict) -> None:
     try:
         if _save_window_data_to_settings(data, get_app_data_dir() / "settings.json"):
             logger.debug("Window geometry saved", geometry=data)
-    except Exception:
-        logger.warning("Failed to save window geometry", exc_info=True)
+    except Exception as e:
+        logger.warning("window_geometry_save_failed", error_type=type(e).__name__)
 
 
 def _window_data_to_save(
@@ -1388,17 +1652,13 @@ def main() -> None:
 
         # Hold a named mutex so the upgrade installer can wait for this process
         # to fully exit before replacing files it still has loaded. It also acts
-        # as the single-instance guard (SD-AUX-01): if another instance already
-        # holds it, focus that window and exit BEFORE touching the .port file or
-        # racing the running instance for the port / data-lock (which otherwise
-        # ended in a spurious "Server failed to start" crash dialog).
-        if not _acquire_instance_mutex():
-            logger.info("Another SakaDesk instance is already running; exiting")
-            _focus_existing_window()
+        # as the single-instance guard (SD-AUX-01): a second launch focuses the
+        # running window, or waits for a closing instance, BEFORE it can race
+        # that instance for the data lock.
+        if not _claim_instance():
             os._exit(0)
 
-        # Bound and listening before uvicorn starts: the saved port when it can be
-        # bound (exclusively on Windows, see _bind_option), otherwise a fresh one
+        # Bound and listening before uvicorn starts, on a fresh port each launch
         port, sock = create_server_socket()
 
         # Start API server with the pre-bound socket
@@ -1407,10 +1667,7 @@ def main() -> None:
         t.start()
 
         # Wait for server to be ready before creating window
-        if not wait_for_server(HOST, port):
-            raise RuntimeError(
-                f"Server failed to start on port {port} within {SERVER_STARTUP_TIMEOUT}s"
-            )
+        _require_server(port, t)
 
         # Start Menu shortcut + AUMID so toast banners show (frozen only).
         _register_app_identity()
@@ -1570,9 +1827,15 @@ def main() -> None:
         # Both windows stay on the app origin; other web links open in the browser.
         _install_navigation_guard(port)
 
+        # Checked here, not earlier: asking pywebview loads its WinForms backend,
+        # which must not happen before the window sizes above are measured.
+        if platform.system() == "Windows" and nav_guard.webview2_missing():
+            _leave_without_webview2(tray.stop, t)
+
         # Start native GUI loop
-        # private_mode=False: persist localStorage (ToS, read states, language)
-        # storage_path: store webview data in app data dir alongside settings
+        # private_mode=False + storage_path: keep one WebView2 profile, in the app
+        # data dir. App state is not in it: the page's origin (port) is new at each
+        # launch, so that state lives in the backend's app-state store.
         webview.start(
             reveal_without_tray if background and not tray.available else None,
             private_mode=False,
@@ -1587,66 +1850,17 @@ def main() -> None:
         _mark_quitting()
         desktop_bridge.set_call_popup_host(None)
         tray.stop()
-
-        # Snapshot child processes NOW, before any shutdown logic can
-        # clear the tracking set.  Python's ProcessPoolExecutor management
-        # thread removes workers from multiprocessing._children when it
-        # joins them during shutdown(). Capturing first ensures we can
-        # still kill them even after the reference is gone.
-        import multiprocessing
-
-        children_snapshot = list(multiprocessing.active_children())
-
-        # Signal uvicorn to shut down gracefully so it releases the socket.
-        if _uvicorn_server is not None:
-            _uvicorn_server.should_exit = True
-            # Wait for lifespan shutdown (blog backup stop + executor teardown)
-            t.join(timeout=8)
-
-        # Fallback: if lifespan didn't finish in time, force-cleanup from here.
-        import logging
-
-        try:
-            from backend.services.search_service import shutdown_search_service
-
-            shutdown_search_service()
-        except Exception:
-            pass
-
-        _kill_children(children_snapshot)
-
-        for handler in logging.root.handlers[:]:
-            try:
-                handler.flush()
-                handler.close()
-            except Exception:
-                pass
-
-        # Force-exit to kill any lingering threads (e.g. asyncio loops,
-        # background tasks). On Windows, daemon threads aren't reliably
-        # terminated by normal exit and can keep the process alive.
-        os._exit(0)
+        _stop_server_and_exit(t)
 
     except Exception as e:
-        error_msg = str(e)
-        tb = traceback.format_exc()
-
-        # Log to file
-        try:
-            log_file = get_logs_dir() / "crash.log"
-            with open(log_file, "w", encoding="utf-8") as f:
-                f.write(f"Error: {error_msg}\n\n{tb}")
-            logger.error(f"Crash log saved to {log_file}")
-        except Exception:
-            pass  # Logging failure shouldn't prevent error dialog
+        # Normal log (type and code locations) and crash.log (full traceback)
+        record_crash(e, traceback.format_exc(), get_logs_dir)
 
         # Show dialog
-        show_error_dialog(error_msg, tb)
+        show_error_dialog()
 
         # Kill child processes even on crash path — sys.exit() does NOT
         # terminate them, and os._exit() only kills the current process.
-        import multiprocessing
-
         _kill_children(multiprocessing.active_children())
         os._exit(1)
 

@@ -1,14 +1,15 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { MoreVertical, Mail, Image, Calendar, Palette, Star, Eye } from 'lucide-react';
 import type { Message, BackgroundSettings } from '../../../types';
 import type { Letter } from '../letters';
 import type { LettersStatus } from '../hooks/useRoomExtras';
 import { SentLettersModal } from '../../../core/modals/SentLettersModal';
 import { MediaGalleryModal } from '../../../core/media/MediaGalleryModal';
+import type { GetMessageSender } from '../../../core/media/messageSender';
 import { BackgroundModal } from '../../../core/modals/BackgroundModal';
 import { FavoritesModal } from '../../../core/modals/FavoritesModal';
 import { useAppStore } from '../../../store/appStore';
-import { resizedAvatarUrl } from '../mediaUrl';
+import { resizedAvatarUrl, type AvatarWidth } from '../mediaUrl';
 import { useAvatarWidth } from '../hooks/useAvatarWidth';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../utils/classnames';
@@ -28,6 +29,13 @@ interface ChatHeaderMenuProps {
     memberName: string;
     /** Full-size avatar URL; the media gallery and favourites get resized variants for their small avatars. */
     memberAvatar?: string;
+    /**
+     * Group rooms: each message's own sender (full-size avatar) and member folder, for the gallery
+     * and the favourites. Not used in a 1:1 room, where `memberName` / `memberAvatar` and
+     * `conversationPath` are the sender's.
+     */
+    getSender?: GetMessageSender;
+    getMemberPath?: (message: Message) => string | undefined;
     activeService?: string; // Service ID for API calls
     /** Opens the date-search calendar (owned by MessagesFeature; the date pills open it too). */
     onOpenCalendar: () => void;
@@ -48,6 +56,15 @@ interface ChatHeaderMenuProps {
 
 type ModalType = 'letters' | 'media' | 'calendar' | 'background' | 'favorites' | null;
 
+/** `getSender` with its avatars resized to `width`; undefined stays undefined. */
+function withAvatarWidth(getSender: GetMessageSender | undefined, width: AvatarWidth): GetMessageSender | undefined {
+    if (!getSender) return undefined;
+    return (message) => {
+        const { name, avatar } = getSender(message);
+        return { name, avatar: resizedAvatarUrl(avatar, width) };
+    };
+}
+
 export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
     conversationPath,
     isGroupChat,
@@ -56,6 +73,8 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
     onRetryMessages,
     memberName,
     memberAvatar,
+    getSender,
+    getMemberPath,
     letters,
     lettersStatus,
     onJumpToLetter,
@@ -69,12 +88,22 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
     const { t } = useTranslation();
     const [showMenu, setShowMenu] = useState(false);
     const [activeModal, setActiveModal] = useState<ModalType>(null);
+    // Not remounted on a room change: the menu and its dialogs belong to the room they were opened in.
+    const [menuRoom, setMenuRoom] = useState(conversationPath);
+    if (menuRoom !== conversationPath) {
+        setMenuRoom(conversationPath);
+        setShowMenu(false);
+        setActiveModal(null);
+    }
     // Resized variants matched to the screen: the gallery's voice rows draw the avatar at 48 CSS px,
     // the favourites cards at 40 CSS px.
     const galleryAvatarPx = useAvatarWidth(48);
     const favoritesAvatarPx = useAvatarWidth(40);
     const galleryAvatar = resizedAvatarUrl(memberAvatar, galleryAvatarPx);
     const favoritesAvatar = resizedAvatarUrl(memberAvatar, favoritesAvatarPx);
+    const senderSource = isGroupChat ? getSender : undefined;
+    const gallerySender = useMemo(() => withAvatarWidth(senderSource, galleryAvatarPx), [senderSource, galleryAvatarPx]);
+    const favoritesSender = useMemo(() => withAvatarWidth(senderSource, favoritesAvatarPx), [senderSource, favoritesAvatarPx]);
 
     const triggerRef = useRef<HTMLButtonElement>(null);
     const setTargetMessageId = useAppStore((state) => state.setTargetMessageId);
@@ -179,6 +208,8 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
                 memberAvatar={galleryAvatar}
                 serviceId={activeService}
                 memberPath={conversationPath}
+                getSender={gallerySender}
+                getMemberPath={isGroupChat ? getMemberPath : undefined}
                 onSourceJump={handleJumpToMessage}
             />
 
@@ -195,8 +226,11 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
                 isOpen={activeModal === 'favorites'}
                 onClose={() => setActiveModal(null)}
                 messages={messages}
+                listStatus={messagesStatus}
+                onRetryList={onRetryMessages}
                 memberName={memberName}
                 memberAvatar={favoritesAvatar}
+                getSender={favoritesSender}
                 serviceId={activeService}
             />
         </>

@@ -4,12 +4,17 @@ import type { Message } from '../../types';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { VoicePlayer } from '../media/VoicePlayer';
 import { useMediaSource } from '../media/mediaElement';
+import { useOnePlayer } from '../media/onePlayer';
+import type { GetMessageSender } from '../media/messageSender';
+import { useHeldLoading } from '../media/grid/galleryStatus';
 import { DETAIL_FIT_BOX, FIT_WIDTH_CLASS, useFitToBox } from '../media/fitToBox';
 import { SafeImage } from '../common';
 import type { BaseModalProps } from '../../types/modal';
 import { Modal, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
+import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
+import { thumbnailUrl, thumbWidthFor } from '../../features/messages/mediaUrl';
 import { clientLog } from '../../utils/clientLog';
 import { sortNewestFirst } from '../../utils/timeOrder';
 
@@ -17,8 +22,14 @@ const NO_MESSAGES: Message[] = [];
 
 interface FavoritesModalProps extends BaseModalProps {
     messages: Message[];
+    /** Whether the room's messages are loading, failed or ready: only a ready list can be empty. */
+    listStatus?: 'loading' | 'error' | 'ready';
+    /** Loads the room's messages again; without it the error shows no Retry. */
+    onRetryList?: () => void;
     memberName: string;
     memberAvatar?: string;
+    /** Group rooms: each message's own sender; default `memberName` / `memberAvatar` for every message. */
+    getSender?: GetMessageSender;
     serviceId?: string;  // Service ID for building correct media URLs
 }
 
@@ -119,6 +130,31 @@ const FavoriteVoice: React.FC<{ src: string; root: HTMLElement | null }> = ({ sr
     );
 };
 
+/** The widest a picture card draws its picture (`max-w-sm`), in CSS px. */
+const PHOTO_CARD_CSS_PX = 384;
+const PHOTO_CARD_IMAGE = {
+    alt: '',
+    loading: 'lazy',
+    className: 'max-h-64 max-w-full object-contain',
+    skeletonClassName: 'h-48 w-64 max-w-full',
+} as const;
+
+/** The full file in a picture card whose thumbnail failed (the thumbnail route answers 404 for what it cannot make). */
+const FavoriteFullPhoto: React.FC<{ src: string }> = ({ src }) => {
+    useEffect(() => { clientLog('media_grid', { grid: 'favorites', phase: 'thumb', outcome: 'full_file' }); }, []);
+    return <SafeImage src={src} {...PHOTO_CARD_IMAGE} />;
+};
+
+/**
+ * Picture card image: a thumbnail matched to the screen, loaded only near the viewport; the viewer
+ * opens the full file. A GIF keeps its own file (its thumbnail is one still frame).
+ */
+const FavoritePhotoThumb: React.FC<{ src: string }> = ({ src }) => {
+    const dpr = useDevicePixelRatio();
+    const thumb = /\.gif$/i.test(src) ? src : thumbnailUrl(src, thumbWidthFor(PHOTO_CARD_CSS_PX, dpr, { large: true })) ?? src;
+    return <SafeImage src={thumb} {...PHOTO_CARD_IMAGE} fallbackContent={thumb === src ? undefined : <FavoriteFullPhoto src={src} />} />;
+};
+
 /** The viewer's photo, fitted to the window (see `fitToBox`). */
 const FavoritePhotoDetail: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
     const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
@@ -132,6 +168,7 @@ const FavoritePhotoDetail: React.FC<{ src: string; alt: string }> = ({ src, alt 
 const FavoriteVideoDetail: React.FC<{ src: string; allowDownload: boolean }> = ({ src, allowDownload }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     useMediaSource(videoRef, src);
+    useOnePlayer(videoRef, 'video');
     const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
     return (
         <video
@@ -151,12 +188,17 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     isOpen,
     onClose,
     messages,
+    listStatus = 'ready',
+    onRetryList,
     memberName,
     memberAvatar,
+    getSender,
     serviceId,
 }) => {
     const { t } = useTranslation();
     const [selectedMedia, setSelectedMedia] = useState<Message | null>(null);
+    // The viewer is a sibling dialog: closing the list (a room change does) closes it too.
+    if (!isOpen && selectedMedia) setSelectedMedia(null);
     // The dialog body is the scroll container: it is the IntersectionObserver root for the video and voice cards.
     const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
 
@@ -175,6 +217,9 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     const source = isOpen ? messages : NO_MESSAGES;
     const favoriteMessages = useMemo(() => sortNewestFirst(source.filter(m => m.is_favorite)), [source]);
 
+    const listLoading = useHeldLoading(isOpen && listStatus === 'loading');
+    const listReady = !listLoading && listStatus === 'ready';
+
     const getMediaUrl = (mediaFile: string) => {
         // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../picture/123.jpg")
         // API expects full path from output dir with service prefix
@@ -183,6 +228,8 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
             ? `/api/content/media/${encodeURIComponent(serviceId)}/${encodedPath}`
             : `/api/content/media/${encodedPath}`;
     };
+
+    const senderOf = (message: Message) => getSender?.(message) ?? { name: memberName, avatar: memberAvatar };
 
     // Detail view for media (photos/videos): the dark viewer
     const renderDetailView = () => {
@@ -208,7 +255,7 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                         )}
                     </div>
                     <p className="text-small text-viewer-muted">
-                        <span lang="ja">{memberName}</span>
+                        <span lang="ja">{senderOf(selectedMedia).name}</span>
                         <span aria-hidden="true" className="mx-2">•</span>
                         <span>{formatDateTime(selectedMedia.timestamp)}</span>
                     </p>
@@ -219,33 +266,33 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
 
     const renderMessageCard = (message: Message) => {
         const mediaUrl = message.media_file ? getMediaUrl(message.media_file) : null;
+        const sender = senderOf(message);
         return (
             <Card key={message.id} className="flex flex-col gap-3 p-4">
                 <div className="flex items-center gap-3">
-                    <Avatar src={memberAvatar} name={memberName} size="md" decorative />
-                    <span lang="ja" className="min-w-0 flex-1 truncate text-body font-semibold text-primary">{memberName}</span>
+                    <Avatar src={sender.avatar} name={sender.name} size="md" decorative />
+                    <span lang="ja" className="min-w-0 flex-1 truncate text-body font-semibold text-primary">{sender.name}</span>
                     <span className="flex shrink-0 items-center gap-1 text-small text-muted">
                         <Star aria-hidden="true" className="h-4 w-4 fill-current text-semantic-star drop-shadow-sm" />
                         {formatDateTime(message.timestamp)}
                     </span>
                 </div>
                 <div className="pl-12">
-                    {message.type === 'text' && (
-                        <p lang="ja" className="whitespace-pre-wrap break-words text-body text-primary">{message.content}</p>
-                    )}
                     {message.type === 'picture' && mediaUrl && (
                         <button
                             type="button"
                             onClick={() => setSelectedMedia(message)}
+                            aria-label={t('media.gallery.openPhoto', { date: formatDateTime(message.timestamp) })}
                             className="relative block max-w-sm overflow-hidden rounded-card shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
-                            <SafeImage src={mediaUrl} alt={t('favorites.title')} className="max-h-64 max-w-full object-contain" skeletonClassName="h-48 w-64 max-w-full" />
+                            <FavoritePhotoThumb src={mediaUrl} />
                         </button>
                     )}
                     {message.type === 'video' && mediaUrl && (
                         <button
                             type="button"
                             onClick={() => setSelectedMedia(message)}
+                            aria-label={t('media.gallery.openVideo', { date: formatDateTime(message.timestamp) })}
                             className="relative block max-w-sm overflow-hidden rounded-card shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                             <FavoriteVideoThumb key={mediaUrl} src={mediaUrl} root={bodyEl} />
@@ -258,6 +305,10 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                     )}
                     {message.type === 'voice' && mediaUrl && (
                         <FavoriteVoice key={mediaUrl} src={mediaUrl} root={bodyEl} />
+                    )}
+                    {/* The text of any kind of message: a photo, video or voice can carry some too, as in the chat. */}
+                    {message.content && (
+                        <p lang="ja" className={cn('whitespace-pre-wrap break-words text-body text-primary', mediaUrl && 'mt-2')}>{message.content}</p>
                     )}
                 </div>
             </Card>
@@ -276,9 +327,13 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                 bodyRef={setBodyEl}
                 className="h-[80vh] max-w-3xl"
                 bodyClassName="bg-sunken px-4 py-4"
-                footer={<p className="mr-auto text-small text-muted">{t('favorites.count', { count: favoriteMessages.length })}</p>}
+                footer={listReady ? <p className="mr-auto text-small text-muted">{t('favorites.count', { count: favoriteMessages.length })}</p> : undefined}
             >
-                {favoriteMessages.length === 0 ? (
+                {listLoading ? (
+                    <StatusBlock kind="loading" surface="dialog_favorites" />
+                ) : listStatus === 'error' ? (
+                    <StatusBlock kind="error" surface="dialog_favorites" onRetry={onRetryList} />
+                ) : favoriteMessages.length === 0 ? (
                     <StatusBlock kind="empty" surface="dialog_favorites" icon={<Star />} title={t('favorites.noFavorites')} hint={t('favorites.addHint')} />
                 ) : (
                     <div className="flex flex-col gap-3">{favoriteMessages.map(renderMessageCard)}</div>

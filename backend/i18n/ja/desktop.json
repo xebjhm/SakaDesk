@@ -1,0 +1,9 @@
+{
+  "still_closing": "SakaDesk はまだ準備ができていません。少し待ってから、もう一度開いてください。",
+  "notice_title": "SakaDesk からのお知らせ",
+  "crash": "問題が起きたため、SakaDesk を終了しました。お手数ですが、もう一度開いてください。何度も起きる場合は、ログフォルダに詳しい記録があります。",
+  "open_logs": "ログフォルダを開く",
+  "webview2_missing": "SakaDesk の画面を表示するには Microsoft Edge WebView2 が必要ですが、このパソコンにはまだ入っていないようです。Microsoft のページからインストールしてから、もう一度 SakaDesk を開いてください。",
+  "webview2_get": "Microsoft のページを開く",
+  "close": "閉じる"
+}

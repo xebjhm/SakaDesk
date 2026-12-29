@@ -21,7 +21,14 @@ from typing import Any, Coroutine
 
 import structlog
 
+from backend.services import refresh_gate
+
 logger = structlog.get_logger(__name__)
+
+# How long the shutdown drain waits. A cancelled session renewal may need
+# ``RENEWAL_CANCEL_GRACE_SECONDS`` to save its new cookie; the extra second is
+# for that save and the unwinding.
+DRAIN_TIMEOUT_SECONDS = refresh_gate.RENEWAL_CANCEL_GRACE_SECONDS + 1.0
 
 # Retained so the event loop's weak task references can never GC one of these
 # mid-run; `_on_task_done` discards each entry once it actually finishes.
@@ -55,7 +62,7 @@ def _on_task_done(task: asyncio.Task, name: str) -> None:
         logger.error("background_task.failed", name=name, exc_info=exc)
 
 
-async def drain_background_tasks(timeout: float = 5.0) -> None:
+async def drain_background_tasks(timeout: float = DRAIN_TIMEOUT_SECONDS) -> None:
     """Shutdown-barrier hook (C1a): cancel every tracked task and wait for it
     to actually finish unwinding before returning.
 
@@ -63,23 +70,29 @@ async def drain_background_tasks(timeout: float = 5.0) -> None:
     `track_background_task` family (e.g. `sync_search_index`, which writes
     `search_index.db`) -- without it, a fire-and-forget writer task could
     still be mid-write when `data_lock.release()` runs. Cancelling and then
-    `gather`-ing (rather than just calling `.cancel()`) guarantees this
+    waiting (rather than just calling `.cancel()`) guarantees this
     returns only once every task is done/cancelled, not merely "asked to
-    stop". Bounded by `timeout` so a writer that swallows `CancelledError`
-    and hangs cannot deadlock shutdown forever; any task still outstanding
-    after the timeout is logged loudly (I2 posture: never fail silently).
+    stop". A session renewal is not cut off by that cancel: its
+    refresh-and-save step gets `refresh_gate.RENEWAL_CANCEL_GRACE_SECONDS`
+    to finish first, because cutting it off can lose the sign-in. Every
+    caller that renews is a tracked task today; the refresh-and-save steps
+    in `refresh_gate.running_renewals` are waited for as well (and not
+    cancelled here), so a renewal no tracked task owns is still waited
+    for. Never takes longer than
+    `timeout`, so a writer that swallows `CancelledError` and hangs cannot
+    deadlock shutdown; what is still running then is logged loudly with its
+    count (I2 posture: never fail silently).
     """
-    tasks = list(_background_tasks)
-    if not tasks:
-        return
+    tasks = set(_background_tasks)
     for task in tasks:
         task.cancel()
-    try:
-        await asyncio.wait_for(
-            asyncio.gather(*tasks, return_exceptions=True), timeout=timeout
-        )
-    except asyncio.TimeoutError:
-        still_running = [t for t in tasks if not t.done()]
+    waiting = tasks | refresh_gate.running_renewals()
+    if not waiting:
+        return
+    # asyncio.wait, not wait_for(gather): on a timeout that would cancel every
+    # task again and then wait for them without a limit.
+    _, still_running = await asyncio.wait(waiting, timeout=timeout)
+    if still_running:
         logger.error(
             "drain_background_tasks.timed_out",
             timeout=timeout,

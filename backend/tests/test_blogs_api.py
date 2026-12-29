@@ -10,12 +10,6 @@ from backend.main import app
 client = TestClient(app)
 
 
-def test_blogs_members_requires_service():
-    """Test that /api/blogs/members requires service parameter."""
-    response = client.get("/api/blogs/members")
-    assert response.status_code == 422
-
-
 def test_blogs_list_requires_params():
     """Test that /api/blogs/list requires service and member_id parameters."""
     response = client.get("/api/blogs/list")
@@ -93,6 +87,14 @@ def test_gallery_returns_the_images_for_the_member():
     assert r.status_code == 200
     assert r.json() == {"images": [IMAGE]}
     gallery.assert_awaited_once_with("hinatazaka46", "58")
+
+
+def test_gallery_says_when_only_the_day_is_known():
+    image = {**IMAGE, "date_only": True}
+    gallery = AsyncMock(return_value=[image])
+    with _backup(True), patch("backend.api.blogs.gallery_images", gallery):
+        r = client.get(GALLERY, params={"service": "hinatazaka46", "member_id": "58"})
+    assert r.json() == {"images": [image]}
 
 
 def test_gallery_unexpected_failure_is_500_with_codes_only():

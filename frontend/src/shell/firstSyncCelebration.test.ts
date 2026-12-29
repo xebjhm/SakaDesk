@@ -15,6 +15,9 @@ describe('decideFirstSync (decision D11)', () => {
     it('does not celebrate a sync the user cancelled', () => {
         expect(decideFirstSync({ completed: 1, failed: 1, cancelled: true }, null)).toBe('sync_cancelled');
     });
+    it('does not celebrate a sync that left something for the next one', () => {
+        expect(decideFirstSync({ completed: 2, failed: 0, cancelled: false, incomplete: true }, null)).toBe('sync_incomplete');
+    });
     it('does not celebrate a sync where a service failed or nothing ran', () => {
         expect(decideFirstSync({ completed: 1, failed: 1, cancelled: false }, null)).toBe('sync_failed');
         expect(decideFirstSync({ completed: 0, failed: 0, cancelled: false }, null)).toBe('sync_failed');

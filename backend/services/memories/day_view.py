@@ -19,12 +19,11 @@
   a person's rooms (chips, swimlanes) without matching names.
 - ``include_other_services`` (ignored when ``member`` is set): every other
   service of :func:`service_utils.get_all_services` whose data dir exists
-  (``<output dir>/<display name>``, the output dir being ``sdir.parent``,
-  i.e. ``path_resolver.resolve_service_path``) adds its people the same
-  way, tagged with its own ``service``; a missing data dir logs
-  ``memories_skip`` (``view=day``, ``reason=service_dir_missing``,
-  ``service``). ``other_services`` lists the ones
-  that had messages that day. Any failure in another service is logged as
+  (``<output dir>/<display name>``, the output dir being ``sdir.parent``)
+  adds its people the same way, tagged with its own ``service``; a missing
+  data dir logs ``memories_skip`` (``view=day``,
+  ``reason=service_dir_missing``, ``service``). ``other_services`` lists the
+  ones that had messages that day. Any failure in another service is logged as
   ``memories_skip`` (``view=day``, ``reason=other_service_failed``,
   ``service``, ``error_type``) and never fails the request.
 

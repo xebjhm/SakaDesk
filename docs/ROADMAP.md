@@ -1,6 +1,6 @@
 # SakaDesk Feature Roadmap
 
-> **Last Updated:** 2026-12-20
+> **Last Updated:** 2026-12-25
 
 This document tracks planned features and improvements for SakaDesk.
 Completed items have been archived — see git history for details.
@@ -24,8 +24,9 @@ Completed items have been archived — see git history for details.
 
 | Feature | Notes |
 |---------|-------|
-| **Audio/Video Transcription** (was P3.6) | Implemented via **Gemini API** (structured output → timestamps/segments), not the originally-researched local whisper. Backend `transcription_service.py` + `/api/transcription`; frontend `TranscribeButton`/`TranscriptPanel`/`SubtitleOverlay`; transcripts are searchable. Background job-queue intentionally deferred (see P4.8). |
-| **Translation** (new, was untracked) | DeepL-based. Backend `translation_service.py` + `/api/translate`; unified translate button + immersive blog translation. |
+| **Audio/Video Transcription** (was P3.6) | Implemented via **Gemini API** (structured output → timestamps/segments), not the originally-researched local whisper. Backend `transcription_service.py` + `/api/transcription`; frontend `TranscribeButton`/`TranscriptPanel`/`SubtitleOverlay`; transcripts are searchable. Background job-queue intentionally deferred (see item 8). |
+| **Translation** (new, was untracked) | Uses the Gemini API with the user's own key (an OpenAI provider exists in the backend but is not offered in Settings). Backend `translation_service.py` + `/api/translation`; unified translate button + immersive blog translation. |
+| **Two-way Unread Sync** (was item 7) | Opt-in, off by default: opening a chat in SakaDesk clears that room's unread count on the phone, as opening it in the official app does. Background sync never clears it. |
 | **Clipboard Copy** (new, was untracked) | Ctrl+C to copy media (photo/video/voice) from the media viewer. |
 | **Memories and the year recap** (0.5.0) | A Memories page: On This Day, an album by month, favourites, a memoir with milestone cards and a timeline for each member, a voice radio, a photo calendar and Windows reminders. A year recap per member with a savable poster in four styles, and a personal year poster per group. Photos are chosen by fixed rules and faces are found on the PC with two bundled models (OpenCV, numpy); nothing is sent anywhere for it. Thumbnails and video stills are pre-generated in the background (`media_pregen.py`). |
 | **Mobile Auth Mode** | pysaka mobile request profile + `refresh_token` refresh — verified working end-to-end 2026-07-01. **Removed from SakaDesk** (per-service toggle, manual-token entry, `/api/auth/manual-token` all deleted): mobile is single-session and collides with the user's daily phone app, and the token needs root-level extraction. SakaDesk is web-only. Capability kept in **pysaka** for the CLI's one-shot use. |
@@ -34,39 +35,37 @@ Completed items have been archived — see git history for details.
 
 ## P1: High Priority
 
-### 1. Anonymous Analytics & Community Statistics
-**Status:** Design-only (design doc was written in 2026-01 then deleted 2026-02; recoverable from git history)
+### 1. Community Statistics (de-identified, opt-in)
+**Status:** Design proposal written 2026-12, waiting for the owner's decisions. Nothing is built, and the app sends no statistics today.
 **Category:** Major Feature
 **Complexity:** Very High
 
-**Goal:** Privacy-first analytics system with community rankings, personal summaries, and yearly wrapped.
+**Goal:** A public page that describes the fans who use SakaDesk and chose to take part: which members many of them follow, whom they have stayed with longest, how many members a fan follows, how the groups overlap. Member-level figures are part of the goal. It describes SakaDesk users who took part, never the fan base as a whole.
 
-**Design Document:** original at `docs/plans/2026-01-13-anonymous-analytics-design.md` was removed in the 2026-02-05 plan cleanup — **recover from git** (`git log --diff-filter=D` / `git show`) before restarting.
+**Design documents:** the 2026-01 design (`docs/plans/2026-01-13-anonymous-analytics-design.md`) was removed in the 2026-02-05 plan cleanup and is in git history. A new proposal from 2026-12 replaces its collection design; it is not in the repository until the owner has decided its open points.
 
-**Key Features:**
-- De-identified (去識別化) data collection with user opt-in
-- Server-side user linking (survives reinstalls/device changes)
-- Public dashboard with member rankings, trends, awards
-- Personal local summaries (monthly/yearly message stats)
-- Yearly Wrapped with shareable cards (like Spotify Wrapped)
+**Direction of the 2026-12 proposal (not decided):**
+- Taking part is a choice, off until the fan turns it on, and the app shows exactly what would be sent before anything is sent.
+- No account and no lasting identifier. The earlier idea of linking a user on the server across reinstalls and devices is dropped: what the server stores should not let anyone rebuild one fan's list of members.
+- Nothing is published until enough installs take part, and member-level figures need a higher number than the overall picture.
+- A legal look at the services' terms and the members' rights comes before any member-level figure is published.
+- Hosting is not chosen. **No server code exists.** The project website (Vercel) records page views and download clicks with Vercel Web Analytics; that is separate from this item.
 
-**Tech Stack:**
-- Supabase (free tier) for backend — **no Supabase code exists yet**
-- Project website on Vercel (already deployed; currently uses Vercel page-view analytics only)
+**Already there, on the PC only:**
+- `GET /api/archive/stats` (archive totals: messages, photos, and the earliest message time that gives days).
+- The year recap and the personal year poster (Memories, 0.5.0), computed on the PC. A community version built on shared statistics does not exist.
 
-**Implementation Phases:**
-- [ ] Phase 0: Recover/refresh the design doc
-- [ ] Phase 1: Supabase backend setup & schema
-- [ ] Phase 2: Desktop app integration (consent, upload)
-- [ ] Phase 3: Public website stats dashboard
-- [ ] Phase 4: Personal analytics (local summaries)
-  - Note: `GET /api/archive/stats` (archive totals: messages, photos, and the earliest message time that gives days) already exists. It was moved out of the About dialog in 2026-11; the personal-summary view is its home.
-- [ ] Phase 5: Yearly Wrapped with shareable cards
-  - Note: a local year recap with a poster the fan can save shipped in 0.5.0 (Memories, computed on the PC); a community version built on shared statistics does not exist.
+**Proposed phases:**
+- [ ] Phase 0: owner decisions, the legal brief, and a local "what I would send" view. Nothing leaves the PC.
+- [ ] Phase 1: everything that must exist before any upload: the policy (P1.2), the invitation, the preview and the way to leave, the sender, the receiver (switched off).
+- [ ] Phase 2: collection opens in a release, together with the reworded public statements.
+- [ ] Phase 3: the public page, without members, once enough installs take part.
+- [ ] Phase 4: member-level figures, per group, once the higher number is reached and the legal points are answered.
 
 **Prerequisites / conflicts:**
-- P1.2 (Privacy Policy) should ship before or alongside Phase 2.
-- ⚠️ The website FAQ currently states there is **"no analytics, telemetry, or tracking of any kind."** This must be updated when analytics ships.
+- P1.2 (Privacy Policy) ships before or with Phase 2.
+- ⚠️ The website says the app collects no usage data (the FAQ answer on account safety and the privacy text, in every locale), and the README says the same of the app. All must be reworded, in every locale, in the same release that lets a statistic leave a PC, never later.
+- pysaka and saka-cli send nothing and stay that way.
 
 ---
 
@@ -75,17 +74,17 @@ Completed items have been archived — see git history for details.
 **Category:** Legal/Compliance
 **Complexity:** Medium
 
-**Goal:** Inform users about data collection for anonymous analytics dashboard.
+**Goal:** Tell users what the community statistics (P1.1) would send, before they choose to take part.
 
 **Dependencies:** Ships with or before P1.1 Phase 2.
 
 **Tasks:**
 - [ ] Create Privacy Policy page/dialog
-- [ ] Explain what data is collected (去識別化 only)
-- [ ] Show opt-in dialog when enabling analytics
+- [ ] Explain what is sent (de-identified, 去識別化, only) and what never is
+- [ ] Show the invitation with a preview of exactly what would be sent
 - [ ] Link to full privacy policy from settings
-- [ ] Allow users to view/delete their anonymous data
-- [ ] Reconcile the website FAQ "no tracking" statement
+- [ ] Let users leave, and say plainly what leaving can and cannot remove
+- [ ] Reword the website's "the app collects no usage data" statements (FAQ and privacy text, every locale)
 
 ---
 
@@ -232,20 +231,6 @@ Option C: GitHub Release + percentage tag (future)
 - [ ] Enable `'fanclub'` in `SERVICE_FEATURES` for supporting services
 - [ ] Index fan club content in search
 
-### 7. Two-way Unread Sync (read status ↔ phone)
-**Status:** Validated, not built (opt-in)
-**Category:** Feature
-**Complexity:** Low-Medium
-
-**Goal:** Optionally keep the per-room unread count in step with the official mobile app.
-
-**Behavior (opt-in, default OFF):**
-- **Default OFF:** background sync never affects the official app's unread badge (current behavior).
-- **ON:** opening a chat in SakaDesk clears that room's unread on your phone — exactly like opening the room in the official app. Background sync still never clears it.
-- The in-room "unread shelter" is per-device and not synced.
-
-**Remaining:** add the setting + clear-on-open wiring (the mechanism is validated end-to-end).
-
 ---
 
 ## P4: Future Vision
@@ -257,7 +242,7 @@ Option C: GitHub Release + percentage tag (future)
 
 **Goal:** Add a dedicated post-sync processing phase with a job queue for background tasks.
 
-**Current reality (`sync_service.py`):** Phase 1 (scan) → Phase 2 (metadata) → Phase 3 (media download + inline dimension extraction). Post-processing is ad-hoc: search-index update is fire-and-forget (`asyncio.create_task`, not awaited), profile cache refresh + blog backup run inline/after. No unified queue, no progress tracking.
+**Current reality (`sync_service.py`):** Phase 1 (scan) → Phase 2 (metadata) → Phase 3 (media download + inline dimension extraction). Post-processing is ad-hoc: the search-index update runs as a tracked background task (`track_background_task`), profile cache refresh + blog backup run inline/after. No unified queue, no progress tracking.
 
 **Architecture (target):**
 ```
@@ -266,7 +251,7 @@ Phase 2: Download media files
 Phase 3: Update database + extract media dimensions (current)
 Phase 4: Post-processing (NEW)
          ├── Queue transcription jobs (transcription service already exists)
-         ├── Update search index (formalize the existing fire-and-forget task)
+         ├── Update search index (formalize the existing background task)
          └── Generate thumbnails (exists outside a formal phase: media_pregen.py
              runs in the background after the memory index build)
 ```
@@ -319,14 +304,14 @@ Phase 4: Post-processing (NEW)
 2. **P3.6 Fan Club** — now unblocked (core method exists); backend API + UI + enable.
 
 ### Big Bets
-3. **P1.2 Privacy Policy** → **P1.1 Anonymous Analytics** (recover design doc first; reconcile FAQ).
+3. **P1.1 Community Statistics**, with **P1.2 Privacy Policy** before any upload (owner decisions first; reword the public "collects no usage data" statements in the same release).
 
 ### When Needed
 4. **P2.5 Staged Rollout** (when the user base grows).
 
 ### Long-Term
-5. **P4.7 Post-Processing Pipeline** (formalize what already runs ad-hoc).
-6. **P4.8 Vector DB** (depends on embeddings; research first).
+5. **P4.8 Post-Processing Pipeline** (formalize what already runs ad-hoc).
+6. **P4.9 Vector DB** (depends on embeddings; research first).
 
 ---
 
@@ -342,6 +327,8 @@ Phase 4: Post-processing (NEW)
 
 | Date | Changes |
 |------|---------|
+| 2026-12-25 | Alignment audit: moved Two-way Unread Sync to completed; corrected the translation provider and route, the website analytics statements, the search-index task and the item references |
+| 2026-12-25 | Rewrote P1.1 as Community Statistics: public, opt-in figures about the fans who take part, no server-side user linking; P1.2 follows it |
 | 2026-12-17 | Added P2.10 macOS Support (feasibility assessed; not started) |
 | 2026-06-28 | Codebase audit re-sync: marked Transcription done (Gemini, not whisper); added Translation + Clipboard Copy as completed; Mobile Auth Mode done; P2.3 → Mostly Done; P2.4 → Functionally Done; Fan Club unblocked → Partial; Post-Processing → Partial; corrected Analytics (design-only) and Staged Rollout/Vector DB statuses; fixed broken design-doc references |
 | 2026-03-22 | Roadmap cleanup: removed 16 completed items, updated statuses from codebase audit, 9 remaining |

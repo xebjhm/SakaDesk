@@ -9,6 +9,8 @@ import { SERVICES, getServiceShortCode, getServiceLogoUrl, getServiceDisplayName
 import { AddServiceModal } from './AddServiceModal';
 import { UpgradeIcon } from './UpgradeIcon';
 import { useAuth } from '../../shell/hooks/useAuth';
+import { LoginModal } from '../../shell/components/LoginModal';
+import { RemoveServiceDialog } from './RemoveServiceDialog';
 import { useTranslation } from '../../i18n';
 import { IconButton, Menu, MenuItem } from '../../design/primitives';
 import { BrandScope } from '../../design/brandScope';
@@ -54,7 +56,11 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
             button.focus({ preventScroll: true });
         });
     };
-    const { isServiceDisconnected } = useAuth();
+    const { isServiceConnected, isServiceDisconnected, isServiceRenewing, checkAuth, forgetService } = useAuth();
+    // The dialog of a removal: the question, or that it could not be confirmed.
+    const [removal, setRemoval] = useState<{ serviceId: string; step: 'confirm' | 'failed'; busy: boolean } | null>(null);
+    // The group whose sign-in dialog was opened from the rail.
+    const [loginService, setLoginService] = useState<string | null>(null);
 
     // Drag-and-drop state
     const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -75,9 +81,38 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
 
     const handleRemoveService = () => {
         if (contextMenu) {
-            removeSelectedService(contextMenu.serviceId);
+            setRemoval({ serviceId: contextMenu.serviceId, step: 'confirm', busy: false });
             setContextMenu(null);
         }
+    };
+
+    // The backend stops the group's sync and deletes its sign-in first; only then does the group
+    // leave the rail, so "removed" is never shown for a group that is still signed in.
+    // The dialog stays open, blocked, until the answer comes: a second removal cannot start meanwhile.
+    const removeService = async (serviceId: string, step: 'confirm' | 'failed') => {
+        setRemoval({ serviceId, step, busy: true });
+        let reason: string | null = null;
+        try {
+            const res = await fetch(`/api/auth/remove?service=${encodeURIComponent(serviceId)}`, { method: 'POST' });
+            if (!res.ok) reason = `http_${res.status}`;
+        } catch {
+            reason = 'unreachable';
+        }
+        if (reason !== null) {
+            clientLog('auth_recheck_failed', { service: serviceId, phase: 'remove', reason });
+            setRemoval({ serviceId, step: 'failed', busy: false });
+            return;
+        }
+        setRemoval(null);
+        forgetService(serviceId);
+        removeSelectedService(serviceId);
+    };
+
+    // A group whose login is lost says "select to sign in again": selecting it when it is already
+    // shown opens the sign-in (selecting another group shows that one first).
+    const handleSelect = (serviceId: string) => {
+        if (serviceId === activeService && isServiceDisconnected(serviceId)) setLoginService(serviceId);
+        else setActiveService(serviceId);
     };
 
     // --- Drag-and-drop handlers ---
@@ -173,7 +208,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
 
                             <button
                                 data-service={service}
-                                onClick={() => setActiveService(service)}
+                                onClick={() => handleSelect(service)}
                                 onContextMenu={(e) => handleContextMenu(e, service)}
                                 className="group relative flex items-center justify-center rounded-pill focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                 title={getServiceDisplayName(service)}
@@ -232,11 +267,15 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                 })}
             </div>
 
-            {/* Context menu: reorder (also the keyboard path, UI health A-K6) and remove */}
+            {/* Context menu: sign in, reorder (also the keyboard path, UI health A-K6) and remove */}
             {contextMenu && (() => {
                 const at = services.indexOf(contextMenu.serviceId);
                 return (
-                    <Menu aria-label={t('common.moreOptions')} returnFocusRef={menuTriggerRef} onClose={() => setContextMenu(null)} point={{ x: contextMenu.x, y: contextMenu.y }} estimatedSize={{ width: 176, height: 136 }}>
+                    <Menu aria-label={t('common.moreOptions')} returnFocusRef={menuTriggerRef} onClose={() => setContextMenu(null)} point={{ x: contextMenu.x, y: contextMenu.y }} estimatedSize={{ width: 176, height: 176 }}>
+                        {/* Every group that is not signed in keeps a way to the sign-in, also when its messages open without one. */}
+                        {!isServiceConnected(contextMenu.serviceId) && !isServiceRenewing(contextMenu.serviceId) && (
+                            <MenuItem onClick={() => { setLoginService(contextMenu.serviceId); setContextMenu(null); }}>{t('login.connectAccount')}</MenuItem>
+                        )}
                         {at > 0 && <MenuItem onClick={() => { moveService(at, at - 1, 'move_up'); setContextMenu(null); focusAfterMove(contextMenu.serviceId); }}>{t('serviceRail.moveUp')}</MenuItem>}
                         {at >= 0 && at < services.length - 1 && <MenuItem onClick={() => { moveService(at, at + 1, 'move_down'); setContextMenu(null); focusAfterMove(contextMenu.serviceId); }}>{t('serviceRail.moveDown')}</MenuItem>}
                         <MenuItem destructive onClick={handleRemoveService}>{t('common.removeService')}</MenuItem>
@@ -280,6 +319,31 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                     onOpenAbout={onOpenAbout}
                 />
             </BrandScope>
+
+            {/* Remove: asks first, and says so when it could not be confirmed */}
+            {removal && (
+                <RemoveServiceDialog
+                    name={getServiceDisplayName(removal.serviceId)}
+                    step={removal.step}
+                    busy={removal.busy}
+                    onConfirm={() => { void removeService(removal.serviceId, removal.step); }}
+                    onCancel={() => setRemoval(null)}
+                />
+            )}
+
+            {/* Sign-in asked for on the rail */}
+            {loginService && (
+                <LoginModal
+                    serviceId={loginService}
+                    featureId="messages"
+                    onClose={() => setLoginService(null)}
+                    onSuccess={async () => {
+                        await checkAuth();
+                        setLoginService(null);
+                    }}
+                    isDisconnected={isServiceDisconnected(loginService)}
+                />
+            )}
 
             {/* Add Service Modal */}
             {showAddModal && (

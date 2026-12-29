@@ -3,6 +3,7 @@ import { Image, Calendar } from 'lucide-react';
 import { Modal, Button, StatusBlock } from '../../../design/primitives';
 import { logDialogLoad } from '../../../design/dialog/dialogLog';
 import { formatDateTime } from '../../../utils/classnames';
+import { blogDayOnly, blogRowDate, formatBlogRowDate } from '../../../utils/dateFormatters';
 import { CalendarModal } from '../../../core/modals/CalendarModal';
 import { MediaViewerModal } from '../../../core/media/PhotoDetailModal';
 import {
@@ -39,9 +40,13 @@ const EMPTY: BlogGalleryImage[] = [];
 const imageKey = (item: BlogGalleryImage) => `${item.blog_id}:${item.image_index}`;
 const imageUrl = (item: BlogGalleryImage) => item.media_url;
 
-/** A timestamp's local date as YYYY-MM-DD (calendar counts and jump to date). */
-const formatDateKey = (timestamp: string) => {
-    const date = new Date(timestamp);
+/** The photo's date label: date and time, or the day alone when the time is not known. */
+const photoDate = (item: BlogGalleryImage, locale: string) =>
+    (blogDayOnly(item) === null ? formatDateTime(item.published_at) : formatBlogRowDate(item, locale, 'medium'));
+
+/** The photo's calendar day (`blogRowDate`) as YYYY-MM-DD (calendar counts and jump to date). */
+const formatDateKey = (item: BlogGalleryImage) => {
+    const date = blogRowDate(item);
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
@@ -58,8 +63,8 @@ interface BlogTileProps {
  * click instead of opening the viewer, and its accessible name says so.
  */
 const BlogTile = memo(function BlogTile({ item, flatIndex, tilePx, onOpen }: BlogTileProps) {
-    const { t } = useTranslation();
-    const date = formatDateTime(item.published_at);
+    const { t, i18n } = useTranslation();
+    const date = photoDate(item, i18n.language);
     return (
         <MediaTileButton
             url={item.media_url}
@@ -90,7 +95,7 @@ export const BlogPhotoGalleryModal: React.FC<BlogPhotoGalleryModalProps> = ({
     backupEnabled,
     onJumpToBlog,
 }) => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
 
     const [viewerIndex, setViewerIndex] = useState<number | null>(null);
     const [showCalendar, setShowCalendar] = useState(false);
@@ -140,14 +145,14 @@ export const BlogPhotoGalleryModal: React.FC<BlogPhotoGalleryModalProps> = ({
     const groups = useMemo((): MediaGridGroup<BlogGalleryImage>[] => {
         const byMonth = new Map<string, BlogGalleryImage[]>();
         for (const item of photos) {
-            const date = new Date(item.published_at);
+            const date = blogRowDate(item);
             const key = `${date.getFullYear()}-${date.getMonth()}`;
             const list = byMonth.get(key);
             if (list) list.push(item);
             else byMonth.set(key, [item]);
         }
         return Array.from(byMonth, ([key, items]) => {
-            const date = new Date(items[0].published_at);
+            const date = blogRowDate(items[0]);
             return { key, label: `${date.getFullYear()} / ${(date.getMonth() + 1).toString().padStart(2, '0')}`, items };
         });
     }, [photos]);
@@ -158,7 +163,7 @@ export const BlogPhotoGalleryModal: React.FC<BlogPhotoGalleryModalProps> = ({
     const dateCounts = useMemo((): DateCount[] => {
         const counts = new Map<string, number>();
         for (const item of flatPhotos) {
-            const key = formatDateKey(item.published_at);
+            const key = formatDateKey(item);
             counts.set(key, (counts.get(key) || 0) + 1);
         }
         return Array.from(counts, ([date, count]) => ({ date, count }));
@@ -168,7 +173,7 @@ export const BlogPhotoGalleryModal: React.FC<BlogPhotoGalleryModalProps> = ({
     const firstIndexByDate = useMemo(() => {
         const map = new Map<string, number>();
         flatPhotos.forEach((item, i) => {
-            const key = formatDateKey(item.published_at);
+            const key = formatDateKey(item);
             if (!map.has(key)) map.set(key, i);
         });
         return map;
@@ -186,18 +191,19 @@ export const BlogPhotoGalleryModal: React.FC<BlogPhotoGalleryModalProps> = ({
         return flatPhotos.map((photo) => ({
             src: photo.src,
             type: 'picture' as const,
-            timestamp: photo.published_at,
-            sourceLabel: `${formatDateTime(photo.published_at)} — ${photo.title}`,
+            // The viewer puts the timestamp, with its time, into a saved file's name: none for a day alone.
+            timestamp: blogDayOnly(photo) === null ? photo.published_at : '',
+            sourceLabel: `${photoDate(photo, i18n.language)} — ${photo.title}`,
             onSourceJump: () => {
                 // Close viewer and gallery, then jump to the blog post (the listed one, else built from the photo).
                 setViewerIndex(null);
                 onClose();
                 const blog = blogs.find((b) => b.id === photo.blog_id)
-                    ?? { id: photo.blog_id, title: photo.title, published_at: photo.published_at, url: '', thumbnail: null, cached: true };
+                    ?? { id: photo.blog_id, title: photo.title, published_at: photo.published_at, date_only: photo.date_only, url: '', thumbnail: null, cached: true };
                 onJumpToBlog(blog);
             },
         }));
-    }, [flatPhotos, blogs, onClose, onJumpToBlog]);
+    }, [flatPhotos, blogs, onClose, onJumpToBlog, i18n.language]);
 
     const openViewer = useCallback((flatIndex: number) => setViewerIndex(flatIndex), []);
     const renderTile = useCallback(

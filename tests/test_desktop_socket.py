@@ -32,61 +32,43 @@ def test_bind_option_prefers_exclusive_address_use(monkeypatch):
     assert desktop._bind_option() == socket.SO_REUSEADDR
 
 
-def test_create_server_socket_returns_a_listening_socket(tmp_path, monkeypatch):
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
-    port, sock = desktop.create_server_socket()
+def test_create_server_socket_returns_a_listening_socket():
+    with capture_logs() as logs:
+        port, sock = desktop.create_server_socket()
     try:
         assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1
-        assert (tmp_path / ".port").read_text(encoding="utf-8") == str(port)
+        assert sock.getsockname() == ("127.0.0.1", port)
+        assert "server_port_allocated" in _events(logs)
     finally:
         sock.close()
 
 
-def _bound_squatter() -> tuple[socket.socket, int]:
-    """A socket bound (SO_REUSEADDR) but not listening on a free loopback port."""
+def test_a_squatter_cannot_listen_on_our_port_after_us():
+    """Our listener keeps its address, also against a socket that asks to reuse it."""
+    port, sock = desktop.create_server_socket()
     squatter = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    squatter.bind(("127.0.0.1", 0))
-    return squatter, squatter.getsockname()[1]
-
-
-@pytest.mark.skipif(
-    hasattr(socket, "SO_EXCLUSIVEADDRUSE"),
-    reason="Windows refuses the exclusive bind; see the Windows variant below",
-)
-def test_saved_port_squatter_cannot_listen_after_us(tmp_path, monkeypatch):
-    """A bound-but-not-listening squatter on the saved port loses the race."""
-    squatter, saved = _bound_squatter()
-    (tmp_path / ".port").write_text(str(saved), encoding="utf-8")
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
-    port, sock = desktop.create_server_socket()
     try:
-        # SO_REUSEADDR on Linux lets us bind over a bound-but-not-listening socket.
-        assert port == saved
         with pytest.raises(OSError):
+            squatter.bind(("127.0.0.1", port))
             squatter.listen(1)
     finally:
-        sock.close()
         squatter.close()
+        sock.close()
 
 
 @pytest.mark.skipif(
     not hasattr(socket, "SO_EXCLUSIVEADDRUSE"), reason="Windows-only socket option"
 )
-def test_saved_port_squatter_moves_us_to_a_fresh_port_on_windows(tmp_path, monkeypatch):
-    """SO_EXCLUSIVEADDRUSE refuses a port another socket holds: take a fresh one."""
-    squatter, saved = _bound_squatter()
-    (tmp_path / ".port").write_text(str(saved), encoding="utf-8")
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
+def test_a_port_a_squatter_holds_is_never_ours_on_windows():
+    """A socket bound with SO_REUSEADDR, not even listening, keeps its port from us."""
+    squatter = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    squatter.bind(("127.0.0.1", 0))
     try:
-        with capture_logs() as logs:
-            port, sock = desktop.create_server_socket()
-        try:
-            assert port != saved
-            assert "server_port_saved_unavailable" in _events(logs)
-            assert (tmp_path / ".port").read_text(encoding="utf-8") == str(port)
-        finally:
-            sock.close()
+        port, sock = desktop.create_server_socket()
+        sock.close()
+        assert port != squatter.getsockname()[1]
     finally:
         squatter.close()
 
@@ -126,83 +108,34 @@ def _events(logs):
     return [entry["event"] for entry in logs]
 
 
-def test_saved_port_socket_is_closed_when_listen_fails(tmp_path, monkeypatch):
-    """A socket whose listen() fails is closed; a fresh port is then allocated."""
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    saved = probe.getsockname()[1]
-    probe.close()
-    (tmp_path / ".port").write_text(str(saved), encoding="utf-8")
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
-
-    real_socket = socket.socket
-    created: list = []
+def test_the_socket_is_closed_when_listen_fails(monkeypatch):
+    """A socket whose listen() fails is closed, and the start fails with a log line."""
     closed: list = []
 
-    class FlakySocket(real_socket):
+    class DeafSocket(socket.socket):
         def listen(self, *args):
-            if not failed:
-                failed.append(self)
-                raise OSError("listen failed")
-            return super().listen(*args)
+            raise OSError("listen failed")
 
         def close(self):
             closed.append(self)
             super().close()
 
-    failed: list = []
-
-    def factory(*args, **kwargs):
-        sock = FlakySocket(*args, **kwargs)
-        created.append(sock)
-        return sock
-
-    monkeypatch.setattr(desktop.socket, "socket", factory)
-    with capture_logs() as logs:
-        port, sock = desktop.create_server_socket()
-    try:
-        assert len(failed) == 1
-        assert failed[0] in closed
-        assert sock is not failed[0]
-        assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1
-        assert "server_port_saved_unavailable" in _events(logs)
-        assert "server_port_allocated" in _events(logs)
-    finally:
-        sock.close()
+    monkeypatch.setattr(desktop.socket, "socket", DeafSocket)
+    with capture_logs() as logs, pytest.raises(OSError):
+        desktop.create_server_socket()
+    assert closed
+    assert "server_port_allocate_failed" in _events(logs)
+    assert "server_port_allocated" not in _events(logs)
 
 
-def test_unreadable_port_file_is_logged_and_a_port_allocated(tmp_path, monkeypatch):
-    (tmp_path / ".port").write_text("not-a-number", encoding="utf-8")
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
-    with capture_logs() as logs:
-        port, sock = desktop.create_server_socket()
-    sock.close()
-    events = _events(logs)
-    assert "server_port_saved_unreadable" in events
-    assert "server_port_allocated" in events
-
-
-def test_out_of_range_saved_port_is_logged(tmp_path, monkeypatch):
-    (tmp_path / ".port").write_text("80", encoding="utf-8")
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
-    with capture_logs() as logs:
-        _, sock = desktop.create_server_socket()
-    sock.close()
-    assert "server_port_saved_out_of_range" in _events(logs)
-
-
-def test_in_use_saved_port_is_logged(tmp_path, monkeypatch):
+def test_a_port_in_use_is_never_ours():
     live = socket.socket()
     live.bind(("127.0.0.1", 0))
     live.listen(1)
-    (tmp_path / ".port").write_text(str(live.getsockname()[1]), encoding="utf-8")
-    monkeypatch.setattr(desktop, "_get_port_file", lambda: tmp_path / ".port")
     try:
-        with capture_logs() as logs:
-            port, sock = desktop.create_server_socket()
+        port, sock = desktop.create_server_socket()
         sock.close()
         assert port != live.getsockname()[1]
-        assert "server_port_saved_in_use" in _events(logs)
     finally:
         live.close()
 

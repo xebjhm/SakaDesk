@@ -1,7 +1,16 @@
 """Search API endpoints for fuzzy message search."""
 
+import asyncio
+from collections.abc import Awaitable
+
 from fastapi import APIRouter, HTTPException, Query
-from backend.services.search_service import get_search_service
+from backend.api.errors import CodedHTTPException
+from backend.services.background_tasks import track_background_task
+from backend.services.search_service import (
+    SEARCH_INDEX_WAITING,
+    SearchQueryError,
+    get_search_service,
+)
 
 router = APIRouter()
 
@@ -69,22 +78,28 @@ async def search_messages(
                     )
 
     svc = get_search_service()
-    return await svc.search(
-        q,
-        service,
-        group_id,
-        member_id,
-        limit,
-        offset,
-        services=services_list,
-        member_ids=member_ids_list,
-        member_filters=member_filters_list,
-        exact_only=exact_only,
-        exclude_unread=exclude_unread,
-        date_from=date_from,
-        date_to=date_to,
-        content_type=content_type,
-    )
+    try:
+        return await svc.search(
+            q,
+            service,
+            group_id,
+            member_id,
+            limit,
+            offset,
+            services=services_list,
+            member_ids=member_ids_list,
+            member_filters=member_filters_list,
+            exact_only=exact_only,
+            exclude_unread=exclude_unread,
+            date_from=date_from,
+            date_to=date_to,
+            content_type=content_type,
+        )
+    except SearchQueryError as e:
+        # Already logged with its codes; the dialog shows its error state, not "no results".
+        if e.code == SEARCH_INDEX_WAITING:
+            raise CodedHTTPException(503, e.code, "Search index is not ready")
+        raise CodedHTTPException(500, e.code, "Search failed")
 
 
 @router.get("/status")
@@ -93,10 +108,21 @@ async def search_status():
     return await svc.get_status()
 
 
+async def _finish_rebuild(rebuild: Awaitable[None]) -> None:
+    try:
+        await rebuild
+    except Exception:
+        # The service has logged it, and /status says that the build waits.
+        pass
+
+
 @router.post("/rebuild")
 async def rebuild_index():
+    """Start a rebuild and answer at once; ``/status`` follows it."""
     svc = get_search_service()
-    await svc.rebuild()
+    track_background_task(_finish_rebuild(svc.rebuild()), name="search_rebuild")
+    # Let it begin, so that a status check right after this already sees it.
+    await asyncio.sleep(0)
     return {"status": "started"}
 
 

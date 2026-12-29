@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import { parseErrorDetail } from '../../../utils/httpError';
 import { clientLog } from '../../../utils/clientLog';
 import { toLocalDateStr } from '../../../utils/dateFormatters';
 
+/**
+ * `error`: the streak is not known right now, with the hook's own translated `message`.
+ * `ready` with 0 days is a different fact: the service answered that there is no streak.
+ */
 export type StreakState =
     | { status: 'idle' }
     | { status: 'loading' }
@@ -43,26 +46,28 @@ export function resetStreakCache(): void {
     inFlight.clear();
 }
 
-/** One shared request per key; caches the days on success and logs one `streak_load` breadcrumb per request. */
-function loadStreak(key: string, service: string, groupId: string, fallbackError: string): Promise<number> {
+/**
+ * One shared request per key; caches the days on success and logs one `streak_load` breadcrumb
+ * per request. Rejects on an HTTP error, a network failure or an answer without a day count;
+ * the backend's code is in its own log and its text is never shown.
+ */
+function loadStreak(key: string, service: string, groupId: string): Promise<number> {
     const running = inFlight.get(key);
     if (running) return running;
     const request = (async () => {
         try {
             const url = `/api/chat/streak/${encodeURIComponent(groupId)}?service=${encodeURIComponent(service)}`;
             const res = await fetch(url);
-            if (!res.ok) {
-                const body = await res.json().catch(() => ({}));
-                throw new Error(parseErrorDetail(body, fallbackError));
-            }
-            const data = await res.json() as { days?: number };
-            const days = data.days ?? 0;
+            if (!res.ok) throw new Error('streak request failed');
+            const { days } = await res.json() as { days?: unknown };
+            // Never 0 for an answer without a count: "not known" is not "0 days".
+            if (typeof days !== 'number') throw new Error('streak answer without days');
             streakCache.set(key, days);
             clientLog('streak_load', { outcome: 'ok' });
             return days;
         } catch (err: unknown) {
             clientLog('streak_load', { outcome: 'error' });
-            throw err instanceof Error ? err : new Error(fallbackError);
+            throw err;
         } finally {
             inFlight.delete(key);
         }
@@ -81,7 +86,7 @@ const IDLE: StreakState = { status: 'idle' };
  * without a numeric member group id (see `streakGroupId`), stays idle with no request.
  * The state is keyed by room: right after a room switch the hook reports the new room
  * (cached, loading or idle), never the previous room's count, and a late answer for a room
- * the user has left is ignored (SD-FE-GAP-B-01). On failure the state is 'error' (the header
+ * the user has left is ignored (SD-FE-GAP-B-01). On failure the state is 'error' with a translated line (the header
  * omits the day count; the popup offers `retry`, which fetches again). Every decision logs
  * one `streak_load` breadcrumb: `ok` / `error` per request, `cache_hit`, `skipped_group`,
  * `skipped_no_id`; no room logs nothing. `now` is a test seam for the clock.
@@ -117,12 +122,11 @@ export function useMemberStreak(
         }
         let cancelled = false;
         setState({ key: roomKey, streak: { status: 'loading' } });
-        loadStreak(key, service, groupId, t('memberProfile.fetchFailed'))
+        loadStreak(key, service, groupId)
             .then((days) => { if (!cancelled) setState({ key: roomKey, streak: { status: 'ready', days } }); })
-            .catch((err: unknown) => {
+            .catch(() => {
                 if (cancelled) return;
-                const message = err instanceof Error ? err.message : t('memberProfile.fetchFailed');
-                setState({ key: roomKey, streak: { status: 'error', message } });
+                setState({ key: roomKey, streak: { status: 'error', message: t('memberProfile.fetchFailed') } });
             });
         return () => { cancelled = true; };
         // The clock is read when the effect runs (room open / retry); it is not a dependency.

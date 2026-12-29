@@ -33,6 +33,13 @@ export interface Transcription {
     segments: TranscriptionSegment[];
     /** True when the media has no audible speech (empty transcript, not a failure). */
     no_speech?: boolean;
+    /** Set here from the answer's `detail_code`: the backend holds this transcript in memory only. */
+    not_saved?: boolean;
+}
+
+/** The transcript of a GET or POST answer, marked when it could not be saved to disk. */
+function transcriptOf(data: { transcription: Transcription; detail_code?: string }): Transcription {
+    return data.detail_code === 'transcript_not_saved' ? { ...data.transcription, not_saved: true } : data.transcription;
 }
 
 /**
@@ -52,7 +59,7 @@ export async function fetchCachedTranscription(
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`transcription request failed (${res.status})`);
     const data = await res.json();
-    return data.ok ? (data.transcription as Transcription) : null;
+    return data.ok ? transcriptOf(data) : null;
 }
 
 type TranscriptionState = 'idle' | 'loading' | 'done' | 'error';
@@ -65,6 +72,8 @@ interface UseTranscriptionReturn {
     /** Force a fresh AI run, ignoring any cached result. */
     retrigger: () => Promise<void>;
     error: string | null;
+    /** The shown transcript could not be saved and may be gone after a restart. */
+    notSaved: boolean;
 }
 
 /**
@@ -117,7 +126,10 @@ export function useTranscription(
     }, [service, messageId, memberPath]);
 
     const runTranscribe = useCallback(async (force: boolean) => {
-        if (!service || !messageId || !memberPath) return;
+        if (!service || !messageId || !memberPath) {
+            clientLog('chat_load', { outcome: 'transcribe_skipped', reason: 'no_member_path', ...(messageId ? { message_id: messageId } : {}) });
+            return;
+        }
 
         // Supersede any prior in-flight run and track this one so a message
         // change (effect cleanup) can abort it before it writes stale state.
@@ -151,7 +163,7 @@ export function useTranscription(
             const data = await res.json();
             if (controller.signal.aborted) return;  // message changed mid-flight
             if (data.ok) {
-                setTranscription(data.transcription);
+                setTranscription(transcriptOf(data));
                 setState('done');
             } else {
                 throw new Error('Transcription returned not ok');
@@ -169,5 +181,5 @@ export function useTranscription(
     const trigger = useCallback(() => runTranscribe(false), [runTranscribe]);
     const retrigger = useCallback(() => runTranscribe(true), [runTranscribe]);
 
-    return { transcription, state, trigger, retrigger, error };
+    return { transcription, state, trigger, retrigger, error, notSaved: transcription?.not_saved ?? false };
 }

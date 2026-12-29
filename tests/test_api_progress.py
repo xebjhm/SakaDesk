@@ -4,7 +4,7 @@ import threading
 import time
 
 
-from backend.api.progress import SyncProgress, progress
+from backend.api.progress import SyncProgress
 
 
 class TestSyncProgressInitialization:
@@ -256,18 +256,3 @@ class TestSyncProgressThreadSafety:
         # All reads should succeed
         assert len(results) == 250
         assert all(r == "running" for r in results)
-
-
-class TestGlobalProgressInstance:
-    """Test the global progress singleton."""
-
-    def test_global_progress_exists(self):
-        """Global progress instance should be importable."""
-        assert progress is not None
-        assert isinstance(progress, SyncProgress)
-
-    def test_global_progress_has_get_status(self):
-        """Global progress instance should have get_status method."""
-        status = progress.get_status()
-        assert isinstance(status, dict)
-        assert "state" in status

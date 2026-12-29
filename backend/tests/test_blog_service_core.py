@@ -246,7 +246,10 @@ class TestBlogIndexOperations:
         index_path.write_text("{invalid json!!!}", encoding="utf-8")
         with patch.object(svc, "get_blog_index_path", return_value=index_path):
             result = await svc.load_blog_index("hinatazaka46")
-        assert result == {"members": {}, "last_sync": None, "last_download": None}
+        assert result["members"] == {}
+        assert result["last_sync"] is None and result["last_download"] is None
+        (copy,) = tmp_path.glob("index.json.corrupt-*")
+        assert copy.read_text(encoding="utf-8") == "{invalid json!!!}"
 
     @pytest.mark.asyncio
     async def test_roundtrip_cjk_content(self, svc, tmp_path):

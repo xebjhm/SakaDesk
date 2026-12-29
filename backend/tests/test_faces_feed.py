@@ -14,6 +14,7 @@ from structlog.testing import capture_logs
 
 from backend.services.memories.faces import feed
 from backend.services.memories.faces.worker import P_BACKGROUND, P_OSHI, FaceJob
+from backend.services.memories.selection import JST
 
 DEC = datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
 JUL = datetime(2026, 7, 5, 3, 0, tzinfo=timezone.utc)
@@ -112,11 +113,63 @@ def counts(ev):
     return {k: ev[k] for k in keys} | {"outcome": ev["outcome"]}
 
 
-def test_season_year():
-    assert feed.season_year(date(2026, 12, 1)) == 2026
-    assert feed.season_year(date(2027, 1, 31)) == 2026
-    assert feed.season_year(date(2026, 11, 30)) is None
-    assert feed.season_year(date(2027, 2, 1)) is None
+@pytest.mark.parametrize(
+    ("day", "year"),
+    [
+        (date(2026, 11, 23), None),
+        (date(2026, 11, 24), 2026),  # the head start: seven days before Dec 1
+        (date(2026, 11, 30), 2026),
+        (date(2026, 12, 1), 2026),
+        (date(2027, 1, 31), 2026),
+        (date(2027, 2, 1), None),
+        (date(2026, 7, 5), None),
+    ],
+)
+def test_the_feed_season_starts_seven_days_before_december(day, year):
+    assert feed.FEED_HEAD_START_DAYS == 7
+    assert feed.feed_season_year(day) == year
+
+
+@pytest.mark.parametrize("day", [date(2026, 11, 24), date(2026, 11, 30)])
+def test_the_head_start_moves_the_feed_only(day):
+    from backend.services.memories import recap_prep
+
+    assert feed.feed_season_year(day) == 2026
+    assert recap_prep.prep_season_year(day) is None  # the pass keeps December 1
+
+
+@pytest.mark.asyncio
+async def test_the_feed_works_in_its_head_start(world):
+    nov24 = datetime(2026, 11, 24, 0, 0, tzinfo=JST).astimezone(timezone.utc)
+    nov23 = datetime(2026, 11, 23, 23, 59, tzinfo=JST).astimezone(timezone.utc)
+    with capture_logs() as logs:
+        assert await feed.feed_service("hinatazaka46", now=nov23) == 0
+        assert await feed.feed_service("hinatazaka46", now=nov24) == 2
+    evs = feed_events(logs)
+    assert evs[0]["outcome"] == "off_season"
+    assert evs[1]["outcome"] == "queued" and evs[1]["year"] == 2026
+
+
+@pytest.mark.asyncio
+async def test_the_startup_feed_runs_in_the_head_start(monkeypatch):
+    order = []
+
+    async def fake_feed(service, *, now, year=None):
+        order.append(service)
+        return 1
+
+    async def no_oshi():
+        return []
+
+    monkeypatch.setattr(feed, "feed_service", fake_feed)
+    monkeypatch.setattr(feed, "_oshi_services", no_oshi)
+    monkeypatch.setattr(
+        feed,
+        "_now",
+        lambda: datetime(2026, 11, 24, 9, 0, tzinfo=JST).astimezone(timezone.utc),
+    )
+    assert await feed.feed_at_startup(["hinatazaka46"], delay_s=0) == 1
+    assert order == ["hinatazaka46"]
 
 
 @pytest.mark.asyncio

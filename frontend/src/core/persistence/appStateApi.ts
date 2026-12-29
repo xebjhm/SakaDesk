@@ -1,3 +1,5 @@
+import { clientLog } from '../../utils/clientLog';
+
 const BASE = '/api/app-state';
 
 /** A non-2xx answer from the app-state API. The message carries the status only, never the request path. */
@@ -16,25 +18,26 @@ async function j<T>(r: Response): Promise<T> {
   return r.json() as Promise<T>;
 }
 export const getPrefs = () => fetch(`${BASE}/prefs`).then(j<Record<string, unknown>>);
-export const patchPrefs = (p: Record<string, unknown>) =>
-  fetch(`${BASE}/prefs`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(() => undefined);
-// SD-FE-STATE-03: a fire-and-forget PATCH that survives page teardown (pywebview
+/** Rejects with {@link AppStateHttpError} on non-2xx, so a refused write never counts as saved. */
+function accepted(r: Response): void {
+  if (!r.ok) throw new AppStateHttpError(r.status);
+}
+export const patchPrefs = (p: Record<string, unknown>): Promise<void> =>
+  fetch(`${BASE}/prefs`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(accepted);
+// SD-FE-STATE-03: a PATCH that survives page teardown (pywebview
 // tears down the JS context on close, so the normal debounced flush would never
 // reach the backend). Uses fetch({keepalive:true}) against the SAME PATCH
 // endpoint so no new backend route is required; the browser keeps the request
-// alive past unload. Returns true if the write was handed off, false otherwise.
-export const patchPrefsBeacon = (p: Record<string, unknown>): boolean => {
-  try {
-    fetch(`${BASE}/prefs`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(p),
-      keepalive: true,
-    }).catch(() => undefined);
-    return true;
-  } catch {
-    return false;
-  }
+// alive past unload. The request is issued synchronously; the promise settles with
+// its real outcome (rejects when refused or not sent), which a page that lives on
+// (window hidden, not closed) can act on.
+export const patchPrefsBeacon = async (p: Record<string, unknown>): Promise<void> => {
+  accepted(await fetch(`${BASE}/prefs`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(p),
+    keepalive: true,
+  }));
 };
 export const getConversation = (path: string) =>
   fetch(`${BASE}/conversation?path=${encodeURIComponent(path)}`).then(j<Record<string, unknown>>);
@@ -75,13 +78,24 @@ export const getTranslations = async (keys: string[]): Promise<Record<string, st
   }
   return out;
 };
+// Rejects with AppStateHttpError on non-2xx, so a refused cache write never counts as saved. Callers
+// ignore the failure (the translation is on screen), so the breadcrumb is left here: codes only.
 export const patchTranslations = (items: Record<string, string>) =>
-  fetch(`${BASE}/translations`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(items) }).then(() => undefined);
+  fetch(`${BASE}/translations`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(items) }).then((r) => {
+    if (r.ok) return;
+    clientLog('translation_batch_failed', { count: Object.keys(items).length, error_code: r.status, caller: 'cache_write' });
+    throw new AppStateHttpError(r.status);
+  });
 // Rejects when the backend refuses (non-2xx) or is unreachable, so callers can report it.
 export const clearTranslations = () =>
   fetch(`${BASE}/translations/clear`, { method: 'POST' }).then((r) => {
     if (!r.ok) throw new Error(`clear translations failed: ${r.status}`);
   });
+/** The kinds of file the backend could not read and the user has not dismissed yet (`settings`, `app_state`, ...). */
+export const getSetAside = () => fetch(`${BASE}/set-aside`).then(j<{ kinds: string[] }>);
+/** The user has read these notices; rejects when the backend cannot remember that. */
+export const dismissSetAside = (kinds: readonly string[]): Promise<void> =>
+  fetch(`${BASE}/set-aside/dismiss`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kinds }) }).then(accepted);
 export const getMigrated = () => fetch(`${BASE}/migrate`).then(j<{ migrated: boolean }>);
-export const postMigrate = (dump: unknown) =>
-  fetch(`${BASE}/migrate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dump) }).then(() => undefined);
+export const postMigrate = (dump: unknown): Promise<void> =>
+  fetch(`${BASE}/migrate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dump) }).then(accepted);

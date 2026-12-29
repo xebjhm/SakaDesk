@@ -13,8 +13,9 @@ OTHER_EXE = Path("D:/Apps/SakaDesk/SakaDesk.exe")
 
 
 class FakeReg:
-    def __init__(self, value=None, *, fail_on=None):
+    def __init__(self, value=None, *, fail_on=None, disabled=False):
         self.value = value
+        self.disabled = disabled
         self.fail_on = fail_on
         self.calls: list[str] = []
 
@@ -35,6 +36,10 @@ class FakeReg:
         if self.fail_on == "delete":
             raise PermissionError("denied")
         self.value = None
+
+    def disabled_by_windows(self):
+        self.calls.append("disabled_by_windows")
+        return self.disabled
 
 
 def _events(logs):
@@ -219,3 +224,72 @@ def test_winreg_registry_delete_missing_value_is_not_an_error(monkeypatch) -> No
     fake.DeleteValue = missing
     monkeypatch.setitem(sys.modules, "winreg", fake)
     autostart.WinregRegistry().delete()
+
+
+@pytest.mark.parametrize(
+    "value,disabled,expected",
+    [
+        (autostart.build_command(EXE), False, "on"),
+        (autostart.build_command(EXE), True, "disabled_by_windows"),
+        (None, False, "missing"),
+        (autostart.build_command(OTHER_EXE), False, "elsewhere"),
+    ],
+)
+def test_state_is_what_windows_will_do(value, disabled, expected) -> None:
+    reg = FakeReg(value=value, disabled=disabled)
+    with capture_logs() as logs:
+        assert autostart.state(frozen=True, exe=EXE, reg=reg) == expected
+    assert reg.value == value and "write" not in reg.calls
+    assert logs[0]["event"] == "autostart_state" and logs[0]["state"] == expected
+    assert "空野" not in repr(logs)
+
+
+def test_state_of_an_unreadable_registry_is_unknown() -> None:
+    reg = FakeReg(fail_on="read")
+    with capture_logs() as logs:
+        assert autostart.state(frozen=True, exe=EXE, reg=reg) == "unknown"
+    assert logs[0]["error_type"] == "OSError"
+    assert "secret" not in repr(logs)
+
+
+def test_state_of_a_dev_run_is_unmanaged() -> None:
+    reg = FakeReg(value="x")
+    assert autostart.state(frozen=False, exe=EXE, reg=reg) == "unmanaged"
+    assert reg.calls == []
+
+
+@pytest.mark.parametrize(
+    "record,disabled",
+    [
+        (bytes([2]) + bytes(11), False),
+        (bytes([6]) + bytes(11), False),
+        (bytes([3]) + bytes(11), True),
+        (bytes([7]) + bytes(11), True),
+        (b"", False),
+        (None, False),  # no record: never turned off
+    ],
+)
+def test_winreg_registry_reads_windows_own_record(
+    monkeypatch, record, disabled
+) -> None:
+    import contextlib
+    import types
+
+    opened: list = []
+
+    def open_key(root, sub, _reserved, _access):
+        opened.append((root, sub))
+        return contextlib.nullcontext()
+
+    def query(_key, name):
+        assert name == autostart.VALUE_NAME
+        if record is None:
+            raise FileNotFoundError
+        return record, 3
+
+    fake = types.SimpleNamespace(
+        HKEY_CURRENT_USER="HKCU", KEY_READ=1, OpenKey=open_key, QueryValueEx=query
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    assert autostart.WinregRegistry().disabled_by_windows() is disabled
+    assert opened == [("HKCU", autostart.APPROVED_KEY)]

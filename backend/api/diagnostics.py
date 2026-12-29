@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import structlog
+from backend.services.messages_cache import get_messages_summary
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
     get_app_data_dir,
@@ -20,13 +21,21 @@ from backend.services.platform import (
     get_settings_path,
     get_logs_dir,
 )
+from backend.services.service_utils import get_service_identifier
 from backend.services.settings_store import read_settings_file
 from pysaka.credentials import get_token_manager
-from backend.services import session_store
-from pysaka import Group, get_jwt_remaining_seconds
+from pysaka import get_jwt_remaining_seconds
 
 from backend.version import APP_VERSION
-from backend.api.report import _get_username, _get_nicknames, scrub_log_line
+from backend.api.report import (
+    _get_nicknames,
+    _get_username,
+    _indexed_output_dirs,
+    _last_sync_errors,
+    _sync_error_summary,
+    read_stored_sessions,
+    scrub_log_line,
+)
 
 router = APIRouter(prefix="/api/diagnostics", tags=["diagnostics"])
 logger = structlog.get_logger(__name__)
@@ -57,10 +66,16 @@ class AuthStatus(BaseModel):
     token_expires_in: Optional[str] = None  # Human-readable, e.g., "2h 30m"
     token_expiry_seconds: Optional[int] = None
     groups_configured: list[str] = []
+    groups_unreadable: list[str] = []  # the sign-in could not be read
 
 
 class ServiceSyncInfo(BaseModel):
-    """Sync status for a single service."""
+    """Sync status for a single service.
+
+    ``last_error`` is the error code while the service's progress tracker shows a
+    failed sync (``report._last_sync_errors``); ``None`` is not proof of success.
+    ``message_count`` counts the shown messages in the archive.
+    """
 
     service_id: str
     display_name: str
@@ -386,7 +401,8 @@ def _tail_lines(path: Path, max_lines: int, max_bytes: int = 1_000_000) -> list[
             read_size = min(size, max_bytes)
             f.seek(size - read_size)
             chunk = f.read(read_size)
-    except OSError:
+    except OSError as e:
+        logger.warning("diagnostics_log_tail_read_failed", error_type=type(e).__name__)
         return []
     text = chunk.decode("utf-8", errors="ignore")
     # If we truncated mid-file, drop the (likely partial) first line.
@@ -394,6 +410,23 @@ def _tail_lines(path: Path, max_lines: int, max_bytes: int = 1_000_000) -> list[
     if read_size < size and lines:
         lines = lines[1:]
     return lines[-max_lines:]
+
+
+def _count_messages(service_dir: Path) -> int:
+    """Shown messages in a service's archive folder. Blocking.
+
+    Uses the per-file summaries the sidebar uses, so only files changed since
+    they were last read are parsed. A file that cannot be read is left out.
+    """
+    total = skipped = 0
+    for path in service_dir.glob("messages/*/*/messages.json"):
+        try:
+            total += get_messages_summary(path).require_total()
+        except Exception:  # noqa: BLE001 — one bad file must not cost the panel
+            skipped += 1
+    if skipped:
+        logger.warning("diagnostics_message_count_partial", skipped=skipped)
+    return total
 
 
 @router.get("", response_model=DiagnosticsResponse)
@@ -461,24 +494,21 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
     # Auth Status (token expiry without exposing the token)
     auth_status = AuthStatus(has_token=False)
     try:
-        tm = get_token_manager()
-        groups_configured = []
-        for group in Group:
-            session_data = session_store.load(group.value, tm=tm)
-            if session_data and session_data.get("access_token"):
-                groups_configured.append(group.value)
-                # Get expiry info from first valid token
-                if not auth_status.has_token:
-                    auth_status.has_token = True
-                    expiry_seconds = _get_token_expiry_seconds(
-                        session_data["access_token"]
-                    )
-                    if expiry_seconds is not None:
-                        auth_status.token_expiry_seconds = expiry_seconds
-                        auth_status.token_expires_in = _format_duration(expiry_seconds)
-        auth_status.groups_configured = groups_configured
-    except Exception:
-        pass  # TokenManager may fail on some systems
+        sessions, unreadable = read_stored_sessions(
+            get_token_manager, "diagnostics_auth_read_failed"
+        )
+        auth_status.groups_configured = list(sessions)
+        auth_status.groups_unreadable = unreadable
+        # Expiry info from the first stored token
+        for session_data in sessions.values():
+            auth_status.has_token = True
+            expiry_seconds = _get_token_expiry_seconds(session_data["access_token"])
+            if expiry_seconds is not None:
+                auth_status.token_expiry_seconds = expiry_seconds
+                auth_status.token_expires_in = _format_duration(expiry_seconds)
+            break
+    except Exception as e:
+        logger.warning("diagnostics_auth_read_failed", error_type=type(e).__name__)
 
     # Config State (Safe subset)
     # Use same defaults as the settings API (SettingsResponse) to avoid
@@ -517,27 +547,23 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
     sync_state = SyncState()
     try:
         if output_dir:
-            last_error = None
+            run_errors = _last_sync_errors()
+            last_error = _sync_error_summary()
             output_path = Path(output_dir)
             services_info: list[ServiceSyncInfo] = []
-
-            # Service display name to ID mapping
-            service_name_to_id = {
-                "日向坂46": "hinatazaka46",
-                "櫻坂46": "sakurazaka46",
-                "乃木坂46": "nogizaka46",
-            }
 
             for service_dir in output_path.iterdir():
                 if not service_dir.is_dir():
                     continue
 
                 display_name = service_dir.name
-                service_id = service_name_to_id.get(display_name, display_name)
+                service_id = get_service_identifier(display_name) or display_name
 
                 service_info = ServiceSyncInfo(
                     service_id=service_id,
                     display_name=display_name,
+                    last_error=run_errors.get(service_id),
+                    message_count=_count_messages(service_dir),
                 )
 
                 metadata_path = service_dir / "sync_metadata.json"
@@ -555,22 +581,30 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
                                     service_info.last_sync = local_dt.strftime(
                                         "%Y-%m-%d %H:%M:%S"
                                     )
-                                except Exception:
+                                except Exception as e:
+                                    logger.warning(
+                                        "diagnostics_last_sync_parse_failed",
+                                        error_type=type(e).__name__,
+                                    )
                                     service_info.last_sync = utc_sync
 
                             if metadata.get("last_error"):
                                 service_info.last_error = metadata.get("last_error")
                                 last_error = metadata.get("last_error")
 
-                            # Count members and messages from metadata
                             groups = metadata.get("groups", {})
                             service_info.member_count = len(groups)
-                            total_messages = 0
-                            for group_data in groups.values():
-                                total_messages += group_data.get("message_count", 0)
-                            service_info.message_count = total_messages
-                    except Exception:
-                        pass
+                            # Sync writes no message_count; without one the
+                            # count of the archive's own files stays.
+                            if any("message_count" in g for g in groups.values()):
+                                service_info.message_count = sum(
+                                    g.get("message_count", 0) for g in groups.values()
+                                )
+                    except Exception as e:
+                        logger.warning(
+                            "diagnostics_sync_metadata_read_failed",
+                            error_type=type(e).__name__,
+                        )
 
                 services_info.append(service_info)
 
@@ -579,8 +613,12 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
             sync_state.services = services_info
             sync_state.last_error = last_error
 
-    except Exception:
-        pass
+    except FileNotFoundError:  # normal before the first sync
+        logger.info("diagnostics_sync_state_skipped", reason="no_archive_folder")
+    except Exception as e:
+        logger.warning(
+            "diagnostics_sync_state_read_failed", error_type=type(e).__name__
+        )
 
     # L6: never walk here — the tracker answers at once (pending/ready/failed).
     disk_usage = _disk_usage_tracker.snapshot(output_dir, refresh=refresh_disk_usage)
@@ -598,9 +636,10 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
     # tails must never leak credentials or paths.
     username = _get_username()
     nickname = _get_nicknames()  # every service's nickname, longest first
+    known_dirs = [*([output_dir] if output_dir else []), *_indexed_output_dirs()]
 
     def _scrub(line: str) -> str:
-        return scrub_log_line(line.strip(), username, nickname, output_dir)
+        return scrub_log_line(line.strip(), username, nickname, known_dirs)
 
     logs_summary = LogsSummary(recent=[], errors=[], warnings=[])
     # SD-BE-API-01: tail-read the logs instead of slurping the whole (possibly

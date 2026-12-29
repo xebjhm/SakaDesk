@@ -5,6 +5,11 @@ import httpx
 import pytest
 import respx
 
+from backend.services.ai_errors import (
+    EmptyOutputError,
+    IncompleteOutputError,
+    SafetyBlockedError,
+)
 from backend.services.transcription_service import (
     TranscriptionStorage,
     TranscriptionResult,
@@ -281,6 +286,153 @@ class TestTranscriptionStorage:
         assert "created_at" in raw["transcriptions"][0]
 
 
+class TestUnreadableFile:
+    """An unreadable transcriptions.json is set aside, never overwritten."""
+
+    @staticmethod
+    def _result(message_id: int, text: str = "おはよう🌸") -> TranscriptionResult:
+        return TranscriptionResult(
+            message_id=message_id,
+            media_type="voice",
+            language="ja",
+            model="m",
+            duration_seconds=1.0,
+            full_text=text,
+            segments=[],
+        )
+
+    @staticmethod
+    def _copies(room: Path) -> list[bytes]:
+        return [
+            p.read_bytes()
+            for p in room.iterdir()
+            if p.name.startswith(f"{TranscriptionStorage.FILENAME}.corrupt-")
+        ]
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["{「おはよう」".encode(), b"\xff\xfe not utf-8", b"{}"],
+        ids=["broken-json", "not-utf-8", "wrong-shape"],
+    )
+    @pytest.mark.parametrize("first", ["load", "save"])
+    def test_its_bytes_are_kept_and_the_room_works_on(
+        self, tmp_path: Path, raw: bytes, first: str
+    ):
+        storage = TranscriptionStorage()
+        (tmp_path / storage.FILENAME).write_bytes(raw)
+        if first == "load":
+            assert storage.load(tmp_path, 1) is None
+        storage.save(tmp_path, self._result(1))
+        assert self._copies(tmp_path) == [raw]
+        loaded = TranscriptionStorage().load(tmp_path, 1)
+        assert loaded is not None and loaded.full_text == "おはよう🌸"
+
+    def test_a_file_that_cannot_be_moved_is_not_written(
+        self, tmp_path: Path, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "backend.services.transcription_service.set_aside", lambda *_a, **_k: None
+        )
+        storage = TranscriptionStorage()
+        file_path = tmp_path / storage.FILENAME
+        file_path.write_bytes(b"{broken")
+        with pytest.raises(OSError):
+            storage.save(tmp_path, self._result(1))
+        assert file_path.read_bytes() == b"{broken"
+        # Kept in memory for this run.
+        assert storage.load(tmp_path, 1) is not None
+
+    def test_a_file_that_cannot_be_opened_is_left_where_it_is(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """A locked file may be fine: it is neither moved nor overwritten."""
+        storage = TranscriptionStorage()
+        storage.save(tmp_path, self._result(1))
+        before = (tmp_path / storage.FILENAME).read_bytes()
+
+        def locked(*_a, **_k):
+            raise PermissionError("locked")
+
+        with monkeypatch.context() as m:
+            m.setattr(Path, "read_text", locked)
+            with pytest.raises(PermissionError):
+                storage.save(tmp_path, self._result(2))
+        assert (tmp_path / storage.FILENAME).read_bytes() == before
+        assert self._copies(tmp_path) == []
+
+    def test_the_next_save_also_writes_what_could_not_be_saved(
+        self, tmp_path: Path, monkeypatch
+    ):
+        storage = TranscriptionStorage()
+
+        def full(*_a, **_k):
+            raise OSError("disk full")
+
+        with monkeypatch.context() as m:
+            m.setattr("backend.services.transcription_service.atomic_write_json", full)
+            with pytest.raises(OSError):
+                storage.save(tmp_path, self._result(1, "こんにちは"))
+        storage.save(tmp_path, self._result(2, "おやすみ🌙"))
+        saved = TranscriptionStorage().load_all(tmp_path)
+        assert {r.message_id: r.full_text for r in saved} == {
+            1: "こんにちは",
+            2: "おやすみ🌙",
+        }
+
+    def test_reading_an_unsaved_result_saves_it_once_the_disk_works(
+        self, tmp_path: Path, monkeypatch
+    ):
+        storage = TranscriptionStorage()
+
+        def full(*_a, **_k):
+            raise OSError("disk full")
+
+        with monkeypatch.context() as m:
+            m.setattr("backend.services.transcription_service.atomic_write_json", full)
+            with pytest.raises(OSError):
+                storage.save(tmp_path, self._result(1))
+            assert storage.load(tmp_path, 1) is not None
+            assert storage.is_unsaved(tmp_path, 1)
+        assert storage.load(tmp_path, 1) is not None
+        assert not storage.is_unsaved(tmp_path, 1)
+        assert TranscriptionStorage().load(tmp_path, 1) is not None
+
+    def test_a_read_during_a_newer_save_returns_the_newer_one(
+        self, tmp_path: Path, monkeypatch
+    ):
+        storage = TranscriptionStorage()
+
+        def full(*_a, **_k):
+            raise OSError("disk full")
+
+        with monkeypatch.context() as m:
+            m.setattr("backend.services.transcription_service.atomic_write_json", full)
+            with pytest.raises(OSError):
+                storage.save(tmp_path, self._result(1, "前の文字起こし"))
+        retry = storage._retry_unsaved
+
+        def newer_save_first(room: Path):
+            storage.save(room, self._result(1, "新しい文字起こし🌸"))
+            return retry(room)
+
+        monkeypatch.setattr(storage, "_retry_unsaved", newer_save_first)
+        loaded = storage.load(tmp_path, 1)
+        assert loaded is not None and loaded.full_text == "新しい文字起こし🌸"
+
+    def test_an_entry_without_an_id_is_kept_and_stops_nothing(self, tmp_path: Path):
+        storage = TranscriptionStorage()
+        file_path = tmp_path / storage.FILENAME
+        file_path.write_text(
+            json.dumps({"version": 1, "transcriptions": [{"full_text": "春🌸"}]}),
+            encoding="utf-8",
+        )
+        assert storage.load(tmp_path, 1) is None
+        storage.save(tmp_path, self._result(1))
+        assert storage.load(tmp_path, 1) is not None
+        entries = json.loads(file_path.read_text(encoding="utf-8"))["transcriptions"]
+        assert entries[0] == {"full_text": "春🌸"}
+
+
 class TestGeminiTranscriptionProvider:
     """Verify GeminiTranscriptionProvider construction."""
 
@@ -331,6 +483,169 @@ class TestGeminiPayloadHardening:
         payload = json.loads(route.calls.last.request.content)
         part = payload["contents"][0]["parts"][0]
         assert part["inline_data"]["mime_type"] == "video/mp4"
+
+
+class TestCutOffOutput:
+    """A cut-off answer is an error, never a complete-looking transcript."""
+
+    @staticmethod
+    def _answer(**candidate) -> httpx.Response:
+        text = json.dumps(
+            {"segments": [{"start_seconds": 0, "text": "おはよう🌸"}]},
+            ensure_ascii=False,
+        )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": text}]}, **candidate}]
+            },
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reason", ["MAX_TOKENS", "RECITATION", "OTHER"])
+    async def test_a_cut_off_answer_is_refused_even_when_it_parses(
+        self, tmp_path, reason
+    ):
+        audio = tmp_path / "clip.m4a"
+        audio.write_bytes(b"abc")
+        provider = GeminiTranscriptionProvider(api_key="k", model="m")
+        with respx.mock:
+            respx.post(_GEMINI_URL).mock(return_value=self._answer(finishReason=reason))
+            with pytest.raises(IncompleteOutputError) as err:
+                await provider.transcribe(audio)
+        assert err.value.code == "incomplete"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "candidate",
+        [{"finishReason": "STOP"}, {"finishReason": ""}, {"finishReason": None}, {}],
+    )
+    async def test_a_normal_or_absent_finish_reason_is_accepted(
+        self, tmp_path, candidate
+    ):
+        audio = tmp_path / "clip.m4a"
+        audio.write_bytes(b"abc")
+        provider = GeminiTranscriptionProvider(api_key="k", model="m")
+        with respx.mock:
+            respx.post(_GEMINI_URL).mock(return_value=self._answer(**candidate))
+            full_text, segments = await provider.transcribe(audio)
+        assert full_text == "おはよう🌸"
+        assert len(segments) == 1
+
+
+class TestGeminiAnswer:
+    """What a real-shaped Gemini answer becomes."""
+
+    @staticmethod
+    async def _transcribe(tmp_path: Path, body: dict):
+        audio = tmp_path / "clip.m4a"
+        audio.write_bytes(b"abc")
+        with respx.mock:
+            respx.post(_GEMINI_URL).mock(return_value=httpx.Response(200, json=body))
+            return await GeminiTranscriptionProvider(api_key="k", model="m").transcribe(
+                audio
+            )
+
+    @staticmethod
+    def _body(text: str, reason: str = "STOP") -> dict:
+        return {
+            "candidates": [
+                {"content": {"parts": [{"text": text}]}, "finishReason": reason}
+            ]
+        }
+
+    @classmethod
+    def _segments_body(cls, *segments: tuple[float, str]) -> dict:
+        items = [{"start_seconds": s, "text": t} for s, t in segments]
+        return cls._body(json.dumps({"segments": items}, ensure_ascii=False))
+
+    @pytest.mark.asyncio
+    async def test_each_segment_ends_where_the_next_begins(self, tmp_path):
+        full_text, segments = await self._transcribe(
+            tmp_path,
+            self._segments_body(
+                (0.5, "おは よう🌸"),
+                (3.0, "  "),  # blank: skipped, not a subtitle
+                (4, "今日はいい天気(笑)"),
+                (9.5, "またね"),
+            ),
+        )
+        assert full_text == "おはよう🌸今日はいい天気(笑)またね"
+        assert [(s.start, s.end, s.text) for s in segments] == [
+            (0.5, 4.0, "おはよう🌸"),
+            (4.0, 9.5, "今日はいい天気(笑)"),
+            # The last one gets the average length: (9.5 - 0.5) / 2.
+            (9.5, 14.0, "またね"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_single_segment_gets_ten_seconds(self, tmp_path):
+        full_text, segments = await self._transcribe(
+            tmp_path, self._segments_body((2.5, "おやすみ🌙"))
+        )
+        assert full_text == "おやすみ🌙"
+        assert [(s.start, s.end) for s in segments] == [(2.5, 12.5)]
+
+    @pytest.mark.asyncio
+    async def test_a_safety_block_names_the_blocked_category(self, tmp_path):
+        ratings = [
+            {"category": "HARM_A", "blocked": True},
+            {"category": "HARM_B"},
+        ]
+        body = {"candidates": [{"finishReason": "SAFETY", "safetyRatings": ratings}]}
+        with pytest.raises(SafetyBlockedError) as err:
+            await self._transcribe(tmp_path, body)
+        assert "HARM_A" in str(err.value)
+        assert "HARM_B" not in str(err.value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {},
+            {"candidates": []},
+            {"candidates": [{"finishReason": "STOP"}]},
+            {"candidates": [{"content": {"parts": []}, "finishReason": "STOP"}]},
+        ],
+    )
+    async def test_an_answer_without_content_is_an_error(self, tmp_path, body):
+        with pytest.raises(EmptyOutputError):
+            await self._transcribe(tmp_path, body)
+
+    @pytest.mark.asyncio
+    async def test_a_refused_recording_is_a_safety_block(self, tmp_path):
+        body = {"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}}
+        with pytest.raises(SafetyBlockedError):
+            await self._transcribe(tmp_path, body)
+
+    @pytest.mark.asyncio
+    async def test_broken_json_that_was_cut_off_is_incomplete(self, tmp_path):
+        with pytest.raises(IncompleteOutputError):
+            await self._transcribe(
+                tmp_path, self._body('{"segments": [{"text": "おは', "MAX_TOKENS")
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '{"segments": [{"text": "おは',
+            "{}",
+            '["おはよう"]',
+            "null",
+            '{"segments": null}',
+            # A segment without its text, alone or among good ones.
+            '{"segments": [{"start_seconds": 0}]}',
+            '{"segments": [{"start_seconds": 0, "text": "おはよう"}, {"start_seconds": 4}]}',
+            '{"segments": [{"start_seconds": 0, "text": null}]}',
+            '{"segments": ["おはよう"]}',
+        ],
+    )
+    async def test_a_malformed_answer_is_bad_response_not_silence(self, tmp_path, text):
+        with pytest.raises(EmptyOutputError) as err:
+            await self._transcribe(tmp_path, self._body(text))
+        assert err.value.code == "bad_response"
+        assert "おは" not in str(err.value)
 
 
 class TestFilesApiCleanup:
@@ -432,7 +747,7 @@ class TestLoadRawLogsNoPath:
         (room / TranscriptionStorage.FILENAME).write_text(content, encoding="utf-8")
         with capture_logs() as logs:
             assert TranscriptionStorage().load_all(room) == []
-        events = [e for e in logs if e["log_level"] == "warning"]
+        events = [e for e in logs if e["event"] == "transcriptions_unreadable"]
         assert events == [
             {
                 "event": "transcriptions_unreadable",

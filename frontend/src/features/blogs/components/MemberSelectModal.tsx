@@ -23,7 +23,9 @@ interface MemberSelectModalProps {
     serviceId: string;
 }
 
-type GenerationKey = '1st' | '2nd' | '3rd' | '4th' | '5th' | '6th' | '7th' | 'mascot';
+const GENERATIONS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'] as const;
+/** `other`: the shipped member data gives no generation, or one without a heading here. */
+type GenerationKey = typeof GENERATIONS[number] | 'other' | 'mascot';
 
 interface EnrichedMember extends BlogMemberWithThumbnail {
     nameJp: string;
@@ -112,9 +114,8 @@ export const MemberSelectModal: React.FC<MemberSelectModalProps> = ({
                 || memberDataMap.get(member.name)
                 || memberDataMap.get(member.name.replace(/\s+/g, ''));
 
-            // Map numeric generation to string key
-            const genNumber = memberData?.generation ?? 2;
-            const genKey = `${genNumber}${genNumber === 1 ? 'st' : genNumber === 2 ? 'nd' : genNumber === 3 ? 'rd' : 'th'}` as GenerationKey;
+            // Never guess: a member without a known generation is listed after the generations
+            const genKey: GenerationKey = (memberData && GENERATIONS[memberData.generation - 1]) || 'other';
 
             // Ensure status is a valid type
             const rawStatus = memberData?.status ?? 'unknown';
@@ -124,7 +125,7 @@ export const MemberSelectModal: React.FC<MemberSelectModalProps> = ({
             return {
                 ...member,
                 nameJp: memberData?.nameKanji ?? member.name,
-                generation: isMascot(member) ? 'mascot' as GenerationKey : genKey,
+                generation: isMascot(member) ? 'mascot' as const : genKey,
                 status,
             };
         });
@@ -145,19 +146,17 @@ export const MemberSelectModal: React.FC<MemberSelectModalProps> = ({
             '5th': [],
             '6th': [],
             '7th': [],
+            'other': [],
             'mascot': [],
         };
         filteredMembers.forEach(member => {
-            // Only push if generation key exists in groups
-            if (member.generation in groups) {
-                groups[member.generation].push(member);
-            }
+            groups[member.generation].push(member);
         });
         return groups;
     }, [filteredMembers]);
 
-    // Generation order (mascot at the end)
-    const generationOrder: GenerationKey[] = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', 'mascot'];
+    // Generation order (members without a known one after them, mascot at the end)
+    const generationOrder: GenerationKey[] = [...GENERATIONS, 'other', 'mascot'];
 
     // Generation labels with i18n support
     const extendedLabels: Record<GenerationKey, string> = {
@@ -168,6 +167,7 @@ export const MemberSelectModal: React.FC<MemberSelectModalProps> = ({
         '5th': t('generations.5th'),
         '6th': t('generations.6th'),
         '7th': t('generations.7th'),
+        'other': t('blogs.otherMembers'),
         'mascot': t('blogs.mascot'),
     };
 
@@ -222,12 +222,12 @@ export const MemberSelectModal: React.FC<MemberSelectModalProps> = ({
             title={t('blogs.selectMember')}
             closeLabel={t('common.close')}
             logId="member_select"
-            className="max-h-[85vh] w-auto max-w-full"
+            className="max-h-[min(85vh,100%)] w-auto max-w-full"
         >
             <div className="mx-auto max-w-full" style={{ width: modalWidth - 48 }}>
             {loading && <StatusBlock kind="loading" surface="blog_members" label={t('blogs.loadingMembers')} labelVisibility="always" />}
             {error && !loading && (
-                <StatusBlock kind="error" surface="blog_members" icon={<AlertTriangle />} title={error} onRetry={onRetry} retryLabel={t('blogs.retry')} retryVariant="primary" />
+                <StatusBlock kind="error" surface="blog_members" icon={<AlertTriangle />} title={t('blogs.membersLoadFailed')} onRetry={onRetry} retryLabel={t('blogs.retry')} retryVariant="primary" />
             )}
             {!loading && !error && filteredMembers.length === 0 && (
                 <StatusBlock kind="empty" surface="blog_members" icon={<Users />} title={t('blogs.noMembersFound')} />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Upload, Trash2, Palette, Image } from 'lucide-react';
 import { cn } from '../../utils/classnames';
 import { Modal, Button } from '../../design/primitives';
@@ -9,6 +9,13 @@ import { UI_CONSTANTS } from '../../config/uiConstants';
 import { useTranslation } from '../../i18n';
 import { persisted } from '../persistence/persisted';
 import { logDialogLoad } from '../../design/dialog/dialogLog';
+import { clientLog } from '../../utils/clientLog';
+
+/** The opacity slider saves once it has been still for this long (ms): the settings hold the whole image. */
+const OPACITY_SAVE_DELAY_MS = 400;
+
+/** The browser refuses a request that must outlive the page when its body is larger than this (bytes). */
+const KEEPALIVE_MAX_BYTES = 64 * 1024;
 
 interface BackgroundModalProps extends BaseModalProps {
     conversationPath: string;
@@ -42,7 +49,44 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
         }
     }, [isOpen, conversationPath]);
 
+    // An opacity change not saved yet, with the room it belongs to.
+    const pendingSaveRef = useRef<{ path: string; settings: BackgroundSettings } | null>(null);
+    const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const dropPendingSave = useCallback(() => {
+        if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        pendingSaveRef.current = null;
+    }, []);
+    const flushPendingSave = useCallback(() => {
+        const pending = pendingSaveRef.current;
+        dropPendingSave();
+        if (pending) saveBackgroundSettings(pending.path, pending.settings);
+    }, [dropPendingSave]);
+    // Closing, a room change and unmounting save at once (cleanups run before the load effect reads).
+    useEffect(() => flushPendingSave, [isOpen, conversationPath, flushPendingSave]);
+    // Closing the app within the delay: hand the waiting value to a request that outlives the page.
+    useEffect(() => {
+        const onPageHide = () => {
+            const pending = pendingSaveRef.current;
+            if (!pending) return;
+            dropPendingSave();
+            const patch = { value: JSON.stringify(pending.settings) };
+            const size = new Blob([JSON.stringify(patch)]).size;
+            if (size > KEEPALIVE_MAX_BYTES) {
+                // The settings hold a large picture: only a plain request is left, and closing may cut it off.
+                clientLog('conv_write_failed', { kind: 'background', phase: 'hide', reason: 'too_large', size });
+                saveBackgroundSettings(pending.path, pending.settings);
+                return;
+            }
+            persisted.setConvBeacon(`bg_settings_${pending.path}`, patch);
+        };
+        window.addEventListener('pagehide', onPageHide);
+        return () => window.removeEventListener('pagehide', onPageHide);
+    }, [dropPendingSave]);
+
     const persistSettings = (newSettings: BackgroundSettings) => {
+        // This save replaces the waiting one of the same room.
+        if (pendingSaveRef.current?.path === conversationPath) dropPendingSave();
         setSettings(newSettings);
         saveBackgroundSettings(conversationPath, newSettings);
         onSettingsChange(newSettings);
@@ -96,13 +140,17 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
     };
 
     const handleOpacityChange = (opacity: number) => {
-        persistSettings({
-            ...settings,
-            opacity,
-        });
+        // The preview and the chat follow every step; the save waits until the slider rests.
+        const newSettings = { ...settings, opacity };
+        setSettings(newSettings);
+        onSettingsChange(newSettings);
+        dropPendingSave();
+        pendingSaveRef.current = { path: conversationPath, settings: newSettings };
+        saveTimerRef.current = setTimeout(flushPendingSave, OPACITY_SAVE_DELAY_MS);
     };
 
     const handleReset = () => {
+        dropPendingSave();
         setSettings(DEFAULT_BACKGROUND);
         setPreview(null);
         persisted.setConv(`bg_settings_${conversationPath}`, { value: null });

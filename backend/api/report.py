@@ -4,14 +4,17 @@ Collects diagnostics with smart log filtering and redaction.
 """
 
 import asyncio
+import importlib.metadata
 import json
 import os
 import platform
 import re
+import sqlite3
 import sys
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Optional, Union
 from urllib.parse import urlencode, quote
 
@@ -19,6 +22,8 @@ import structlog
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from backend.api.progress import progress_manager
+from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
     get_default_output_dir,
@@ -26,7 +31,7 @@ from backend.services.platform import (
     get_settings_path,
 )
 from backend.services.settings_store import read_settings_file
-from pysaka.credentials import get_token_manager
+from pysaka.credentials import TokenManager, get_token_manager
 from backend.services import session_store
 from pysaka import Group, get_jwt_remaining_seconds
 
@@ -35,13 +40,20 @@ from backend.version import APP_VERSION
 router = APIRouter(prefix="/api/report", tags=["report"])
 logger = structlog.get_logger(__name__)
 
-# Try to get pysaka version
-try:
-    import pysaka
 
-    PYSAKA_VERSION = getattr(pysaka, "__version__", "unknown")
-except Exception:
-    PYSAKA_VERSION = "unknown"
+def _get_pysaka_version() -> str:
+    """The installed SDK's version from its package metadata, else ``"unknown"``.
+
+    A packaged build has the metadata only if the build bundled it.
+    """
+    try:
+        return importlib.metadata.version("pysaka")
+    except Exception as e:
+        logger.warning("report_sdk_version_read_failed", error_type=type(e).__name__)
+        return "unknown"
+
+
+PYSAKA_VERSION = _get_pysaka_version()
 
 
 class ReportContext(BaseModel):
@@ -74,13 +86,20 @@ def _get_username() -> str:
 
 # Between path parts: a run of up to 8 backslashes (raw, repr()-escaped by
 # structlog's ConsoleRenderer, doubled again inside str(OSError), then JSON-escaped)
-# or a "/". The bound keeps every match attempt short, so a long run of
-# backslashes costs linear time instead of quadratic.
-_SEP = r"(?:\\{1,8}|/)"
+# or of yen signs (half or full width: what a Japanese keyboard types for a
+# backslash), or a run of up to 8 "/". The bound keeps every match attempt short,
+# so a long run of separators costs linear time instead of quadratic.
+_SEP = r"(?:[\\¥￥]{1,8}|/{1,8})"
 # A match ends where its last part ends: anywhere the next character cannot
 # continue a name (any punctuation, including CJK, a separator, whitespace or
-# the end of the text), so "hina" never cuts into "hinata" or "hina_2".
-_END = r"(?![\w-])"
+# the end of the text), so "hina" never cuts into "hinata" or "hina_2". Japanese
+# puts a particle straight after a path, so it also ends before any hiragana
+# letter ("aliceのDocuments/x"; a longer folder name such as "aliceの写真" is
+# then cut too: too much is redacted, never too little), and before a run of
+# letters that starts with another non-ASCII one ("alice无法打开"), unless a
+# separator follows that run directly: then it is read as a longer folder name
+# ("hina日本/x") and stays.
+_END = r"(?:(?![\w-])|(?=[ぁ-ゖ])|(?=[^\x00-\x7f]\w*(?![\w\\/¥￥])))"
 # A Windows 8.3 short name: up to six name characters, "~" and a number, and an
 # optional extension of up to three characters ("JOHNSM~1", "JOHNDO~1.SMI").
 _SHORT_NAME = r"[^\\/:*?\"<>|\s~]{1,6}~[0-9]{1,6}(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
@@ -120,17 +139,26 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     found e.g. in ``%TEMP%``) is matched whatever its letters, since it is cut
     from the folder name, not the login name. Every separator form matches
     (:data:`_SEP`), in any letter case; each match becomes ``/[REDACTED]``.
+
+    The home folder goes first when a login pattern matches inside it, which
+    would cut it short. Otherwise the login goes first: a home folder ``はな``
+    must not cut the login ``はなこ`` and leave its last letter.
     """
-    patterns: list[str] = []
-    home_pattern = _path_regex(_home_text() if home is None else home)
-    if home_pattern:
-        patterns.append(home_pattern)
+    home_text = _home_text() if home is None else home
+    home_pattern = _path_regex(home_text)
+    patterns = [home_pattern] if home_pattern else []
     patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{_SHORT_NAME}{_END}")
     if username:
         user = re.escape(username)
-        patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}")
-        patterns.append(rf"{_SEP}home{_SEP}{user}{_END}")
-        patterns.append(rf"{_SEP}Users{_SEP}{user}{_END}")
+        logins = [
+            rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}",
+            rf"{_SEP}home{_SEP}{user}{_END}",
+            rf"{_SEP}Users{_SEP}{user}{_END}",
+        ]
+        if any(re.search(p, home_text, re.IGNORECASE) for p in logins):
+            patterns = [*patterns, *logins]
+        else:
+            patterns = [*logins, *patterns]
     result = text
     for pattern in patterns:
         result = re.sub(pattern, "/[REDACTED]", result, flags=re.IGNORECASE)
@@ -139,6 +167,9 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
 
 Nicknames = Union[str, Sequence[str], None]
 """One nickname, several (one per service plus the legacy key), or none."""
+
+OutputDirs = Union[str, Sequence[str], None]
+"""One archive folder, several (the current one and earlier ones), or none."""
 
 
 def _nickname_list(nicknames: Nicknames) -> list[str]:
@@ -197,13 +228,13 @@ def scrub_log_line(
     line: str,
     username: str,
     nickname: Nicknames,
-    output_dir: Optional[str] = None,
+    output_dir: OutputDirs = None,
     *,
     home: Optional[str] = None,
 ) -> str:
     """Full redaction for a single emitted log line, in a fixed order.
 
-    1. the custom output dir (``[REDACTED_DIR]``), 2. the home folder
+    1. the output dirs, current and earlier (``[REDACTED_DIR]``), 2. the home folder
     (``home``, default ``Path.home()``) and the username in user profile paths
     (``/[REDACTED]``), 3. the nicknames, 4. secrets. Every path is matched in
     any separator form, so ``repr()``-escaped Windows paths from structlog's
@@ -221,18 +252,19 @@ def scrub_log_line(
     return _scrub_secrets(text)
 
 
-def _redact_output_dir(text: str, output_dir: Optional[str]) -> str:
-    """Redact a user-chosen data/output directory from free text.
+def _redact_output_dir(text: str, output_dir: OutputDirs) -> str:
+    """Redact the user-chosen data/output directories from free text.
 
-    The output dir can live outside C:\\Users (e.g. D:\\SakaData), so _redact_path
-    won't catch it — but sync errors embed it. Redact it in every separator
-    form, including ``repr()``-escaped ones (:func:`_path_regex`).
+    An output dir can live outside C:\\Users (e.g. D:\\SakaData), so _redact_path
+    won't catch it — but sync errors embed it. Each is redacted in every separator
+    form, including ``repr()``-escaped ones (:func:`_path_regex`), in one pass
+    with the longest first, so a folder inside another one goes whole.
     """
-    if not output_dir:
+    dirs = [output_dir] if isinstance(output_dir, str) else list(output_dir or ())
+    patterns = {p for p in map(_path_regex, dirs) if p is not None}
+    if not patterns:
         return text
-    pattern = _path_regex(output_dir)
-    if pattern is None:
-        return text
+    pattern = "|".join(sorted(patterns, key=lambda p: (-len(p), p)))
     return re.sub(pattern, "[REDACTED_DIR]", text, flags=re.IGNORECASE)
 
 
@@ -252,7 +284,7 @@ def _redact_member_path(value: str) -> str:
 
 
 def _redact_diagnostics(
-    obj, username: str, nickname: Nicknames, output_dir: Optional[str] = None
+    obj, username: str, nickname: Nicknames, output_dir: OutputDirs = None
 ):
     """Recursively scrub an entire diagnostics structure before it leaves the app.
 
@@ -303,11 +335,52 @@ def _get_output_dir() -> Optional[str]:
     return None
 
 
+_ABSOLUTE = re.compile(r"[\\/]|[A-Za-z]:[\\/]")
+_LAST_PART = re.compile(r"[\\/]+[^\\/]+[\\/]*$")
+
+
+def _indexed_output_dirs() -> list[str]:
+    """Every archive folder the Memories index has rows for, earlier ones included.
+
+    The settings keep only the current folder. ``member_index`` keys its rows by
+    the service folder (``<output dir>/<service>``) and keeps them when the
+    output dir changes, so its parents are the folders this app has indexed. A
+    folder that was never indexed, or whose rows went with a deleted index file,
+    is not known. ``[]`` without an index; it is never created here. Blocking.
+    """
+    try:
+        path = memory_index._path()
+        if not path.is_file():
+            return []
+        with closing(sqlite3.connect(path, timeout=5)) as c:
+            rows = c.execute("SELECT DISTINCT service_dir FROM member_index").fetchall()
+    except (OSError, sqlite3.Error) as e:
+        # Not silent: an earlier folder then stays in the log lines.
+        logger.warning(
+            "report_former_dirs_read_failed_redaction_partial",
+            error_type=type(e).__name__,
+        )
+        return []
+    dirs = {
+        _LAST_PART.sub("", service_dir)
+        for (service_dir,) in rows
+        if isinstance(service_dir, str) and _ABSOLUTE.match(service_dir)
+    }
+    logger.debug("report_indexed_output_dirs", count=len(dirs))
+    return sorted(d for d in dirs if d)
+
+
+def _known_output_dirs() -> list[str]:
+    """Every archive folder to redact: the configured one and the indexed ones."""
+    current = _get_output_dir()
+    return [*([current] if current else []), *_indexed_output_dirs()]
+
+
 def _get_smart_logs(
     log_path: Path,
     username: str,
     nickname: Nicknames,
-    output_dir: Optional[str] = None,
+    output_dir: OutputDirs = None,
 ) -> dict:
     """
     Smart log filtering:
@@ -357,44 +430,113 @@ def _get_smart_logs(
             errors = errors[-(150 - len(recent)) :]
 
     except Exception as e:
+        logger.warning("report_logs_read_failed", error_type=type(e).__name__)
         return {"errors": [], "recent": [f"Error reading logs: {e}"]}
 
     return {"errors": errors, "recent": recent}
 
 
+def read_stored_sessions(
+    get_manager: Callable[[], TokenManager], event: str
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The stored sessions by service, and the services that could not be read.
+
+    A service that cannot be read is not "not signed in", and it never hides
+    the others. ``event`` is logged once (warning, ``error_type``) when any
+    could not be read. Blocking; also used by the diagnostics panel.
+    """
+    sessions: dict[str, dict[str, Any]] = {}
+    unreadable: list[str] = []
+    error_type: Optional[str] = None
+    tm = session_store.open_store(get_manager)
+    for group in Group:
+        try:
+            session = session_store.load(group.value, tm=tm)
+        except Exception as e:
+            unreadable.append(group.value)
+            error_type = getattr(e, "error_type", None) or type(e).__name__
+            continue
+        if session and session.get("access_token"):
+            sessions[group.value] = session
+    if unreadable:
+        logger.warning(event, error_type=error_type)
+    return sessions, unreadable
+
+
 def _get_token_expiry() -> dict:
-    """Get token expiry info without exposing the token. Uses shared pysaka utility."""
+    """Get token expiry info without exposing the token. Uses shared pysaka utility.
+
+    ``groups_configured`` lists every service with a stored access token, in
+    :func:`read_stored_sessions` order, and ``has_token`` is true when there is
+    one. ``token_expires_in`` is taken from the first of those tokens whose
+    expiry can be read (``expired`` or ``<h>h <m>m``), else ``None``.
+    ``groups_unreadable`` lists the services whose sign-in could not be read;
+    ``token_expires_in`` is ``unreadable`` when there are any and no token is
+    stored. A failure of the whole lookup returns the signed-out values with
+    both lists empty.
+    """
+    none: dict[str, Any] = {
+        "has_token": False,
+        "token_expires_in": None,
+        "groups_configured": [],
+        "groups_unreadable": [],
+    }
     try:
-        tm = get_token_manager()
+        sessions, unreadable = read_stored_sessions(
+            get_token_manager, "report_auth_read_failed"
+        )
+        expires_in = "unreadable" if unreadable and not sessions else None
+        for session in sessions.values():
+            remaining = get_jwt_remaining_seconds(session["access_token"])
+            if remaining is None:
+                continue
+            hours, mins = remaining // 3600, (remaining % 3600) // 60
+            expires_in = "expired" if remaining < 0 else f"{hours}h {mins}m"
+            break
+        return {
+            "has_token": bool(sessions),
+            "token_expires_in": expires_in,
+            "groups_configured": list(sessions),
+            "groups_unreadable": unreadable,
+        }
+    except Exception as e:
+        logger.warning("report_auth_read_failed", error_type=type(e).__name__)
+        return none
 
-        for group in Group:
-            session_data = session_store.load(group.value, tm=tm)
-            if session_data and session_data.get("access_token"):
-                token = session_data["access_token"]
-                remaining = get_jwt_remaining_seconds(token)
 
-                if remaining is not None:
-                    if remaining < 0:
-                        return {
-                            "has_token": True,
-                            "token_expires_in": "expired",
-                            "groups_configured": [group.value],
-                        }
-                    hours = remaining // 3600
-                    mins = (remaining % 3600) // 60
-                    return {
-                        "has_token": True,
-                        "token_expires_in": f"{hours}h {mins}m",
-                        "groups_configured": [group.value],
-                    }
+def _last_sync_errors() -> dict[str, str]:
+    """``service -> error code`` of each service whose tracker shows a failed sync.
 
-        return {"has_token": False, "token_expires_in": None, "groups_configured": []}
-    except Exception:
-        return {"has_token": False, "token_expires_in": None, "groups_configured": []}
+    A service that is missing here did not necessarily sync well. The progress
+    trackers live in memory and show one job at a time: a failure is forgotten at
+    an app restart and as soon as another job of the service (a retry, Verify &
+    Fix) is queued or cancelled. A cancelled sync and a failed Verify & Fix are
+    not failures here. ``unknown`` stands for an error without a code; the
+    error's text is never used.
+    """
+    return {
+        service: str(status["error_code"] or "unknown")
+        for service, status in progress_manager.get_all_status().items()
+        if status["state"] == "error"
+        and status["error_code"] != "cancelled"
+        and status["job_kind"] != "verify"
+    }
+
+
+def _sync_error_summary() -> Optional[str]:
+    """:func:`_last_sync_errors` as ``service:code`` joined by commas, or ``None``."""
+    errors = sorted(_last_sync_errors().items())
+    return ", ".join(f"{service}:{code}" for service, code in errors) or None
 
 
 def _get_sync_state() -> dict:
-    """Get current sync state from per-service metadata files."""
+    """The newest ``last_sync`` of the metadata files, and ``last_error``.
+
+    Sync writes no ``last_error`` to those files, so without one there it is
+    the failures known now (:func:`_sync_error_summary`), whether or not an
+    archive exists yet. ``None`` is not proof that the last sync worked.
+    """
+    run_error = _sync_error_summary()
     try:
         settings = read_settings_file(get_settings_path())
         if isinstance(settings, dict):
@@ -406,6 +548,9 @@ def _get_sync_state() -> dict:
             latest_sync = None
             last_error = None
             output_path = Path(output_dir)
+            if not output_path.exists():  # normal before the first sync
+                logger.info("report_sync_state_skipped", reason="no_archive_folder")
+                return {"last_sync": None, "last_error": run_error}
 
             for service_dir in output_path.iterdir():
                 if not service_dir.is_dir():
@@ -421,16 +566,19 @@ def _get_sync_state() -> dict:
                                     latest_sync = utc_sync
                             if metadata.get("last_error"):
                                 last_error = metadata.get("last_error")
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(
+                            "report_sync_metadata_read_failed",
+                            error_type=type(e).__name__,
+                        )
 
             return {
                 "last_sync": latest_sync,
-                "last_error": last_error,
+                "last_error": last_error or run_error,
             }
-    except Exception:
-        pass
-    return {"last_sync": None, "last_error": None}
+    except Exception as e:
+        logger.warning("report_sync_state_read_failed", error_type=type(e).__name__)
+    return {"last_sync": None, "last_error": run_error}
 
 
 def _get_nicknames() -> Optional[list[str]]:
@@ -562,6 +710,8 @@ def _build_github_url(
     """Build GitHub issue URL with pre-filled content, at most
     ``MAX_GITHUB_URL_LENGTH`` characters.
 
+    Redacts nothing: the URL is public, so every argument must already be redacted.
+
     Only includes compact system info in the URL to avoid GitHub's URL length limit.
     The ``logs`` and ``report_text`` diagnostics are excluded — they're too large
     for URL encoding. When the percent-encoded
@@ -678,7 +828,7 @@ def _generate_report(
 
     # Smart logs
     log_path = get_logs_dir() / "debug.log"
-    output_dir = _get_output_dir()
+    output_dir = _known_output_dirs()
     if nickname is None:  # settings unreadable: fail closed
         _withhold_free_text(diagnostics)
     else:
@@ -688,47 +838,14 @@ def _generate_report(
     # body and a clipboard copy — member_path, sync errors, custom data paths.
     diagnostics = _redact_diagnostics(diagnostics, username, nickname or [], output_dir)
 
-    # Build GitHub URL from the already-redacted diagnostics
+    # Build the public GitHub URL from redacted values only, the user's text
+    # included (None when withheld: the URL then carries an empty text).
+    report_text = diagnostics["report_text"]
     github_url = _build_github_url(
-        context.category, what_doing, what_wrong, diagnostics
+        context.category,
+        report_text["what_doing"] or "",
+        report_text["what_wrong"] or "",
+        diagnostics,
     )
 
     return ReportResponse(diagnostics=diagnostics, github_url=github_url)
-
-
-@router.get("/diagnostics")
-async def get_diagnostics_only():
-    """Get diagnostics without creating GitHub URL (for preview), off the loop."""
-    return await asyncio.to_thread(_diagnostics_only)
-
-
-def _diagnostics_only() -> dict:
-    """Blocking body of :func:`get_diagnostics_only`."""
-    username = _get_username()
-    nickname = _get_nicknames()
-
-    diagnostics = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "system": {
-            "os": platform.system(),
-            "os_release": platform.release(),
-            "python_version": sys.version.split()[0],
-            "app_version": APP_VERSION,
-            "pysaka_version": PYSAKA_VERSION,
-        },
-        "auth": _get_token_expiry(),
-        "sync_state": _get_sync_state(),
-    }
-
-    log_path = get_logs_dir() / "debug.log"
-    output_dir = _get_output_dir()
-    if nickname is None:  # settings unreadable: fail closed
-        _withhold_free_text(diagnostics)
-    else:
-        diagnostics["logs"] = _get_smart_logs(log_path, username, nickname, output_dir)
-
-    # Scrub the whole payload — the diagnostics modal renders/copies these values.
-    redacted: dict = _redact_diagnostics(
-        diagnostics, username, nickname or [], output_dir
-    )
-    return redacted

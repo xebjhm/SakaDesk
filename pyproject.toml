@@ -1,13 +1,13 @@
 [project]
 name = "sakadesk"
-version = "0.5.1"
+version = "0.5.2"
 description = "SakaDesk GUI Application"
 license = { text = "GPL-3.0-only" }
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
     "uvicorn[standard]",
-    "pysaka==0.4.10",
+    "pysaka==0.5.0",
     "python-multipart",
     "aiofiles",
     "keyring",

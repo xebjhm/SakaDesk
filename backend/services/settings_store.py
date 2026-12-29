@@ -3,8 +3,17 @@ Centralized settings file access with asyncio.Lock.
 
 All reads and writes to ~/.SakaDesk/settings.json MUST go through this module
 to prevent TOCTOU race conditions during concurrent login/sync operations.
+
+A settings file that exists but does not hold a JSON object (damaged) is set aside
+(``quarantine.set_aside``, kind ``settings``) and the app goes on with defaults; it is
+never overwritten. A marker file beside it keeps that notice, across restarts, until the
+user dismisses it or saves an output folder (:func:`set_aside_notice_pending`). If the
+file cannot be set aside, the settings live in memory (kind ``settings_run_only``) and
+each write tries the move again.
+A file that is only held for a moment (``PermissionError``) is not damaged: that raises.
 """
 
+import copy
 import json
 import asyncio
 import tempfile
@@ -14,11 +23,12 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 import structlog
 
 from backend.services.platform import get_settings_path
+from backend.services.quarantine import forget, remember, set_aside
 
 logger = structlog.get_logger(__name__)
 
@@ -144,8 +154,69 @@ _READ_RETRIES = 3
 _last_good_files: dict[str, Any] = {}
 
 
+# path -> the settings of this run, for a damaged file that could not be set aside:
+# reads and writes use this copy and the file is left alone. Written under
+# ``_file_lock``; a stored dict is replaced as a whole, never changed in place.
+_memory_only: dict[str, dict[str, Any]] = {}
+
+
+def memory_only_settings(path: Path) -> Optional[dict[str, Any]]:
+    """This run's settings for ``path`` while they live in memory only, else ``None``.
+
+    For readers that open the file themselves (``path_resolver``): the damaged file
+    says nothing then. Takes no lock, so it never waits. Do not change the result.
+    """
+    return _memory_only.get(str(path))
+
+
+def _notice_path(path: Path) -> Path:
+    return path.with_name(f"{path.name}.set-aside-notice")
+
+
+def set_aside_notice_pending() -> bool:
+    """Whether a damaged settings file was set aside, in this run or an earlier one,
+    and the user has neither dismissed the notice nor saved a folder since. Blocking."""
+    return _notice_path(get_settings_path()).exists()
+
+
+def dismiss_set_aside_notice() -> None:
+    """The user has read the notice. Blocking; raises ``OSError`` if it cannot be kept."""
+    _notice_path(get_settings_path()).unlink(missing_ok=True)
+
+
+def _move_damaged(path: Path) -> bool:
+    """Set the damaged file at ``path`` aside; return whether ``path`` is free.
+
+    The marker is written first: a stop in between leaves a notice too many, never
+    one too few. Without it the file is not moved, or the next start could have the
+    standard settings and say nothing. It is taken back when the file stays.
+    """
+    if not path.exists():
+        return True  # moved by an earlier try whose write then failed
+    notice = _notice_path(path)
+    earlier = notice.exists()
+    if not earlier:
+        try:
+            notice.touch()
+        except OSError as e:
+            logger.error("settings_notice_not_written", error_type=type(e).__name__)
+            remember("settings_run_only")
+            return False
+    if set_aside(path, kind="settings") is not None:
+        forget("settings_run_only")
+        return True
+    remember("settings_run_only")
+    if not earlier:
+        try:
+            notice.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning("settings_notice_left", error_type=type(e).__name__)
+    return False
+
+
 def _open_json(path: Path) -> Any:
-    with open(path, "r", encoding="utf-8") as f:
+    # "-sig": an editor may have saved the file with a byte-order mark.
+    with open(path, "r", encoding="utf-8-sig") as f:
         return json.load(f)
 
 
@@ -181,8 +252,33 @@ def _load_json(path: Path) -> Any:
 
 
 def _read_file(path: Path) -> dict:
-    if path.exists():
-        return {**_SETTINGS_DEFAULTS, **_load_json(path)}
+    """The settings at ``path`` over the defaults; the defaults when there is no file.
+
+    A damaged file (not JSON, or not an object) is set aside first and logs
+    ``settings_unreadable`` (reason, error type, ``outcome``); an ``OSError`` raises.
+    """
+    held = _memory_only.get(str(path))
+    if held is not None:
+        return {**_SETTINGS_DEFAULTS, **copy.deepcopy(held)}
+    if not path.exists():
+        return dict(_SETTINGS_DEFAULTS)
+    try:
+        loaded = _load_json(path)
+    except ValueError as e:  # not JSON, or not UTF-8
+        reason, error_type = "not_json", type(e).__name__
+    else:
+        if isinstance(loaded, dict):
+            return {**_SETTINGS_DEFAULTS, **loaded}
+        reason, error_type = "not_object", type(loaded).__name__
+    moved = _move_damaged(path)
+    if not moved:
+        _memory_only[str(path)] = {}
+    logger.error(
+        "settings_unreadable",
+        reason=reason,
+        error_type=error_type,
+        outcome="set_aside" if moved else "memory_only",
+    )
     return dict(_SETTINGS_DEFAULTS)
 
 
@@ -200,10 +296,9 @@ def read_settings_file(path: Path) -> Any:
     last value read from ``path`` instead of failing or silently using
     defaults, and logs ``settings_read_failed`` (``error_type``,
     ``fallback=last_good``). With no last value it logs ``fallback=none``
-    and raises; the caller decides. Blocking.
+    and raises; the caller decides. A damaged file stays where it is: only the
+    readers and writers of the merged settings set it aside. Blocking.
     """
-    import copy
-
     key = str(path)
     try:
         with _file_lock:
@@ -242,11 +337,22 @@ def _replace_with_retry(src: str, dst: Path, retries: int = 3) -> None:
 
 
 def _write_file(path: Path, data: dict) -> None:
+    """Replace the file at ``path`` atomically, flushed to disk first (a power cut
+    must not leave an empty file). While ``path`` is memory-only (see
+    ``_memory_only``) the damaged file is first tried again; if it still cannot be
+    moved, the data is kept in memory instead."""
+    memory_only = str(path) in _memory_only
+    if memory_only and not _move_damaged(path):
+        _memory_only[str(path)] = copy.deepcopy(data)
+        logger.warning("settings_write_held", reason="memory_only")
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
         _replace_with_retry(tmp_path, path)
     except BaseException:
         try:
@@ -254,6 +360,9 @@ def _write_file(path: Path, data: dict) -> None:
         except OSError:
             pass
         raise
+    if memory_only:
+        del _memory_only[str(path)]
+        logger.info("settings_write_resumed")
 
 
 async def load_config() -> dict[str, Any]:
@@ -271,11 +380,23 @@ def _write_file_locked(path: Path, data: dict) -> None:
 
 
 def _read_update_write(path: Path, updater: Callable[[dict], None]) -> dict:
-    """One whole read -> updater -> write cycle under ``_file_lock``."""
+    """One whole read -> updater -> write cycle under ``_file_lock``.
+
+    A newly saved output folder also ends the set-aside notice: it asks for just that.
+    """
     with _file_lock:
         config = _read_file(path)
+        folder = config.get("output_dir")
         updater(config)
         _write_file(path, config)
+        if config.get("output_dir") not in (None, folder) and (
+            str(path) not in _memory_only
+        ):
+            try:
+                _notice_path(path).unlink(missing_ok=True)
+                forget("settings")
+            except OSError as e:
+                logger.warning("settings_notice_left", error_type=type(e).__name__)
     return config
 
 
@@ -319,6 +440,9 @@ def update_raw_sync(path: Path, updates: dict[str, Any]) -> bool:
     Returns ``True`` when the file was written; a write failure raises.
     """
     with _file_lock:
+        if str(path) in _memory_only:
+            logger.warning("settings_raw_update_skipped", reason="memory_only")
+            return False
         raw: dict = {}
         if path.exists():
             try:
@@ -348,7 +472,8 @@ def read_config_sync() -> dict[str, Any]:
 
     For the GUI thread (the tray and the closing handler), which has no event
     loop. Takes ``_file_lock`` so it never reads a half-written update.
-    Raises if the file is unreadable; callers decide the fallback.
+    A damaged file is set aside and gives the defaults (:func:`_read_file`);
+    a file that cannot be opened raises, and callers decide the fallback.
     """
     with _file_lock:
         return _read_file(get_settings_path())

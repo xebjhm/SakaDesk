@@ -297,7 +297,8 @@
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }
-  /* The voice slide's quiet call meter: track and the part played. */
+  /* Playback progress (the chat, gallery and viewer players, and the voice slide's quiet call meter):
+     track and the part played. */
   [data-voice-progress] {
     background-color: GrayText;
   }

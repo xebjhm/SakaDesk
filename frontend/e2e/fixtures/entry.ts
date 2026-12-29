@@ -140,7 +140,6 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
     }
     return route.fulfill({ json: state.settings })
   })
-  await page.route((url) => url.pathname.startsWith('/api/settings/service/'), (route) => route.fulfill({ json: {} }))
   await page.route((url) => url.pathname === '/api/settings/fresh', (route) => route.fulfill({ json: { is_fresh: false } }))
   await page.route((url) => url.pathname === '/api/settings/select-folder', (route) =>
     route.fulfill({ json: { path: state.pickedFolder } }),
@@ -190,7 +189,7 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
   })
   await page.route((url) => url.pathname === '/api/version', (route) =>
     route.fulfill({
-      json: { current_version: '0.0.0', latest_version: null, update_available: false, release_url: null, release_notes: null, error: null, upgrade_supported: false },
+      json: { current_version: '0.0.0', latest_version: null, update_available: false, release_url: null, error: null, upgrade_supported: false },
     }),
   )
   await page.route('**/api/sync/cancel*', (route) => route.fulfill({ json: { status: 'cancelled' } }))

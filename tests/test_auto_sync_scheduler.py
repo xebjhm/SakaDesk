@@ -31,6 +31,7 @@ class _Harness:
         self.launches: list[tuple] = []
         self.done = asyncio.Event()
         self.seq_active = False
+        self.selected = True
 
     async def sleep(self, seconds):
         self.sleeps.append(seconds)
@@ -50,6 +51,9 @@ class _Harness:
             raise self.authed
         return self.authed
 
+    async def is_selected(self, service):
+        return self.selected
+
     async def launch(self, service, **kwargs):
         self.launches.append((service, kwargs))
         return self.launch_result
@@ -63,6 +67,7 @@ class _Harness:
             launch=self.launch,
             previous_error_code=lambda service: self.previous,
             sequence_active=lambda: self.seq_active,
+            is_selected=self.is_selected,
         )
 
     async def run(self, services=(SVC,)):
@@ -143,6 +148,34 @@ async def test_sequence_active_does_not_launch():
         await h.run()
     assert h.launches == []
     assert _ticks(logs)[0]["reason"] == "sequence_active"
+
+
+@pytest.mark.asyncio
+async def test_a_service_that_is_not_selected_is_not_synced():
+    """A signed-in service that is not on the rail (removed) gets no sync, and
+    its sign-in is not even looked at (that could renew it)."""
+    h = _Harness(_settings(), authed=AssertionError("asked"))
+    h.selected = False
+    with capture_logs() as logs:
+        await h.run()
+    assert h.launches == []
+    assert _ticks(logs)[0]["reason"] == "not_selected"
+    assert not [e for e in logs if e["event"] == "auto_sync_failed"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("selected", "expected"),
+    [(frozenset({SVC}), True), (frozenset({"yodel"}), False), (None, True)],
+)
+async def test_default_is_selected_reads_the_rails_selection(selected, expected):
+    async def read():
+        return selected
+
+    with patch(
+        "backend.services.memories.notify_scheduler.read_selected_services", read
+    ):
+        assert await scheduler_module._default_is_selected(SVC) is expected
 
 
 @pytest.mark.asyncio

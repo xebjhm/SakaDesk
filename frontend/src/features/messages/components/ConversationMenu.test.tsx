@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../../i18n';
+import type { Message } from '../../../types';
 import { ConversationMenu } from './ConversationMenu';
 
 describe('ConversationMenu trigger', () => {
@@ -107,5 +108,95 @@ describe('ConversationMenu reveal all (UI health #3)', () => {
         await userEvent.click(item);
         expect(onRevealAll).not.toHaveBeenCalled();
         expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
+});
+
+describe('ConversationMenu room change (FEMM-7)', () => {
+    beforeAll(async () => { await i18n.changeLanguage('en'); });
+
+    const favourite = {
+        id: 7, content: null, timestamp: '2026-11-03T04:00:00Z', type: 'picture', is_favorite: true, media_file: 'messages/a/picture/7.jpg',
+    } as unknown as Message;
+    const menuFor = (conversationPath: string) => (
+        <ConversationMenu
+            conversationPath={conversationPath}
+            isGroupChat={false}
+            messages={[favourite]}
+            memberName="春野 ひなた"
+            activeService="hinatazaka46"
+            onOpenCalendar={vi.fn()}
+            letters={[]}
+            lettersStatus="ready"
+            onJumpToLetter={vi.fn()}
+        />
+    );
+
+    it('closes the open dialog, and the viewer opened from it', async () => {
+        const { rerender } = render(menuFor('room-a'));
+        await userEvent.click(screen.getByRole('button', { name: 'More options' }));
+        await userEvent.click(screen.getByRole('menuitem', { name: 'Favorites' }));
+        const dialog = screen.getByRole('dialog', { name: 'Favorites' });
+        await userEvent.click(within(dialog).getAllByRole('button').find((b) => b.querySelector('img'))!);
+        expect(screen.getByRole('dialog', { name: 'Media viewer' })).toBeInTheDocument();
+
+        rerender(menuFor('room-a')); // a refresh of the same room keeps them
+        expect(screen.getByRole('dialog', { name: 'Media viewer' })).toBeInTheDocument();
+
+        rerender(menuFor('room-b'));
+        expect(screen.queryByRole('dialog', { name: 'Media viewer' })).toBeNull();
+        expect(screen.queryByRole('dialog', { name: 'Favorites' })).toBeNull();
+    });
+
+    it('closes the open menu', async () => {
+        const { rerender } = render(menuFor('room-a'));
+        await userEvent.click(screen.getByRole('button', { name: 'More options' }));
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        rerender(menuFor('room-b'));
+        expect(screen.queryByRole('menu')).toBeNull();
+    });
+});
+
+describe('ConversationMenu favourites while the room loads (FEMM-2 follow-up)', () => {
+    beforeAll(async () => { await i18n.changeLanguage('en'); });
+
+    const openFavourites = async (messagesStatus: 'loading' | 'error' | 'ready', onRetryMessages = vi.fn()) => {
+        render(
+            <ConversationMenu
+                conversationPath="room-a"
+                isGroupChat={false}
+                messages={[]}
+                messagesStatus={messagesStatus}
+                onRetryMessages={onRetryMessages}
+                memberName="春野 ひなた"
+                activeService="hinatazaka46"
+                onOpenCalendar={vi.fn()}
+                letters={[]}
+                lettersStatus="ready"
+                onJumpToLetter={vi.fn()}
+            />,
+        );
+        await userEvent.click(screen.getByRole('button', { name: 'More options' }));
+        await userEvent.click(screen.getByRole('menuitem', { name: 'Favorites' }));
+        return within(screen.getByRole('dialog', { name: 'Favorites' }));
+    };
+    const none = () => i18n.t('favorites.noFavorites');
+
+    it('waits instead of saying there are none', async () => {
+        const dialog = await openFavourites('loading');
+        expect(dialog.queryByText(none())).toBeNull();
+        expect(dialog.getByRole('status')).toBeInTheDocument();
+    });
+
+    it('shows a failed load with its Retry', async () => {
+        const retry = vi.fn();
+        const dialog = await openFavourites('error', retry);
+        expect(dialog.queryByText(none())).toBeNull();
+        await userEvent.click(within(dialog.getByRole('alert')).getByRole('button', { name: 'Try again' }));
+        expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it('says there are none once the room is loaded', async () => {
+        const dialog = await openFavourites('ready');
+        expect(dialog.getByText(none())).toBeInTheDocument();
     });
 });

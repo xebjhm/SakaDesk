@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
+import i18n from '../../../i18n';
 import { useMemberStreak, resetStreakCache, streakCacheKey, streakGroupId } from './useMemberStreak';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -18,7 +19,7 @@ function serveStreak(opts: { fail?: () => boolean; wait?: number } = {}) {
     server.use(http.get('/api/chat/streak/:id', async ({ params }) => {
         calls.count += 1;
         if (opts.wait) await delay(opts.wait);
-        if (opts.fail?.()) return HttpResponse.json({ detail: 'Not authenticated' }, { status: 401 });
+        if (opts.fail?.()) return HttpResponse.json({ detail: 'refused', code: 'refused' }, { status: 502 });
         return HttpResponse.json({ days: Number(params.id) * 2, is_active: true });
     }));
     return calls;
@@ -118,7 +119,7 @@ describe('useMemberStreak', () => {
         let fail = true;
         const calls = serveStreak({ fail: () => fail });
         const first = renderHook(() => useMemberStreak(room('64'), false, 'hinatazaka46'));
-        await waitFor(() => expect(first.result.current.streak).toEqual({ status: 'error', message: 'Not authenticated' }));
+        await waitFor(() => expect(first.result.current.streak).toEqual({ status: 'error', message: i18n.t('memberProfile.fetchFailed') }));
         expect(clientLog).toHaveBeenCalledWith('streak_load', { outcome: 'error' });
         first.unmount();
         fail = false;
@@ -132,6 +133,33 @@ describe('useMemberStreak', () => {
         fail = false;
         act(() => again.result.current.retry());
         await waitFor(() => expect(again.result.current.streak).toEqual({ status: 'ready', days: 128 }));
+    });
+
+    const notKnown: [string, () => Response][] = [
+        ['a refusal with English text', () => HttpResponse.json({ detail: 'Request refused: status 403' }, { status: 500 })],
+        ['a network failure', () => HttpResponse.error()],
+        ['an answer that is not JSON', () => new HttpResponse('<html>', { status: 200 })],
+        ['an answer without a day count', () => HttpResponse.json({ status: 'unavailable' })],
+    ];
+    it.each(notKnown)('%s is "not known" in our own words, never 0 days, and is not cached', async (_name, answer) => {
+        server.use(http.get('/api/chat/streak/:id', answer));
+        const first = renderHook(() => useMemberStreak(room('64'), false, 'hinatazaka46'));
+        await waitFor(() => expect(first.result.current.streak).toEqual({ status: 'error', message: i18n.t('memberProfile.fetchFailed') }));
+        first.unmount();
+        const calls = serveStreak();
+        const again = renderHook(() => useMemberStreak(room('64'), false, 'hinatazaka46'));
+        await waitFor(() => expect(again.result.current.streak).toEqual({ status: 'ready', days: 128 }));
+        expect(calls.count).toBe(1);
+    });
+
+    it('caches a real 0: it is an answer, not a failure', async () => {
+        const calls = serveStreak();
+        const first = renderHook(() => useMemberStreak(room('0'), false, 'hinatazaka46'));
+        await waitFor(() => expect(first.result.current.streak).toEqual({ status: 'ready', days: 0 }));
+        first.unmount();
+        const again = renderHook(() => useMemberStreak(room('0'), false, 'hinatazaka46'));
+        expect(again.result.current.streak).toEqual({ status: 'ready', days: 0 });
+        expect(calls.count).toBe(1);
     });
 
     it('ignores a late answer for the previous room', async () => {

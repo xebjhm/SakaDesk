@@ -300,10 +300,12 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
  * On a member load, `wait_ms` is the time from request to answer, or to leaving (ms), and, when
  * the recap came, `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come;
  * omitted when the value is not one of them).
- * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
+ * `personal`: the personal year poster (`empty` when not offered; a failure is logged, and shown
+ * only on the home's "My year").
  * `surface` `home`: the home hero's own load of it, told apart from the recap page's.
- * `attempt` (the home's years read and the hero's personal read only): 0 the first read, 1 the
- * quiet re-read after a first fast failure that can heal by itself (not a 4xx, not a timeout).
+ * `attempt` (the years read and both personal reads): 0 the first read, 1 the quiet re-read after
+ * a first fast failure that can heal by itself (a 5xx, a network failure, a skipped poll; the
+ * recap page's personal read only on the home's "My year").
  */
 export function logRecapLoad(
     target: RecapLoadTarget,

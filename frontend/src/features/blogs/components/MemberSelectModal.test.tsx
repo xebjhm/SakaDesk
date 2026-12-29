@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import i18n from '../../../i18n';
 import { useAppStore } from '../../../store/appStore';
@@ -6,6 +6,12 @@ import { MemberSelectModal, MemberThumb } from './MemberSelectModal';
 import { clientLog } from '../../../utils/clientLog';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+// The real roster, unless a test gives its own.
+const roster = vi.hoisted(() => ({ members: null as unknown[] | null }));
+vi.mock('../../../data/memberData', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../data/memberData')>();
+    return { ...actual, getMembers: (group: Parameters<typeof actual.getMembers>[0]) => roster.members ?? actual.getMembers(group) };
+});
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 beforeEach(() => { useAppStore.setState({ favorites: {} }); vi.mocked(clientLog).mockClear(); });
@@ -23,6 +29,15 @@ function renderModal(over: Partial<React.ComponentProps<typeof MemberSelectModal
     render(<MemberSelectModal {...(props as React.ComponentProps<typeof MemberSelectModal>)} />);
     return props;
 }
+
+describe('MemberSelectModal frame', () => {
+    it('is never taller than the space the backdrop leaves', () => {
+        renderModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveClass('max-h-[min(85vh,100%)]');
+        expect(dialog).not.toHaveClass('max-h-full');
+    });
+});
 
 describe('MemberSelectModal thumbnails', () => {
     const withThumb = [{ id: '9901', name: '春野 ひなた', thumbnail: 'x.jpg' }];
@@ -145,5 +160,39 @@ describe('MemberSelectModal', () => {
         expect(heart).toHaveClass('bg-semantic-oshi-solid');
         expect(heart.querySelector('svg')).toHaveClass('fill-current', 'text-inverse');
         expect(heart.querySelector('svg')).not.toHaveClass('text-accent');
+    });
+});
+
+describe('MemberSelectModal error text (BLOG-18)', () => {
+    it('shows a translated sentence, never the raw error', () => {
+        renderModal({ error: 'Failed to fetch blog members with thumbnails: 500' });
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('blogs.membersLoadFailed'));
+        expect(alert).not.toHaveTextContent('Failed to fetch');
+    });
+});
+
+describe('MemberSelectModal generations (BLOG-23)', () => {
+    const row = (blogId: string, nameKanji: string, generation: number) => ({
+        blogId, nameKanji, nameHiragana: '', nameRomaji: '', generation, oshiColors: [], status: 'active',
+    });
+    beforeEach(() => { roster.members = [row('7001', '冬木 ゆき', 2), row('7008', '夏川 なぎ', 8)]; });
+    afterEach(() => { roster.members = null; });
+
+    const sectionOf = (name: string) => screen.getByRole('button', { name }).closest('section')!;
+
+    it('puts a member the app does not know in no generation, after the generations', () => {
+        renderModal({ members: [{ id: '9901', name: '春野 ひなた', thumbnail: null }, { id: '7001', name: '冬木 ゆき', thumbnail: null }] });
+        const known = sectionOf('冬木 ゆき');
+        const unknown = sectionOf('春野 ひなた');
+        expect(known).toHaveTextContent(i18n.t('generations.2nd'));
+        expect(unknown).not.toBe(known);
+        expect(unknown.querySelector('h3')).toHaveTextContent(i18n.t('blogs.otherMembers'));
+        expect(known.compareDocumentPosition(unknown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('lists a member of a generation without a heading there too, instead of dropping her', () => {
+        renderModal({ members: [{ id: '7008', name: '夏川 なぎ', thumbnail: null }] });
+        expect(sectionOf('夏川 なぎ').querySelector('h3')).toHaveTextContent(i18n.t('blogs.otherMembers'));
     });
 });

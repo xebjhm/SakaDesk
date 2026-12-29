@@ -1,6 +1,7 @@
 // frontend/src/features/blogs/api.ts
-import type { BlogMembersResponse, BlogListResponse, BlogContentResponse, RecentPostsResponse, BlogMembersWithThumbnailsResponse, BlogGalleryResponse } from '../../types';
+import type { BlogListResponse, BlogContentResponse, RecentPostsResponse, BlogMembersWithThumbnailsResponse, BlogGalleryResponse } from '../../types';
 import type { AvatarWidth } from '../messages/mediaUrl';
+import { BlogSyncError, readBlogRest } from './resting';
 
 const API_BASE = '/api/blogs';
 
@@ -19,14 +20,6 @@ export async function getRecentPosts(
     const res = await fetch(`${API_BASE}/recent?${params}`);
     if (!res.ok) {
         throw new Error(`Failed to fetch recent posts: ${res.status}`);
-    }
-    return res.json();
-}
-
-export async function getBlogMembers(service: string): Promise<BlogMembersResponse> {
-    const res = await fetch(`${API_BASE}/members?service=${encodeURIComponent(service)}`);
-    if (!res.ok) {
-        throw new Error(`Failed to fetch blog members: ${res.status}`);
     }
     return res.json();
 }
@@ -106,13 +99,15 @@ export interface BlogSyncResponse {
 /**
  * Sync blog metadata from official website.
  * This fetches fresh blog data - does NOT require authentication.
+ * A failure throws a `BlogSyncError`, which says whether the group's updates rest.
  */
 export async function syncBlogMetadata(service: string): Promise<BlogSyncResponse> {
     const res = await fetch(`${API_BASE}/sync?service=${encodeURIComponent(service)}`, {
         method: 'POST',
     });
     if (!res.ok) {
-        throw new Error(`Failed to sync blog metadata: ${res.status}`);
+        const body: unknown = await res.json().catch(() => null);
+        throw new BlogSyncError(res.status, readBlogRest(body));
     }
     return res.json();
 }

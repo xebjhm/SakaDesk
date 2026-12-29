@@ -1,12 +1,13 @@
 """HTTP endpoints exposing the app_state SQLite store to the frontend."""
 
+import asyncio
 from typing import Any
 
 import structlog
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
-from backend.services import app_state
+from backend.services import app_state, quarantine, settings_store
 from backend.services.tray_tooltip import schedule_refresh_debounced
 from backend.services.unread_summary import READ_STATE_KEY_PREFIX
 
@@ -94,6 +95,42 @@ async def patch_translations(items: dict[str, Any] = Body(...)) -> dict[str, boo
 @router.post("/translations/clear")
 async def clear_translations() -> dict[str, bool]:
     await app_state.aclear_translations()
+    return {"ok": True}
+
+
+@router.get("/set-aside")
+async def get_set_aside() -> dict[str, list[str]]:
+    """The kinds of file that could not be read (codes only), in this run or in an
+    earlier one whose notice was not dismissed. ``settings`` is left out while
+    ``settings_run_only`` is there: the two contradict each other.
+    The UI asks once, after its first settings read."""
+    kinds = quarantine.set_aside_kinds()
+    if "settings_run_only" in kinds:
+        kinds = [kind for kind in kinds if kind != "settings"]
+    elif "settings" not in kinds and await asyncio.to_thread(
+        settings_store.set_aside_notice_pending
+    ):
+        kinds.insert(0, "settings")
+    return {"kinds": kinds}
+
+
+class DismissSetAside(BaseModel):
+    kinds: list[str]
+
+
+@router.post("/set-aside/dismiss")
+async def dismiss_set_aside(body: DismissSetAside) -> dict[str, bool]:
+    """The user has read the notices of ``kinds``: ``GET /set-aside`` stops naming
+    them, also after a restart. 503 ``notice_kept`` when that cannot be stored."""
+    try:
+        if "settings" in body.kinds:
+            await asyncio.to_thread(settings_store.dismiss_set_aside_notice)
+        await asyncio.to_thread(app_state.dismiss_rescue_notice, body.kinds)
+    except OSError as e:
+        logger.warning("set_aside_dismiss_failed", error_type=type(e).__name__)
+        raise HTTPException(status_code=503, detail="notice_kept") from None
+    for kind in body.kinds:
+        quarantine.forget(kind)
     return {"ok": True}
 
 

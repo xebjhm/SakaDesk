@@ -65,7 +65,7 @@ describe('persisted flush resilience', () => {
 
   it('flushNow() sends pending immediately via keepalive beacon (SD-FE-STATE-03)', async () => {
     vi.spyOn(api, 'getPrefs').mockResolvedValue({});
-    const beacon = vi.spyOn(api, 'patchPrefsBeacon').mockReturnValue(true);
+    const beacon = vi.spyOn(api, 'patchPrefsBeacon').mockResolvedValue(undefined);
     await persisted.hydratePrefs();
 
     persisted.setPref('dismissed_update', '0.3.2');
@@ -77,7 +77,7 @@ describe('persisted flush resilience', () => {
 
   it('flushNow() is a no-op when nothing is pending (SD-FE-STATE-03)', async () => {
     vi.spyOn(api, 'getPrefs').mockResolvedValue({});
-    const beacon = vi.spyOn(api, 'patchPrefsBeacon').mockReturnValue(true);
+    const beacon = vi.spyOn(api, 'patchPrefsBeacon').mockResolvedValue(undefined);
     await persisted.hydratePrefs();
 
     persisted.flushNow();

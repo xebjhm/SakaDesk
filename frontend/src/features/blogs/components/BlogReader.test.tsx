@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import i18n from '../../../i18n';
 import { BlogReader, type BlogReaderProps } from './BlogReader';
 import { formatBlogDate } from '../../../utils/dateFormatters';
@@ -147,6 +148,368 @@ describe('BlogReader translate with a failing cache read', () => {
     });
 });
 
+describe('BlogReader translate with a late answer', () => {
+    const KEY = 'translation:blog:hinatazaka46:142:en';
+    /** One line per paragraph of CONTENT. */
+    const SPRING = ['Spring is here', 'Read more'];
+    const NEXT_POST: Partial<BlogReaderProps> = {
+        blog: { id: '143', title: '夏の日記 🌻', published_at: '2026-11-04T09:00:00Z', url: '', thumbnail: null, cached: true },
+        content: {
+            ...CONTENT,
+            meta: { ...CONTENT.meta, id: '143', title: '夏の日記 🌻' },
+            content: { html: '<p>夏が来た🌻</p>' },
+        },
+    };
+    let put: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+        useAppStore.setState({ translationEnabled: true, translationTargetLanguage: 'en' });
+        vi.spyOn(persisted, 'getTranslations').mockResolvedValue({});
+        put = vi.spyOn(persisted, 'putTranslations').mockResolvedValue(undefined);
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        useAppStore.setState({ translationEnabled: false, translationTargetLanguage: null });
+    });
+
+    /** A translate API that answers only when told to, and rejects an aborted request as fetch does. */
+    function mockSlowFetch() {
+        let answer!: (res: unknown) => void;
+        const fetchMock = vi.fn((_url: string, init?: RequestInit) => new Promise((resolve, reject) => {
+            answer = resolve;
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        return { fetchMock, answer: (res: unknown) => answer(res) };
+    }
+
+    const translated = (...translations: string[]) => ({ ok: true, json: async () => ({ ok: true, translations }) });
+    const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+    const translateButton = () => screen.getByRole('button', { name: 'Translate' });
+
+    it.each([
+        ['hit', { [KEY]: JSON.stringify(SPRING) } as Record<string, string>],
+        ['miss', {} as Record<string, string>],
+    ])('ignores a late cache %s once another post is shown, and pays for nothing', async (_name, cached) => {
+        const { fetchMock } = mockSlowFetch();
+        let release!: (m: Record<string, string>) => void;
+        vi.mocked(persisted.getTranslations).mockImplementationOnce(() => new Promise((r) => { release = r; }));
+        const { container, rerender } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        rerender(<BlogReader {...props(NEXT_POST)} />);
+        await act(async () => { release(cached); await settle(); });
+
+        expect(container.querySelector('.blog-translation-inline')).toBeNull();
+        expect(translateButton()).toBeEnabled();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('does not show a late translation on another post, but caches it under its own key', async () => {
+        const { fetchMock, answer } = mockSlowFetch();
+        const { container, rerender } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        rerender(<BlogReader {...props(NEXT_POST)} />);
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
+
+        expect(put).toHaveBeenCalledWith({ [KEY]: JSON.stringify(SPRING) });
+        expect(container.querySelector('.blog-translation-inline')).toBeNull();
+        expect(translateButton()).toBeEnabled();
+    });
+
+    it('does not show a late translation under a new language', async () => {
+        const { fetchMock, answer } = mockSlowFetch();
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        act(() => { useAppStore.setState({ translationTargetLanguage: 'zh-TW' }); });
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
+
+        expect(put).toHaveBeenCalledWith({ [KEY]: JSON.stringify(SPRING) });
+        expect(container.querySelector('.blog-translation-inline')).toBeNull();
+        expect(translateButton()).toBeEnabled();
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it('does not show a late failure under a new language', async () => {
+        const { fetchMock, answer } = mockSlowFetch();
+        render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        act(() => { useAppStore.setState({ translationTargetLanguage: 'zh-TW' }); });
+        await act(async () => {
+            answer({ ok: false, status: 502, json: async () => ({ code: 'incomplete' }) });
+            await settle();
+        });
+
+        expect(translateButton()).toBeEnabled();
+    });
+
+    it('shows a cached translation after a failure', async () => {
+        const { fetchMock, answer } = mockSlowFetch();
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        await act(async () => {
+            answer({ ok: false, status: 502, json: async () => ({ code: 'incomplete' }) });
+            await settle();
+        });
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(SPRING) });
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('translation.error.failed') }));
+
+        expect(await screen.findByRole('button', { name: i18n.t('translation.translated') })).toBeInTheDocument();
+        expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here');
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it('removes a shown translation when the language changes, and asks for nothing by itself', async () => {
+        const { fetchMock, answer } = mockSlowFetch();
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
+        expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here');
+
+        await act(async () => { useAppStore.setState({ translationTargetLanguage: 'zh-TW' }); await settle(); });
+        expect(container.querySelector('.blog-translation-inline')).toBeNull();
+        expect(translateButton()).toBeEnabled();
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it('reuses the late answer after leaving a post and coming back, without a second request', async () => {
+        const stored: Record<string, string> = {};
+        vi.mocked(persisted.getTranslations).mockImplementation(async () => ({ ...stored }));
+        vi.mocked(persisted.putTranslations).mockImplementation(async (items) => { Object.assign(stored, items); });
+        const { fetchMock, answer } = mockSlowFetch();
+        const { container, rerender } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+        rerender(<BlogReader {...props(NEXT_POST)} />);
+        rerender(<BlogReader {...props()} />);
+        await act(async () => { answer(translated(...SPRING)); await settle(); });
+        expect(stored).toEqual({ [KEY]: JSON.stringify(SPRING) });
+
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here'));
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    /** A translate API that gives these answers in turn; each request's body is in `bodies`. */
+    function mockAnswers(...answers: unknown[]) {
+        const bodies: { service: string; paragraphs: string[]; target_language: string }[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+            bodies.push(JSON.parse(String(init.body)));
+            return answers[bodies.length - 1];
+        }));
+        return bodies;
+    }
+    const rerunButton = () => screen.findByRole('button', { name: i18n.t('translation.rerun') });
+    const shownLines = (c: HTMLElement) =>
+        Array.from(c.querySelectorAll('span.blog-translation-inline')).map((s) => s.textContent);
+
+    it('shows a cached partial translation as partial and pays for nothing by itself', async () => {
+        const bodies = mockAnswers();
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here', '']) });
+        render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+
+        expect(await rerunButton()).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: i18n.t('translation.translatedPartial') })).toBeInTheDocument();
+        expect(bodies).toHaveLength(0);
+    });
+
+    it('asks again only for the missing paragraphs and stores the whole translation', async () => {
+        const bodies = mockAnswers(translated('Spring is here', ''), translated('Read more'));
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(await rerunButton());
+
+        expect(await screen.findByRole('button', { name: i18n.t('translation.translated') })).toBeInTheDocument();
+        expect(bodies.map((b) => b.paragraphs)).toEqual([['春が来た🌸', 'もっと見る'], ['もっと見る']]);
+        expect(shownLines(container)).toEqual(SPRING);
+        expect(put).toHaveBeenLastCalledWith({ [KEY]: JSON.stringify(SPRING) });
+        expect(screen.queryByRole('button', { name: i18n.t('translation.rerun') })).toBeNull();
+    });
+
+    it('asks only for the missing paragraphs of a cached partial translation', async () => {
+        const bodies = mockAnswers(translated('Read more'));
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here', '']) });
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(await rerunButton());
+
+        await waitFor(() => expect(shownLines(container)).toEqual(SPRING));
+        expect(bodies.map((b) => b.paragraphs)).toEqual([['もっと見る']]);
+    });
+
+    it('translates into the interface language when none is chosen, and only on a click', async () => {
+        useAppStore.setState({ translationTargetLanguage: null });
+        const bodies = mockAnswers(translated('春天來了🌸', '看更多'));
+        try {
+            const { container } = render(<BlogReader {...props()} />);
+            await act(async () => { await i18n.changeLanguage('zh-TW'); await settle(); });
+            expect(bodies).toHaveLength(0);
+
+            fireEvent.click(screen.getByRole('button', { name: i18n.t('translation.translate') }));
+            await waitFor(() => expect(shownLines(container)).toEqual(['春天來了🌸', '看更多']));
+            expect(bodies.map((b) => b.target_language)).toEqual(['zh-TW']);
+            expect(put).toHaveBeenLastCalledWith({
+                'translation:blog:hinatazaka46:142:zh-TW': JSON.stringify(['春天來了🌸', '看更多']),
+            });
+
+            await act(async () => { await i18n.changeLanguage('yue'); await settle(); });
+            expect(shownLines(container)).toEqual([]);
+            expect(bodies).toHaveLength(1);
+        } finally {
+            await act(async () => { await i18n.changeLanguage('en'); });
+        }
+    });
+
+    it('keeps the shown lines when asking again fails, and a click tries the missing ones again', async () => {
+        const bodies = mockAnswers(
+            translated('Spring is here', ''),
+            { ok: false, status: 503, json: async () => ({ code: 'unavailable' }) },
+            translated('Read more'),
+        );
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(await rerunButton());
+        const failed = await screen.findByRole('button', { name: i18n.t('translation.error.failed') });
+        expect(shownLines(container)).toEqual(['Spring is here']);
+
+        fireEvent.click(failed);
+        await waitFor(() => expect(shownLines(container)).toEqual(SPRING));
+        expect(bodies[2].paragraphs).toEqual(['もっと見る']);
+    });
+
+    it('treats an answer with no translated paragraph as a failure and stores nothing', async () => {
+        mockAnswers(translated('', ''));
+        render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+
+        expect(await screen.findByRole('button', { name: i18n.t('translation.error.failed') })).toBeInTheDocument();
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    it('keeps the same post number of two groups apart', async () => {
+        const bodies = mockAnswers(translated(...SPRING), translated(...SPRING));
+        const first = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(bodies).toHaveLength(1));
+        first.unmount();
+        render(<BlogReader {...props({ serviceId: 'sakurazaka46' })} />);
+        fireEvent.click(translateButton());
+        await waitFor(() => expect(bodies).toHaveLength(2));
+
+        expect(vi.mocked(persisted.getTranslations).mock.calls.flat(2)).toEqual([
+            KEY, 'translation:blog:sakurazaka46:142:en',
+        ]);
+    });
+
+    it('does not use a cached translation with another number of paragraphs', async () => {
+        const bodies = mockAnswers(translated(...SPRING));
+        vi.mocked(persisted.getTranslations).mockResolvedValue({ [KEY]: JSON.stringify(['Spring is here']) });
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+
+        await waitFor(() => expect(shownLines(container)).toEqual(SPRING));
+        expect(bodies).toHaveLength(1);
+        expect(clientLog).toHaveBeenCalledWith('blog_fallback', { target: 'translation_cache', reason: 'unusable' });
+    });
+
+    it('sends the text of every <p> of the post', async () => {
+        const bodies = mockAnswers(translated('Spring', 'Summer'));
+        const html = '<p>春🌸</p><p>夏🌻</p>';
+        const { container } = render(<BlogReader {...props({ content: { ...CONTENT, content: { html } } })} />);
+        fireEvent.click(translateButton());
+
+        await waitFor(() => expect(shownLines(container)).toEqual(['Spring', 'Summer']));
+        expect(bodies[0].paragraphs).toEqual(['春🌸', '夏🌻']);
+    });
+
+    it('sends one request for two quick clicks', async () => {
+        const { fetchMock } = mockSlowFetch();
+        render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton());
+        fireEvent.click(translateButton());
+        await act(settle);
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+});
+
+describe('BlogReader from the keyboard', () => {
+    const PHOTOS = {
+        ...CONTENT,
+        content: {
+            html: '<p>桜🌸<br><img src="https://example.com/a.jpg" alt="一枚目">'
+                + '<a href="https://example.com/photo"><img src="https://example.com/b.jpg" alt="二枚目"></a>'
+                + '<a href="https://example.com/more">もっと見る<img src="https://example.com/c.jpg" alt="三枚目"></a></p>',
+        },
+    };
+
+    it('gives every photo a named tab stop', () => {
+        render(<BlogReader {...props({ content: PHOTOS })} />);
+        const photos = screen.getAllByRole('button', { name: 'Open photo' });
+        expect(photos.map((p) => p.getAttribute('alt'))).toEqual(['一枚目', '二枚目', '三枚目']);
+        for (const photo of photos) expect(photo).toHaveAttribute('tabindex', '0');
+    });
+
+    it('keeps a link around only a photo reachable: the link opens its page, the photo the viewer', async () => {
+        const open = vi.spyOn(window, 'open').mockReturnValue(null);
+        const user = userEvent.setup();
+        render(<BlogReader {...props({ content: PHOTOS })} />);
+        const [first, linked] = screen.getAllByRole('button', { name: 'Open photo' });
+        first.focus();
+        await user.tab();
+        // Named by the photo's own alt, not by the photo's action.
+        expect(screen.getByRole('link', { name: '二枚目' })).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(open).toHaveBeenCalledWith('https://example.com/photo', '_blank', 'noopener,noreferrer');
+        expect(screen.queryByTestId('photo-viewer')).toBeNull();
+
+        await user.tab();
+        expect(linked).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(screen.getByTestId('photo-viewer')).toHaveTextContent('1');
+        expect(open).toHaveBeenCalledTimes(1);
+        open.mockRestore();
+    });
+
+    it('names a link around a photo with no alt by its address', () => {
+        const noAlt = { ...CONTENT, content: { html: '<p><a href="https://example.com/photo"><img src="https://example.com/b.jpg"></a></p>' } };
+        render(<BlogReader {...props({ content: noAlt })} />);
+        expect(screen.getByRole('link', { name: 'https://example.com/photo' })).toBeInTheDocument();
+    });
+
+    it.each(['Enter', ' '])('opens the focused photo with %j', (key) => {
+        render(<BlogReader {...props({ content: PHOTOS })} />);
+        expect(fireEvent.keyDown(screen.getByAltText('二枚目'), { key })).toBe(false);
+        expect(screen.getByTestId('photo-viewer')).toHaveTextContent('1');
+    });
+
+    it('keeps the photos operable when the search terms rebuild the post', () => {
+        const { rerender } = render(<BlogReader {...props({ content: PHOTOS })} />);
+        rerender(<BlogReader {...props({ content: PHOTOS, readingTerms: ['桜'], matchedTerms: ['桜'] })} />);
+        expect(screen.getAllByRole('button', { name: 'Open photo' })).toHaveLength(3);
+    });
+
+    it('moves focus to the title once the post is shown, if nothing holds it', () => {
+        const { rerender } = render(<BlogReader {...props({ content: null, loading: true })} />);
+        expect(document.body).toHaveFocus();
+        rerender(<BlogReader {...props()} />);
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it('leaves focus on a control that holds it', () => {
+        const { rerender } = render(<BlogReader {...props({ content: null, loading: true })} />);
+        const back = screen.getByRole('button', { name: 'Back to latest blogs' });
+        back.focus();
+        rerender(<BlogReader {...props()} />);
+        expect(back).toHaveFocus();
+    });
+});
+
 describe('BlogReader search highlight', () => {
     const realScrollIntoView = Element.prototype.scrollIntoView;
     beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
@@ -246,5 +609,33 @@ describe('BlogReader links', () => {
         const event = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
         expect(fireEvent(screen.getByRole('link', { name: 'web' }), event)).toBe(false);
         expect(open).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('BlogReader with a post that is not in the member\'s list', () => {
+    const listed = (id: string) => ({ id, title: `春の日記 ${id} 🌸`, published_at: '2026-11-03T09:00:00Z', url: '', thumbnail: null, cached: true });
+
+    it('offers no older / newer and no position while it fails, and both once it is loaded and listed', () => {
+        const onNavigate = vi.fn();
+        const failed = props({
+            content: null, error: 'load_failed', onNavigate, currentIndex: -1, memberBlogs: [listed('143'), listed('141')],
+        });
+        const { rerender } = render(<BlogReader {...failed} />);
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Older post/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Newer post/ })).toBeNull();
+        expect(screen.queryByText(/^\d+\/\d+$/)).toBeNull();
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        expect(onNavigate).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: 'Back to latest blogs' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+        rerender(<BlogReader {...failed} content={CONTENT} error={null} currentIndex={1} memberBlogs={[listed('143'), listed('142'), listed('141')]} />);
+        expect(screen.getByText('2/3')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Older post/ }));
+        expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ id: '141' }));
+        fireEvent.click(screen.getByRole('button', { name: /Newer post/ }));
+        expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ id: '143' }));
     });
 });
