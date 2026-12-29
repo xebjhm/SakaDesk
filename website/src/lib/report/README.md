@@ -110,9 +110,10 @@ connection, or it broke before the answer was read), `github_refused` (see `gith
 
 `@astrojs/vercel` 8.2.11 lets any caller replace the path of a request, with the header
 `x-astro-path` or the query value `x_astro_path` (CVE-2026-33768, GHSA-mr6q-rp88-fx84). The
-build sends `/api/report`, `/_image` and `/_server-islands/...` to one function. So a request
-to `/_image?x_astro_path=/api/report` reaches this endpoint, while the firewall sees
-`/_image`. **With this adapter no firewall rule that goes by the path `/api/report` is
+build sends `/api/report`, `/_image` and `/_server-islands/...` to one function, and the host
+may also serve that function under its own name, `/_render` (not tried on the real host). So
+a request to `/_image?x_astro_path=/api/report` reaches this endpoint, while the firewall
+sees `/_image`. **With this adapter no firewall rule that goes by the path `/api/report` is
 dependable.** What the code itself checks (shape, size, the private repository, repeats, the
 cap) still applies to such a request. The code cannot see the query form, so it does not
 try to close this.
@@ -122,20 +123,27 @@ There are two ways to deal with it:
 - Move the site to a fixed adapter before the endpoint goes live. This one is fixed in
   10.0.2, a later related one in 11.0.3. It changes the site's framework version and is the
   owner's decision.
-- The firewall rules below, which do not go by the path `/api/report`.
+- The firewall rules below. The one that limits reports does not go by the path at all.
 
 ## Firewall rules
 
 1. Deny every request that has the header `x-astro-path` or the query key `x_astro_path`. The
    site uses neither.
-2. Limit every `POST` request to the site, on any path, to 5 in 10 minutes for each address,
-   and answer 429. The site has no other use for `POST`.
-3. Deny paths that start with `/_image` or `/_server-islands`. The static pages need neither,
-   and `/_image` spends computing time for any caller.
+2. Limit requests whose method is `POST` and whose user agent starts with `SakaDesk/`, on any
+   path, to 5 in 10 minutes for each address, and answer 429. The code refuses every request
+   without that user agent whichever path it came by, so this limit covers every request the
+   code would go on to work for, and the path override cannot avoid it. It must not be a
+   limit on every `POST`: the pages' visit statistics also post to the site.
+3. Deny paths that start with `/_image`, `/_server-islands` or `/_render`. The static pages
+   need none of them, and `/_image` spends computing time for any caller.
 
-Rule 3 also closes the two other paths into the function, so with it in place the override
-cannot bring a request from another path to this endpoint, however its key is written. Rule 1
-is kept as a second barrier.
+Rules 1 and 3 narrow the ways into the function; whether the firewall also catches a key
+written in another form (`x%5Fastro%5Fpath`) is not known, so they are not counted on. Rule 2
+is the one that holds whatever the path. The limit is counted for each region of the host, so
+it can be passed across regions.
+
+The same condition as rule 2 with the action "deny" switches the endpoint off at once, with
+no deployment.
 
 No rule may show a browser challenge to the app's `POST`: the app is not a browser.
 
@@ -168,17 +176,25 @@ No rule may show a browser challenge to the app's `POST`: the app is not a brows
 3. The same bytes again answer the same reference, and there is no second issue.
 4. A test report whose text has a line of 300 backticks, and after it a mention, a link and a
    heading, shows all of them as plain text in the issue.
-5. More than 5 `POST` requests in 10 minutes are answered 429.
-6. A request to another path with `?x_astro_path=/api/report` is denied. So is one that writes
-   the key as `x%5Fastro%5Fpath`, which the adapter reads as the same key.
+5. `/_image`, `/_server-islands/x` and `/_render` are denied, with no key at all.
+6. `/?x_astro_path=/api/report` is denied, and so is a request to the home page with the
+   header `x-astro-path`. Try the key written as `x%5Fastro%5Fpath` too, which the adapter
+   reads as the same key, and note the result: if it is not denied, rule 1 does not cover
+   that form and rule 2 is what stands.
 7. With one of the four settings removed and the site deployed again, a report is answered
    503. Then put the setting back and deploy.
+8. Last, because it uses up the limit for ten minutes: with the app's user agent, more than 5
+   `POST` requests in 10 minutes are answered 429, and a page of the site still loads and
+   counts its visit meanwhile.
 
 ## Runbook
 
-- To switch the endpoint off: suspend the App's installation on GitHub, or remove one of the
-  four settings and deploy again. Every report then ends in 503, and the app shows its other
-  ways. A deny rule for the path is not enough with the installed adapter.
+- To switch the endpoint off: suspend the App's installation on GitHub. Every report then
+  ends in 503 on every deployment, and the app shows its other ways. Setting rule 2 to "deny"
+  also works at once. Removing one of the four settings and deploying again closes the site's
+  public address only: an earlier deployment keeps the values it was built with and stays
+  reachable at its own address, unless the host protects those addresses. A deny rule for the
+  path `/api/report` is not enough with the installed adapter.
 - The key may have leaked: delete it in the App's settings, make a new one, set it in the
   host's environment, deploy again. It reaches only what the App is installed on.
 - A person asks for their report to be removed: find the issue by its reference, delete it.
