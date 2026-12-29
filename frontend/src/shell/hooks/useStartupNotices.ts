@@ -47,8 +47,9 @@ const unstoredSignIns = new Set<string>();
 /**
  * Run-wide, for the sign-in dialog only: the last sign-in of this run that worked was, as far as
  * the page knows, not stored. It answers another question than the record: not "who is signed in
- * without a stored sign-in", but "has anything shown that the store takes sign-ins again". The
- * store is one for the machine, so `noteSignInRunOnly` sets it for whichever service, and only
+ * without a stored sign-in", but "has anything told the page that the store takes sign-ins
+ * again". The page goes by what `noteSignInStored` is called for, which is not always proof (see
+ * there). The store is one for the machine, so `noteSignInRunOnly` sets it for whichever service, and only
  * `noteSignInStored`, for whichever service, sets it back. A service that leaves the record
  * another way (`noteSignedOut`: its session ended, or it was removed) and a dismissed line leave
  * it set, so the dialog does not go back to saying that sign-ins are stored. Neither of the two
@@ -89,8 +90,10 @@ export function noteSignInRunOnly(service: string): void {
 }
 
 /**
- * A sign-in of `service` worked and was stored: the service is no longer in the record, and the
- * run-wide flag is set back, whichever service set it (the store took a sign-in).
+ * A sign-in of `service` worked and, as far as the page knows, was stored: the service is no
+ * longer in the record, and the run-wide flag is set back, whichever service set it. The dialog
+ * also calls this for a sign-in that has no answer to read (cancelled, and completed anyway)
+ * unless the store read as unavailable when it began, so "stored" is then an inference.
  */
 export function noteSignInStored(service: string): void {
     const left = unstoredSignIns.delete(service);
