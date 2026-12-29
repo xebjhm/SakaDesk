@@ -1,6 +1,35 @@
 # SakaDesk Development Guide
 
-## Quick Start
+## Setup
+
+You need:
+
+- Python 3.12+ (3.12 exactly to build the Windows installer)
+- Node.js 20.19+ or 22.12+
+- [uv](https://docs.astral.sh/uv/)
+
+`pyproject.toml` points pysaka at `../pysaka`, so clone the two side by side:
+
+```bash
+git clone https://github.com/xebjhm/pysaka.git
+git clone https://github.com/xebjhm/SakaDesk.git
+cd SakaDesk
+uv sync
+(cd frontend && npm ci)
+uv run python scripts/fetch_models.py   # face models for the recap (once; ~39 MB, verified)
+```
+
+Without the pysaka checkout, add `--no-sources` to every `uv` command
+(`uv sync --no-sources`, `uv run --no-sources ...`), as CI does: the pysaka
+release pinned in `pyproject.toml` is then installed from PyPI.
+
+The face models are optional for development: without them the app runs and the
+recap's faces are `unavailable` (quality-only picks), and the face integration
+test is skipped.
+
+## Running the App
+
+### Backend and Vite dev server
 
 `./dev.sh` (Linux/macOS) or `.\dev.ps1` (Windows) starts the backend and the
 Vite dev server. Once the frontend answers, `dev.sh` prints the app URL and
@@ -18,8 +47,6 @@ you start the backend and read it in each terminal that needs it:
 
 ```bash
 cd /path/to/SakaDesk
-uv sync
-uv run python scripts/fetch_models.py   # face models for the recap (once; ~39 MB, verified)
 (umask 077 && uv run python -c "import secrets; print(secrets.token_urlsafe(32))" > .dev-api-token)
 
 # Backend
@@ -28,22 +55,108 @@ uv run uvicorn backend.main:app --port 8000 --reload
 
 # Frontend (separate terminal; Vite does not read the token)
 cd frontend
-npm install
 npm run dev
 
 # The app URL (open it in your browser)
 echo "http://127.0.0.1:5173/#t=$(cat .dev-api-token)"
 ```
 
-The face models are optional for development: without them the app runs and the
-recap's faces are `unavailable` (quality-only picks), and the face integration
-test is skipped.
-
 The dev server listens on 127.0.0.1 only and proxies `/api` to the backend.
 The page moves the token out of the address bar on load and keeps it for that
 tab only. A tab opened without `#t=` has no token, so the API answers its
 changes with 401 (and its reads too, unless an earlier tab left the media
 cookie): reopen it with the app URL.
+
+### Desktop window
+
+```bash
+# The desktop window shows the built frontend, so build it first
+(cd frontend && npm run build)
+
+# pywebview, which creates the window, is in the `build` dependency group
+uv run --group build python desktop.py
+```
+
+---
+
+## Architecture
+
+```
+desktop.py (pywebview)
+  ├── starts the FastAPI backend on a free local port
+  └── opens a native window on it
+
+Backend (FastAPI, Python)            Frontend (React, TypeScript, Vite)
+  ├── api/       route handlers        ├── shell/     window layout, settings
+  └── services/  sync, blogs,          ├── features/  messages, blogs, search,
+                 search, memories,     │              memories, incoming calls
+                 updates, ...          └── store/     Zustand state
+```
+
+The backend reads and writes the user's archive through
+[pysaka](https://github.com/xebjhm/pysaka), the SDK that talks to the services.
+
+## Project Structure
+
+```
+SakaDesk/
+├── desktop.py               # Desktop app entry point
+├── tray.py                  # Notification-area icon (Windows)
+├── call_popup_window.py     # Bottom-right incoming-call window (Windows)
+├── nav_guard.py             # Keeps the window on the app's own pages
+├── window_*.py              # Placement, zoom, title bar colours, diagnostics
+├── backend/
+│   ├── main.py              # FastAPI app
+│   ├── api/                 # Route handlers, one module per area
+│   ├── services/            # Business logic
+│   │   └── memories/        # Memories, the year recap and its rules
+│   │       └── faces/       # On-device face detection (OpenCV)
+│   ├── i18n/                # Backend strings
+│   └── tests/               # Backend tests
+├── frontend/
+│   ├── src/
+│   │   ├── shell/           # App shell, layout, settings
+│   │   ├── core/            # Shared layout and media components
+│   │   ├── design/          # Design tokens and primitives
+│   │   ├── features/        # messages, blogs, search, memories, incomingCall, callPopup
+│   │   ├── store/           # Zustand state
+│   │   ├── config/          # Service themes, feature flags
+│   │   └── i18n/            # Translations (en, ja, zh-TW, zh-CN, yue)
+│   ├── e2e/                 # Playwright tests
+│   └── dist/                # Built frontend (generated)
+├── models/                  # Face models (fetched, not committed)
+├── tests/                   # Desktop shell, packaging and workflow tests
+├── tooling/                 # PyInstaller spec, Inno Setup script, release and CI checks
+├── scripts/                 # Build verification, model fetching, benchmarks
+├── website/                 # www.sakadesk.app (Astro)
+└── docs/                    # This guide, design system, roadmap, specs and plans
+```
+
+`docs/superpowers/` and `docs/plans/` hold the specs and plans features were
+built from. They describe the decision at that date and are not kept up to date.
+
+---
+
+## Local API
+
+When the backend runs from source (not in the packaged app, which turns these
+pages off), interactive API documentation is at
+`http://127.0.0.1:8000/docs` (Swagger UI) and `http://127.0.0.1:8000/redoc`.
+
+Every `/api` call needs the `X-SakaDesk-Token` header set to the backend's
+`SAKADESK_API_TOKEN`. The docs pages cannot add it, so their "Try it out"
+requests answer 401. Use a client that sends the header:
+
+```bash
+curl -H "X-SakaDesk-Token: $(cat .dev-api-token)" http://127.0.0.1:8000/api/settings
+```
+
+## App Data
+
+The app keeps its settings, databases and logs in `%LOCALAPPDATA%\SakaDesk\` on
+Windows and `~/.SakaDesk/` elsewhere. Set `SAKADESK_DATA_DIR` to use another
+folder, for example to try something without touching your own data. The backup
+itself is in the output folder chosen in the app.
 
 ---
 
@@ -141,7 +254,7 @@ For testing the complete flow with real authentication:
 **Step 1: Start backend in normal mode**
 
 The local API requires a per-launch token. Use the one in `.dev-api-token`
-(see Quick Start for how to create it; `dev.sh` / `dev.ps1` write a new one on
+(see Running the App for how to create it; `dev.sh` / `dev.ps1` write a new one on
 every start, so stop them first, see Option 1); the backend serves
 `frontend/dist`, so build the frontend first:
 
@@ -208,6 +321,9 @@ SAKADESK_TEST_MODE=true
 # characters; the dev page's #t= URL accepts 16-128 of A-Z a-z 0-9 _ -.
 # Unset, the backend draws a random token. The packaged app ignores it.
 SAKADESK_API_TOKEN=<token>
+
+# Keep the app's own data somewhere else
+SAKADESK_DATA_DIR=/path/to/folder
 ```
 
 ---
@@ -257,15 +373,53 @@ npm run test:coverage
 
 ---
 
+## Building
+
+### Verify a build (all platforms)
+
+```bash
+uv run python scripts/verify_build.py          # --quick skips the slow tests
+```
+
+This builds the frontend, imports the backend, runs the tests and checks that
+the app answers, with a temporary profile instead of your own data.
+
+### Windows installer
+
+Needs Windows, Python 3.12 and [Inno Setup 6](https://jrsoftware.org/isdl.php).
+
+```bash
+# With the checks above
+uv run --python 3.12 python scripts/verify_build.py --build
+```
+
+`.\build.ps1` builds the working copy directly, without the checks, and
+`scripts\build_windows.bat` can be started from Explorer. PyInstaller and
+pywebview come from the locked `build` dependency group.
+
+How a release is built, signed and published is in
+[CONTRIBUTING.md](../CONTRIBUTING.md#release-process). The manual test plan for
+in-place upgrades is
+[UPGRADE_TEST_PLAN.md](../tooling/windows/UPGRADE_TEST_PLAN.md).
+
+---
+
 ## CI/CD
 
-The GitHub Actions workflow (`.github/workflows/build.yml`) runs:
+`.github/workflows/build.yml` runs these jobs:
 
-1. Frontend build (`npm run build`)
-2. Frontend tests (`npm run test:run`)
-3. Backend tests with coverage (`pytest --cov`)
-4. Type checking (`mypy backend/`)
-5. Windows installer build
+| Job | What it does | When |
+|-----|--------------|------|
+| `lint` | `ruff check`, `ruff format --check`, `mypy backend/`, ESLint | Every run |
+| `test-backend` | Lockfile check, face models, `pytest` with coverage | Every run |
+| `test-frontend` | Vitest with coverage | Every run |
+| `e2e` | Frontend build and the security and entry-flow Playwright specs | Every run |
+| `build` | Windows installer | `main`, `v*` tags, manual runs |
+| `sign`, `verify-manifest`, `release` | Sign the update manifest, check it, publish the GitHub release | `v*.*.*` tags only |
+
+"Every run" means pushes to `main` and `dev`, pull requests into them, version
+tags and manual runs. Details are in
+[CONTRIBUTING.md](../CONTRIBUTING.md#cicd-behavior).
 
 ---
 

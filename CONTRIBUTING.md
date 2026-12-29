@@ -41,11 +41,12 @@ dev ───────────●───●───●───●─�
 | `release/vX.Y.Z` | Release preparation and stabilization | `dev` | `main` AND `dev` |
 | `hotfix/<name>` | Urgent production fixes | `main` | `main` AND `dev` |
 
-### Branch Protection Rules
+### Branch Rules
 
-- **`main`**: Protected. Requires PR, passing CI, and maintainer approval.
-- **`dev`**: Protected. Requires PR and passing CI.
-- Direct pushes to `main` and `dev` are prohibited.
+- **`main`**: changes arrive by pull request, with `lint`, `test-backend` and
+  `test-frontend` green and the branch up to date.
+- **`dev`**: changes arrive by pull request with passing CI.
+- **`v*` tags**: only admins may create, move or delete them.
 
 ---
 
@@ -86,9 +87,9 @@ git pull origin dev
 # 2. Create feature branch
 git checkout -b feat/your-feature-name
 
-# 3. Make changes, commit frequently
-git add .
-git commit -m "feat: add initial implementation"
+# 3. Make changes, commit frequently (`uv run` lets the hooks find pre-commit)
+git add <files>
+uv run git commit -m "feat: add initial implementation"
 
 # 4. Push branch and create PR
 git push -u origin feat/your-feature-name
@@ -97,59 +98,13 @@ git push -u origin feat/your-feature-name
 
 ### Creating a Release
 
-```bash
-# 1. Create release branch from dev
-git checkout dev
-git pull origin dev
-git checkout -b release/v1.2.0
-
-# 2. Update version numbers and changelog
-# - Update version in pyproject.toml
-# - Move [Unreleased] items to [1.2.0] section in CHANGELOG.md
-# - Add release date
-
-# 3. Final testing and fixes on release branch
-
-# 4. Merge to main
-git checkout main
-git merge --no-ff release/v1.2.0
-git tag -a v1.2.0 -m "Release v1.2.0"
-git push origin main --tags
-
-# 5. Merge back to dev
-git checkout dev
-git merge --no-ff release/v1.2.0
-git push origin dev
-
-# 6. Delete release branch
-git branch -d release/v1.2.0
-git push origin --delete release/v1.2.0
-```
+See [Release Process](#release-process).
 
 ### Hotfix Process
 
-```bash
-# 1. Create hotfix branch from main
-git checkout main
-git pull origin main
-git checkout -b hotfix/critical-bug-fix
-
-# 2. Fix the issue, update changelog
-
-# 3. Merge to main
-git checkout main
-git merge --no-ff hotfix/critical-bug-fix
-git tag -a v1.2.1 -m "Hotfix v1.2.1"
-git push origin main --tags
-
-# 4. Merge to dev
-git checkout dev
-git merge --no-ff hotfix/critical-bug-fix
-git push origin dev
-
-# 5. Delete hotfix branch
-git branch -d hotfix/critical-bug-fix
-```
+Branch `hotfix/<name>` from `main`, fix the problem, then follow the
+[Release Process](#release-process) from Phase 2 with that branch in place of
+`release/vX.Y.Z`.
 
 ---
 
@@ -287,10 +242,12 @@ Closes #45"
    ```bash
    # Backend
    uv run pytest -v
+   uv run ruff check .
+   uv run ruff format --check .
    uv run mypy backend/
 
    # Frontend
-   cd frontend && npm test
+   cd frontend && npm run lint && npx tsc --noEmit && npm run test:run
    ```
 
 3. **Update CHANGELOG.md** under `[Unreleased]`
@@ -310,7 +267,7 @@ Closes #45"
 2. Fill out the PR template completely
 3. Request review from maintainers
 4. Address review feedback
-5. Squash and merge when approved
+5. Merge with a merge commit when approved
 
 ---
 
@@ -326,7 +283,6 @@ Closes #45"
 
 ### TypeScript (Frontend)
 
-- **Formatter**: Prettier
 - **Linter**: ESLint
 - **Tests**: Vitest + React Testing Library
 - **Types**: Strict TypeScript, no `any` without justification
@@ -379,7 +335,8 @@ git checkout dev && git pull origin dev
 git checkout -b release/vX.Y.Z
 ```
 
-Update the versions in **two files** (three fields):
+`uv run python tooling/bump_version.py X.Y.Z` sets the version in both files;
+the pysaka pin is edited by hand. The **two files** (three fields) are:
 
 | File | Field |
 |------|-------|
@@ -414,34 +371,38 @@ cd frontend && npx tsc --noEmit
 #### Phase 4: Release Order (pysaka first, then SakaDesk)
 
 **Important**: pysaka must be published to PyPI before SakaDesk CI runs,
-because SakaDesk CI installs pysaka from PyPI (`uv sync --no-sources`).
+because SakaDesk CI installs pysaka from PyPI (`uv sync --no-sources`). If this
+release needs a new pysaka, release that first (pysaka's
+[release guide](https://github.com/xebjhm/pysaka/blob/main/docs/RELEASE_GUIDE.md)).
 
 ```bash
-# 1. pysaka: merge, tag, push
-cd pysaka
-git checkout main && git merge --no-ff release/vX.Y.Z -m "Release vX.Y.Z"
-git tag -a vX.Y.Z -m "Release vX.Y.Z"
-git push origin main --tags   # CI publishes to PyPI
-git checkout dev && git merge --no-ff release/vX.Y.Z -m "Merge release back into dev"
-git push origin dev
+# 1. Push the release branch and open a pull request into main
+uv run git push -u origin release/vX.Y.Z
+gh pr create --base main --title "chore(release): vX.Y.Z" --body-file <file>
 
-# 2. Verify pysaka is on PyPI (wait ~60s)
-uv pip install pysaka==X.Y.Z --dry-run
+# 2. When CI is green, merge it with a merge commit
+gh pr merge <number> --merge
 
-# 3. SakaDesk: merge, tag, push
-cd SakaDesk
-git checkout main && git merge --no-ff release/vX.Y.Z -m "Release vX.Y.Z"
-git tag -a vX.Y.Z -m "Release vX.Y.Z"
-git push origin main --tags   # CI builds installer + creates GitHub Release
-git checkout dev && git merge --no-ff release/vX.Y.Z -m "Merge release back into dev"
-git push origin dev
+# 3. Tag the merge commit on main and push the tag
+git fetch origin
+git tag -a vX.Y.Z -m "Release vX.Y.Z" origin/main
+uv run git push origin vX.Y.Z   # CI builds, signs and publishes the release
+
+# 4. Bring main back into dev and delete the release branch
+git checkout dev && git pull origin dev
+git merge origin/main
+uv run git push origin dev
+git push origin --delete release/vX.Y.Z
 ```
+
+The tag must be on `main`: the `sign` job refuses any other commit.
 
 #### Phase 5: Verify
 
 - [ ] pysaka: Check PyPI page shows new version
 - [ ] SakaDesk: Check GitHub Actions — build should be green
 - [ ] SakaDesk: Check GitHub Releases page — `SakaDesk-X.Y.Z-Setup.exe`, `SakaDesk-X.Y.Z-manifest.json` and `checksums-sha256.txt` attached (see [Release signing](#release-signing))
+- [ ] SakaDesk: Replace the generated release notes with the template in [`docs/DOC_FORMATS.md`](docs/DOC_FORMATS.md#github-release-notes)
 - [ ] Download and smoke-test the installer
 
 #### CI/CD Behavior
@@ -594,7 +555,7 @@ so `verify-manifest` skips the previous-release check; delete it right after wit
 `gh variable delete SAKADESK_ALLOW_KEY_RESET --repo xebjhm/SakaDesk`. Everyone
 must install that release by hand: say so in the release notes.
 
-### Lessons Learned (v0.2.0)
+### Common Pitfalls
 
 These are common pitfalls to avoid:
 
