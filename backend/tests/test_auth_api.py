@@ -67,6 +67,7 @@ from structlog.testing import capture_logs  # noqa: E402
 from backend.api import auth as auth_api  # noqa: E402
 from backend.services import session_store  # noqa: E402
 from backend.tests.test_session_store import (  # noqa: E402
+    EMPTY_STORE,
     NEVER_SHOWN_BACK,
     NEW,
     OLD,
@@ -299,7 +300,7 @@ async def test_login_answers_not_stored_when_only_memory_holds_the_sign_in(opens
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+@pytest.mark.parametrize("ending", [*NEVER_SHOWN_BACK, EMPTY_STORE])
 async def test_login_answers_not_stored_when_the_store_never_showed_it_back(ending):
     tm = never_shown_back(ending, SERVICE)
     with capture_logs() as logs:
@@ -309,10 +310,54 @@ async def test_login_answers_not_stored_when_the_store_never_showed_it_back(endi
     assert _not_stored_lines(logs) == [_not_stored_line("not_confirmed")]
     assert not [e for e in logs if e["event"] == "Credentials saved to TokenManager"]
     assert NEW not in str(logs)
-    # The sign-in works in this run: the older stored one is corrected, not used.
-    assert tm.data[SERVICE]["access_token"] == OLD
+    # The sign-in works in this run: an older stored one is corrected, not used,
+    # and a store that stayed empty does not sign the person out.
+    before = None if ending == EMPTY_STORE else OLD
+    assert (tm.data.get(SERVICE) or {}).get("access_token") == before
     loaded = session_store.load(SERVICE, tm=tm)
     assert loaded is not None and loaded["access_token"] == NEW
+
+
+def _before_the_route_asks(act):
+    """Run ``act`` where another thread can get in: after the login saved the
+    sign-in and before the route asks whether it is stored."""
+    real = auth_api.auth_service.login_with_browser
+
+    async def login(service, attempt=None):
+        done = await real(service, attempt)
+        act()
+        return done
+
+    return patch.object(auth_api.auth_service, "login_with_browser", login)
+
+
+@pytest.mark.asyncio
+async def test_login_answers_not_stored_when_the_sign_in_is_gone_before_it_asks():
+    tm = FakeTM()
+    with _before_the_route_asks(lambda: session_store.delete(SERVICE, tm=tm)):
+        with capture_logs() as logs:
+            response = await _sign_in_over_the_api(lambda: tm)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": False}
+    # Stored when the login asked, removed before the route did.
+    assert [e for e in logs if e["event"] == "Credentials saved to TokenManager"]
+    assert SERVICE not in tm.data
+
+
+@pytest.mark.asyncio
+async def test_login_answers_not_stored_after_a_read_of_a_store_that_stayed_empty():
+    tm = never_shown_back(EMPTY_STORE, SERVICE)
+    with _before_the_route_asks(lambda: session_store.load(SERVICE, tm=tm)):
+        with capture_logs() as logs:
+            response = await _sign_in_over_the_api(lambda: tm, token=NEW)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": False}
+    assert _not_stored_lines(logs) == [_not_stored_line("not_confirmed")]
+    assert NEW not in str(logs)
+    # Still held: the next read gives this run's session; nothing was written for it.
+    loaded = session_store.load(SERVICE, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+    assert SERVICE not in tm.data
 
 
 @pytest.mark.asyncio
@@ -340,6 +385,15 @@ async def test_login_reads_the_store_under_the_id_the_sign_in_was_kept_under():
         "service": "Hinatazaka46",
         "stored": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_login_finds_a_stored_sign_in_under_the_id_it_was_kept_under():
+    """Asked under the id as it was given, nothing would be remembered."""
+    tm = FakeTM()
+    response = await _sign_in_over_the_api(lambda: tm, "Hinatazaka46")
+    assert response.status_code == 200
+    assert response.json()["stored"] is True
 
 
 @pytest.mark.asyncio

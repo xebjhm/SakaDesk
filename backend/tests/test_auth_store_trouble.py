@@ -21,6 +21,7 @@ from backend.services.log_throttle import LogThrottle
 from backend.services.memories import notify_scheduler
 from backend.tests.test_log_throttle import FakeClock
 from backend.tests.test_session_store import (
+    EMPTY_STORE,
     NEVER_SHOWN_BACK,
     NOW,
     OLD,
@@ -205,8 +206,12 @@ async def test_a_sign_in_the_store_did_not_take_is_not_logged_as_saved(
     assert session_store.is_unwritten(SVC) is True
 
 
+def _stored_token(tm):
+    return (tm.data.get(SVC) or {}).get("access_token")
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ending", NEVER_SHOWN_BACK)
+@pytest.mark.parametrize("ending", [*NEVER_SHOWN_BACK, EMPTY_STORE])
 async def test_a_sign_in_the_store_never_showed_back_is_not_logged_as_saved(
     svc, monkeypatch, ending
 ):
@@ -228,11 +233,81 @@ async def test_a_sign_in_the_store_never_showed_back_is_not_logged_as_saved(
     assert LIVE not in str(logs)
     assert session_store.not_stored_reason(SVC) == "not_confirmed"
     assert session_store.is_unwritten(SVC) is False
-    assert tm.data[SVC]["access_token"] == OLD
+    empty = ending == EMPTY_STORE
+    assert _stored_token(tm) == (None if empty else OLD)
 
-    # The sign-in works in this run: the older stored one is corrected, not used.
+    # The sign-in works in this run: an older stored one is corrected, not used,
+    # and a store that stayed empty does not sign the person out.
     assert (await svc.get_status(SVC))["authenticated"] is True
-    assert tm.data[SVC]["access_token"] == LIVE
+    assert _stored_token(tm) == (None if empty else LIVE)
+    assert session_store.not_stored_reason(SVC) == ("not_confirmed" if empty else None)
+
+
+def _not_stored(reason: str) -> dict:
+    return {
+        "event": NOT_STORED,
+        "log_level": "warning",
+        "service": SVC,
+        "reason": reason,
+    }
+
+
+def _between_the_save_and_the_question(monkeypatch, svc: AuthService, act) -> None:
+    """Run ``act`` once where another thread can get in: after the save of the
+    sign-in returned and before ``_save_credentials`` asks whether it is stored."""
+    real = svc._invalidate_session_cache
+    waiting = [act]
+
+    def invalidate(group_value=None):
+        if waiting:
+            waiting.pop()()
+        real(group_value)
+
+    monkeypatch.setattr(svc, "_invalidate_session_cache", invalidate)
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_removed_before_the_question_is_not_logged_as_saved(
+    tm, svc, monkeypatch
+):
+    _browser_signs_in(monkeypatch)
+    _between_the_save_and_the_question(
+        monkeypatch, svc, lambda: session_store.delete(SVC, tm=tm)
+    )
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+    assert _sign_in_lines(logs) == [
+        _not_stored("not_held"),
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
+    assert not [e["event"] for e in logs if "saved" in e["event"].lower()]
+    assert session_store.not_stored_reason(SVC) == "not_held"
+    assert (await svc.get_status(SVC))["authenticated"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_read_of_the_empty_store_before_the_question_keeps_the_sign_in(
+    svc, monkeypatch
+):
+    tm = never_shown_back(EMPTY_STORE, SVC)
+    monkeypatch.setattr(auth_mod, "get_token_manager", lambda: tm)
+    _browser_signs_in(monkeypatch)
+    _between_the_save_and_the_question(
+        monkeypatch, svc, lambda: session_store.load(SVC, tm=tm)
+    )
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+    assert _sign_in_lines(logs) == [
+        _not_stored("not_confirmed"),
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
+    kept = _lines(logs, "credential_store_missing_kept")
+    assert [(e["service"], e["reason"]) for e in kept] == [(SVC, "not_confirmed")]
+    assert LIVE not in str(logs)
+    # A status read after the login: signed in, and nothing was written for it.
+    assert (await svc.get_status(SVC))["authenticated"] is True
+    assert session_store.not_stored_reason(SVC) == "not_confirmed"
+    assert SVC not in tm.data
 
 
 @pytest.mark.asyncio

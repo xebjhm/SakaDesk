@@ -53,10 +53,17 @@ async def login(
     """Login to a specific service via browser OAuth.
 
     Answers 200 ``{"status": "ok", "service": ..., "stored": ...}`` once the
-    sign-in can be used. ``stored`` is true when the credential store took it
-    and read it back as written. It is false when the store did not take it,
-    or took it and never showed it back as written: this run then holds it in
-    memory, and whether a later run finds it is not known. 400 for an
+    sign-in was saved or kept in memory. ``stored`` is what
+    ``session_store.not_stored_reason`` says when this asks. It is true when
+    the session remembered for the service is one the credential store showed
+    back: the sign-in, read back as written (or a session another program
+    stored since, read from the store). It is false when the store did not
+    take the sign-in, or took it and never showed it back as written: the
+    session is then remembered, a read that finds nothing stored does not
+    forget it, and whether a later run finds it is not known. It is also false
+    when nothing is remembered any more (a sign-out came in between, or a read
+    found nothing stored for a sign-in the store had shown back): nothing is
+    known to be stored then. 400 for an
     unknown service, 401 when the login failed (also when a store that can be
     read refused the credentials), 503
     ``{"detail": "chrome_not_found"}`` when Google Chrome is not installed, and 409
