@@ -1,12 +1,14 @@
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useAppStore } from '../../store/appStore';
 import { ServiceRail } from './ServiceRail';
 import { clientLog } from '../../utils/clientLog';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../__tests__/mocks/server';
 import i18n from '../../i18n';
+import { StartupNotice } from '../../shell/components/StartupNotice';
+import { noteSignInRunOnly, noteSignInStored, resetSignInRunOnly, useSignInRunOnly } from '../../shell/hooks/useStartupNotices';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
@@ -203,6 +205,58 @@ describe('ServiceRail: Remove Service', () => {
         await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }));
         await waitFor(() => expect(useAppStore.getState().selectedServices).toEqual(['sakurazaka46']));
         expect(asked).toEqual([SVC, SVC]);
+    });
+
+    describe('and the record of sign-ins held for this run only', () => {
+        const OTHER = 'sakurazaka46';
+        const SHOWN = ['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }];
+        const WITHDRAWN = ['startup_notice', { kind: 'sign_in_run_only', phase: 'withdrawn' }];
+        const notice = () => screen.queryByTestId('startup-notice');
+        const noticeLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'startup_notice');
+        /** The notice and the sign-in dialog's reading of the record, with `services` on it; then the removal of `SVC` is confirmed. */
+        const removeWith = async (...services: string[]) => {
+            const runOnly = renderHook(() => useSignInRunOnly());
+            render(<StartupNotice />);
+            act(() => { services.forEach(noteSignInRunOnly); });
+            expect(notice()).toHaveTextContent(i18n.t('login.keptForThisRun'));
+            await openDialog();
+            await userEvent.click(screen.getByRole('button', { name: i18n.t('serviceRail.removeConfirm') }));
+            return runOnly.result;
+        };
+
+        beforeEach(() => { vi.mocked(clientLog).mockClear(); });
+        afterEach(() => { act(() => resetSignInRunOnly()); });
+
+        it('a removed group leaves it: the line goes, with its breadcrumb', async () => {
+            stubRemove(ok);
+            const runOnly = await removeWith(SVC);
+            await waitFor(() => expect(notice()).toBeNull());
+            expect(useAppStore.getState().selectedServices).toEqual([OTHER]);
+            expect(runOnly.current).toBe(false);
+            await waitFor(() => expect(noticeLogs()).toEqual([SHOWN, WITHDRAWN]));
+        });
+
+        it('only the removed group leaves it: the line stays for the other one', async () => {
+            stubRemove(ok);
+            const runOnly = await removeWith(SVC, OTHER);
+            await waitFor(() => expect(useAppStore.getState().selectedServices).toEqual([OTHER]));
+            expect(notice()).toHaveTextContent(i18n.t('login.keptForThisRun'));
+            expect(runOnly.current).toBe(true);
+            expect(noticeLogs()).toEqual([SHOWN]);
+            // The removed one is off it: the other one's leaving empties it.
+            act(() => noteSignInStored(OTHER));
+            expect(notice()).toBeNull();
+            expect(runOnly.current).toBe(false);
+        });
+
+        it('a removal that fails changes nothing', async () => {
+            stubRemove(refused);
+            const runOnly = await removeWith(SVC);
+            await screen.findByText(i18n.t('serviceRail.removeFailedMessage', { name }));
+            expect(notice()).toHaveTextContent(i18n.t('login.keptForThisRun'));
+            expect(runOnly.current).toBe(true);
+            expect(noticeLogs()).toEqual([SHOWN]);
+        });
     });
 });
 

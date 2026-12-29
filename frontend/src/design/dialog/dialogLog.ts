@@ -23,11 +23,12 @@ export type DialogLoadSurface =
 export type DialogLoadOutcome = 'ok' | 'error' | 'partial' | 'cancelled' | 'skipped';
 /**
  * Code for why a load failed or was skipped (the AI connection test's backend codes, the
- * background upload's rejections, an empty result, a login whose follow-up step failed). Never
- * message text.
+ * background upload's rejections, an empty result, a login whose follow-up step failed), or,
+ * with `not_stored`, what else is known about a login that worked: it is held for this run only.
+ * Never message text.
  */
 export type DialogLoadReason = 'auth' | 'unreachable' | 'no_key' | 'failed' | 'too_large' | 'not_image' | 'empty' | 'blocked'
-    | 'after_login' | 'completed' | 'not_cancelled' | 'timeout';
+    | 'after_login' | 'completed' | 'not_cancelled' | 'timeout' | 'not_stored';
 export type CloseReason = 'escape' | 'backdrop' | 'button';
 
 /** One `dialog` breadcrumb. Never pass names, ids, paths or text. */

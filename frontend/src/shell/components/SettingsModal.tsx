@@ -1265,9 +1265,13 @@ function AiTab() {
 
     const showProvider = transcriptionEnabled || translationEnabled;
     const configFailed = configState === 'failed';
-    // With no target chosen, translations are made in this language.
+    // With no target chosen, translations are made in this language; a Japanese interface has none.
     const defaultTarget = defaultTranslationTarget(i18n.language);
     const defaultTargetLabel = TARGET_LANGUAGES.find(l => l.value === defaultTarget)?.label;
+    // Nothing chosen and no language in force: the Translate button is not shown, and the row says
+    // so. Only once the stored choice is known.
+    const noTarget = !configUnread && !targetLang && !defaultTarget;
+    const noTargetId = `${fieldId}-target-none`;
     const keyStatus = configUnread || keyUnknown ? 'none' : apiKeyStatus({ provider, hasApiKey, hasInput: !!apiKeyInput });
 
     return (
@@ -1293,14 +1297,16 @@ function AiTab() {
                                     value={targetLang ?? ''}
                                     onChange={(e) => saveConfig({ target_language: e.target.value || null })}
                                     disabled={configUnread}
+                                    aria-describedby={noTarget ? noTargetId : undefined}
                                     className="w-auto"
                                 >
-                                    {/* None chosen: the language in force stands beside the dash. */}
-                                    <option value="">{`— (${defaultTargetLabel})`}</option>
+                                    {/* None chosen: the language in force stands beside the dash, the dash alone when there is none. */}
+                                    <option value="">{defaultTargetLabel ? `— (${defaultTargetLabel})` : '—'}</option>
                                     {TARGET_LANGUAGES.map(l => (
                                         <option key={l.value} value={l.value}>{l.label}</option>
                                     ))}
                                 </Select>
+                                {noTarget && <p id={noTargetId} className="max-w-md text-small text-muted">{t('translation.settings.targetNotChosen')}</p>}
                             </div>
                         )}
                         <Button variant="secondary" size="sm" className="self-start" onClick={handleClearCache}>

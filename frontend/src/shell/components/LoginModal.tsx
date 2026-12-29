@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { AlertCircle, LogIn, X } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { Button, IconButton, Modal } from '../../design/primitives';
+import { Button, IconButton, LiveRegion, Modal } from '../../design/primitives';
 import { groupTokens } from '../../design/tokens';
 import { groupScopeStyle } from '../../design/groupScope';
 import { ScopeContext } from '../../design/scopeContext';
@@ -11,9 +11,11 @@ import { serviceIdToGroupId } from '../../config/colors';
 import { getServiceById } from '../../data/services';
 import { FEATURE_DEFINITIONS } from '../../config/features';
 import type { FeatureId } from '../../store/appStore';
+import type { LoginAnswer } from '../../types';
 import { cn } from '../../utils/classnames';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useOptionalAuth } from '../context/AuthContext';
+import { noteSignInRunOnly, noteSignInStored, useSignInRunOnly } from '../hooks/useStartupNotices';
 import {
     type CancelLoginResult,
     type LoginVerifier,
@@ -40,6 +42,19 @@ async function readDetail(res: Response): Promise<string | null> {
         return typeof detail === 'string' ? detail : null;
     } catch {
         return null;
+    }
+}
+
+/**
+ * Whether an OK login answer says that the sign-in was stored. Only `stored: false` says it was
+ * not: an answer without the field, or with a body that cannot be read, counts as stored.
+ */
+async function readStored(res: Response): Promise<boolean> {
+    try {
+        const body: unknown = await res.json();
+        return (body as Partial<LoginAnswer> | null)?.stored !== false;
+    } catch {
+        return true;
     }
 }
 
@@ -84,6 +99,23 @@ interface LoginModalProps {
  * cancel the login (`cancelLogin`: abort, backend cancel, unlock) and close. A cancel is not a
  * failure (no error text). Staged copy appears at 3 s and 10 s. Once the login answered OK
  * (`finishing`), Cancel and Close are blocked with a reason: the single-session login is kept.
+ *
+ * What it says about storing the sign-in:
+ * - While the store of the shown service's sign-in does not answer (`isStoreUnavailable`), the
+ *   dialog says so (`login.storeUnavailable`), and hands the sentence to the polite announcer.
+ * - The line that sign-ins are stored (`login.credentialsSaved`) is left out, with nothing in its
+ *   place: until the shown service changes, once the store did not answer for it while this
+ *   dialog showed it or once this dialog's sign-in is known not to be stored; and in every
+ *   dialog while some service's sign-in of this run is on record as not stored
+ *   (`useSignInRunOnly`).
+ * - A sign-in that worked is put on that record when its success path goes on (1.5 s after it
+ *   is known), whatever the dialog shows by then: not stored, with `noteSignInRunOnly`, which
+ *   raises the start-up notice's line; stored, with `noteSignInStored`, which takes its service
+ *   off the record again. The `login` breadcrumb of a sign-in that is not stored carries the
+ *   reason `not_stored`, with the outcome `ok` and with `skipped` (the dialog shows another
+ *   service by then). Not stored means: the answer says `stored: false`, or, for a cancel that
+ *   found the sign-in completed (it has no answer), the store did not answer for the service as
+ *   that sign-in started.
  */
 export const LoginModal: React.FC<LoginModalProps> = ({
     serviceId,
@@ -110,6 +142,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     const auth = useOptionalAuth();
     const authRef = useRef(auth);
     authRef.current = auth;
+    // Some service's sign-in of this run is on record as not stored.
+    const signInRunOnly = useSignInRunOnly();
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
     const [error, setError] = useState<LoginFailure | null>(null);
@@ -123,11 +157,20 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     // failed login's error never shows on the next service's dialog. The login lock is app-wide
     // (loginLock), so a login still in flight keeps blocking a second one (single-session token).
     const [shownService, setShownService] = useState(serviceId);
+    // The shown service's sign-in is not stored, or would not be: set, and kept until the service
+    // changes, once its store did not answer or this dialog's sign-in was found not stored.
+    const [unstored, setUnstored] = useState(false);
     if (shownService !== serviceId) {
         setShownService(serviceId);
         setError(null);
         setShowGeoWarning(false);
+        setUnstored(false);
     }
+    const storeUnavailable = auth?.isStoreUnavailable(serviceId) === true;
+    // Kept after that state ends: a status that reads signed in ends it, and a cancel that finds
+    // the sign-in completed reads such a status before the result is known here.
+    if (storeUnavailable && !unstored) setUnstored(true);
+    const saysStored = !storeUnavailable && !unstored && !signInRunOnly;
 
     const service = getServiceById(serviceId);
     const feature = FEATURE_DEFINITIONS[featureId];
@@ -167,6 +210,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         const controller = new AbortController();
         const attempt = newLoginAttempt();
         const started = getLoginStartedAt();
+        // What a sign-in with no answer goes by (a cancel that finds it completed).
+        const storeAwayAtStart = authRef.current?.isStoreUnavailable(loginService) === true;
         setLoginAbort(controller, {
             service: loginService,
             attempt,
@@ -200,11 +245,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             }
             // Answered OK, or a cancel found it completed: the normal success path.
             setLoginFinishing();
+            const stored = res ? await readStored(res) : !storeAwayAtStart;
+            if (!stored && currentServiceRef.current === loginService) setUnstored(true);
 
             // Brief delay before advancing to prevent concurrent browser launches
             await new Promise(resolve => setTimeout(resolve, 1500));
+            // Whatever is open by now: the sign-in happened, so the record of this run follows it
+            // (the notice gets its line, or loses it once no service is left on the record).
+            if (stored) noteSignInStored(loginService);
+            else noteSignInRunOnly(loginService);
+            const reason = stored ? undefined : 'not_stored';
             if (currentServiceRef.current === loginService) {
-                logDialogLoad('login', 'ok');
+                logDialogLoad('login', 'ok', undefined, reason);
                 // Hold the lock until the caller has moved on (e.g. App's auth check has advanced).
                 // The login itself worked: a failure here is not a failed login, so the user is
                 // never asked to sign in again on a single-session token.
@@ -214,7 +266,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     logDialogLoad('login', 'error', undefined, 'after_login');
                 }
             } else {
-                logDialogLoad('login', 'skipped');
+                logDialogLoad('login', 'skipped', undefined, reason);
             }
         } catch {
             logDialogLoad('login', 'error', undefined, 'failed');
@@ -351,6 +403,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
                     <div className="flex flex-col gap-4 overflow-y-auto p-6">
                         <p className="text-body text-secondary">{description}</p>
+                        {storeUnavailable && <p className="text-body text-secondary">{t('login.storeUnavailable')}</p>}
 
                         {(stage === 'slow' || stage === 'verySlow' || cancelSlow) && (
                             <p role="status" aria-live="polite" className="text-small text-secondary">
@@ -387,10 +440,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             </Button>
                         </div>
 
-                        <p className="text-center text-caption text-muted">{t('login.credentialsSaved')}</p>
+                        {saysStored && <p className="text-center text-caption text-muted">{t('login.credentialsSaved')}</p>}
                     </div>
                 </div>
             </Modal>
+            <LiveRegion message={storeUnavailable ? t('login.storeUnavailable') : ''} />
             {/* The warning is its own portal: hand it this login's group so it does not inherit the screen behind (spec §4). */}
             <ScopeContext.Provider value={{ scope: 'group', style: scopeStyle }}>
                 <ConfirmDialog

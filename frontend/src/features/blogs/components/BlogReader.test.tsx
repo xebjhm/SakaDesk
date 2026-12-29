@@ -7,6 +7,7 @@ import { formatBlogDate } from '../../../utils/dateFormatters';
 import { clientLog } from '../../../utils/clientLog';
 import { persisted } from '../../../core/persistence/persisted';
 import { useAppStore } from '../../../store/appStore';
+import { __resetTranslationHiddenLogForTests } from '../../../hooks/useTranslationTarget';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
@@ -435,6 +436,84 @@ describe('BlogReader translate with a late answer', () => {
         fireEvent.click(translateButton());
         await act(settle);
         expect(fetchMock).toHaveBeenCalledOnce();
+    });
+});
+
+describe('BlogReader with no translation target', () => {
+    const SPRING = ['Spring is here', 'Read more'];
+    let fetchMock: ReturnType<typeof vi.fn>;
+
+    const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+    const translateButton = () => screen.queryByRole('button', { name: i18n.t('translation.translate') });
+    const hiddenLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'translation_hidden');
+
+    beforeEach(async () => {
+        __resetTranslationHiddenLogForTests();
+        vi.mocked(clientLog).mockClear();
+        useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
+        vi.spyOn(persisted, 'getTranslations').mockResolvedValue({});
+        vi.spyOn(persisted, 'putTranslations').mockResolvedValue(undefined);
+        fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, translations: SPRING }) });
+        vi.stubGlobal('fetch', fetchMock);
+        await i18n.changeLanguage('ja');
+    });
+    afterEach(async () => {
+        // The reader is still mounted here.
+        await act(async () => { await i18n.changeLanguage('en'); });
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        useAppStore.setState({ translationEnabled: false, translationTargetLanguage: null });
+    });
+
+    it('shows no Translate button under a Japanese interface with no language chosen, and asks for nothing', async () => {
+        render(<BlogReader {...props()} />);
+        await act(settle);
+        expect(translateButton()).toBeNull();
+        expect(persisted.getTranslations).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a language chosen in Settings brings the button back, and is the one asked for', async () => {
+        const { container } = render(<BlogReader {...props()} />);
+        expect(translateButton()).toBeNull();
+
+        act(() => { useAppStore.setState({ translationTargetLanguage: 'en' }); });
+        fireEvent.click(translateButton()!);
+        await waitFor(() => expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here'));
+        const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(JSON.parse(String(init.body))).toMatchObject({ type: 'blog_full', target_language: 'en' });
+    });
+
+    it('a change to a Japanese interface takes the shown translation and the button away', async () => {
+        await i18n.changeLanguage('zh-TW');
+        const { container } = render(<BlogReader {...props()} />);
+        fireEvent.click(translateButton()!);
+        await waitFor(() => expect(container.querySelector('span.blog-translation-inline')).toHaveTextContent('Spring is here'));
+
+        await act(async () => { await i18n.changeLanguage('ja'); await settle(); });
+        expect(container.querySelector('.blog-translation-inline')).toBeNull();
+        expect(translateButton()).toBeNull();
+        expect(screen.queryByRole('button', { name: i18n.t('translation.translated') })).toBeNull();
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it('logs the hidden button once per run, and only once a post is shown', () => {
+        const first = render(<BlogReader {...props({ content: null, loading: true })} />);
+        expect(hiddenLogs()).toEqual([]);
+        first.rerender(<BlogReader {...props()} />);
+        expect(hiddenLogs()).toEqual([['translation_hidden', { surface: 'blog', reason: 'no_target' }]]);
+        first.unmount();
+        render(<BlogReader {...props()} />);
+        expect(hiddenLogs()).toHaveLength(1);
+    });
+
+    it.each<[string, () => void]>([
+        ['translation is off', () => useAppStore.setState({ translationEnabled: false })],
+        ['a language is chosen', () => useAppStore.setState({ translationTargetLanguage: 'zh-TW' })],
+    ])('does not log it while %s', (_name, arrange) => {
+        arrange();
+        render(<BlogReader {...props()} />);
+        expect(hiddenLogs()).toEqual([]);
     });
 });
 

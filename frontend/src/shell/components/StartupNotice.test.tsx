@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../__tests__/mocks/server';
 import { persisted } from '../../core/persistence/persisted';
 import { pushDialog } from '../../design/dialog/dialogStack';
+import { LiveRegionHost } from '../../design/primitives';
+import { getAnnouncement } from '../../design/primitives/announcer';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import i18n from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
 import { appSettingsStore } from '../hooks/useSettings';
+import { noteSignedOut, noteSignInRunOnly, noteSignInStored, resetSignInRunOnly, useSignInRunOnly } from '../hooks/useStartupNotices';
 import { StartupNotice } from './StartupNotice';
 
 vi.mock('../../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../../utils/clientLog')>()), clientLog: vi.fn() }));
@@ -54,6 +57,7 @@ describe('StartupNotice', () => {
     beforeEach(() => { vi.mocked(clientLog).mockClear(); });
     afterEach(() => {
         act(() => appSettingsStore.setState({ appSettings: null }));
+        act(() => resetSignInRunOnly());
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
     });
@@ -216,5 +220,153 @@ describe('StartupNotice', () => {
         settingsRead();
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'set_aside', error_type: 'appstatehttperror' }));
         expect(screen.queryByTestId('startup-notice')).toBeNull();
+    });
+
+    describe('a sign-in held for this run only', () => {
+        const A = 'hinatazaka46';
+        const B = 'sakurazaka46';
+        const SHOWN = ['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }];
+        const WITHDRAWN = ['startup_notice', { kind: 'sign_in_run_only', phase: 'withdrawn' }];
+        const lines = () => [...screen.getByTestId('startup-notice').querySelectorAll('p')].map((p) => p.textContent);
+        const signInLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'startup_notice');
+        const dismiss = () => userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+
+        it('has its line from the moment it is reported, announced politely, with one breadcrumb', async () => {
+            render(<><LiveRegionHost /><StartupNotice /></>);
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(signInLogs()).toEqual([]);
+            const announced = getAnnouncement().seq;
+            act(() => noteSignInRunOnly(A));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(getAnnouncement()).toMatchObject({ message: i18n.t('login.keptForThisRun'), seq: announced + 1 });
+            const region = screen.getByRole('status');
+            expect(region).toHaveAttribute('aria-live', 'polite');
+            await waitFor(() => expect(region).toHaveTextContent(i18n.t('login.keptForThisRun')));
+            act(() => noteSignInRunOnly(A));
+            expect(signInLogs()).toEqual([['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }]]);
+        });
+
+        it('stays until Dismiss, which asks the backend nothing, and stays away when reported again', async () => {
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            const requests = vi.spyOn(globalThis, 'fetch');
+            await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            act(() => noteSignInRunOnly(A));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(requests).not.toHaveBeenCalled();
+        });
+
+        it('goes once the same service signs in stored, with one breadcrumb, and nothing is on record any more', () => {
+            const runOnly = renderHook(() => useSignInRunOnly());
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(runOnly.result.current).toBe(true);
+            act(() => noteSignInStored(A));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(runOnly.result.current).toBe(false);
+            act(() => noteSignInStored(A));
+            expect(signInLogs()).toEqual([SHOWN, WITHDRAWN]);
+        });
+
+        it('stays while another service is still on record, and goes with the last one', () => {
+            const runOnly = renderHook(() => useSignInRunOnly());
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            act(() => noteSignInRunOnly(B));
+            act(() => noteSignInStored(A));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(runOnly.result.current).toBe(true);
+            expect(signInLogs()).toEqual([SHOWN]);
+            act(() => noteSignInStored(B));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(runOnly.result.current).toBe(false);
+            expect(signInLogs()).toEqual([SHOWN, WITHDRAWN]);
+        });
+
+        it('a stored sign-in of a service that is not on record changes nothing', () => {
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            act(() => noteSignInStored(B));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(signInLogs()).toEqual([SHOWN]);
+        });
+
+        it('a service that is no longer signed in leaves the record as a stored one does', () => {
+            const runOnly = renderHook(() => useSignInRunOnly());
+            render(<StartupNotice />);
+            act(() => { noteSignInRunOnly(A); noteSignInRunOnly(B); });
+            act(() => noteSignedOut(A));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(runOnly.result.current).toBe(true);
+            act(() => noteSignedOut(A));
+            expect(signInLogs()).toEqual([SHOWN]);
+            act(() => noteSignedOut(B));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(runOnly.result.current).toBe(false);
+            expect(signInLogs()).toEqual([SHOWN, WITHDRAWN]);
+            // Gone without a dismissal: a later sign-in that is not stored lists it again.
+            act(() => noteSignInRunOnly(A));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+        });
+
+        it('once dismissed it stays away for the run: for another service, after the record emptied, and in a notice mounted anew', async () => {
+            const runOnly = renderHook(() => useSignInRunOnly());
+            const first = render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            await dismiss();
+            act(() => noteSignInRunOnly(B));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            // The record is not the dismissal: the sign-in dialog still goes by it.
+            expect(runOnly.result.current).toBe(true);
+            act(() => { noteSignInStored(A); noteSignInStored(B); });
+            expect(runOnly.result.current).toBe(false);
+            act(() => noteSignInRunOnly(B));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            first.unmount();
+            render(<StartupNotice />);
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(signInLogs()).toEqual([SHOWN]);
+        });
+
+        it('gone without a dismissal, it is back for a later sign-in that is not stored, with its breadcrumb', () => {
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            act(() => noteSignInStored(A));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            act(() => noteSignInRunOnly(B));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(signInLogs()).toEqual([SHOWN, WITHDRAWN, SHOWN]);
+        });
+
+        it('a dismissal of the other lines alone does not dismiss it', async () => {
+            stubHeld(true);
+            render(<StartupNotice />);
+            await dismiss();
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            act(() => noteSignInRunOnly(A));
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+        });
+
+        it('comes after the lines about what could not be read, and only those reach the backend on Dismiss', async () => {
+            const sent: unknown[] = [];
+            server.use(http.post('*/api/app-state/set-aside/dismiss', async ({ request }) => {
+                sent.push(await request.json());
+                return HttpResponse.json({ ok: true });
+            }));
+            stubHeld(true);
+            answer(['settings']);
+            render(<StartupNotice />);
+            settingsRead();
+            await screen.findByText(i18n.t('startupNotice.settingsSetAside'));
+            act(() => noteSignInRunOnly(A));
+            expect(lines()).toEqual([
+                i18n.t('startupNotice.preferencesHeld'), i18n.t('startupNotice.settingsSetAside'), i18n.t('login.keptForThisRun'),
+            ]);
+            await userEvent.click(screen.getByRole('button', { name: i18n.t('common.dismiss') }));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            await waitFor(() => expect(sent).toEqual([{ kinds: ['settings'] }]));
+        });
     });
 });
