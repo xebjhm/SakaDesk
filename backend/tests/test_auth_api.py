@@ -74,6 +74,7 @@ from backend.tests.test_session_store import (  # noqa: E402
     AlwaysFailingWrites,
     FakeTM,
     never_shown_back,
+    shown_back_late,
 )
 
 
@@ -358,6 +359,59 @@ async def test_login_answers_not_stored_after_a_read_of_a_store_that_stayed_empt
     loaded = session_store.load(SERVICE, tm=tm)
     assert loaded is not None and loaded["access_token"] == NEW
     assert SERVICE not in tm.data
+
+
+def _answered_lines(logs) -> list[dict]:
+    """The route's own line for an answer that is not "stored"."""
+    return [e for e in logs if e["event"] == "login_answered_not_stored"]
+
+
+@pytest.mark.asyncio
+async def test_login_answers_stored_once_a_read_showed_the_sign_in_back():
+    """Both read-backs of the save fail in passing; the next read shows it."""
+    tm = shown_back_late(SERVICE)
+    # The store read that a status check makes, before the route asks.
+    with _before_the_route_asks(lambda: session_store.load(SERVICE, tm=tm)):
+        with capture_logs() as logs:
+            response = await _sign_in_over_the_api(lambda: tm, token=NEW)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": True}
+    # Not confirmed when the login asked; shown back before the route did.
+    assert _not_stored_lines(logs) == [_not_stored_line("not_confirmed")]
+    assert _answered_lines(logs) == []
+    assert tm.data[SERVICE]["access_token"] == NEW
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["not_written", "not_confirmed", "not_held", None])
+async def test_login_logs_the_reason_of_an_answer_that_is_not_stored(reason):
+    """One line of the route's own, under the id the store keeps the session under."""
+    if reason == "not_written":
+        tm = _store_away()
+    elif reason == "not_confirmed":
+        tm = never_shown_back(EMPTY_STORE, SERVICE)
+    else:
+        tm = FakeTM()
+
+    def before_it_asks() -> None:
+        if reason == "not_held":
+            session_store.delete(SERVICE, tm=tm)
+
+    with _before_the_route_asks(before_it_asks):
+        with capture_logs() as logs:
+            response = await _sign_in_over_the_api(lambda: tm, "Hinatazaka46")
+    assert response.json()["stored"] is (reason is None)
+    expected = {
+        "event": "login_answered_not_stored",
+        "log_level": "warning",
+        "service": SERVICE,
+        "reason": reason,
+    }
+    assert _answered_lines(logs) == ([] if reason is None else [expected])
+    if reason == "not_held":
+        # The login had logged it as saved: only the route's line tells it apart.
+        assert _not_stored_lines(logs) == []
+    assert "fixture-token" not in str(logs)
 
 
 @pytest.mark.asyncio

@@ -1087,9 +1087,10 @@ class AuthService:
         While the store cannot be reached the sign-in is kept for this run. A
         store that can be read but refuses the write raises. After the save it
         asks ``session_store.not_stored_reason`` once. For ``None`` it logs
-        ``Credentials saved to TokenManager``: the store read the sign-in back
-        as written and it is still remembered (or a session another program
-        stored since was read from the store). Any other answer logs
+        ``Credentials saved to TokenManager``: the store showed the sign-in
+        back as written (at its save, or to a read since) and it is still
+        remembered (or a session another program stored since was read from
+        the store). Any other answer logs
         ``login_not_stored`` (warning, ``service``, ``reason``):
         ``not_written`` when the store did not take it, ``not_confirmed`` when
         it took it and never showed it back as written, ``not_held`` when

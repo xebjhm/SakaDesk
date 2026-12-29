@@ -1270,6 +1270,14 @@ def never_shown_back(ending: str, service: str = H) -> FakeTM:
     return tm
 
 
+def shown_back_late(service: str = H) -> FakeTM:
+    """A store that keeps the next save and answers nothing at both of its
+    read-backs: every read after them shows what it holds."""
+    tm = FakeTM()
+    tm.reads[service] = [lambda: None, lambda: None]
+    return tm
+
+
 def _saved_without_confirmation(ending: str) -> FakeTM:
     tm = never_shown_back(ending)
     session_store.save(H, NEW, None, {"session": "c"}, tm=tm, login=True)
@@ -1351,9 +1359,44 @@ def test_a_later_save_that_is_not_read_back_either_stays_not_confirmed(ending):
     tm.drop_saves[H] = 2
     session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)
     assert session_store.not_stored_reason(H) == "not_confirmed"
-    # A read of the token this run holds changes nothing about that save.
+    # A read that shows the token this run holds ends it: the store has it.
     tm.put(H, NEWER)
     assert _token(session_store.load(H, tm=tm)) == NEWER
+    assert session_store.not_stored_reason(H) is None
+
+
+def test_a_load_that_reads_the_same_token_confirms_the_save():
+    """The store has shown it: from then on it is a saved session like any other."""
+    tm = shown_back_late()
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm, login=True)
+    assert tm.data[H]["access_token"] == NEW
+    assert session_store.not_stored_reason(H) == "not_confirmed"
+    with capture_logs() as logs:
+        assert _token(session_store.load(H, tm=tm)) == NEW
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    assert _events(logs, "credential_store_confirmed") == [
+        {"event": "credential_store_confirmed", "log_level": "info", "service": H}
+    ]
+    assert session_store.not_stored_reason(H) is None
+    _assert_no_secret(logs)
+
+    # Another program signs out: noticed again, as for any confirmed session.
+    tm.data.pop(H)
+    with capture_logs() as logs:
+        assert session_store.load(H, tm=tm) is None
+    assert _events(logs, "credential_store_missing")
+    assert _events(logs, "credential_store_missing_kept") == []
+    assert session_store.not_stored_reason(H) == "not_held"
+
+
+def test_a_load_that_reads_another_token_does_not_confirm_the_save():
+    """An older token is corrected; the read-back of that write-back decides."""
+    tm = _saved_without_confirmation("both_differ")  # the store still holds OLD
+    tm.drop_saves[H] = 2  # the write-back is lost as well
+    with capture_logs() as logs:
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    assert _events(logs, "credential_store_stale")
+    assert _events(logs, "credential_store_confirmed") == []
     assert session_store.not_stored_reason(H) == "not_confirmed"
 
 

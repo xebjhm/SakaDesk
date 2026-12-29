@@ -45,16 +45,20 @@ save:
   logged and the remembered session is kept and used. A session the store
   accepted, of which no read-back of its save showed the same token, is
   remembered as *unconfirmed*: nobody knows whether it was stored. It stays so
-  until a later save of that service (the write-back of a stale read is one)
-  is read back as written, another stored session is adopted, or it is
-  forgotten. A :func:`load` that finds nothing stored does not forget it: the
-  store never showed it, so its saying nothing is not taken for a sign-out.
-  The session stays remembered, a copy of it is returned and nothing is
-  written (``credential_store_missing_kept``, warning, ``reason``
-  ``not_confirmed``, throttled like the write lines below, ``count``). The
-  cost: a sign-out made by another program while the session is unconfirmed
-  (right after such a save) is not noticed during this run. In every other
-  case :func:`load` treats it like any other session saved here, and a
+  until a :func:`load` reads the same token from the store
+  (``credential_store_confirmed``, info: from then on it is a saved session
+  like any other), a later save of that service (the write-back of a stale
+  read is one) is read back as written, another stored session is adopted, or
+  it is forgotten. A :func:`load` that finds nothing stored does not forget
+  it: the store has not shown it since that save, so its saying nothing is
+  not taken for a sign-out. The session stays remembered, a copy of it is
+  returned and nothing is written (``credential_store_missing_kept``,
+  warning, ``reason`` ``not_confirmed``, throttled like the write lines
+  below, ``count``). The cost: a sign-out made by another program while the
+  session is unconfirmed is not noticed during this run, and the next renewal
+  of the kept session is saved like any other: once the store takes it, the
+  store holds a sign-in again, over that sign-out. In every other case
+  :func:`load` treats it like any other session saved here, and a
   :func:`delete` forgets it; :func:`not_stored_reason` reports it.
 - **Keeps a renewed session the store refused.** The service has already
   replaced the old session, so a failing first write does not raise:
@@ -255,7 +259,7 @@ class _Remembered:
     unwritten: bool = False  # True: the store refused it, only memory holds it
     # while unwritten: fingerprints of the tokens it replaced
     replaced: frozenset[str] = frozenset()
-    # True: the store accepted it, but no read-back of that save showed it as written
+    # True: the store accepted it, and no read since that save showed it as written
     unconfirmed: bool = False
 
 
@@ -371,9 +375,10 @@ def _save_verified_locked(
     (warning, ``service``, ``error_type``, ``failures``; throttled, see the
     module doc) and returns normally. A read-back
     that still differs after the retry is logged at error level. In both
-    cases the remembered session stays the truth for this run, and it stays
+    cases the remembered session stays the truth for this run, and it is left
     unconfirmed: it is remembered as that from the first write on, until a
-    read-back of this save shows the same token.
+    read-back of this save shows the same token (after this call a
+    :func:`load` that reads the same token ends it too).
     """
     token = session.get("access_token")
     saved_fp = _fingerprint(token)
@@ -603,19 +608,21 @@ def load(
     """Read ``service``'s stored session and correct a stale read.
 
     With nothing remembered, or the same access token as remembered, the read
-    is returned. Otherwise:
+    is returned. Reading the same token ends *unconfirmed* for the remembered
+    session: the store has shown it (``credential_store_confirmed``, info,
+    ``service``). Otherwise:
 
     - nothing is stored, or the entry is damaged: ``None``, the remembered
       session is forgotten and never written back
       (``credential_store_missing``, info). Not so for an unwritten session
       (the store refused it, so it says nothing about it): the write is tried
-      again and a copy of it is returned. Nor for an unconfirmed session (the
-      store never showed it back, see the module doc): it stays remembered
+      again and a copy of it is returned. Nor for an unconfirmed session (no
+      read since its save showed it, see the module doc): it stays remembered
       and a copy of it is returned, without another write
       (``credential_store_missing_kept``, warning, ``reason``
       ``not_confirmed``, ``count``; throttled, see the module doc). So a
       sign-out made by another program while the session is unconfirmed is
-      not noticed during this run;
+      not noticed during this run (the whole cost: see the module doc);
     - the store cannot be reached: a copy of the remembered session is
       returned and stays remembered;
     - the read is the token this process's last save replaced (``read_is``
@@ -677,6 +684,10 @@ def load(
         remembered_token = _token(entry.session)
         read_token = _token(read)
         if read and read_token == remembered_token:
+            if entry.unconfirmed:
+                # The store shows it now: a saved session like any other from here.
+                entry.unconfirmed = False
+                logger.info("credential_store_confirmed", service=service)
             return _copy(read)
         since = round(time.monotonic() - entry.saved_at, 3)
         since_key = "seconds_since_adopt" if entry.adopted else "seconds_since_save"
@@ -684,7 +695,7 @@ def load(
         if not read and entry.unwritten:
             return _write_back(manager, service)
         if not read and entry.unconfirmed:
-            # The store never showed this session back: its silence is no sign-out.
+            # No read since its save showed this session: silence is no sign-out.
             count = _throttled(service, "credential_store_missing_kept")
             if count is not None:
                 logger.warning(
@@ -817,15 +828,16 @@ def not_stored_reason(service: str) -> Optional[str]:
     :func:`load` that found nothing stored for a session the store had shown
     back. The other answers are about the session that is remembered.
     ``not_written``: it is unwritten (:func:`is_unwritten`).
-    ``not_confirmed``: the store accepted its save, but no read-back of that
-    save showed the same token (the retry write may have raised), so whether
-    it was stored is not known. ``None``: its save was read back as written,
-    or it was read from the store (adopted). A later :func:`load` that reads
-    the same token, or that finds nothing stored, does not end
-    ``not_confirmed``; a later save of the service that is read back as
-    written does (a renewal, or the write-back of a stale read). Reads memory
-    only, never the store, but takes the store lock: a caller on the event
-    loop runs it in a worker thread.
+    ``not_confirmed``: the store accepted its save, but no read since showed
+    the same token: no read-back of that save (the retry write may have
+    raised) and no later :func:`load`. So whether it was stored is not known.
+    ``None``: the store showed it (a read-back of its save, or a later
+    :func:`load` that read the same token), or it was read from the store
+    (adopted). A :func:`load` that finds nothing stored does not end
+    ``not_confirmed``; one that reads the same token does, and so does a later
+    save of the service that is read back as written (a renewal, or the
+    write-back of a stale read). Reads memory only, never the store, but takes
+    the store lock: a caller on the event loop runs it in a worker thread.
     """
     with _LOCK:
         entry = _remembered.get(service)

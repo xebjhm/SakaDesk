@@ -29,6 +29,7 @@ from backend.tests.test_session_store import (
     FakeTM,
     jwt,
     never_shown_back,
+    shown_back_late,
 )
 
 SVC = "hinatazaka46"
@@ -308,6 +309,26 @@ async def test_a_read_of_the_empty_store_before_the_question_keeps_the_sign_in(
     assert (await svc.get_status(SVC))["authenticated"] is True
     assert session_store.not_stored_reason(SVC) == "not_confirmed"
     assert SVC not in tm.data
+
+
+@pytest.mark.asyncio
+async def test_a_status_read_that_shows_the_sign_in_back_confirms_it(svc, monkeypatch):
+    tm = shown_back_late(SVC)
+    monkeypatch.setattr(auth_mod, "get_token_manager", lambda: tm)
+    _browser_signs_in(monkeypatch)
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+        assert session_store.not_stored_reason(SVC) == "not_confirmed"
+        assert (await svc.get_status(SVC))["authenticated"] is True
+    assert _sign_in_lines(logs) == [
+        _not_stored("not_confirmed"),
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
+    assert _lines(logs, "credential_store_confirmed") == [
+        {"event": "credential_store_confirmed", "log_level": "info", "service": SVC}
+    ]
+    assert session_store.not_stored_reason(SVC) is None
+    assert LIVE not in str(logs)
 
 
 @pytest.mark.asyncio
