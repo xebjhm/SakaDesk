@@ -52,8 +52,12 @@ it cannot be written, or an older one cannot be opened, the file is not moved
 whether the move was seen to happen), ``notice`` (the kind to tell until the user
 dismisses it) and ``read`` (the user has dismissed the notice about what is still owed).
 ``init_db`` finishes what is owed at the next start, so a full disk or a stop in the
-middle loses nothing; rows written meanwhile win. While a copy is owed the new database
-has the ``_migrated`` pref, so the page does not post old browser storage as newer rows.
+middle loses nothing; rows written meanwhile win. One part of an older row is kept
+beside a newer one: the favourite members in the page's saved bundle (the pref
+``sakadesk-app-state``) are added to those of the newer bundle, and a bundle that
+differs in nothing else does not count as having lost its place. While a copy is owed
+the new database has the ``_migrated`` pref, so the page does not post old browser
+storage as newer rows.
 """
 
 from __future__ import annotations
@@ -810,12 +814,15 @@ def _carry_over(kept: Path) -> Optional[tuple[int, int]]:
     done; each is copied whole or left behind. The kept copy itself is never opened:
     SQLite would write to it. Logs ``app_state_carried_over`` (counts only),
     ``app_state_table_left_behind`` (table, error type and code),
-    ``app_state_rows_superseded`` (table, count) and
+    ``app_state_rows_superseded`` (table, count),
+    ``app_state_favourites_merged`` (``services`` that gained a member and members
+    ``added``, as counts; see :func:`_merge_favourites`) and
     ``app_state_carry_over_failed`` (``outcome=retry|unreadable``).
     """
     copied: dict[str, int] = {}
     left: set[str] = set()
     superseded: dict[str, int] = {}
+    merged: Optional[tuple[int, int]] = None
     try:
         with tempfile.TemporaryDirectory(
             prefix="sakadesk-carry-", ignore_cleanup_errors=True
@@ -843,9 +850,11 @@ def _carry_over(kept: Path) -> Optional[tuple[int, int]]:
                             continue  # an older schema never had it
                         new.execute("SAVEPOINT carry")
                         try:
-                            copied[table], lost = _copy_table(old, new, table)
+                            copied[table], lost, joined = _copy_table(old, new, table)
                             if lost:
                                 superseded[table] = lost
+                            if joined is not None:
+                                merged = joined
                         except sqlite3.Error as exc:
                             if _is_passing(exc):
                                 raise
@@ -873,6 +882,8 @@ def _carry_over(kept: Path) -> Optional[tuple[int, int]]:
         return None if retry else (0, 1)
     for table, count in superseded.items():
         logger.warning("app_state_rows_superseded", table=table, count=count)
+    if merged is not None:
+        logger.info("app_state_favourites_merged", services=merged[0], added=merged[1])
     logger.info(
         "app_state_carried_over",
         rows=sum(copied.values()),
@@ -886,11 +897,14 @@ def _carry_over(kept: Path) -> Optional[tuple[int, int]]:
 
 def _copy_table(
     old: sqlite3.Connection, new: sqlite3.Connection, table: str
-) -> tuple[int, int]:
+) -> tuple[int, int, Optional[tuple[int, int]]]:
     """Copy one table inside the caller's transaction; return how many rows were read,
-    and how many of the user's were superseded (:func:`_count_superseded`).
+    how many of the user's were superseded (:func:`_count_superseded`), and what
+    :func:`_merge_favourites` returned (``None`` for every table but ``prefs``).
 
-    A row whose key is taken is not copied: the one in the new database is newer.
+    A row whose key is taken is not copied: the one in the new database is newer. Of
+    such a row only the favourite members in the page's bundle are kept, added to the
+    newer row (:func:`_merge_favourites`).
     ``ON CONFLICT DO NOTHING`` rather than ``INSERT OR IGNORE``, which would also drop
     a row that breaks another constraint without a word. Raises ``sqlite3.Error``.
     """
@@ -908,28 +922,31 @@ def _copy_table(
     rows = old.execute(f"SELECT {names} FROM {table}").fetchall()
     fresh = rows
     superseded = 0
+    merged: Optional[tuple[int, int]] = None
     if table == _NOTES_TABLE:
         fresh = _renumber_notes(new, columns, rows)
     elif table in _USER_TABLES:
         newer = new.execute(f"SELECT {names} FROM {table}").fetchall()
-        superseded = _count_superseded(
-            [dict(zip(columns, r)) for r in rows],
-            [dict(zip(columns, r)) for r in newer],
-            keys,
-        )
+        carried = [dict(zip(columns, r)) for r in rows]
+        held = [dict(zip(columns, r)) for r in newer]
+        superseded = _count_superseded(carried, held, keys)
+        if table == "prefs":
+            merged = _merge_favourites(new, carried, held)
     new.executemany(
         f"INSERT INTO {table}({names}) VALUES({','.join('?' * len(columns))}) "
         "ON CONFLICT DO NOTHING",
         fresh,
     )
-    return len(rows), superseded
+    return len(rows), superseded, merged
 
 
 def _count_superseded(
     rows: list[dict[str, Any]], newer: list[dict[str, Any]], keys: list[str]
 ) -> int:
     """How many of ``rows`` have their key taken by a row with another value.
-    Backend-internal prefs are bookkeeping, not the user's, and do not count."""
+    Backend-internal prefs are bookkeeping, not the user's, and do not count. Nor does
+    the page's bundle when the two differ in their favourite members only: those are
+    merged (:func:`_merge_favourites`)."""
     taken = {tuple(row[k] for k in keys): row for row in newer}
     count = 0
     for row in rows:
@@ -938,8 +955,101 @@ def _count_superseded(
             continue
         if keys == ["key"] and is_internal_pref(str(row["key"])):
             continue
+        if keys == ["key"] and _only_favourites_differ(row, other):
+            continue
         count += 1
     return count
+
+
+# The prefs key of the page's saved bundle (``name`` in frontend/src/store/appStore.ts).
+_BUNDLE_KEY = "sakadesk-app-state"
+
+
+def _read_bundle(value: Any) -> Optional[dict[str, Any]]:
+    """The page's bundle in a ``prefs.value``, or ``None`` when it is not one.
+
+    The page saves ``{"state": {"favorites": {service: [member id, ...]}, ...}, ...}``
+    as JSON text, which :func:`set_prefs` encodes once more. A value of any other
+    shape is not a bundle here. Never raises.
+    """
+    try:
+        text = json.loads(value)
+        bundle = json.loads(text) if isinstance(text, str) else None
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(bundle, dict):
+        return None
+    state = bundle.get("state")
+    if not isinstance(state, dict):
+        return None
+    favourites = state.get("favorites")
+    if not isinstance(favourites, dict):
+        return None
+    for ids in favourites.values():
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            return None
+    return bundle
+
+
+def _only_favourites_differ(row: dict[str, Any], newer: dict[str, Any]) -> bool:
+    """Whether both prefs rows hold the page's bundle (:func:`_read_bundle`) and the two
+    bundles are equal apart from their favourite members."""
+    if row["key"] != _BUNDLE_KEY:
+        return False
+    old, new = _read_bundle(row.get("value")), _read_bundle(newer.get("value"))
+    if old is None or new is None:
+        return False
+    return _without_favourites(old) == _without_favourites(new)
+
+
+def _without_favourites(bundle: dict[str, Any]) -> dict[str, Any]:
+    state = {k: v for k, v in bundle["state"].items() if k != "favorites"}
+    return {**bundle, "state": state}
+
+
+def _merge_favourites(
+    new: sqlite3.Connection, rows: list[dict[str, Any]], newer: list[dict[str, Any]]
+) -> Optional[tuple[int, int]]:
+    """Add the favourite members of the page's bundle in ``rows`` (prefs rows of the
+    kept copy) to the bundle in ``newer`` (those of ``new``), and store the result in
+    ``new`` inside the caller's transaction.
+
+    Per service the newer ids stay as they are and the old ids that are not among them
+    follow, in their order; a service that only the old bundle has comes after the
+    newer ones. Everything else in the newer bundle stays. Returns how many services
+    gained an id and how many ids were added (nothing is written when none was), or
+    ``None`` when there was nothing to merge: one side has no bundle row, both rows
+    are the same, or a value is not a bundle (:func:`_read_bundle`). The last logs
+    ``app_state_favourites_not_merged`` (``reason=old_not_bundle|new_not_bundle``) and
+    leaves the newer row as it is. Raises ``sqlite3.Error``.
+    """
+    old_row = next((r for r in rows if r["key"] == _BUNDLE_KEY), None)
+    new_row = next((r for r in newer if r["key"] == _BUNDLE_KEY), None)
+    if old_row is None or new_row is None or old_row == new_row:
+        return None
+    old_bundle = _read_bundle(old_row.get("value"))
+    new_bundle = _read_bundle(new_row.get("value"))
+    if old_bundle is None or new_bundle is None:
+        logger.warning(
+            "app_state_favourites_not_merged",
+            reason="old_not_bundle" if old_bundle is None else "new_not_bundle",
+        )
+        return None
+    favourites: dict[str, list[str]] = new_bundle["state"]["favorites"]
+    services = added = 0
+    for service, ids in old_bundle["state"]["favorites"].items():
+        have = favourites.get(service, [])
+        missing = [member for member in dict.fromkeys(ids) if member not in have]
+        if missing:
+            favourites[service] = [*have, *missing]
+            services += 1
+            added += len(missing)
+    if added:
+        text = json.dumps(new_bundle, ensure_ascii=False, separators=(",", ":"))
+        new.execute(
+            "UPDATE prefs SET value=? WHERE key=?", (json.dumps(text), _BUNDLE_KEY)
+        )
+    return services, added
 
 
 _NOTES_TABLE = "memories_capsule_notes"

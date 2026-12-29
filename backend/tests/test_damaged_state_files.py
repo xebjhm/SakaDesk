@@ -959,6 +959,235 @@ def test_a_row_that_lost_to_a_newer_one_is_told(
     assert "花" not in repr(logs)
 
 
+def _page_bundle(favourites: dict[str, list[str]], **changed) -> str:
+    """The text the page saves under the bundle's key: the fields that ``partialize``
+    in ``frontend/src/store/appStore.ts`` lists, written as ``JSON.stringify`` does."""
+    room = {"path": "部屋/花🌸", "name": "花🌸", "isGroupChat": False}
+    state = {
+        "selectedServices": ["hinatazaka46"],
+        "activeService": "hinatazaka46",
+        "activeFeatures": {"hinatazaka46": "blogs"},
+        "serviceOrder": ["hinatazaka46", "sakurazaka46", "nogizaka46"],
+        "featureOrders": {},
+        "favorites": favourites,
+        "blogSelectionModes": {"hinatazaka46": "favorite"},
+        "blogRecentPostsCache": {},
+        "selectedConversations": {"hinatazaka46": room},
+        "goldenFingerActive": False,
+        "translationTargetLanguage": None,
+        "translationGlobalMessages": False,
+        "translationGlobalBlogs": False,
+        "translationEnabled": False,
+        "transcriptionEnabled": True,
+        **changed,
+    }
+    bundle = {"state": state, "version": 4}
+    return json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+
+
+def _save_bundle(client, favourites: dict[str, list[str]], **changed) -> None:
+    """Save a bundle the way the page does."""
+    text = _page_bundle(favourites, **changed)
+    response = client.patch("/api/app-state/prefs", json={BUNDLE: text})
+    assert response.status_code == 200
+
+
+def _saved_bundle(client) -> dict:
+    """The saved bundle, read the way the page does."""
+    return json.loads(client.get("/api/app-state/prefs").json()[BUNDLE])
+
+
+@pytest.mark.parametrize(
+    ("old", "newer", "merged", "counts"),
+    [
+        (
+            {"hinatazaka46": ["12", "7"], "sakurazaka46": ["3"]},
+            {"hinatazaka46": ["7", "40"], "nogizaka46": ["9"]},
+            {
+                "hinatazaka46": ["7", "40", "12"],
+                "nogizaka46": ["9"],
+                "sakurazaka46": ["3"],
+            },
+            (2, 2),
+        ),
+        # Nothing to add: the newer bundle stays as it was saved.
+        (
+            {"hinatazaka46": ["7"], "sakurazaka46": []},
+            {"hinatazaka46": ["7", "40"]},
+            {"hinatazaka46": ["7", "40"]},
+            (0, 0),
+        ),
+    ],
+)
+def test_the_old_favourite_members_join_a_newer_bundle(
+    client, db, monkeypatch, old, newer, merged, counts
+):
+    app_state.init_db()
+    _save_bundle(client, old)
+    _put_off(monkeypatch)
+    _save_bundle(client, newer)
+
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    saved = _saved_bundle(client)
+    # The newer ids first, then the old ones they lacked; no id twice.
+    assert list(saved["state"]["favorites"].items()) == list(merged.items())
+    assert saved == json.loads(_page_bundle(merged))
+    # The two differed in nothing else: nothing was lost, so nothing is told.
+    assert _kinds(client) == []
+    assert [e for e in logs if e["event"] == "app_state_rows_superseded"] == []
+    (event,) = [e for e in logs if e["event"] == "app_state_favourites_merged"]
+    assert (event["services"], event["added"]) == counts
+    assert "花" not in repr(logs)
+
+
+def test_a_bundle_that_differs_elsewhere_too_is_merged_and_still_told(
+    client, db, monkeypatch
+):
+    app_state.init_db()
+    _save_bundle(client, {"hinatazaka46": ["12"]})
+    _put_off(monkeypatch)
+    # The newer bundle has no favourites, and two other fields differ as well.
+    other = {"selectedConversations": {}, "blogSelectionModes": {}}
+    _save_bundle(client, {}, **other)
+
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    # The favourites are back. The rest of the older bundle is not, and that is told.
+    merged = _page_bundle({"hinatazaka46": ["12"]}, **other)
+    assert _saved_bundle(client) == json.loads(merged)
+    assert _kinds(client) == ["app_state_partial"]
+    superseded = [e for e in logs if e["event"] == "app_state_rows_superseded"]
+    assert [(e["table"], e["count"]) for e in superseded] == [("prefs", 1)]
+    (event,) = [e for e in logs if e["event"] == "app_state_favourites_merged"]
+    assert (event["services"], event["added"]) == (1, 1)
+    assert "花" not in repr(logs)
+
+
+def _store_bundle_row(value: str) -> None:
+    """Put ``value`` in the bundle's row as it is (``set_prefs`` would encode it)."""
+    with closing(app_state.connect()) as c, c:
+        c.execute("INSERT INTO prefs(key, value) VALUES(?, ?)", (BUNDLE, value))
+
+
+def _stored_bundle_row() -> str:
+    with closing(app_state.connect()) as c:
+        row = c.execute("SELECT value FROM prefs WHERE key=?", (BUNDLE,)).fetchone()
+    return row[0]
+
+
+def _row(state: dict) -> str:
+    """A row value as a save by the page leaves it: JSON text, encoded once more."""
+    return json.dumps(json.dumps({"state": state, "version": 4}))
+
+
+NOT_JSON = "{壊れた🌸"
+OLD_TEXT = _page_bundle({"hinatazaka46": ["12"]})
+OLD_ROW = json.dumps(OLD_TEXT)
+NEWER_ROW = json.dumps(_page_bundle({"hinatazaka46": ["40"]}))
+
+
+@pytest.mark.parametrize(
+    ("old", "newer", "reason"),
+    [
+        pytest.param(NOT_JSON, NEWER_ROW, "old_not_bundle", id="old-not-json"),
+        pytest.param(
+            json.dumps(NOT_JSON), NEWER_ROW, "old_not_bundle", id="old-text-not-json"
+        ),
+        # The text itself, where a save leaves it encoded once more.
+        pytest.param(OLD_TEXT, NEWER_ROW, "old_not_bundle", id="old-not-text"),
+        pytest.param(OLD_ROW, _row({}), "new_not_bundle", id="new-no-favourites"),
+        pytest.param(
+            OLD_ROW,
+            _row({"favorites": ["40"]}),
+            "new_not_bundle",
+            id="new-favourites-a-list",
+        ),
+        pytest.param(
+            OLD_ROW,
+            _row({"favorites": {"hinatazaka46": [40]}}),
+            "new_not_bundle",
+            id="new-id-a-number",
+        ),
+    ],
+)
+def test_a_row_that_is_not_the_pages_bundle_is_handled_as_before(
+    client, db, monkeypatch, old, newer, reason
+):
+    app_state.init_db()
+    _store_bundle_row(old)
+    _put_off(monkeypatch)
+    _store_bundle_row(newer)
+
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    assert _stored_bundle_row() == newer
+    assert _kinds(client) == ["app_state_partial"]
+    superseded = [e for e in logs if e["event"] == "app_state_rows_superseded"]
+    assert [(e["table"], e["count"]) for e in superseded] == [("prefs", 1)]
+    (event,) = [e for e in logs if e["event"] == "app_state_favourites_not_merged"]
+    assert event["reason"] == reason
+    assert [e for e in logs if e["event"] == "app_state_favourites_merged"] == []
+    assert "壊れた" not in repr(logs) and "花" not in repr(logs)
+
+
+def test_a_merge_cut_short_by_a_full_disk_is_done_whole_at_the_next_start(
+    client, db, monkeypatch
+):
+    app_state.init_db()
+    _save_bundle(client, {"hinatazaka46": ["12"]})
+    _put_off(monkeypatch)
+    _save_bundle(client, {"hinatazaka46": ["40"]})
+    real = app_state._copy_table
+
+    def full_after_the_preferences(old, new, table):
+        if table == "conversation_state":
+            raise _disk_error()
+        return real(old, new, table)
+
+    _restart(monkeypatch)
+    with monkeypatch.context() as held, capture_logs() as logs:
+        held.setattr(app_state, "_copy_table", full_after_the_preferences)
+        app_state.init_db()
+    # Nothing half done, and nothing said about a merge that was taken back.
+    assert _saved_bundle(client)["state"]["favorites"] == {"hinatazaka46": ["40"]}
+    assert [e for e in logs if e["event"] == "app_state_favourites_merged"] == []
+
+    _restart(monkeypatch)
+    app_state.init_db()
+    assert _saved_bundle(client)["state"]["favorites"] == {"hinatazaka46": ["40", "12"]}
+    assert _kinds(client) == []
+
+
+def test_the_dates_of_favourite_messages_are_not_merged(client, db, monkeypatch):
+    earlier = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    later = datetime(2026, 1, 3, tzinfo=timezone.utc)
+    app_state.init_db()
+    app_state.record_favorite("hinatazaka46", 1, True, at=earlier)
+    app_state.record_favorite("hinatazaka46", 2, True, at=earlier)
+    _put_off(monkeypatch)
+    app_state.record_favorite("hinatazaka46", 1, True, at=later)
+
+    _restart(monkeypatch)
+    with capture_logs() as logs:
+        app_state.init_db()
+
+    # The newer date wins and the older one counts as lost, as for every other row.
+    assert app_state.favorited_at("hinatazaka46", [1, 2]) == {
+        1: later.isoformat(),
+        2: earlier.isoformat(),
+    }
+    assert _kinds(client) == ["app_state_partial"]
+    superseded = [e for e in logs if e["event"] == "app_state_rows_superseded"]
+    assert [(e["table"], e["count"]) for e in superseded] == [("favorite_log", 1)]
+
+
 def test_old_browser_storage_waits_while_a_copy_is_owed(client, db, monkeypatch):
     app_state.init_db()
     app_state.set_conversation("read_state_x", {"at": 5})
