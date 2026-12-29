@@ -2,7 +2,7 @@
 Chat Features API for SakaDesk.
 
 Provides endpoints for:
-- Sent letters (live API and local archive)
+- Sent letters (local archive)
 - Subscription streak
 - Message dates for calendar
 """
@@ -40,20 +40,6 @@ from backend.services.letters_local import LocalLetter, read_local_letters
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = structlog.get_logger(__name__)
-
-
-class Letter(BaseModel):
-    id: int
-    content: str
-    created_at: str
-    updated_at: str
-    image: Optional[str] = None
-    thumbnail: Optional[str] = None
-
-
-class LettersResponse(BaseModel):
-    letters: List[Letter]
-    total: int
 
 
 class StreakResponse(BaseModel):
@@ -164,70 +150,6 @@ async def _get_client_and_session(service: str):
             await session.close()
         logger.error("chat_client_failed", service=service, error_type=type(e).__name__)
         raise CodedHTTPException(500, "failed", "failed") from None
-
-
-@router.get("/letters/{group_id}", response_model=LettersResponse)
-async def get_letters(group_id: int, service: str, count: int = 200):
-    """
-    Fetch user's sent letters to a member.
-
-    Uses pysaka.Client.get_letters() to fetch from the official API. A failure
-    answers ``{"detail", "code"}`` with a code of :func:`service_failure`.
-
-    Args:
-        group_id: The member's group ID.
-        service: The service ID (e.g., 'hinatazaka46').
-        count: Maximum number of letters to fetch.
-    """
-    client, session = await _get_client_and_session(service)
-
-    try:
-        letters_data = await client.get_letters(session, group_id, count=count)
-
-        if letters_data:
-            # Log shape only: values hold letter text, signed URLs and tokens.
-            logger.debug(
-                "letters_api_response",
-                count=len(letters_data),
-                first_item_keys=(
-                    sorted(letters_data[0]) if isinstance(letters_data[0], dict) else []
-                ),
-            )
-
-        letters = []
-        for letter in letters_data:
-            # API uses 'text' for content and 'file' for image
-            content = letter.get("text") or letter.get("content") or ""
-            image = letter.get("file") or letter.get("image")
-
-            letters.append(
-                Letter(
-                    id=letter.get("id", 0),
-                    content=content,
-                    created_at=letter.get("created_at", ""),
-                    updated_at=letter.get("updated_at", ""),
-                    image=image,
-                    thumbnail=letter.get("thumbnail"),
-                )
-            )
-
-        return LettersResponse(letters=letters, total=len(letters))
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        status, code = service_failure(e)
-        logger.error(
-            "letters_fetch_failed",
-            service=service,
-            group_id=group_id,
-            code=code,
-            status=getattr(e, "status_code", None),
-            error_type=type(e).__name__,
-        )
-        raise CodedHTTPException(status, code, code) from None
-    finally:
-        await session.close()
 
 
 @router.get("/letters_local", response_model=LocalLettersResponse)
