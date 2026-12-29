@@ -532,7 +532,7 @@ def _sync_error_summary() -> Optional[str]:
 def _get_sync_state() -> dict:
     """The newest ``last_sync`` of the metadata files, and ``last_error``.
 
-    Sync writes no ``last_error`` to those files, so without one there it is
+    ``last_error`` is not read from those files (sync writes none there): it is
     the failures known now (:func:`_sync_error_summary`), whether or not an
     archive exists yet. ``None`` is not proof that the last sync worked.
     """
@@ -546,7 +546,6 @@ def _get_sync_state() -> dict:
             )
             # Check per-service metadata files
             latest_sync = None
-            last_error = None
             output_path = Path(output_dir)
             if not output_path.exists():  # normal before the first sync
                 logger.info("report_sync_state_skipped", reason="no_archive_folder")
@@ -564,8 +563,6 @@ def _get_sync_state() -> dict:
                             if utc_sync:
                                 if latest_sync is None or utc_sync > latest_sync:
                                     latest_sync = utc_sync
-                            if metadata.get("last_error"):
-                                last_error = metadata.get("last_error")
                     except Exception as e:
                         logger.warning(
                             "report_sync_metadata_read_failed",
@@ -574,7 +571,7 @@ def _get_sync_state() -> dict:
 
             return {
                 "last_sync": latest_sync,
-                "last_error": last_error or run_error,
+                "last_error": run_error,
             }
     except Exception as e:
         logger.warning("report_sync_state_read_failed", error_type=type(e).__name__)
