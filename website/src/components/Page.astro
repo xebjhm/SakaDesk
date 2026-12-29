@@ -3,11 +3,9 @@
 import Base from '../layouts/Base.astro';
 import Nav from './Nav.astro';
 import Hero from './Hero.astro';
-import Archive from './Archive.astro';
-import Memories from './Memories.astro';
+import Basics from './Basics.astro';
+import Extras from './Extras.astro';
 import Recap from './Recap.astro';
-import Privacy from './Privacy.astro';
-import Also from './Also.astro';
 import Download from './Download.astro';
 import FAQ from './FAQ.astro';
 import Footer from './Footer.astro';
@@ -23,11 +21,9 @@ const { lang } = Astro.props;
   <Nav lang={lang} />
   <main id="main" tabindex="-1">
     <Hero lang={lang} />
-    <Archive lang={lang} />
-    <Memories lang={lang} />
+    <Basics lang={lang} />
+    <Extras lang={lang} />
     <Recap lang={lang} />
-    <Privacy lang={lang} />
-    <Also lang={lang} />
     <Download lang={lang} />
     <FAQ lang={lang} />
   </main>
