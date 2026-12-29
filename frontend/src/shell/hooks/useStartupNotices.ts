@@ -31,9 +31,14 @@ const FROM_PAGE: readonly StartupNoticeId[] = ['held', 'sign_in_run_only'];
  * The page's one record of the sign-ins of this run that are not stored: the services whose last
  * sign-in of this run worked and, as far as the page knows, was not stored. It lasts as long as
  * the page: nothing is saved. A service leaves it in two ways: a later sign-in of it is stored
- * (`noteSignInStored`, from the sign-in dialog), or it was removed and so signed out
- * (`noteSignedOut`, from the group rail). A session that ends in another way (expired, or taken
- * over elsewhere) is not reported here.
+ * (`noteSignInStored`, from the sign-in dialog), or the page learns that it is no longer signed
+ * in (`noteSignedOut`): from the group rail after the service was removed, and from the auth
+ * provider when a status answer calls it signed out (its session expired, or no sign-in of it is
+ * left), when a renewal finds no sign-in of it, and when sync reports that its session ended. A
+ * status read that fails, or whose answer leaves the question open (the token is being renewed,
+ * the stored sign-in cannot be read), takes nothing out. The page is told of an ended session at
+ * those moments only: until one of them comes, the service stays in the record. A service that
+ * left it comes back only with a later sign-in that is not stored.
  */
 const unstoredSignIns = new Set<string>();
 /** The notice's line about them was dismissed. Never set back in a run (only by the test reset). */
@@ -72,8 +77,10 @@ export function noteSignInStored(service: string): void {
 }
 
 /**
- * `service` is no longer signed in (it was removed, and its sign-in deleted): there is no
- * sign-in of it left to be asked for again, so it is no longer in the record.
+ * `service` is no longer signed in: it was removed and its sign-in deleted (the group rail), or
+ * the page learned that its session ended (the auth provider: a status answer, a renewal that
+ * found no sign-in of it, or sync's report). No sign-in of it is held for this run any more, so
+ * it is no longer in the record.
  */
 export function noteSignedOut(service: string): void {
     leaveRecord(service);
@@ -107,8 +114,10 @@ export function resetSignInRunOnly(): void {
  *
  * `sign_in_run_only` comes after them, while the record of sign-ins that are not stored holds a
  * service. The sign-in dialog puts a service in (`noteSignInRunOnly`); the dialog takes it out
- * after a stored sign-in of it (`noteSignInStored`), and the group rail after the service was
- * removed (`noteSignedOut`). Once the line was dismissed it stays out for the rest of the run:
+ * after a stored sign-in of it (`noteSignInStored`), and `noteSignedOut` once it is no longer
+ * signed in: called by the group rail after the service was removed, and by the auth provider
+ * when its session ended (a status answer that calls it signed out, a renewal that finds no
+ * sign-in of it, sync's report). Once the line was dismissed it stays out for the rest of the run:
  * not for a later sign-in of another service that is not stored, and not when the component is
  * mounted anew. When the record empties while the line is listed, the line goes; not
  * dismissed, it is listed again when a later sign-in is not stored. One

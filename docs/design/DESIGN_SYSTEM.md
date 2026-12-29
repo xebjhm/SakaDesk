@@ -1817,7 +1817,7 @@ The welcome page (`LandingPage`) is a page, not a dialog, and can follow the Ter
 while the notice still shows. The wrapper that centres its sheet takes the same top padding,
 `calc(var(--sd-notice-inset, 0px) + 1rem)`: the sheet starts below the card, and the page
 scrolls when the sheet is taller than the space left. No other page is moved: over the main
-view the notice lies above the content until it is dismissed.
+view the notice lies above the content while it shows.
 
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,
