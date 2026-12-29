@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { verify } from 'node:crypto';
 import { test } from 'node:test';
-import { MAX_BODY_BYTES } from '../../src/lib/report/handler.ts';
+import { setTimeout as wait } from 'node:timers/promises';
+import { DEADLINE_MS, MAX_BODY_BYTES } from '../../src/lib/report/handler.ts';
 import { referenceOf } from '../../src/lib/report/issue.ts';
 import {
+  breakingStream,
   bytesOf,
   environment,
   fakeGithub,
@@ -49,7 +51,7 @@ test('a body as the app builds it is filed', async () => {
   assert.deepEqual(issue.labels, ['report', 'kind:problem', 'area:blogs', 'v0.5.3', 'lang:ja', 'has-contact']);
   assert.ok(
     issue.body.includes(
-      '\n\n````\n\u5199\u771f\u304c\u898b\u3048\u307e\u305b\u3093 \u{1F338}\n```\n@name\n````\n\n### Contact\n\n```\nfan@mail.example\n```\n',
+      '\n\n    \u5199\u771f\u304c\u898b\u3048\u307e\u305b\u3093 \u{1F338}\n    ```\n    @name\n\n### Contact\n\n    fan@mail.example\n',
     ),
   );
   assert.deepEqual(answer.log, {
@@ -74,6 +76,11 @@ test('without a contact there is no contact label and no contact part', async ()
 
 test('4,000 emoji fit under the byte limit and are filed', async () => {
   assert.equal((await send(post(payload({ text: '\u{1F338}'.repeat(4000) })))).status, 201);
+});
+
+test('the limits have the agreed values', () => {
+  assert.equal(MAX_BODY_BYTES, 49_152);
+  assert.equal(DEADLINE_MS, 8_000);
 });
 
 test('what breaks a rule is refused before any outside call', async () => {
@@ -327,8 +334,10 @@ test('any GitHub trouble is closed, once, and the log names the step', async () 
 test('an answer from GitHub that cannot be used is closed', async () => {
   const cases: Array<[Endpoint, Trouble, string]> = [
     ['token', 'not_json', 'github_answer'],
+    ['token', 'breaks', 'network'],
     ['token', 'empty_object', 'github_answer'],
     ['list', 'not_json', 'github_answer'],
+    ['list', 'breaks', 'network'],
     ['list', 'empty_object', 'github_answer'],
   ];
   for (const [step, trouble, outcome] of cases) {
@@ -353,10 +362,124 @@ test('an issue whose labels were dropped is filed, and stops a second filing', a
 });
 
 test('an issue is filed once GitHub answers 201, whatever the answer holds', async () => {
-  for (const trouble of ['not_json', 'empty_object'] as Trouble[]) {
+  for (const trouble of ['not_json', 'breaks', 'empty_object'] as Trouble[]) {
     const answer = await send(post(payload()), fakeGithub({ trouble: { create: trouble } }));
     assert.equal(answer.status, 201, String(trouble));
     assert.equal(answer.log.outcome, 'filed', String(trouble));
+  }
+});
+
+test('a request body that breaks midway is closed as unexpected, without the error in the log', async () => {
+  const request = new Request('https://receiver.example/api/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'SakaDesk/0.5.3' },
+    body: breakingStream('{"schema":1,'),
+    duplex: 'half',
+  } as RequestInit);
+  const github = fakeGithub();
+  const answer = await send(request, github);
+  assertClosed(answer);
+  assert.equal(answer.log.outcome, 'unexpected');
+  assert.equal(answer.log.step, 'size');
+  assert.equal(answer.log.bytes, null);
+  assert.doesNotMatch(answer.lines.join('\n'), /MARKERROR/);
+  assert.equal(github.calls.length, 0);
+});
+
+/** A GitHub that takes `delayMs` for each answer and, like the real `fetch`, heeds the abort signal. */
+function slowGithub(delayMs: number) {
+  const github = fakeGithub();
+  const started: string[] = [];
+  const answer = (input: unknown, init: RequestInit = {}) =>
+    new Promise<Response>((resolve, reject) => {
+      const signal = init.signal!;
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      started.push(init.method === 'GET' ? 'list' : String(input).endsWith('/issues') ? 'create' : 'token');
+      const timer = setTimeout(() => resolve(github.fetch(String(input), init)), delayMs);
+      signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      });
+    });
+  return { github: { ...github, fetch: answer as typeof fetch }, started };
+}
+
+test('the deadline is one for all steps together', async () => {
+  const { github, started } = slowGithub(120);
+  const answer = await send(post(payload()), github, environment(), 200);
+  assertClosed(answer);
+  assert.equal(answer.log.outcome, 'deadline');
+  assert.equal(answer.log.step, 'list');
+  assert.deepEqual(started, ['token', 'list']);
+});
+
+test('after the deadline no request goes on', async () => {
+  const { github, started } = slowGithub(120);
+  assertClosed(await send(post(payload()), github, environment(), 200));
+  await wait(400);
+  assert.deepEqual(started, ['token', 'list']);
+  // The list was cut off: only the token request got as far as its answer.
+  assert.deepEqual(
+    github.calls.map((call) => call.endpoint),
+    ['token'],
+  );
+});
+
+test('after the deadline no request starts', async () => {
+  const { github, started } = slowGithub(0);
+  let delivered = false;
+  const lateToken = async (input: unknown, init?: RequestInit) => {
+    const answer = await github.fetch(String(input), init);
+    if (started.length > 1) return answer;
+    const text = await answer.text();
+    const late = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await wait(150);
+        controller.enqueue(bytesOf(text));
+        controller.close();
+        delivered = true;
+      },
+    });
+    return new Response(late, { status: 201 });
+  };
+  const answer = await send(post(payload()), { ...github, fetch: lateToken as typeof fetch }, environment(), 50);
+  assertClosed(answer);
+  assert.equal(answer.log.outcome, 'deadline');
+  assert.equal(answer.log.step, 'token');
+  await wait(300);
+  assert.equal(delivered, true);
+  assert.deepEqual(started, ['token']);
+});
+
+test('an answer that is not read is cancelled, and a cancel that fails changes nothing', async () => {
+  const cases: Array<[Endpoint, number, number]> = [
+    ['token', 401, 503],
+    ['list', 500, 503],
+    ['create', 422, 503],
+    ['create', 201, 201],
+  ];
+  for (const [step, githubStatus, status] of cases) {
+    const github = fakeGithub();
+    let cancelled = 0;
+    const watched = async (input: unknown, init?: RequestInit) => {
+      const answer = await github.fetch(String(input), init);
+      if (github.calls.at(-1)?.endpoint !== step) return answer;
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled += 1;
+          throw new Error('cancel failed');
+        },
+      });
+      return new Response(body, { status: githubStatus });
+    };
+    const answer = await send(post(payload()), { ...github, fetch: watched as typeof fetch });
+    // Time for a rejection nobody handled to fail this test.
+    await wait(5);
+    assert.equal(answer.status, status, `${step}: ${githubStatus}`);
+    assert.equal(cancelled, 1, `${step}: ${githubStatus}`);
   }
 });
 
@@ -399,7 +522,7 @@ test('nothing from the request or the configuration is in an answer or a log lin
     () => post(marked, { ...headers, 'Content-Type': 'MARK/TYPE' }),
     () => post(JSON.stringify(marked).padEnd(MAX_BODY_BYTES + 1, 'MARK'), headers),
   ];
-  const troubles: Trouble[] = [403, 'network', 'not_json', 'empty_object'];
+  const troubles: Trouble[] = [403, 'network', 'not_json', 'breaks', 'empty_object'];
   const githubs = [
     () => fakeGithub(),
     () => fakeGithub({ issues: reports(60) }),

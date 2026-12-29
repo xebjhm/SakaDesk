@@ -48,6 +48,11 @@ export function appJwt(appId: string, privateKey: KeyObject, now: number): strin
   return `${content}.${sign('RSA-SHA256', Buffer.from(content), privateKey).toString('base64url')}`;
 }
 
+/** Let go of an answer nobody will read, so that it does not hold its connection. */
+function discard(response: Response): void {
+  response.body?.cancel().catch(() => {});
+}
+
 async function call(
   connection: Connection,
   token: string,
@@ -76,13 +81,22 @@ async function call(
     throw new GithubFailure('network');
   }
   connection.onStatus(response.status);
-  if (response.status !== expectedStatus) throw new GithubFailure('github_refused');
+  if (response.status !== expectedStatus) {
+    discard(response);
+    throw new GithubFailure('github_refused');
+  }
   return response;
 }
 
 async function jsonOf(response: Response): Promise<unknown> {
+  let text: string;
   try {
-    return await response.json();
+    text = await response.text();
+  } catch {
+    throw new GithubFailure('network');
+  }
+  try {
+    return JSON.parse(text);
   } catch {
     throw new GithubFailure('github_answer');
   }
@@ -160,5 +174,5 @@ export async function createIssue(
   token: string,
   issue: NewIssue,
 ): Promise<void> {
-  await call(connection, token, 'POST', `/repos/${config.owner}/${config.repo}/issues`, 201, issue);
+  discard(await call(connection, token, 'POST', `/repos/${config.owner}/${config.repo}/issues`, 201, issue));
 }

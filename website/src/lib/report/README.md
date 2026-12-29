@@ -40,23 +40,43 @@ answer repeats anything from the request.
 | 415 | `{"error": "media_type"}` | not `application/json` in UTF-8 |
 | 503 | `{"error": "closed"}` | not configured, the daily cap, GitHub refused or was too slow, anything unexpected |
 
-Two answers do not come from this code. The host's firewall answers 429. Astro's origin
-check (`security.checkOrigin`) answers 403 in plain text, before the route runs, to a
-cross-origin `POST`, `PUT`, `PATCH` or `DELETE` with a form or `text/plain` type or with no
-type at all.
+Some answers do not come from this code and are not in this form. For example:
+
+- 429 from the host's firewall, once the rule below exists;
+- 413 from the host, for a body above its own limit (4.5 MB);
+- 5xx from the host, when the function fails or cannot start;
+- 403 from the adapter, to a request with an `x-astro-locals` header;
+- 403 from Astro's origin check (`security.checkOrigin`), before the route runs, to a
+  cross-origin `POST`, `PUT`, `PATCH` or `DELETE` with a form or `text/plain` type or with
+  no type at all.
 
 The reference is made from the SHA-256 of the exact bytes, so the same report always has
 the same one.
 
+## The issue
+
+The title and the labels hold only the reference and checked values. The body is a table of
+facts, then the person's text, then the contact when there is one. The text and the contact
+are each an indented block: four spaces before every line. Such a block has no closing line
+that a text could imitate, so Markdown, mentions and HTML in it stay plain text. A code fence
+would not do: GitHub's renderer remembers a fence's length only up to 255.
+
 ## Limits
 
 - 8 seconds for the whole request; the app waits 10. No retry.
-- `REPORT_DAILY_CAP` reports in 24 hours, 100 at most: one page of GitHub's list is read, and
-  it holds 100. Every issue created in the repository in that time counts, open or closed,
-  whatever its labels. Keep the repository for reports only.
-- Two requests with the same bytes at the same moment can both be filed: there is no lock.
+- `REPORT_DAILY_CAP`: once the repository holds that many issues created in the last 24
+  hours, open or closed, whatever their labels, no more are filed. It can be 100 at most,
+  because one page of GitHub's list is read. Keep the repository for reports only.
+- The cap is not exact. Requests that arrive together can pass it by as many as were on
+  their way.
+- Anyone who sends that many valid reports closes the channel until they age out. This is
+  accepted: the app then offers to copy or save the report, or to post it on GitHub.
+- Two requests with the same bytes at the same moment can both be filed.
 - A time-out while the issue is being created can answer 503 although GitHub filed it.
-  Sending the same bytes again then finds it.
+  Sending the same bytes again within 24 hours then finds it.
+
+Known differences from the app: a text of nothing but U+FEFF passes the app's check and is
+refused here with 400.
 
 ## Configuration
 
@@ -82,33 +102,84 @@ One JSON line per request: `event`, `outcome`, `status`, `github_status`, `step`
 the reference, the user agent, an address, a header or a configuration value. The host
 keeps its own request log, which this code does not control.
 
-Outcomes: `filed`, `repeat`, `refused`, `not_configured`, `cap`, `deadline`, `network`,
-`github_refused` (see `github_status`), `github_answer` (not the expected JSON),
-`not_private` (see above), `unexpected`.
+Outcomes: `filed`, `repeat`, `refused`, `not_configured`, `cap`, `deadline`, `network` (no
+connection, or it broke before the answer was read), `github_refused` (see `github_status`),
+`github_answer` (not the expected JSON), `not_private` (see above), `unexpected`.
+
+## A weakness of the installed adapter
+
+`@astrojs/vercel` 8.2.11 lets any caller replace the path of a request, with the header
+`x-astro-path` or the query value `x_astro_path` (CVE-2026-33768, GHSA-mr6q-rp88-fx84). The
+build sends `/api/report`, `/_image` and `/_server-islands/...` to one function. So a request
+to `/_image?x_astro_path=/api/report` reaches this endpoint, while the firewall sees
+`/_image`. **With this adapter no firewall rule that goes by the path `/api/report` is
+dependable.** What the code itself checks (shape, size, the private repository, repeats, the
+cap) still applies to such a request. The code cannot see the query form, so it does not
+try to close this.
+
+There are two ways to deal with it:
+
+- Move the site to a fixed adapter before the endpoint goes live. This one is fixed in
+  10.0.2, a later related one in 11.0.3. It changes the site's framework version and is the
+  owner's decision.
+- The firewall rules below, which do not go by the path `/api/report`.
+
+## Firewall rules
+
+1. Deny every request that has the header `x-astro-path` or the query key `x_astro_path`. The
+   site uses neither.
+2. Limit every `POST` request to the site, on any path, to 5 in 10 minutes for each address,
+   and answer 429. The site has no other use for `POST`.
+3. Deny paths that start with `/_image` or `/_server-islands`. The static pages need neither,
+   and `/_image` spends computing time for any caller.
+
+Rule 3 also closes the two other paths into the function, so with it in place the override
+cannot bring a request from another path to this endpoint, however its key is written. Rule 1
+is kept as a second barrier.
+
+No rule may show a browser challenge to the app's `POST`: the app is not a browser.
 
 ## Setting it up
 
-1. A private repository for reports only, with issues on.
-2. A GitHub App with the repository permission Issues (read and write), no webhook,
-   installed on that repository only.
-3. The values above in the host's environment, then a new deployment.
-4. Labels are for the owner's reading only; nothing here depends on them. GitHub's
-   documentation does not say whether it creates missing ones, so make them beforehand:
-   `report`, `kind:...`, `area:...`, `lang:...`, `has-contact`.
-5. The firewall: a rate limit by address on `/api/report`, a deny rule for it kept ready, and
-   no browser challenge on it.
+1. Decide about the adapter (above).
+2. Make a private repository for reports only, with issues on. **If it is made public later,
+   every report already in it is published.**
+3. Everyone who watches it sets its notifications to web only. A mailed notification carries
+   the issue's text and contact, and stays after the issue is deleted.
+4. Make the labels: `report`; `kind:problem`, `kind:idea`; `area:messages`, `area:blogs`,
+   `area:memories`, `area:backup`, `area:sign_in`, `area:app`, `area:other`; `lang:en`,
+   `lang:ja`, `lang:zh-TW`, `lang:zh-CN`, `lang:yue`; `has-contact`. A `v<version>` label comes
+   with each version of the app. Labels are for the owner's reading only; nothing here
+   depends on them. GitHub's documentation does not say whether it creates missing ones.
+5. Make a GitHub App with the repository permission Issues (read and write) and no webhook.
+   Install it on that repository only.
+6. Set the firewall rules.
+7. Set the values above in the host's environment **for Production only**: a preview
+   deployment that has them files real issues. Store the key as the host's secret type. Then
+   deploy.
+8. Do the checks below.
+9. Last, give the app the endpoint's address.
 
-After the deployment, check in this order:
+## Checks after the deployment
 
-1. The home page still loads, and `GET /api/report` answers 405 with
-   `{"error": "method"}`. This is the site's first function: if the host served the old
-   static folder instead, both would show it.
+1. The home page loads, and `GET /api/report` answers 405 with `{"error": "method"}`. If the
+   host served an old static folder instead of the build's output, these would show it.
 2. A test report answers 201, and its issue is in the private repository.
-3. The same bytes again answer the same reference, and there is still one issue.
+3. The same bytes again answer the same reference, and there is no second issue.
+4. A test report whose text has a line of 300 backticks, and after it a mention, a link and a
+   heading, shows all of them as plain text in the issue.
+5. More than 5 `POST` requests in 10 minutes are answered 429.
+6. A request to another path with `?x_astro_path=/api/report` is denied. So is one that writes
+   the key as `x%5Fastro%5Fpath`, which the adapter reads as the same key.
+7. With one of the four settings removed and the site deployed again, a report is answered
+   503. Then put the setting back and deploy.
 
 ## Runbook
 
-- A flood or a mistake: switch on the firewall's deny rule for `/api/report`.
+- To switch the endpoint off: suspend the App's installation on GitHub, or remove one of the
+  four settings and deploy again. Every report then ends in 503, and the app shows its other
+  ways. A deny rule for the path is not enough with the installed adapter.
 - The key may have leaked: delete it in the App's settings, make a new one, set it in the
   host's environment, deploy again. It reaches only what the App is installed on.
 - A person asks for their report to be removed: find the issue by its reference, delete it.
+  Mails already sent about it stay.

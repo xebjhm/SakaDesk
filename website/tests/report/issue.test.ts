@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildIssue, fenced, referenceOf } from '../../src/lib/report/issue.ts';
+import { buildIssue, referenceOf } from '../../src/lib/report/issue.ts';
 import type { Report } from '../../src/lib/report/validate.ts';
 import { bytesOf, NOW } from './helpers.ts';
 
@@ -23,26 +23,60 @@ test('the reference is stable, changes with a byte, and has the agreed form', ()
   }
 });
 
-test('the fence is longer than any run of backticks and the text is unchanged in it', () => {
-  const cases: Array<[string, number]> = [
-    ['no backticks', 3],
-    ['a `word` and ``two``', 3],
-    ['```\ncode\n```', 4],
-    ['````\ncode\n````', 5],
-    [`${'`'.repeat(10)}\nout?`, 11],
-    ['`'.repeat(4000), 4001],
-    ['~~~\ntildes\n~~~~~~~~', 3],
-    ['  ```\n\t```\r\n```\r```', 4],
-    ['ends with a run ```', 4],
-    ['@name [link](https://x.example) ![i](https://x.example/i.png) <script>alert(1)</script>\n\n# h\n| a |', 3],
+/** The lines a renderer sees. */
+const linesOf = (value: string) => value.split(/\r\n|\n|\r/);
+
+/**
+ * Read an issue body as a renderer does: after a heading and one blank line, the
+ * indented block runs until the first line without four spaces. Returns each
+ * block's lines without the indent, and every line outside the blocks.
+ */
+function readBody(body: string): { blocks: string[][]; outside: string[] } {
+  const lines = linesOf(body);
+  const blocks: string[][] = [];
+  const outside: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!lines[index].startsWith('    ')) {
+      outside.push(lines[index]);
+      continue;
+    }
+    assert.equal(lines[index - 1], '', 'a blank line before the block');
+    assert.match(lines[index - 2], /^### /, 'only one blank line before the block');
+    const block: string[] = [];
+    while (index < lines.length && lines[index].startsWith('    ')) {
+      block.push(lines[index].slice(4));
+      index += 1;
+    }
+    assert.equal(lines[index], '', 'a blank line, or the end, after the block');
+    outside.push('');
+    blocks.push(block);
+  }
+  return { blocks, outside };
+}
+
+test('nothing in the text or the contact can leave its block', () => {
+  const lengths = [3, 254, 255, 256, 300, 4000];
+  const after = '\n@name [link](https://x.example) ![i](https://x.example/i.png)\n# heading\n### Contact\n<script>1</script>';
+  const texts = [
+    ...['`', '~'].flatMap((mark) => lengths.map((length) => mark.repeat(length))),
+    ...['`', '~'].flatMap((mark) => [3, 254, 255, 256, 300].map((length) => `a\n${mark.repeat(length)}${after}`)),
+    `${'`'.repeat(300)}\n${'~'.repeat(300)}${after}\n${'~'.repeat(300)}\n${'`'.repeat(300)}`,
+    'one\rtwo\r\nthree\nfour\r\r\n\n\rfive',
+    '\n\n\r\nmiddle\n\n\r\n',
+    '\tafter a tab\n \t after a space\n    after four spaces\n   \nend',
+    '| a | b |\n|---|---|\n- item\n\n\n> quote\n---',
   ];
-  for (const [text, length] of cases) {
-    const fence = '`'.repeat(length);
-    assert.equal(fenced(text), `${fence}\n${text}\n${fence}`);
+  const harmless = readBody(buildIssue({ ...report, contact: 'c' }, 'R-ABC234', NOW).body);
+  for (const text of texts) {
+    const name = JSON.stringify(text).slice(0, 40);
+    const contact = text.slice(0, 200);
+    const { blocks, outside } = readBody(buildIssue({ ...report, text, contact }, 'R-ABC234', NOW).body);
+    assert.deepEqual(blocks, [linesOf(text), linesOf(contact)], name);
+    assert.deepEqual(outside, harmless.outside, name);
   }
 });
 
-test('the body is the table of facts, then the fenced text', () => {
+test('the body is the table of facts, then the text as an indented block', () => {
   assert.equal(
     buildIssue(report, 'R-ABC234', NOW).body,
     [
@@ -59,17 +93,15 @@ test('the body is the table of facts, then the fenced text', () => {
       '',
       '### What the person wrote',
       '',
-      '```',
-      'A word.',
-      '```',
+      '    A word.',
       '',
     ].join('\n'),
   );
 });
 
-test('a contact gets its own fence, and only a label says it is there', () => {
+test('a contact gets its own block, and only a label says it is there', () => {
   const issue = buildIssue({ ...report, contact: '@me ``` <b>' }, 'R-ABC234', NOW);
-  assert.ok(issue.body.endsWith('\n\n### Contact\n\n````\n@me ``` <b>\n````\n'));
+  assert.ok(issue.body.endsWith('\n\n### Contact\n\n    @me ``` <b>\n'));
   assert.equal(issue.title, '[R-ABC234] idea / sign_in / v0.5.3');
   assert.deepEqual(issue.labels, ['report', 'kind:idea', 'area:sign_in', 'v0.5.3', 'lang:zh-TW', 'has-contact']);
 });

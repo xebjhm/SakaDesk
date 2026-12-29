@@ -57,7 +57,7 @@ export function post(body: unknown, headers: Record<string, string> = {}): Reque
 }
 
 export type Endpoint = 'token' | 'list' | 'create';
-export type Trouble = number | 'network' | 'never' | 'not_json' | 'empty_object';
+export type Trouble = number | 'network' | 'never' | 'not_json' | 'breaks' | 'empty_object';
 
 export interface FakeIssue {
   title: string;
@@ -108,6 +108,18 @@ function list(issues: FakeIssue[], query: URLSearchParams): FakeIssue[] {
     .slice(0, Number(query.get('per_page') ?? 30));
 }
 
+/** A stream that gives `start` and then fails. */
+export function breakingStream(start: string): ReadableStream<Uint8Array> {
+  let given = false;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (given) controller.error(new Error('MARKERROR'));
+      else controller.enqueue(bytesOf(start));
+      given = true;
+    },
+  });
+}
+
 export function fakeGithub(
   options: {
     issues?: FakeIssue[];
@@ -138,6 +150,7 @@ export function fakeGithub(
     if (trouble === 'network') throw new TypeError('fetch failed');
     if (trouble === 'never') return new Promise<Response>(() => {});
     if (trouble === 'not_json') return new Response('<html>', { status: endpoint === 'list' ? 200 : 201 });
+    if (trouble === 'breaks') return new Response(breakingStream('"to'), { status: endpoint === 'list' ? 200 : 201 });
     if (trouble === 'empty_object') return Response.json({}, { status: endpoint === 'list' ? 200 : 201 });
     if (typeof trouble === 'number') return Response.json({ message: 'no' }, { status: trouble });
 

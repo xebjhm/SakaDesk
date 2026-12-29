@@ -26,15 +26,19 @@ export function titleMark(reference: string): string {
   return `[${reference}]`;
 }
 
+/** Where a Markdown renderer ends a line. */
+const LINE_END = /\r\n|\n|\r/;
+
 /**
- * `text`, unchanged, in a code fence longer than any run of backticks in it, so
- * that no line of it can close the fence and nothing in it is rendered.
+ * `text` as an indented code block: four spaces before every line, the empty ones
+ * included, so that no line of it stands outside the block. Such a block has no
+ * closing line that the text could imitate. It needs a blank line before and after.
  */
-export function fenced(text: string): string {
-  let longest = 0;
-  for (const [run] of text.matchAll(/`+/g)) longest = Math.max(longest, run.length);
-  const fence = '`'.repeat(Math.max(3, longest + 1));
-  return `${fence}\n${text}\n${fence}`;
+export function indented(text: string): string {
+  return text
+    .split(LINE_END)
+    .map((line) => `    ${line}`)
+    .join('\n');
 }
 
 export function buildIssue(report: Report, reference: string, receivedAt: number): NewIssue {
@@ -55,8 +59,8 @@ export function buildIssue(report: Report, reference: string, receivedAt: number
   ];
   const table = ['| Fact | Value |', '|---|---|', ...facts.map(([name, value]) => `| ${name} | \`${value}\` |`)];
 
-  const parts = [table.join('\n'), '### What the person wrote', fenced(text)];
-  if (contact !== null) parts.push('### Contact', fenced(contact));
+  const parts = [table.join('\n'), '### What the person wrote', indented(text)];
+  if (contact !== null) parts.push('### Contact', indented(contact));
 
   return {
     title: `${titleMark(reference)} ${kind} / ${area} / v${app.version}`,
