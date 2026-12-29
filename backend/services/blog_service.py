@@ -3167,7 +3167,8 @@ class BlogService:
                                 known_in_a_row + 1 if entry.id in existing_ids else 0
                             )
                             if not read_all and known_in_a_row >= KNOWN_ROWS_STOP:
-                                # The dates did not end the read (a changed format?).
+                                # Some row had a readable date, yet no date ended
+                                # the read. (A read with none ends at the stop below.)
                                 logger.warning(
                                     "blog_list_stopped_at_known", service=service
                                 )
