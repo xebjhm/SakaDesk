@@ -1,6 +1,7 @@
 """
 Bug Report API for SakaDesk.
-Collects diagnostics with smart log filtering and redaction.
+Collects diagnostics with smart log filtering and redaction, and builds the report
+a person previews before it leaves the app.
 """
 
 import asyncio
@@ -19,10 +20,12 @@ from typing import Any, Optional, Union
 from urllib.parse import urlencode, quote
 
 import structlog
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
+from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
+from backend.services import report_payload
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
@@ -846,3 +849,138 @@ def _generate_report(
     )
 
     return ReportResponse(diagnostics=diagnostics, github_url=github_url)
+
+
+# --- The report a person writes and sees first (backend/services/report_payload.py) ---
+
+REPORT_RECEIVER_URL: Optional[str] = None
+"""Where a report would be sent; ``None``: nothing can be sent from the app."""
+
+
+class PreviewRequest(BaseModel):
+    """What the person wrote. The fields are untyped here on purpose:
+    ``report_payload.check_draft`` checks them, so that each refusal has a code
+    and a log line and no answer repeats what was typed."""
+
+    kind: Any = None
+    area: Any = None
+    text: Any = None
+    contact: Any = None
+    locale: Any = None
+
+
+class PreviewResponse(BaseModel):
+    """A kept report: ``body`` is its exact bytes as a string, ``text`` the same
+    report in readable form."""
+
+    id: str
+    body: str
+    text: str
+    can_send: bool
+    github_url: str
+
+
+def _scrub_report_text(text: str) -> str:
+    """The person's text through :func:`scrub_log_line`, or :class:`ReportRefused`.
+
+    Refused with ``redaction_unavailable`` when the nicknames cannot be read or
+    any step fails: unredacted text never goes further. Earlier archive folders
+    that cannot be read are the exception: they are logged
+    (:func:`_indexed_output_dirs`) and not matched. That is acceptable while only
+    the person's typed text is in the payload: a later slice that adds log lines
+    must refuse in that case too. Blocking.
+    """
+    nicknames = _get_nicknames()
+    if nicknames is None:
+        raise _redaction_unavailable("nicknames_unavailable")
+    try:
+        output_dirs = [
+            # None also stands for a settings file that does not exist yet.
+            _get_output_dir() or str(get_default_output_dir()),
+            *_indexed_output_dirs(),
+        ]
+        return scrub_log_line(text, _get_username(), nicknames, output_dirs)
+    except Exception as e:
+        raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
+
+
+def _redaction_unavailable(
+    cause: str, error_type: Optional[str] = None
+) -> report_payload.ReportRefused:
+    """Log why the text cannot be redacted; return the refusal to raise."""
+    logger.warning("report_redaction_unavailable", cause=cause, error_type=error_type)
+    return report_payload.ReportRefused("redaction_unavailable", 503)
+
+
+def _build_preview(request: PreviewRequest) -> PreviewResponse:
+    """Check, scrub, build once, keep; blocking body of :func:`preview_report`."""
+    draft = report_payload.check_draft(
+        request.kind, request.area, request.text, request.contact, request.locale
+    )
+    body = report_payload.build_body(
+        draft, _scrub_report_text(draft.text), APP_VERSION, PYSAKA_VERSION
+    )
+    text = report_payload.render_text(body)
+    github = report_payload.build_github_url(body)
+    preview_id, evicted = report_payload.previews.put(body)
+    can_send = REPORT_RECEIVER_URL is not None
+    logger.info(
+        "report_preview_built",
+        kind=draft.kind,
+        area=draft.area,
+        body_bytes=len(body),
+        text_chars=len(draft.text),
+        github_url_chars=len(github.url),
+        github_text_chars=github.text_chars,
+        evicted=evicted,
+        can_send=can_send,
+    )
+    return PreviewResponse(
+        id=preview_id,
+        body=body.decode("utf-8"),
+        text=text,
+        can_send=can_send,
+        github_url=github.url,
+    )
+
+
+@router.post("/preview", response_model=PreviewResponse)
+async def preview_report(request: PreviewRequest) -> PreviewResponse:
+    """Build the report once and keep its bytes; sends nothing.
+
+    A refusal keeps nothing and answers ``{"detail", "code"}``: 400 with
+    ``invalid_kind``, ``invalid_area``, ``invalid_locale``, ``invalid_text``,
+    ``invalid_contact``, ``text_required``, ``text_too_long`` or
+    ``contact_too_long``; 413 ``too_large``; 503 ``redaction_unavailable``.
+    """
+    try:
+        preview = await asyncio.to_thread(_build_preview, request)
+    except report_payload.ReportRefused as e:
+        logger.info("report_preview_refused", reason=e.code)
+        raise CodedHTTPException(e.status, e.code, "Report preview refused") from None
+    # The bytes hold what the person wrote: drop them on time even when nothing
+    # asks for a preview again.
+    asyncio.get_running_loop().call_later(
+        report_payload.PREVIEW_TTL_SECONDS, report_payload.previews.discard, preview.id
+    )
+    return preview
+
+
+@router.get("/file/{preview_id}")
+async def report_file(preview_id: str) -> Response:
+    """The kept report as a ``.txt`` attachment; 404 when unknown or expired."""
+    body = report_payload.previews.get(preview_id)
+    if body is None:
+        logger.info("report_preview_expired", at="file")
+        raise CodedHTTPException(404, "expired", "Report preview not found")
+    content = report_payload.render_text(body).encode("utf-8")
+    logger.info("report_file_served", file_bytes=len(content))
+    return Response(
+        content=content,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="sakadesk-report.txt"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
