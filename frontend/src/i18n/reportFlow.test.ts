@@ -31,7 +31,7 @@ describe('report dialog strings', () => {
     });
 
     it('English wording the owner approved', () => {
-        expect(en.reportFlow.title).toBe('Tell us what happened');
+        expect(en.reportFlow.title).toBe('What would you like to tell us?');
         expect(en.reportFlow.textHint).toBe("You don't need to include what a message says.");
         expect(en.reportFlow.sendNote).toBe('Only what you see here is sent. It reaches the developer and is not published.');
         expect(en.reportFlow.sent).toBe('Thank you. It has reached us.');

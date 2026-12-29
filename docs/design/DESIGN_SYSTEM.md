@@ -638,7 +638,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
 | Menu or dropdown of actions | `Menu` + `MenuItem` (`radio` for one-of options) |
 | On/off setting | `Switch` |
 | Text field / choice | `Input` / `Select` |
-| Text of several lines | `Textarea` (controlled; the translated `label` is shown above the box and names it; `hint`, `error` and the count sit below and describe it). The field look with `rounded-md` corners. `error` marks the field and says what is wrong. `countMax` turns the count on (`12 / 4,000`, in code points); a text past the limit is never cut, the count turns `text-semantic-danger` and the form says so on submit |
+| Text of several lines | `Textarea` (controlled; the translated `label` is shown above the box and names it; `hint`, `error` and the count sit below and describe it). The field look with `rounded-md` corners. `error` marks the field and says what is wrong. `countMax` turns the count on (`12 / 4,000`, in code points; `countedText` is what it counts when the limit measures only a part of the text, as in a form that trims); a text past the limit is never cut, the count turns `text-semantic-danger` and the form says so on submit |
 | Loading, empty, error or timeout of a pane, block or dialog | `StatusBlock` (see "Loading and waiting"); a Memories view reaches it through `MemoriesStatus` (below). It is the only status component: the older per-feature ones are gone |
 | A layout-shaped placeholder while a first load runs | `Skeleton` inside a `StatusBlock` `skeleton` |
 | A small wait that does not gate content (a row, a play control) | `Spinner` after `useDelayedLoading` |

@@ -365,7 +365,7 @@
     "createGitHubIssue": "Create GitHub Issue"
   },
   "reportFlow": {
-    "title": "Tell us what happened",
+    "title": "What would you like to tell us?",
     "writeHeading": "In your own words",
     "kindLabel": "Which is it closer to?",
     "kind": {
@@ -386,10 +386,10 @@
     "ideaLabel": "What would be nice to have?",
     "textHint": "You don't need to include what a message says.",
     "textRequired": "A few words here would help.",
-    "textTooLong": "This is a little longer than a report can hold. Shortening it a little should help.",
+    "textTooLong": "This is longer than a report can hold. Shortening it should help.",
     "contactLabel": "A way to reach you (optional)",
-    "contactHint": "You can leave this empty. If you fill it in, it is sent with the report, just as you typed it.",
-    "contactTooLong": "This is a little longer than a report can hold. A shorter one would help.",
+    "contactHint": "You can leave this empty. If you fill it in, it becomes part of the report, just as you typed it.",
+    "contactTooLong": "This is longer than a report can hold. A shorter one would help.",
     "next": "Next",
     "unavailable": "The report could not be prepared this time. What you wrote is still here.",
     "expired": "The prepared report is no longer kept. What you wrote is still here, so please press Next once more.",
@@ -418,10 +418,13 @@
     "github": "Post on GitHub instead",
     "githubHeading": "Before you go to GitHub",
     "githubNotice": "This opens GitHub in your browser. Posting there needs a free account, and the report will be public.",
-    "githubContent": "When the page opens, GitHub receives what you wrote and the versions of the app and of Windows. A long text may be shortened. What you wrote as a way to reach you is not included.",
+    "githubContent": "When the page opens, GitHub receives the report's text, the kind and area you chose, and the versions of the app, its SDK and Windows. A long text may be shortened. What you wrote as a way to reach you is not included.",
     "githubContinue": "Continue to GitHub",
     "githubOpened": "The page should open in your browser. Nothing is posted until you do so there.",
-    "githubBlocked": "The page could not be opened from here. You can still copy the report or save it as a file."
+    "githubBlocked": "The page could not be opened from here. You can still copy the report or save it as a file.",
+    "crashAdded": "The app put the error details into the text when this opened.",
+    "expiredAfterSend": "The prepared report is no longer kept, and the earlier try may already have gone through. What you wrote is still here.",
+    "includesContact": "It includes the way to reach you."
   },
   "addService": {
     "title": "Add Service",

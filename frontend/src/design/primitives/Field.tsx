@@ -35,6 +35,8 @@ export interface TextareaProps extends Omit<React.TextareaHTMLAttributes<HTMLTex
      * limit the count turns to the danger text, and the caller says so with `error`.
      */
     countMax?: number;
+    /** The part of `value` that the limit measures, when that is not all of it (a form that trims). */
+    countedText?: string;
 }
 
 /**
@@ -46,10 +48,10 @@ export interface TextareaProps extends Omit<React.TextareaHTMLAttributes<HTMLTex
  * forced colours, where its fill is gone.
  */
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-    ({ label, value, hint, error, countMax, id, rows = 6, className, ...rest }, ref) => {
+    ({ label, value, hint, error, countMax, countedText = value, id, rows = 6, className, ...rest }, ref) => {
         const ownId = useId();
         const fieldId = id ?? ownId;
-        const used = countMax === undefined ? 0 : Array.from(value).length;
+        const used = countMax === undefined ? 0 : Array.from(countedText).length;
         const over = countMax !== undefined && used > countMax;
         return (
             <div className="flex flex-col gap-1">

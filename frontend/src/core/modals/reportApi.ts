@@ -6,7 +6,7 @@ export const REPORT_TIMEOUT_MS = 15_000;
 
 /** The codes `POST /api/report/preview` refuses with. */
 const REFUSAL_CODES = [
-    'invalid_kind', 'invalid_area', 'invalid_locale', 'invalid_text', 'invalid_contact',
+    'invalid_kind', 'invalid_area', 'invalid_locale', 'invalid_request',
     'text_required', 'text_too_long', 'contact_too_long', 'too_large', 'redaction_unavailable',
 ] as const;
 
@@ -38,12 +38,11 @@ export type FileResult =
     | { outcome: 'failed'; reason: FileFailure }
     | { outcome: 'cancelled' };
 
-/** `ref`: the reference as the backend returned it, or `null` when the answer has none. */
+/** `ref`: the reference as the backend returned it. */
 export type SendResult =
-    | { outcome: 'sent'; ref: string | null }
+    | { outcome: 'sent'; ref: string }
     | { outcome: 'later' | 'way_out' | 'expired' }
-    | { outcome: 'failed'; reason: RequestFailure }
-    | { outcome: 'cancelled' };
+    | { outcome: 'failed'; reason: RequestFailure };
 
 type Failure = { outcome: 'failed'; reason: 'timeout' | 'unreachable' } | { outcome: 'cancelled' };
 
@@ -119,12 +118,13 @@ export async function checkReportFile(id: string, cancel: AbortSignal): Promise<
 }
 
 /**
- * `POST /api/report/send`: the backend sends the bytes it kept under `id`. Cancelling stops the
- * wait for the answer, not the send. The backend gives up on its receiver before
- * {@link REPORT_TIMEOUT_MS}, so `failed` means that the app's own backend did not answer usefully.
+ * `POST /api/report/send`: the backend sends the bytes it kept under `id`. It cannot be cancelled:
+ * the caller learns what became of it also after the dialog is gone. The backend gives up on its
+ * receiver before {@link REPORT_TIMEOUT_MS}, so `failed` means that the app's own backend did not
+ * answer usefully. `sent` without a reference is `way_out`: nothing shows that the report arrived.
  */
-export async function sendReport(id: string, cancel: AbortSignal): Promise<SendResult> {
-    return request<SendResult>(cancel, async (signal) => {
+export async function sendReport(id: string): Promise<SendResult> {
+    const result = await request<SendResult>(new AbortController().signal, async (signal) => {
         const res = await fetch('/api/report/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -133,9 +133,11 @@ export async function sendReport(id: string, cancel: AbortSignal): Promise<SendR
         });
         const { outcome, ref } = parseObject(await res.text());
         if (res.ok) {
-            if (outcome === 'sent') return { outcome, ref: typeof ref === 'string' && ref ? ref : null };
+            if (outcome === 'sent') return typeof ref === 'string' && ref ? { outcome, ref } : { outcome: 'way_out' };
             if (outcome === 'later' || outcome === 'way_out' || outcome === 'expired') return { outcome };
         }
         return { outcome: 'failed', reason: 'bad_answer' };
     });
+    // Its signal is never aborted; the type of `request` does not know that.
+    return result.outcome === 'cancelled' ? { outcome: 'failed', reason: 'unreachable' } : result;
 }

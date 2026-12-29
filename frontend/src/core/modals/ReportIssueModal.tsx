@@ -6,8 +6,9 @@ import { logReport } from '../../design/dialog/dialogLog';
 import { openDownloadUrl } from '../../utils/download';
 import { openExternal } from '../../utils/openExternal';
 import { cn } from '../../utils/classnames';
+import { joinIds } from '../../design/primitives/joinIds';
 import { checkReportFile, reportFileUrl, requestPreview, sendReport, type PreviewRefusal, type ReportPreview } from './reportApi';
-import { forgetDraft, keepDraft, readDraft, REPORT_AREAS, REPORT_KINDS, type ReportArea, type ReportDraft } from './reportDraft';
+import { arrivedAfterClose, forgetDraft, keepDraft, leaveSend, readDraft, takeLeftSend, REPORT_AREAS, REPORT_KINDS, type ReportArea, type ReportDraft } from './reportDraft';
 
 /** The backend's limits (`report_payload.MAX_TEXT_CHARS`, `MAX_CONTACT_CHARS`), in code points. */
 const TEXT_MAX = 4000;
@@ -51,10 +52,14 @@ type FocusTarget = 'heading' | 'text' | 'contact';
  * - A refused preview shows nothing to copy or save: the person stays at step one, with a line under
  *   the field when it can be changed there, else one line without a cause.
  * - The draft (text and contact included) outlives closing the dialog, until the report is sent or
- *   the app is closed. The preview does not: each opening starts at step one.
+ *   the app is closed. The preview does not: it is gone when the dialog closes.
+ * - One thing at a time: while a preview is built the fields are held, and while step two sends,
+ *   copies or checks the file its other actions are.
  * - Send posts the id of the shown report, once per press. After `later` the same report can be tried
- *   again; after `way_out` Send is gone. Closing the dialog meanwhile keeps the draft and shows no
- *   result later: whether the report arrived is then not known here.
+ *   again; after `way_out` Send is gone. The sentence of either stays as long as that holds, with the
+ *   result of another action beside it.
+ * - Closing the dialog does not stop a send. The next opening says once what became of it: the
+ *   reference when the report arrived, else that it may not have gone through.
  * - "Post on GitHub instead" first shows a notice; only its Continue opens the backend's address, through
  *   `openExternal`. If that refuses, step two says so and the report stays.
  * - The clipboard is written only by a press on Copy.
@@ -68,23 +73,20 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
     const { t } = useTranslation();
     const [draft, setDraft] = useState(() => readDraft(crashError));
     const [preview, setPreview] = useState<ReportPreview | null>(null);
-    const [busy, setBusy] = useState<'preview' | 'save' | 'send' | null>(null);
+    const [busy, setBusy] = useState<'preview' | 'copy' | 'save' | 'send' | null>(null);
     /** The last send of this report: worth another try, or not possible from here. */
     const [unsent, setUnsent] = useState<'later' | 'way_out' | null>(null);
-    const [sent, setSent] = useState<{ ref: string | null } | null>(null);
+    const [sent, setSent] = useState<{ ref: string } | null>(null);
     /** The notice before GitHub, over step two. */
     const [notice, setNotice] = useState(false);
     const [refusal, setRefusal] = useState<PreviewRefusal | null>(null);
-    /** Key of the line in the status region. */
-    const [status, setStatus] = useState<string | null>(null);
+    /** Keys of the passing lines in the status region: what the last action did. */
+    const [status, setStatus] = useState<readonly string[]>([]);
     /** A new object each time, so that asking for the same place twice moves focus twice. */
     const [focusRequest, setFocusRequest] = useState<{ to: FocusTarget } | null>(null);
     const headingRef = useRef<HTMLHeadingElement>(null);
     const textRef = useRef<HTMLTextAreaElement>(null);
     const contactRef = useRef<HTMLInputElement>(null);
-    /** The report on screen, for work that finishes after the person has left step two. */
-    const shownRef = useRef<ReportPreview | null>(null);
-    shownRef.current = preview;
     const closingRef = useRef(new AbortController());
     const fieldId = useId();
 
@@ -100,6 +102,20 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         target.current?.focus();
     }, [focusRequest]);
 
+    // Once per opening: taking it forgets it.
+    useEffect(() => {
+        const left = takeLeftSend(crashError);
+        if (!left) return;
+        logReport('send_recalled', left.outcome);
+        if (left.outcome === 'unknown') {
+            setStatus(['reportFlow.notSent']);
+            return;
+        }
+        setSent({ ref: left.ref });
+        setStatus(['reportFlow.sent']);
+        setFocusRequest({ to: 'heading' });
+    }, [crashError]);
+
     const change = (part: Partial<ReportDraft>) => {
         const next = { ...draft, ...part };
         keepDraft(next, crashError);
@@ -107,11 +123,11 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         setRefusal(null);
     };
 
-    const showStep = (next: ReportPreview | null, line: string | null = null) => {
+    const showStep = (next: ReportPreview | null, ...lines: string[]) => {
         setPreview(next);
         setNotice(false);
         setUnsent(null);
-        setStatus(line);
+        setStatus(lines);
         setFocusRequest({ to: 'heading' });
     };
 
@@ -119,7 +135,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         logReport('preview_refused', reason);
         const inField = FIELD_REFUSALS[reason];
         if (!inField) {
-            setStatus('reportFlow.unavailable');
+            setStatus(['reportFlow.unavailable']);
             return;
         }
         setRefusal(reason);
@@ -127,8 +143,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
     };
 
     const next = async () => {
-        if (busy) return;
-        setStatus(null);
+        setStatus([]);
         setRefusal(null);
         const known = refusalOf(draft);
         if (known) {
@@ -136,6 +151,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
             return;
         }
         setBusy('preview');
+        setStatus(['sync.pleaseWait']);
         // The language on screen: anything else i18next was given falls back to English.
         const locale = i18n.language in SUPPORTED_LANGUAGES ? i18n.language : 'en';
         const result = await requestPreview(draft, locale, closingRef.current.signal);
@@ -144,6 +160,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
             return;
         }
         setBusy(null);
+        setStatus([]);
         if (result.outcome === 'refused') {
             refuse(result.reason);
             return;
@@ -154,14 +171,16 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
 
     const back = () => {
         logReport('back');
-        // A save still on its way is dropped when it answers; it must not hold step one.
-        setBusy(null);
         showStep(null);
     };
 
+    /** Said with the result of Copy and Save, as both hold the contact. The backend drops a blank one. */
+    const contactLine = draft.contact.trim() ? ['reportFlow.includesContact'] : [];
+
     const copy = async (shown: ReportPreview) => {
         // Emptied first: the same line set again would not be announced again.
-        setStatus(null);
+        setStatus([]);
+        setBusy('copy');
         let copied = true;
         try {
             await navigator.clipboard.writeText(shown.text);
@@ -169,19 +188,19 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
             copied = false;
         }
         logReport(copied ? 'copied' : 'copy_failed');
-        if (shownRef.current === shown) setStatus(copied ? 'reportFlow.copied' : 'reportFlow.copyFailed');
+        setBusy(null);
+        setStatus(copied ? ['reportFlow.copied', ...contactLine] : ['reportFlow.copyFailed']);
     };
 
     const save = async (shown: ReportPreview) => {
-        if (busy) return;
-        setStatus(null);
+        setStatus([]);
         setBusy('save');
         const result = await checkReportFile(shown.id, closingRef.current.signal);
-        if (result.outcome !== 'cancelled') setBusy((now) => (now === 'save' ? null : now));
-        if (result.outcome === 'cancelled' || shownRef.current !== shown) {
+        if (result.outcome === 'cancelled') {
             logReport('dropped', 'save');
             return;
         }
+        setBusy(null);
         if (result.outcome === 'expired') {
             logReport('preview_expired', 'save');
             showStep(null, 'reportFlow.expired');
@@ -189,59 +208,65 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         }
         if (result.outcome === 'failed') {
             logReport('save_failed', result.reason);
-            setStatus('reportFlow.saveFailed');
+            setStatus(['reportFlow.saveFailed']);
             return;
         }
         openDownloadUrl(reportFileUrl(shown.id));
         // The webview does not say whether the person keeps the file.
         logReport('save_opened');
-        setStatus('reportFlow.saveOpened');
+        setStatus(['reportFlow.saveOpened', ...contactLine]);
     };
 
     const send = async (shown: ReportPreview) => {
-        if (busy === 'send') return;
-        setStatus('reportFlow.sending');
+        setStatus(['reportFlow.sending']);
         setBusy('send');
-        const result = await sendReport(shown.id, closingRef.current.signal);
-        if (result.outcome === 'cancelled') {
+        const closing = closingRef.current.signal;
+        const leave = () => {
             logReport('send_dropped');
-            return;
-        }
+            leaveSend(crashError);
+        };
+        closing.addEventListener('abort', leave);
+        const result = await sendReport(shown.id);
+        closing.removeEventListener('abort', leave);
         setBusy(null);
         if (result.outcome === 'sent') {
             logReport('sent');
-            forgetDraft(crashError);
+            forgetDraft(draft, crashError);
+            if (closing.aborted) {
+                arrivedAfterClose(result.ref, crashError);
+                return;
+            }
             setSent({ ref: result.ref });
             showStep(null, 'reportFlow.sent');
             return;
         }
         if (result.outcome === 'expired') {
             logReport('preview_expired', 'send');
-            showStep(null, 'reportFlow.expired');
+            // The earlier try may be why the report is no longer kept: it is dropped once it has arrived.
+            showStep(null, unsent === 'later' ? 'reportFlow.expiredAfterSend' : 'reportFlow.expired');
             return;
         }
         logReport('not_sent', result.outcome === 'failed' ? result.reason : result.outcome);
+        setStatus([]);
         if (result.outcome === 'way_out') {
             setUnsent('way_out');
-            setStatus('reportFlow.wayOut');
             // The Send button that had focus is gone.
             setFocusRequest({ to: 'heading' });
             return;
         }
         setUnsent('later');
-        setStatus('reportFlow.notSent');
     };
 
     const openNotice = () => {
         logReport('github_notice');
         setNotice(true);
-        setStatus(null);
+        setStatus([]);
         setFocusRequest({ to: 'heading' });
     };
 
-    const leaveNotice = (line: string | null) => {
+    const leaveNotice = (...lines: string[]) => {
         setNotice(false);
-        setStatus(line);
+        setStatus(lines);
         setFocusRequest({ to: 'heading' });
     };
 
@@ -257,8 +282,15 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
 
     const view = sent ? 'sent' : !preview ? 'write' : notice ? 'github' : 'check';
     const canSend = !!preview?.canSend && unsent !== 'way_out';
-    /** One thing at a time: why the other actions of step two wait. */
-    const held = busy === 'send' ? t('reportFlow.sending') : undefined;
+    /** Why an action of step two waits, when another one is on its way; `own` is the action's own work. */
+    const heldBy = (own?: typeof busy) =>
+        (busy && busy !== own ? t(busy === 'send' ? 'reportFlow.sending' : 'sync.pleaseWait') : undefined);
+    const building = busy === 'preview';
+    /** What the last try to send left: gone while the next one is on its way, so that it is announced again. */
+    const standing = unsent && busy !== 'send' ? (unsent === 'later' ? 'reportFlow.notSent' : 'reportFlow.wayOut') : null;
+    const statusId = `${fieldId}-status`;
+    const headingId = `${fieldId}-heading`;
+    const aboutId = `${fieldId}-about`;
     const headingKey = {
         write: 'reportFlow.writeHeading',
         check: canSend ? 'reportFlow.sendHeading' : 'reportFlow.checkHeading',
@@ -272,19 +304,22 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
             footer={
                 <div className="flex w-full flex-col">
                     {/* Always there, in both steps: a live region must exist before its text does. */}
-                    <p role="status" className={cn('text-small text-secondary', status && 'mb-3')}>{status && t(status)}</p>
+                    <div id={statusId} role="status" aria-atomic="false" className={cn('flex flex-col gap-1 text-small text-secondary', (standing || status.length > 0) && 'mb-3')}>
+                        {standing && <p key={standing} className="text-primary">{t(standing)}</p>}
+                        {status.map((line) => <p key={line}>{t(line)}</p>)}
+                    </div>
                     {/* Keyed: a button of one step must not become a button of the other under a double press. */}
                     {view === 'check' && preview && (
                         <div key="check" className="flex flex-col gap-3">
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                                <Button variant="ghost" size="sm" disabledReason={held} logTarget="report_github" onClick={openNotice}>{t('reportFlow.github')}</Button>
-                                <Button variant="secondary" size="sm" disabledReason={held} logTarget="report_save" loading={busy === 'save'} onClick={() => void save(preview)}>{t('reportFlow.save')}</Button>
-                                <Button variant={canSend ? 'secondary' : 'primary'} size="sm" disabledReason={held} logTarget="report_copy" onClick={() => void copy(preview)}>{t('reportFlow.copy')}</Button>
+                                <Button variant="ghost" size="sm" disabledReason={heldBy()} logTarget="report_github" onClick={openNotice}>{t('reportFlow.github')}</Button>
+                                <Button variant="secondary" size="sm" disabledReason={heldBy('save')} logTarget="report_save" loading={busy === 'save'} onClick={() => void save(preview)}>{t('reportFlow.save')}</Button>
+                                <Button variant={canSend ? 'secondary' : 'primary'} size="sm" disabledReason={heldBy('copy')} logTarget="report_copy" loading={busy === 'copy'} onClick={() => void copy(preview)}>{t('reportFlow.copy')}</Button>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <Button variant="ghost" disabledReason={held} logTarget="report_back" onClick={back}>{t('reportFlow.back')}</Button>
+                                <Button variant="ghost" disabledReason={heldBy()} logTarget="report_back" onClick={back}>{t('reportFlow.back')}</Button>
                                 {canSend && (
-                                    <Button variant="primary" loading={busy === 'send'} logTarget="report_send" onClick={() => void send(preview)}>
+                                    <Button variant="primary" disabledReason={heldBy('send')} loading={busy === 'send'} logTarget="report_send" onClick={() => void send(preview)}>
                                         {t(unsent === 'later' ? 'reportFlow.tryAgain' : 'reportFlow.send')}
                                     </Button>
                                 )}
@@ -293,14 +328,14 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                     )}
                     {view === 'github' && preview && (
                         <div key="github" className="flex flex-wrap items-center justify-end gap-2">
-                            <Button variant="ghost" onClick={() => { logReport('back'); leaveNotice(unsent === 'way_out' ? 'reportFlow.wayOut' : null); }}>{t('common.cancel')}</Button>
+                            <Button variant="ghost" onClick={() => { logReport('back'); leaveNotice(); }}>{t('common.cancel')}</Button>
                             <Button variant="primary" onClick={() => continueToGithub(preview)}>{t('reportFlow.githubContinue')}</Button>
                         </div>
                     )}
                     {view === 'write' && (
                         <div key="write" className="flex flex-wrap items-center justify-end gap-2">
                             <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-                            <Button variant="primary" loading={busy === 'preview'} onClick={() => void next()}>{t('reportFlow.next')}</Button>
+                            <Button variant="primary" loading={building} logTarget="report_next" onClick={() => void next()}>{t('reportFlow.next')}</Button>
                         </div>
                     )}
                     {view === 'sent' && (
@@ -311,30 +346,38 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                 </div>
             }
         >
-            <h3 ref={headingRef} tabIndex={-1} className="text-title font-semibold text-primary outline-none">
+            <h3 ref={headingRef} id={headingId} tabIndex={-1} aria-describedby={view === 'write' ? undefined : aboutId} className="text-title font-semibold text-primary outline-none">
                 {t(headingKey)}
             </h3>
             {view === 'check' && preview && (
                 <>
-                    <div className="flex flex-col gap-1 text-small text-secondary">
-                        {/* After `way_out` neither line holds: the status line says what is left. */}
+                    <div id={aboutId} className="flex flex-col gap-1 text-small text-secondary">
+                        {/* After `way_out` neither line holds: the standing line says what is left. */}
                         {unsent !== 'way_out' && <p>{t(canSend ? 'reportFlow.sendNote' : 'reportFlow.notSentHere')}</p>}
-                        {/* Not said of a crash report: the app did put the crash text in that one. */}
-                        {!crashError && <p>{t('reportFlow.nothingAdded')}</p>}
+                        {/* A crash report starts from a text the app put in. */}
+                        <p>{t(crashError ? 'reportFlow.crashAdded' : 'reportFlow.nothingAdded')}</p>
                     </div>
-                    <div data-testid="report-preview" className="whitespace-pre-wrap break-words rounded-lg border border-subtle bg-sunken p-4 text-small text-primary">
+                    <div
+                        data-testid="report-preview"
+                        role="region"
+                        aria-labelledby={headingId}
+                        // A Tab stop, so that the arrow keys scroll the dialog's body with a long report.
+                        tabIndex={0}
+                        className="select-text whitespace-pre-wrap break-words rounded-lg border border-subtle bg-sunken p-4 text-small text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
                         {preview.text}
                     </div>
                 </>
             )}
             {view === 'github' && (
-                <div className="flex flex-col gap-3 text-body text-secondary">
+                <div id={aboutId} className="flex flex-col gap-3 text-body text-secondary">
                     <p>{t('reportFlow.githubNotice')}</p>
                     <p>{t('reportFlow.githubContent')}</p>
+                    {crashError && <p>{t('reportFlow.crashAdded')}</p>}
                 </div>
             )}
-            {sent?.ref && (
-                <div className="flex flex-col gap-1">
+            {sent && (
+                <div id={aboutId} className="flex flex-col gap-1">
                     <p className="text-small font-semibold text-secondary">{t('reportFlow.refLabel')}</p>
                     <p data-testid="report-ref" className="select-text text-heading font-semibold text-primary">{sent.ref}</p>
                     <p className="text-small text-secondary">{t('reportFlow.refHint')}</p>
@@ -344,13 +387,14 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                 <>
                     <div className="flex flex-col gap-1">
                         <span id={`${fieldId}-kind`} className="text-small font-semibold text-secondary">{t('reportFlow.kindLabel')}</span>
-                        <div role="radiogroup" aria-labelledby={`${fieldId}-kind`} className="flex flex-wrap gap-x-6 gap-y-2">
+                        <div role="radiogroup" aria-labelledby={`${fieldId}-kind`} aria-describedby={building ? statusId : undefined} className="flex flex-wrap gap-x-6 gap-y-2">
                             {REPORT_KINDS.map((kind) => (
                                 <label key={kind} className="flex cursor-pointer items-center gap-2">
                                     <input
                                         type="radio"
                                         name={`${fieldId}-kind`}
                                         checked={draft.kind === kind}
+                                        disabled={building}
                                         onChange={() => change({ kind })}
                                         className="h-4 w-4 accent-accent"
                                     />
@@ -361,7 +405,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                     </div>
                     <div className="flex flex-col gap-1">
                         <label htmlFor={`${fieldId}-area`} className="text-small font-semibold text-secondary">{t('reportFlow.areaLabel')}</label>
-                        <Select id={`${fieldId}-area`} value={draft.area} onChange={(e) => change({ area: e.target.value as ReportArea })}>
+                        <Select id={`${fieldId}-area`} value={draft.area} disabled={building} aria-describedby={building ? statusId : undefined} onChange={(e) => change({ area: e.target.value as ReportArea })}>
                             {REPORT_AREAS.map((area) => <option key={area} value={area}>{t(`reportFlow.area.${area}`)}</option>)}
                         </Select>
                     </div>
@@ -373,6 +417,9 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                         hint={t('reportFlow.textHint')}
                         error={textError}
                         countMax={TEXT_MAX}
+                        countedText={draft.text.trim()}
+                        disabled={building}
+                        aria-describedby={building ? statusId : undefined}
                         autoComplete="off"
                         aria-required
                     />
@@ -385,7 +432,8 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                             onChange={(e) => change({ contact: e.target.value })}
                             autoComplete="off"
                             aria-invalid={contactError ? true : undefined}
-                            aria-describedby={contactError ? `${fieldId}-contact-error ${fieldId}-contact-hint` : `${fieldId}-contact-hint`}
+                            disabled={building}
+                            aria-describedby={joinIds(building && statusId, contactError && `${fieldId}-contact-error`, `${fieldId}-contact-hint`)}
                             className={contactError && 'border border-semantic-danger'}
                         />
                         {contactError && <p id={`${fieldId}-contact-error`} className="text-small text-semantic-danger">{contactError}</p>}

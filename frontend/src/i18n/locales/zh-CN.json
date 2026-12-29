@@ -365,7 +365,7 @@
     "createGitHubIssue": "创建 GitHub Issue"
   },
   "reportFlow": {
-    "title": "告诉我们发生了什么",
+    "title": "想跟我们说些什么呢？",
     "writeHeading": "用你自己的话说就好",
     "kindLabel": "比较接近哪一种？",
     "kind": {
@@ -386,10 +386,10 @@
     "ideaLabel": "希望能有什么？",
     "textHint": "不需要写出消息的内容。",
     "textRequired": "这里写几个字就可以了。",
-    "textTooLong": "比一份报告能放的长度多了一点，稍微缩短应该就可以了。",
+    "textTooLong": "超过一份报告能放的长度了，缩短一些应该就可以了。",
     "contactLabel": "联系方式（选填）",
-    "contactHint": "可以留空。如果填了，会照你写的原样随报告一起发送。",
-    "contactTooLong": "比一份报告能放的长度多了一点，换个短一些的联系方式应该就可以了。",
+    "contactHint": "可以留空。如果填了，会照你写的原样放进报告里。",
+    "contactTooLong": "超过一份报告能放的长度了，换个短一些的联系方式应该就可以了。",
     "next": "下一步",
     "unavailable": "这次没能准备好报告，你写的内容还在这里。",
     "expired": "准备好的报告已经不在了。你写的内容还在这里，请再点击一次“下一步”。",
@@ -418,10 +418,13 @@
     "github": "改为发布到 GitHub",
     "githubHeading": "前往 GitHub 之前",
     "githubNotice": "这会在浏览器中打开 GitHub。在那里发布需要免费账号，而且报告会是公开的。",
-    "githubContent": "页面打开时，GitHub 会收到你写的内容，以及应用和 Windows 的版本。较长的文字可能会被缩短。你填在联系方式里的内容不会包含在内。",
+    "githubContent": "页面打开时，GitHub 会收到报告的正文、你选的类型和位置，以及应用、SDK 和 Windows 的版本。较长的文字可能会被缩短。你填在联系方式里的内容不会包含在内。",
     "githubContinue": "前往 GitHub",
     "githubOpened": "页面应该会在浏览器中打开。在那里发布之前，不会公开任何内容。",
-    "githubBlocked": "没办法从这里打开页面。你还是可以复制报告，或保存为文件。"
+    "githubBlocked": "没办法从这里打开页面。你还是可以复制报告，或保存为文件。",
+    "crashAdded": "打开这个画面时，应用已把错误信息填进正文。",
+    "expiredAfterSend": "准备好的报告已经不在了，刚才那次可能已经送到了。你写的内容还在这里。",
+    "includesContact": "里面包含你填的联系方式。"
   },
   "addService": {
     "title": "添加服务",

@@ -365,7 +365,7 @@
     "createGitHubIssue": "開個 GitHub Issue"
   },
   "reportFlow": {
-    "title": "話我哋知發生咗咩事",
+    "title": "想同我哋講啲咩呢？",
     "writeHeading": "用你自己嘅講法就得",
     "kindLabel": "比較似邊一種？",
     "kind": {
@@ -386,10 +386,10 @@
     "ideaLabel": "想有啲咩？",
     "textHint": "唔使寫訊息入面講咗咩。",
     "textRequired": "喺呢度寫幾隻字就可以喇。",
-    "textTooLong": "比一份回報放得落嘅長度多咗少少，縮短啲應該就得。",
+    "textTooLong": "超過咗一份回報放得落嘅長度，縮短啲應該就得。",
     "contactLabel": "聯絡方法（可以唔填）",
-    "contactHint": "可以留空。如果填咗，會照你寫嘅原樣同回報一齊送出。",
-    "contactTooLong": "比一份回報放得落嘅長度多咗少少，換個短啲嘅聯絡方法應該就得。",
+    "contactHint": "可以留空。如果填咗，會照你寫嘅原樣放入份回報度。",
+    "contactTooLong": "超過咗一份回報放得落嘅長度，換個短啲嘅聯絡方法應該就得。",
     "next": "下一步",
     "unavailable": "今次未準備到份回報，你寫嘅內容仲喺度。",
     "expired": "準備好嘅回報已經唔喺度。你寫嘅內容仲喺度，請再撳一次「下一步」。",
@@ -409,7 +409,7 @@
     "send": "送出",
     "sending": "送緊份回報…",
     "tryAgain": "再試一次",
-    "notSent": "啱啱可能送唔到出去，你寫嘅內容仲喺度。",
+    "notSent": "啱啱可能未成功送出，你寫嘅內容仲喺度。",
     "wayOut": "呢份回報似乎冇辦法喺呢度送出。你仲可以複製、存做檔案，或者放上 GitHub。",
     "sentHeading": "份回報已經送出",
     "sent": "多謝你，我哋收到喇。",
@@ -418,10 +418,13 @@
     "github": "改為放上 GitHub",
     "githubHeading": "去 GitHub 之前",
     "githubNotice": "會喺瀏覽器度開 GitHub。喺嗰度發布需要免費帳戶，而且份回報會係公開嘅。",
-    "githubContent": "版面一開，GitHub 就會收到你寫嘅內容，同埋 App 同 Windows 嘅版本。長啲嘅文字可能會被縮短。你喺聯絡方法度填嘅內容唔會包括在內。",
+    "githubContent": "版面一開，GitHub 就會收到份回報嘅內文、你揀嘅類型同位置，同埋 App、SDK 同 Windows 嘅版本。長啲嘅文字可能會被縮短。你喺聯絡方法度填嘅內容唔會包括在內。",
     "githubContinue": "去 GitHub",
     "githubOpened": "個版面應該會喺瀏覽器度開。喺嗰度發布之前，唔會公開任何內容。",
-    "githubBlocked": "喺呢度開唔到個版面。你仲可以複製份回報，或者存做檔案。"
+    "githubBlocked": "喺呢度開唔到個版面。你仲可以複製份回報，或者存做檔案。",
+    "crashAdded": "開呢個畫面嗰陣，App 已經將錯誤資料填咗入內文。",
+    "expiredAfterSend": "準備好嘅回報已經唔喺度，頭先嗰次可能已經送到。你寫嘅內容仲喺度。",
+    "includesContact": "入面包括你填嘅聯絡方法。"
   },
   "addService": {
     "title": "加服務",

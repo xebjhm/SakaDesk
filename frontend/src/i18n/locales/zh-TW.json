@@ -365,7 +365,7 @@
     "createGitHubIssue": "建立 GitHub Issue"
   },
   "reportFlow": {
-    "title": "告訴我們發生了什麼",
+    "title": "想跟我們說些什麼呢？",
     "writeHeading": "用你自己的話說就好",
     "kindLabel": "比較接近哪一種？",
     "kind": {
@@ -386,10 +386,10 @@
     "ideaLabel": "希望能有什麼？",
     "textHint": "不需要寫出訊息的內容。",
     "textRequired": "這裡寫幾個字就可以了。",
-    "textTooLong": "比一份回報能放的長度多了一點，稍微縮短應該就可以了。",
+    "textTooLong": "超過一份回報能放的長度了，縮短一些應該就可以了。",
     "contactLabel": "聯絡方式（選填）",
-    "contactHint": "可以留空。如果填了，會照你寫的原樣隨回報一起送出。",
-    "contactTooLong": "比一份回報能放的長度多了一點，換個短一些的聯絡方式應該就可以了。",
+    "contactHint": "可以留空。如果填了，會照你寫的原樣放進回報裡。",
+    "contactTooLong": "超過一份回報能放的長度了，換個短一些的聯絡方式應該就可以了。",
     "next": "下一步",
     "unavailable": "這次沒能準備好回報，你寫的內容還在這裡。",
     "expired": "準備好的回報已經不在了。你寫的內容還在這裡，請再按一次「下一步」。",
@@ -418,10 +418,13 @@
     "github": "改為發布到 GitHub",
     "githubHeading": "前往 GitHub 之前",
     "githubNotice": "這會在瀏覽器中開啟 GitHub。在那裡發布需要免費帳號，而且回報會是公開的。",
-    "githubContent": "頁面開啟時，GitHub 會收到你寫的內容，以及 App 和 Windows 的版本。較長的文字可能會被縮短。你填在聯絡方式的內容不會包含在內。",
+    "githubContent": "頁面開啟時，GitHub 會收到回報的內文、你選的類型和位置，以及 App、SDK 和 Windows 的版本。較長的文字可能會被縮短。你填在聯絡方式的內容不會包含在內。",
     "githubContinue": "前往 GitHub",
     "githubOpened": "頁面應該會在瀏覽器中開啟。在那裡發布之前，不會公開任何內容。",
-    "githubBlocked": "沒辦法從這裡開啟頁面。你還是可以複製回報，或存成檔案。"
+    "githubBlocked": "沒辦法從這裡開啟頁面。你還是可以複製回報，或存成檔案。",
+    "crashAdded": "開啟這個畫面時，App 已把錯誤資訊填進內文。",
+    "expiredAfterSend": "準備好的回報已經不在了，剛才那次可能已經送到了。你寫的內容還在這裡。",
+    "includesContact": "裡面包含你填的聯絡方式。"
   },
   "addService": {
     "title": "新增服務",

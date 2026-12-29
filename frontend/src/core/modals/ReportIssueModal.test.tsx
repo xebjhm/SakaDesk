@@ -53,14 +53,16 @@ const textField = () => screen.getByRole('textbox', { name: 'What happened?' });
 const contactField = () => screen.getByRole('textbox', { name: 'A way to reach you (optional)' });
 const status = () => screen.getByRole('status');
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+/** The targets of the held presses, in order. */
+const blocked = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'control_blocked').map(([, fields]) => fields?.target);
 const phases = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'report_flow').map(([, fields]) => fields);
 
 const open = (props: Partial<React.ComponentProps<typeof ReportIssueModal>> = {}) =>
     render(<ReportIssueModal isOpen onClose={vi.fn()} {...props} />);
 
 /** Opens the dialog, writes and goes on to step two. */
-async function openPreview() {
-    const view = open();
+async function openPreview(props?: Partial<React.ComponentProps<typeof ReportIssueModal>>) {
+    const view = open(props);
     type(textField(), TYPED);
     await userEvent.click(button('Next'));
     await screen.findByTestId('report-preview');
@@ -91,13 +93,13 @@ describe('ReportIssueModal, step one', () => {
     it('is a brand dialog with the bug icon, a problem about something else until told otherwise', () => {
         serve({});
         open();
-        expect(screen.getByRole('dialog', { name: 'Tell us what happened' })).toHaveAttribute('data-scope', 'brand');
+        expect(screen.getByRole('dialog', { name: 'What would you like to tell us?' })).toHaveAttribute('data-scope', 'brand');
         expect(screen.getByTestId('modal-header-icon')).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: 'In your own words' })).toBeInTheDocument();
         expect(screen.getByRole('radio', { name: 'A problem' })).toBeChecked();
         expect(screen.getByRole('combobox', { name: 'Where in the app?' })).toHaveValue('other');
         expect(textField()).toHaveAccessibleDescription("You don't need to include what a message says. 0 / 4,000");
-        expect(contactField()).toHaveAccessibleDescription('You can leave this empty. If you fill it in, it is sent with the report, just as you typed it.');
+        expect(contactField()).toHaveAccessibleDescription('You can leave this empty. If you fill it in, it becomes part of the report, just as you typed it.');
     });
 
     it('asks for a text at the field, without a request', async () => {
@@ -119,12 +121,55 @@ describe('ReportIssueModal, step one', () => {
         open();
         type(textField(), '🌸'.repeat(4001));
         await userEvent.click(button('Next'));
-        expect(textField()).toHaveAccessibleDescription(/a little longer than a report can hold/);
+        expect(textField()).toHaveAccessibleDescription(/This is longer than a report can hold/);
         expect(fetchMock).not.toHaveBeenCalled();
         type(textField(), '🌸'.repeat(4000));
         await userEvent.click(button('Next'));
         await screen.findByTestId('report-preview');
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts what the limit counts: the text without the white space around it', () => {
+        serve({});
+        open();
+        type(textField(), `\n ${'花'.repeat(4000)}\n\n`);
+        expect(screen.getByText('4,000 / 4,000')).not.toHaveClass('text-semantic-danger');
+        type(textField(), ` ${'花'.repeat(4001)} `);
+        expect(screen.getByText('4,001 / 4,000')).toHaveClass('text-semantic-danger');
+    });
+
+    it('Cancel closes', async () => {
+        serve({});
+        const onClose = vi.fn();
+        open({ onClose });
+        expect(onClose).not.toHaveBeenCalled();
+        await userEvent.click(button('Cancel'));
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the fields and Next while the preview is built, so that what is shown is what was typed', async () => {
+        let answer!: (res: Response) => void;
+        const fetchMock = serve({ preview: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+        open();
+        type(textField(), TYPED);
+        await userEvent.click(button('Next'));
+        for (const field of [textField(), contactField(), screen.getByRole('combobox'), ...screen.getAllByRole('radio')]) expect(field).toBeDisabled();
+        expect(status()).toHaveTextContent('Please wait...');
+        expect(textField()).toHaveAccessibleDescription(/^Please wait\.\.\./);
+        await userEvent.click(button('Next'));
+        expect(clientLog).toHaveBeenCalledWith('control_blocked', { kind: 'button', reason: 'loading', target: 'report_next' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        await act(async () => { answer(new Response(JSON.stringify({ detail: 'x', code: 'text_too_long' }), { status: 400 })); });
+        await waitFor(() => expect(textField()).toBeEnabled());
+        expect(textField()).toHaveFocus();
+        expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('asks in English when the language on screen is not one of the app\'s own', async () => {
+        await i18n.changeLanguage('fr');
+        const fetchMock = serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toMatchObject({ locale: 'en' });
     });
 
     it('a contact that is too long is said at its own field', async () => {
@@ -169,6 +214,8 @@ describe('ReportIssueModal, a refused preview', () => {
     it.each<[string, Answer, string]>([
         ['redaction unavailable', refused(503, 'redaction_unavailable'), 'redaction_unavailable'],
         ['a refusal that is not the person\'s doing', refused(400, 'invalid_area'), 'invalid_area'],
+        ['a request the backend could not read', refused(400, 'invalid_request'), 'invalid_request'],
+        ['a code the backend does not have', refused(400, 'invalid_text'), 'bad_answer'],
         ['an unknown code', refused(500, 'Boom 森川'), 'bad_answer'],
         ['an answer that is not JSON', () => new Response('<html>', { status: 200 }), 'bad_answer'],
         ['an answer without the readable text', json(200, { ...PREVIEW, text: '' }), 'bad_answer'],
@@ -194,7 +241,7 @@ describe('ReportIssueModal, a refused preview', () => {
         await userEvent.click(button('Next'));
         await waitFor(() => expect(textField()).toBeInvalid());
         expect(textField()).toHaveFocus();
-        expect(textField()).toHaveAccessibleDescription(/Shortening it a little should help\./);
+        expect(textField()).toHaveAccessibleDescription(/Shortening it should help\./);
         expect(textField()).toHaveValue(TYPED);
         expect(status()).toBeEmptyDOMElement();
         nothingToTake();
@@ -230,6 +277,37 @@ describe('ReportIssueModal, step two', () => {
         expect(phases()).toEqual([{ phase: 'preview_built' }]);
     });
 
+    it('can be read without a mouse: the heading is described by the lines under it, the report is a named Tab stop', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        const heading = screen.getByRole('heading', { name: 'This is the report' });
+        expect(heading).toHaveAccessibleDescription(/Nothing is sent from here\./);
+        expect(heading).toHaveAccessibleDescription(/The app adds no message text/);
+        const report = screen.getByRole('region', { name: 'This is the report' });
+        expect(report).toBe(screen.getByTestId('report-preview'));
+        expect(report).toHaveAttribute('tabindex', '0');
+        expect(report).toHaveClass('select-text', 'focus-visible:ring-2');
+        await userEvent.click(button('Post on GitHub instead'));
+        const notice = screen.getByRole('heading', { name: 'Before you go to GitHub' });
+        expect(notice).toHaveAccessibleDescription(/the report will be public\./);
+        expect(notice).toHaveAccessibleDescription(/GitHub receives the report's text/);
+    });
+
+    it('says that the copy and the file hold the contact, when they do', async () => {
+        serve({ preview: json(200, PREVIEW), file });
+        open();
+        type(textField(), TYPED);
+        type(contactField(), CONTACT);
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        await userEvent.click(button('Copy the report'));
+        await waitFor(() => expect(status()).toHaveTextContent(/The report is copied\./));
+        expect(status()).toHaveTextContent(/It includes the way to reach you\./);
+        await userEvent.click(button('Save as a file…'));
+        await waitFor(() => expect(status()).toHaveTextContent(/Please choose where to keep the file/));
+        expect(status()).toHaveTextContent(/It includes the way to reach you\./);
+    });
+
     it('Back returns to step one with everything kept, and the next preview is a new one', async () => {
         const fetchMock = serve({ preview: json(200, PREVIEW) });
         open();
@@ -256,7 +334,7 @@ describe('ReportIssueModal, step two', () => {
         expect(writeText).not.toHaveBeenCalled();
         expect(status()).toBeEmptyDOMElement();
         await userEvent.click(button('Copy the report'));
-        await waitFor(() => expect(status()).toHaveTextContent('The report is copied.'));
+        await waitFor(() => expect(status()).toHaveTextContent(/^The report is copied\.$/));
         expect(writeText.mock.calls).toEqual([[SHOWN]]);
         await userEvent.click(button('Back'));
         expect(status()).toBeEmptyDOMElement();
@@ -285,7 +363,7 @@ describe('ReportIssueModal, step two', () => {
     });
 
     it('an expired report goes back to step one with the text as typed, and says so', async () => {
-        serve({ preview: json(200, PREVIEW), file: json(404, { detail: 'Report preview not found', code: 'expired' }) });
+        const fetchMock = serve({ preview: json(200, PREVIEW), file: json(404, { detail: 'Report preview not found', code: 'expired' }) });
         await openPreview();
         await userEvent.click(button('Save as a file…'));
         await waitFor(() => expect(status()).toHaveTextContent('The prepared report is no longer kept. What you wrote is still here, so please press Next once more.'));
@@ -293,6 +371,9 @@ describe('ReportIssueModal, step two', () => {
         expect(screen.getByRole('heading', { name: 'In your own words' })).toHaveFocus();
         expect(openDownloadUrl).not.toHaveBeenCalled();
         expect(phases()).toContainEqual({ phase: 'preview_expired', reason: 'save' });
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        expect(fetchMock.mock.calls.filter(([url]) => url === '/api/report/preview')).toHaveLength(2);
     });
 
     it('a file that cannot be read stays on step two and says so', async () => {
@@ -305,14 +386,37 @@ describe('ReportIssueModal, step two', () => {
         expect(phases()).toContainEqual({ phase: 'save_failed', reason: 'bad_answer' });
     });
 
-    it('a save that answers after Back opens nothing, and does not hold step one', async () => {
+    it.each(['Copy the report', 'Save as a file…'])('%s on its way holds every other action, and each held press leaves its line', async (name) => {
+        let finish!: () => void;
+        const waiting = new Promise<void>((resolve) => { finish = resolve; });
+        writeText.mockReturnValue(waiting);
+        const fetchMock = serve({ preview: json(200, SENDABLE), file: async () => { await waiting; return file(); } });
+        await openPreview();
+        await userEvent.click(button(name));
+        const before = fetchMock.mock.calls.length;
+        const targets = { 'Post on GitHub instead': 'report_github', 'Save as a file…': 'report_save', 'Copy the report': 'report_copy', Back: 'report_back', Send: 'report_send' };
+        for (const other of Object.keys(targets)) {
+            if (other !== name) {
+                expect(button(other)).toHaveAttribute('aria-disabled', 'true');
+                expect(button(other)).toHaveAccessibleDescription('Please wait...');
+            }
+            await userEvent.click(button(other));
+        }
+        expect(blocked()).toEqual(Object.values(targets));
+        expect(fetchMock).toHaveBeenCalledTimes(before);
+        expect(writeText).toHaveBeenCalledTimes(name === 'Copy the report' ? 1 : 0);
+        expect(screen.getByRole('heading', { name: 'This is what will be sent' })).toBeInTheDocument();
+        await act(async () => { finish(); });
+        await waitFor(() => expect(button('Send')).not.toHaveAttribute('aria-disabled'));
+        expect(status()).toHaveTextContent(name === 'Copy the report' ? /^The report is copied\.$/ : /^Please choose where to keep the file/);
+    });
+
+    it('a dialog closed while the file is checked opens nothing', async () => {
         let answer!: (res: Response) => void;
         serve({ preview: json(200, PREVIEW), file: () => new Promise<Response>((resolve) => { answer = resolve; }) });
-        await openPreview();
+        const { unmount } = await openPreview();
         await userEvent.click(button('Save as a file…'));
-        await userEvent.click(button('Back'));
-        await userEvent.click(button('Next'));
-        await screen.findByTestId('report-preview');
+        unmount();
         await act(async () => { answer(new Response(SHOWN, { status: 200 })); });
         await waitFor(() => expect(phases()).toContainEqual({ phase: 'dropped', reason: 'save' }));
         expect(openDownloadUrl).not.toHaveBeenCalled();
@@ -363,28 +467,71 @@ describe('ReportIssueModal, what is kept', () => {
         expect(textField()).toHaveValue(TYPED);
     });
 
-    it('does not say the app added nothing to a crash report', async () => {
+    it('writing in one of the two drafts never touches the other, and sending one keeps the other', async () => {
+        serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'sent', ref: 'R-7K2M' }) });
+        const crashError = 'TypeError: boom';
+        const crash = open({ crashError });
+        type(textField(), 'TypeError: boom, 写真を開いたとき');
+        crash.unmount();
+        const menu = open();
+        expect(textField()).toHaveValue('');
+        type(textField(), TYPED);
+        menu.unmount();
+        const again = open({ crashError });
+        expect(textField()).toHaveValue('TypeError: boom, 写真を開いたとき');
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        await userEvent.click(button('Send'));
+        await screen.findByTestId('report-ref');
+        again.unmount();
+        const after = open({ crashError });
+        expect(textField()).toHaveValue(crashError);
+        after.unmount();
+        open();
+        expect(textField()).toHaveValue(TYPED);
+    });
+
+    it('says of a crash report that the app filled in the error details, also before GitHub', async () => {
         serve({ preview: json(200, PREVIEW) });
         open({ crashError: 'TypeError: boom' });
         await userEvent.click(button('Next'));
         await screen.findByTestId('report-preview');
         expect(screen.queryByText(/The app adds no message text/)).toBeNull();
+        const added = 'The app put the error details into the text when this opened.';
+        expect(screen.getByText(added)).toBeInTheDocument();
+        await userEvent.click(button('Post on GitHub instead'));
+        expect(screen.getByText(added)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Before you go to GitHub' })).toHaveAccessibleDescription(/The app put the error details into the text/);
     });
 });
 
-it('never logs what was typed, shown or kept, and opens no window', async () => {
-    serve({ preview: json(200, PREVIEW), file });
+it('never logs what was typed, shown or kept, through every action', async () => {
+    let answer = json(200, { outcome: 'later' });
+    serve({ preview: json(200, SENDABLE), file, send: () => answer() });
     open();
     type(textField(), TYPED);
     type(contactField(), CONTACT);
     await userEvent.click(button('Next'));
     await screen.findByTestId('report-preview');
     await userEvent.click(button('Copy the report'));
+    await waitFor(() => expect(status()).toHaveTextContent(/The report is copied\./));
     await userEvent.click(button('Save as a file…'));
     await waitFor(() => expect(openDownloadUrl).toHaveBeenCalled());
-    const logged = JSON.stringify(vi.mocked(clientLog).mock.calls);
-    for (const secret of ['写真', '森川', 'example.test', ID, 'github', String(TYPED.length)]) expect(logged).not.toContain(secret);
+    await userEvent.click(button('Send'));
+    await screen.findByRole('button', { name: 'Try again' });
     expect(window.open).not.toHaveBeenCalled();
+    await userEvent.click(button('Post on GitHub instead'));
+    await userEvent.click(button('Continue to GitHub'));
+    expect(window.open).toHaveBeenCalledTimes(1);
+    answer = json(200, { outcome: 'sent', ref: 'R-7K2M' });
+    await userEvent.click(button('Try again'));
+    await screen.findByTestId('report-ref');
+    expect(phases()).toEqual([
+        { phase: 'preview_built' }, { phase: 'copied' }, { phase: 'save_opened' }, { phase: 'not_sent', reason: 'later' },
+        { phase: 'github_notice' }, { phase: 'github_opened' }, { phase: 'sent' },
+    ]);
+    const logged = JSON.stringify(vi.mocked(clientLog).mock.calls);
+    for (const secret of ['写真', '森川', 'example', ID, 'https', '7K2M', String(TYPED.length)]) expect(logged).not.toContain(secret);
 });
 
 const SENDABLE = { ...PREVIEW, can_send: true };
@@ -477,11 +624,68 @@ describe('ReportIssueModal, Send', () => {
         expect(textField()).toHaveValue(TYPED);
     });
 
+    it('way_out: its sentence stays beside other results and through the notice, and Copy is the primary action', async () => {
+        serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'way_out' }) });
+        await openPreview();
+        expect(button('Copy the report')).not.toHaveClass('bg-accent-gradient');
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent(WAY_OUT));
+        expect(button('Copy the report')).toHaveClass('bg-accent-gradient');
+        await userEvent.click(button('Copy the report'));
+        await waitFor(() => expect(status()).toHaveTextContent('The report is copied.'));
+        expect(status()).toHaveTextContent(WAY_OUT);
+        await userEvent.click(button('Post on GitHub instead'));
+        await userEvent.click(button('Cancel'));
+        expect(status()).toHaveTextContent(WAY_OUT);
+    });
+
+    it('later: its sentence stays beside other results and through the notice, until the next try', async () => {
+        let answer: Answer = json(200, { outcome: 'later' });
+        serve({ preview: json(200, SENDABLE), file, send: () => answer() });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent(NOT_SENT));
+        await userEvent.click(button('Save as a file…'));
+        await waitFor(() => expect(status()).toHaveTextContent('Please choose where to keep the file'));
+        expect(status()).toHaveTextContent(NOT_SENT);
+        await userEvent.click(button('Post on GitHub instead'));
+        await userEvent.click(button('Continue to GitHub'));
+        expect(status()).toHaveTextContent('The page should open in your browser.');
+        expect(status()).toHaveTextContent(NOT_SENT);
+        answer = () => new Promise<Response>(() => {});
+        await userEvent.click(button('Try again'));
+        expect(status()).toHaveTextContent(/^Sending the report…$/);
+    });
+
+    it('sent without a reference is not taken for an arrival', async () => {
+        serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'sent' }) });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await waitFor(() => expect(status()).toHaveTextContent(WAY_OUT));
+        expect(screen.queryByText(/It has reached us/)).toBeNull();
+        expect(phases()).toContainEqual({ phase: 'not_sent', reason: 'way_out' });
+    });
+
+    it.each<[string, Answer]>([
+        ['later', json(200, { outcome: 'later' })],
+        ['unanswered', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('expired after a try that was %s: says that the earlier one may have arrived', async (_name, first) => {
+        let answer = first;
+        serve({ preview: json(200, SENDABLE), send: () => answer() });
+        await openPreview();
+        await userEvent.click(button('Send'));
+        await screen.findByRole('button', { name: 'Try again' });
+        answer = json(200, { outcome: 'expired' });
+        await userEvent.click(button('Try again'));
+        await waitFor(() => expect(status()).toHaveTextContent(/^The prepared report is no longer kept, and the earlier try may already have gone through\. What you wrote is still here\.$/));
+        expect(textField()).toHaveValue(TYPED);
+    });
+
     it('expired: back to step one with the text as typed', async () => {
         serve({ preview: json(200, SENDABLE), send: json(200, { outcome: 'expired' }) });
         await openPreview();
         await userEvent.click(button('Send'));
-        await waitFor(() => expect(status()).toHaveTextContent('The prepared report is no longer kept.'));
+        await waitFor(() => expect(status()).toHaveTextContent('The prepared report is no longer kept. What you wrote is still here, so please press Next once more.'));
         expect(textField()).toHaveValue(TYPED);
         expect(phases()).toContainEqual({ phase: 'preview_expired', reason: 'send' });
     });
@@ -505,19 +709,75 @@ describe('ReportIssueModal, Send', () => {
         await waitFor(() => expect(status()).toHaveTextContent(NOT_SENT));
         expect(button('Back')).not.toHaveAttribute('aria-disabled');
     });
+});
 
-    it('closed meanwhile: the draft stays and no result shows later', async () => {
+describe('ReportIssueModal, closed while a send is on its way', () => {
+    /** Opens, sends and closes; the returned function answers the send. */
+    async function sendAndClose(props?: Partial<React.ComponentProps<typeof ReportIssueModal>>) {
         let answer!: (res: Response) => void;
         serve({ preview: json(200, SENDABLE), send: () => new Promise<Response>((resolve) => { answer = resolve; }) });
-        const { unmount } = await openPreview();
+        const { unmount } = await openPreview(props);
         await userEvent.click(button('Send'));
         unmount();
+        expect(phases()).toContainEqual({ phase: 'send_dropped' });
+        return (body: unknown) => act(async () => { answer(new Response(JSON.stringify(body), { status: 200 })); });
+    }
+
+    it('arrived: the next opening shows the reference once, and the draft is forgotten', async () => {
+        const answer = await sendAndClose();
+        await answer({ outcome: 'sent', ref: 'R-7K2M' });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'sent' }));
+        const { unmount } = open();
+        expect(screen.getByRole('heading', { name: 'The report was sent' })).toHaveFocus();
+        expect(screen.getByTestId('report-ref')).toHaveTextContent(/^R-7K2M$/);
+        expect(status()).toHaveTextContent('Thank you. It has reached us.');
+        expect(phases()).toContainEqual({ phase: 'send_recalled', reason: 'sent' });
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('7K2M');
+        unmount();
         open();
-        await act(async () => { answer(new Response(JSON.stringify({ outcome: 'sent', ref: 'R-7K2M' }), { status: 200 })); });
-        await waitFor(() => expect(phases()).toContainEqual({ phase: 'send_dropped' }));
-        expect(textField()).toHaveValue(TYPED);
+        expect(textField()).toHaveValue('');
         expect(status()).toBeEmptyDOMElement();
-        expect(phases()).not.toContainEqual({ phase: 'sent' });
+    });
+
+    it.each([['later'], ['way_out'], ['expired'], [null]])('ended as %s: the next opening says once that it may not have gone through', async (outcome) => {
+        const answer = await sendAndClose();
+        if (outcome) await answer({ outcome });
+        const { unmount } = open();
+        expect(status()).toHaveTextContent(NOT_SENT);
+        expect(textField()).toHaveValue(TYPED);
+        expect(phases()).toContainEqual({ phase: 'send_recalled', reason: 'unknown' });
+        unmount();
+        open();
+        expect(status()).toBeEmptyDOMElement();
+        expect(textField()).toHaveValue(TYPED);
+    });
+
+    it('arrived after the dialog was opened again and the text changed: the new text stays, the reference waits', async () => {
+        const answer = await sendAndClose();
+        const reopened = open();
+        type(textField(), '別のこと 🌸');
+        await answer({ outcome: 'sent', ref: 'R-7K2M' });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'sent' }));
+        expect(textField()).toHaveValue('別のこと 🌸');
+        reopened.unmount();
+        const told = open();
+        expect(screen.getByTestId('report-ref')).toHaveTextContent('R-7K2M');
+        told.unmount();
+        open();
+        expect(textField()).toHaveValue('別のこと 🌸');
+    });
+
+    it('is told at the same entry point only', async () => {
+        const crashError = 'TypeError: boom';
+        const answer = await sendAndClose({ crashError });
+        await answer({ outcome: 'sent', ref: 'R-7K2M' });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'sent' }));
+        const menu = open();
+        expect(screen.queryByTestId('report-ref')).toBeNull();
+        expect(status()).toBeEmptyDOMElement();
+        menu.unmount();
+        open({ crashError });
+        expect(screen.getByTestId('report-ref')).toHaveTextContent('R-7K2M');
     });
 });
 
@@ -542,6 +802,7 @@ describe('ReportIssueModal, Post on GitHub instead', () => {
         expect(screen.getByTestId('report-preview').textContent).toBe(SHOWN);
         expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveFocus();
         expect(window.open).not.toHaveBeenCalled();
+        expect(phases()).toEqual([{ phase: 'preview_built' }, { phase: 'github_notice' }, { phase: 'back' }]);
     });
 
     it('Continue opens the backend\'s address untouched, copies nothing and logs no address', async () => {

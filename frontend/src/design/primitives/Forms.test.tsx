@@ -204,6 +204,14 @@ describe('Textarea', () => {
         expect(screen.getByText('4 / 3')).toHaveClass('text-semantic-danger');
     });
 
+    it('counts the part a caller names instead of the whole text', () => {
+        const { rerender } = render(<Textarea label="a" value={' 花🌸 \n'} onChange={vi.fn()} countMax={3} />);
+        expect(screen.getByText('5 / 3')).toHaveClass('text-semantic-danger');
+        rerender(<Textarea label="a" value={' 花🌸 \n'} onChange={vi.fn()} countMax={3} countedText="花🌸" />);
+        expect(screen.getByText('2 / 3')).not.toHaveClass('text-semantic-danger');
+        expect(screen.getByRole('textbox')).toHaveValue(' 花🌸 \n');
+    });
+
     it('can be disabled, and passes its ref, id, rows and class to the field', async () => {
         const ref = createRef<HTMLTextAreaElement>();
         const onChange = vi.fn();
