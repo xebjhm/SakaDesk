@@ -11,7 +11,7 @@ import yue from '../../i18n/locales/yue.json';
 import { LiveRegionHost } from '../../design/primitives';
 import { getAnnouncement } from '../../design/primitives/announcer';
 import { clientLog } from '../../utils/clientLog';
-import { resetSignInRunOnly } from '../hooks/useStartupNotices';
+import { noteSignedOut, resetSignInRunOnly } from '../hooks/useStartupNotices';
 import { LoginModal } from './LoginModal';
 import { getLoginPhase, resetLoginLock } from './loginLock';
 import { StartupNotice } from './StartupNotice';
@@ -414,6 +414,94 @@ describe('the notice after a sign-in', () => {
         expect(screen.getByRole('dialog')).toBeInTheDocument();
         expect(storedLine()).toBeNull();
         expect(storeSentence()).toBeNull();
+    });
+});
+
+// The run-wide flag beside the record: the record follows who is signed in, the flag whether a
+// sign-in was stored since one was not. `noteSignedOut` is what the auth provider calls for an
+// ended session and the group rail for a removed service.
+describe('after a sign-in of this run that was not stored, until one is stored', () => {
+    const SHOWN = ['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }];
+    const WITHDRAWN = ['startup_notice', { kind: 'sign_in_run_only', phase: 'withdrawn' }];
+    type Net = ReturnType<typeof stubFetch>;
+    /** The notice, and the sign-in dialog for `service` (none for null: a dialog rendered after that is a new one). */
+    const page = (service: string | null) => (
+        <>{service !== null && <LoginModal serviceId={service} {...props} onSuccess={vi.fn()} />}<StartupNotice /></>
+    );
+    /** Signs in with the dialog on screen, answered as `stored`, up to where the success path has gone on. */
+    const signIn = async (net: Net, index: number, service: string, stored: boolean) => {
+        await startLogin();
+        net.logins()[index].resolve(json({ status: 'ok', service, stored }));
+        await settle();
+        await goOn();
+    };
+
+    it('a dialog opened once that service is no longer signed in still leaves the stored line out, until a sign-in of any service is stored', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const { rerender } = render(page(SVC));
+        await signIn(net, 0, SVC, false);
+        expect(notice()).toHaveTextContent(t('login.keptForThisRun'));
+        // Its session ends: the record empties and the notice goes, as before.
+        rerender(page(null));
+        act(() => noteSignedOut(SVC));
+        expect(notice()).toBeNull();
+        expect(noticeLogs()).toEqual([SHOWN, WITHDRAWN]);
+
+        // A dialog opened now, for that service or for another: no stored line, nothing in its place.
+        rerender(page(SVC));
+        const dialog = screen.getByRole('dialog');
+        expect(storedLine()).toBeNull();
+        expect(storeSentence()).toBeNull();
+        expect(dialog.querySelector('p.text-caption')).toBeNull();
+        rerender(page(null));
+        rerender(page(OTHER));
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(storedLine()).toBeNull();
+
+        // The other service's sign-in is stored: the store takes sign-ins again, and the line is back.
+        await signIn(net, 1, OTHER, true);
+        expect(storedLine()).not.toBeNull();
+        rerender(page(null));
+        rerender(page(SVC));
+        expect(storedLine()).not.toBeNull();
+        // The notice followed the record alone.
+        expect(notice()).toBeNull();
+        expect(noticeLogs()).toEqual([SHOWN, WITHDRAWN]);
+    });
+
+    it('a dismissed notice and a removed service do not bring the stored line back', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const { rerender } = render(page(SVC));
+        await signIn(net, 0, SVC, false);
+        rerender(page(null));
+        act(() => { fireEvent.click(screen.getByRole('button', { name: t('common.dismiss') })); });
+        expect(notice()).toBeNull();
+        // The service is removed: nothing is on record any more.
+        act(() => noteSignedOut(SVC));
+        rerender(page(OTHER));
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(storedLine()).toBeNull();
+        expect(notice()).toBeNull();
+        expect(noticeLogs()).toEqual([SHOWN]);
+    });
+
+    it('with no sign-in refused in the run, the stored line shows as before, also once that service is no longer signed in', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const { rerender } = render(page(SVC));
+        await signIn(net, 0, SVC, true);
+        expect(storedLine()).not.toBeNull();
+        rerender(page(null));
+        act(() => noteSignedOut(SVC));
+        rerender(page(SVC));
+        expect(storedLine()).not.toBeNull();
+        rerender(page(null));
+        rerender(page(OTHER));
+        expect(storedLine()).not.toBeNull();
+        expect(notice()).toBeNull();
+        expect(noticeLogs()).toEqual([]);
     });
 });
 
