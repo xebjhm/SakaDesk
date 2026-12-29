@@ -755,6 +755,7 @@
       "testErrorUnreachable": "无法连接到服务提供商。请检查你的网络连接。",
       "testErrorNoKey": "尚未提供或保存 API 密钥。",
       "targetLanguage": "目标语言",
+      "targetNotChosen": "尚未选择。界面语言是日文时，在这里选好语言之前不会显示翻译按钮。",
       "globalMessages": "翻译所有消息",
       "globalBlogs": "翻译所有博客文章",
       "experimental": "实验性功能",

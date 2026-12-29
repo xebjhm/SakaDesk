@@ -1300,6 +1300,20 @@ def test_translation_legacy_events_are_allowlisted():
         assert logs[-1]["log_level"] == level
 
 
+@pytest.mark.parametrize("surface", ["message", "blog"])
+def test_translation_hidden_breadcrumb_is_accepted(surface):
+    fields = {"surface": surface, "reason": "no_target"}
+    with capture_logs() as logs:
+        res = client.post(
+            "/api/client-log", json={"event": "translation_hidden", "fields": fields}
+        )
+    assert res.status_code == 204
+    [entry] = _client_events(logs)
+    assert entry["event"] == "translation_hidden"
+    assert entry["log_level"] == "info"
+    assert {key: entry[key] for key in fields} == fields
+
+
 def test_the_memories_fun_events_post_every_fixture_code():
     """The fun-wave events (radio, gacha, capsule) are allowlisted with each code.
 

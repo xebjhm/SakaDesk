@@ -755,6 +755,7 @@
       "testErrorUnreachable": "連唔到服務供應商。請檢查你嘅網絡連線。",
       "testErrorNoKey": "未提供或者未儲存 API key。",
       "targetLanguage": "目標語言",
+      "targetNotChosen": "未揀。介面語言係日文嗰陣，喺呢度揀好語言之前唔會顯示翻譯掣。",
       "globalMessages": "翻譯所有訊息",
       "globalBlogs": "翻譯所有網誌文章",
       "experimental": "實驗性功能",

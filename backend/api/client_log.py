@@ -84,6 +84,9 @@ ClientEvent = Literal[
     "translation_batch_failed",
     "translation_legacy_reuse",
     "translation_legacy_resave_failed",
+    # a Translate control is not shown because there is no target language
+    # (hooks/useTranslationTarget.ts): `surface` and `reason` codes
+    "translation_hidden",
     "conv_hydrate_retry",
     "conv_hydrate_failed",
     "oshi_mirror_failed",

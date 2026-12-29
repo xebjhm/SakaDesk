@@ -757,6 +757,7 @@
       "testErrorUnreachable": "Couldn't reach the provider. Check your internet connection.",
       "testErrorNoKey": "No API key provided or stored.",
       "targetLanguage": "Target Language",
+      "targetNotChosen": "Not chosen. While the interface is in Japanese, the Translate button stays hidden until you choose a language here.",
       "globalMessages": "Translate all messages",
       "globalBlogs": "Translate all blog posts",
       "experimental": "Experimental",
