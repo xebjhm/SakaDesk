@@ -364,6 +364,46 @@
     "generating": "生成中...",
     "createGitHubIssue": "创建 GitHub Issue"
   },
+  "reportFlow": {
+    "title": "告诉我们发生了什么",
+    "writeHeading": "用你自己的话说就好",
+    "kindLabel": "比较接近哪一种？",
+    "kind": {
+      "problem": "遇到的问题",
+      "idea": "一个想法"
+    },
+    "areaLabel": "大概在应用的哪个部分？",
+    "area": {
+      "messages": "消息",
+      "blogs": "Blog",
+      "memories": "回忆",
+      "backup": "备份",
+      "sign_in": "登录",
+      "app": "整个应用",
+      "other": "其他，或不太确定"
+    },
+    "textLabel": "发生了什么？",
+    "ideaLabel": "希望能有什么？",
+    "textHint": "不需要写出消息的内容。",
+    "textRequired": "这里写几个字就可以了。",
+    "textTooLong": "比一份报告能放的长度多了一点，稍微缩短应该就可以了。",
+    "contactLabel": "联系方式（选填）",
+    "contactHint": "可以留空。如果填了，会照你写的原样随报告一起发送。",
+    "contactTooLong": "比一份报告能放的长度多了一点，换个短一些的联系方式应该就可以了。",
+    "next": "下一步",
+    "unavailable": "这次没能准备好报告，你写的内容还在这里。",
+    "expired": "准备好的报告已经不在了。你写的内容还在这里，请再点击一次“下一步”。",
+    "checkHeading": "这是报告的内容",
+    "notSentHere": "这里不会发送任何东西。你可以复制报告，或保存为文件。",
+    "nothingAdded": "应用不会加入消息正文、登录信息、昵称或用户文件夹的路径。",
+    "back": "上一步",
+    "copy": "复制报告",
+    "copied": "报告已经复制好了。",
+    "copyFailed": "刚刚没能复制，也可以把报告保存为文件。",
+    "save": "保存为文件…",
+    "saveOpened": "请在打开的窗口中，选择文件要存放的位置。",
+    "saveFailed": "刚刚没能准备好文件，也可以直接复制报告。"
+  },
   "addService": {
     "title": "添加服务",
     "allAdded": "所有服务已添加！"

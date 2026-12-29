@@ -364,6 +364,46 @@
     "generating": "Generating...",
     "createGitHubIssue": "Create GitHub Issue"
   },
+  "reportFlow": {
+    "title": "Tell us what happened",
+    "writeHeading": "In your own words",
+    "kindLabel": "Which is it closer to?",
+    "kind": {
+      "problem": "A problem",
+      "idea": "An idea"
+    },
+    "areaLabel": "Where in the app?",
+    "area": {
+      "messages": "Messages",
+      "blogs": "Blogs",
+      "memories": "Memories",
+      "backup": "Backup",
+      "sign_in": "Signing in",
+      "app": "The app as a whole",
+      "other": "Something else, or not sure"
+    },
+    "textLabel": "What happened?",
+    "ideaLabel": "What would be nice to have?",
+    "textHint": "You don't need to include what a message says.",
+    "textRequired": "A few words here would help.",
+    "textTooLong": "This is a little longer than a report can hold. Shortening it a little should help.",
+    "contactLabel": "A way to reach you (optional)",
+    "contactHint": "You can leave this empty. If you fill it in, it is sent with the report, just as you typed it.",
+    "contactTooLong": "This is a little longer than a report can hold. A shorter one would help.",
+    "next": "Next",
+    "unavailable": "The report could not be prepared this time. What you wrote is still here.",
+    "expired": "The prepared report is no longer kept. What you wrote is still here, so please press Next once more.",
+    "checkHeading": "This is the report",
+    "notSentHere": "Nothing is sent from here. You can copy the report or save it as a file.",
+    "nothingAdded": "The app adds no message text, sign-in details, nickname or profile path.",
+    "back": "Back",
+    "copy": "Copy the report",
+    "copied": "The report is copied.",
+    "copyFailed": "The report could not be copied just now. You can also save it as a file.",
+    "save": "Save as a file…",
+    "saveOpened": "Please choose where to keep the file in the window that opens.",
+    "saveFailed": "The file could not be prepared just now. You can also copy the report."
+  },
   "addService": {
     "title": "Add Service",
     "allAdded": "All services are already added!"

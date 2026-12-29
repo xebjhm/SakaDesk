@@ -14,7 +14,6 @@ export type DialogLoadSurface =
     | 'settings_blog_stats' | 'settings_ai_config' | 'settings_ai_models' | 'settings_ai_key_clear' | 'settings_ai_save'
     | 'settings_ai_cache_clear' | 'settings_ai_test' | 'settings_app_save'
     | 'settings_media_cache' | 'settings_media_clean' | 'media_gallery_pregen'
-    | 'report_issue'
     | 'search_status' | 'search_backup_status' | 'search_more' | 'search_members'
     | 'background_upload'
     | 'login' | 'login_geo' | 'login_cancel';
@@ -43,4 +42,18 @@ export function logDialogLoad(surface: DialogLoadSurface, outcome: DialogLoadOut
         ...(count === undefined ? {} : { count }),
         ...(reason === undefined ? {} : { reason }),
     });
+}
+
+/**
+ * What happened in the report dialog (opening and closing it are `dialog` breadcrumbs of
+ * `report_issue`). `dropped`: a request answered after the person had closed the dialog or gone
+ * back; `save_opened`: the file was handed to the webview, which does not say whether it was kept.
+ */
+export type ReportLogPhase =
+    | 'preview_built' | 'preview_refused' | 'preview_expired' | 'back' | 'dropped'
+    | 'copied' | 'copy_failed' | 'save_opened' | 'save_failed';
+
+/** One `report_flow` breadcrumb. `reason` is a refusal or failure code, or the step (`preview`, `save`) it happened in. Never pass typed text, the contact, a length, an id or a URL. */
+export function logReport(phase: ReportLogPhase, reason?: string): void {
+    clientLog('report_flow', reason === undefined ? { phase } : { phase, reason });
 }

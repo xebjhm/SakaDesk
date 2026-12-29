@@ -1545,3 +1545,43 @@ def test_recap_load_attempt_must_be_a_non_negative_integer(attempt):
         )
     assert r.status_code == 422
     assert _client_events(logs) == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"phase": "preview_built"},
+        {"phase": "preview_refused", "reason": "redaction_unavailable"},
+        {"phase": "preview_expired", "reason": "save"},
+        {"phase": "copy_failed"},
+        {"phase": "save_opened"},
+    ],
+)
+def test_report_flow_breadcrumb_is_accepted(fields):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log", json={"event": "report_flow", "fields": fields}
+        )
+    assert r.status_code == 204
+    event = _client_events(logs)[0]
+    assert event["log_level"] == "info"
+    for key, value in fields.items():
+        assert event[key] == value
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"phase": "preview_refused", "reason": "写真が出ません 🌸"},
+        {"phase": "copied", "text": "typed"},
+        {"phase": "copied", "contact": "fan"},
+        {"phase": "save_opened", "id": "abc"},
+    ],
+)
+def test_report_flow_breadcrumb_rejects_typed_text_contact_and_id(fields):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log", json={"event": "report_flow", "fields": fields}
+        )
+    assert r.status_code == 422
+    assert _client_events(logs) == []

@@ -121,6 +121,8 @@ ClientEvent = Literal[
     "auth_recheck_failed",
     # a press swallowed by a held Button, IconButton, Pill or Switch (design/primitives/heldPress.ts)
     "control_blocked",
+    # the report dialog: `phase` and `reason` codes only (design/dialog/dialogLog.ts `logReport`)
+    "report_flow",
 ]
 
 ALLOWED_FIELDS = frozenset(
