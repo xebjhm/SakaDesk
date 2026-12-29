@@ -16,10 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   November.
 - **SakaDesk tells you when an update did not finish.** If an update did not
   complete, SakaDesk says so once when it opens, with Try again and a link to
-  the download page. For two minutes after an update starts, opening SakaDesk
-  does nothing yet, so that it is not in the way of the installation. An
-  installer that was already downloaded and checked is kept, so trying again
-  does not fetch it a second time.
+  the download page; an installer that was already downloaded and checked is
+  kept, so trying again does not fetch it a second time. Until the update is
+  installed, for at most two minutes, opening SakaDesk does nothing yet, so
+  that it is not in the way of the installation.
 
 ### Changed
 - **Year recap notifications arrive once the recap is ready.** The December
@@ -48,7 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not on the list is no longer synced or signed in again in the background.
 - **The sync window says how a sync ended.** When a sync shown in its own
   window fails, it gives one plain reason and stays until you close it, with
-  Try again where that can help. When rooms or files were left for next
+  Try again where that can help; when you need to sign in again, the sign-in
+  window opens instead. When rooms or files were left for next
   time, the window says how many, and the "Last synced" line adds "some left
   for next time".
 - **Files the service does not provide no longer hold a sync back.** After
@@ -263,7 +264,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one of them.
 - **Logs hold less personal detail.** Sync, blog, search, update and sign-in
   logs now record the kind of error instead of file paths, names and raw
-  error text.
+  error text. A problem SakaDesk did not expect is still logged in full.
 - **Transcribe and Translate work in group chats.** Before, pressing them in
   a group room did nothing. The gallery, favourites and players there now
   also name the member who sent each item instead of the room.
@@ -332,9 +333,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check comes back without a version, it now says that nothing was found.
 - **Opening SakaDesk while it is still closing works.** It waits for the
   previous window to finish and then opens; if that takes too long, a short
-  notice says it is not ready yet. Opening it in the two minutes after an
-  update has started does nothing, where it used to start the old version in
-  the way of the installation.
+  notice says it is not ready yet. While an update is being installed, for
+  at most two minutes, opening it does nothing, where it used to start the
+  old version in the way of the installation.
 - **"Start with Windows" shows what Windows will really do.** The switch
   follows Windows' own setting and says when Windows has turned it off.
 - **A blog post that was missing once is no longer hidden for good.** It is
