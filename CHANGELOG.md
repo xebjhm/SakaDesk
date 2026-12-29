@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-29
+
 ### Added
 - **The year recap is made ready in the background.** In December and
   January, SakaDesk quietly prepares each group's year recap ahead of time,
@@ -1369,7 +1371,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate limiting on sensitive endpoints
 - Input validation and sanitization
 
-[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/xebjhm/SakaDesk/compare/v0.4.1...v0.4.2
