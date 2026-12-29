@@ -11,7 +11,9 @@ import type { AppSettings } from '../../features/messages/MessagesFeature';
 import i18n from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
 import { appSettingsStore } from '../hooks/useSettings';
-import { noteSignedOut, noteSignInRunOnly, noteSignInStored, resetSignInRunOnly, useSignInRunOnly } from '../hooks/useStartupNotices';
+import {
+    noteSignedOut, noteSignInRunOnly, noteSignInStored, resetSignInRunOnly, useLastSignInNotStored, useSignInRunOnly,
+} from '../hooks/useStartupNotices';
 import { StartupNotice } from './StartupNotice';
 
 vi.mock('../../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../../utils/clientLog')>()), clientLog: vi.fn() }));
@@ -309,6 +311,55 @@ describe('StartupNotice', () => {
             // Gone without a dismissal: a later sign-in that is not stored lists it again.
             act(() => noteSignInRunOnly(A));
             expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+        });
+
+        // The run-wide flag beside the record (for the sign-in dialog). The line never follows it.
+        it('the run-wide flag outlives the record: a service that is no longer signed in leaves it set, a stored sign-in of any service sets it back', () => {
+            const flag = renderHook(() => useLastSignInNotStored());
+            const runOnly = renderHook(() => useSignInRunOnly());
+            render(<StartupNotice />);
+            expect(flag.result.current).toBe(false);
+            act(() => noteSignInRunOnly(A));
+            expect(flag.result.current).toBe(true);
+            act(() => noteSignedOut(A));
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(runOnly.result.current).toBe(false);
+            expect(flag.result.current).toBe(true);
+            // A service that is not on record: its stored sign-in still shows that the store takes them.
+            act(() => noteSignInStored(B));
+            expect(flag.result.current).toBe(false);
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(signInLogs()).toEqual([SHOWN, WITHDRAWN]);
+        });
+
+        it('a dismissed line leaves the flag set, and the flag brings no line back', async () => {
+            const flag = renderHook(() => useLastSignInNotStored());
+            const first = render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            await dismiss();
+            expect(flag.result.current).toBe(true);
+            act(() => noteSignedOut(A));
+            first.unmount();
+            render(<StartupNotice />);
+            expect(flag.result.current).toBe(true);
+            expect(screen.queryByTestId('startup-notice')).toBeNull();
+            expect(signInLogs()).toEqual([SHOWN]);
+        });
+
+        it('a stored sign-in of another service sets the flag back and leaves the record and the line; the next one that is not stored sets it again', () => {
+            const flag = renderHook(() => useLastSignInNotStored());
+            const runOnly = renderHook(() => useSignInRunOnly());
+            render(<StartupNotice />);
+            act(() => noteSignInRunOnly(A));
+            act(() => noteSignInStored(B));
+            expect(flag.result.current).toBe(false);
+            expect(runOnly.result.current).toBe(true);
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            // Already on record: the flag is set all the same, and the line gets no second breadcrumb.
+            act(() => noteSignInRunOnly(A));
+            expect(flag.result.current).toBe(true);
+            expect(lines()).toEqual([i18n.t('login.keptForThisRun')]);
+            expect(signInLogs()).toEqual([SHOWN]);
         });
 
         it('once dismissed it stays away for the run: for another service, after the record emptied, and in a notice mounted anew', async () => {

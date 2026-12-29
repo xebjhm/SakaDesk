@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, renderHook, screen } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { act, fireEvent, renderHook, screen } from '@testing-library/react'
+import { useState, type ReactNode } from 'react'
 import { AuthProvider, useAuth } from '../context/AuthContext'
+import { LoginModal } from '../components/LoginModal'
 import { StartupNotice } from '../components/StartupNotice'
 import { noteSignInRunOnly, noteSignInStored, resetSignInRunOnly, useSignInRunOnly } from './useStartupNotices'
 import i18n from '../../i18n'
@@ -56,22 +57,38 @@ const line = () => screen.queryByTestId('startup-notice')
 const noticeLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'startup_notice')
 
 /**
- * The provider with the notice under it, after the first status read (which finds `SVC` signed
- * in) and with `SVC` on record as signed in for this run only: the line is shown.
+ * The provider with the notice (and `extra`) under it, after the first status read, which finds
+ * `SVC` signed in. Beside them: the auth context and the record's reading.
  */
-async function mountOnRecord() {
+async function mount(extra: ReactNode = null) {
     const { result } = renderHook(() => ({ auth: useAuth(), runOnly: useSignInRunOnly() }), {
-        wrapper: ({ children }: { children: ReactNode }) => <AuthProvider>{children}<StartupNotice /></AuthProvider>,
+        wrapper: ({ children }: { children: ReactNode }) => <AuthProvider>{children}<StartupNotice />{extra}</AuthProvider>,
     })
     await advance(0)
     expect(result.current.auth.isServiceConnected(SVC)).toBe(true)
+    return result
+}
+
+/** `mount`, then `SVC` is put on record as signed in for this run only: the line is shown. */
+async function mountOnRecord(extra: ReactNode = null) {
+    const result = await mount(extra)
     act(() => noteSignInRunOnly(SVC))
     expect(line()).toHaveTextContent(i18n.t('login.keptForThisRun'))
     expect(result.current.runOnly).toBe(true)
     return result
 }
 
-type Mounted = Awaited<ReturnType<typeof mountOnRecord>>
+type Mounted = Awaited<ReturnType<typeof mount>>
+
+/** A button that opens the real sign-in dialog for `SVC`, under the provider. */
+function DialogOnRequest() {
+    const [open, setOpen] = useState(false)
+    if (!open) return <button data-testid="open-dialog" onClick={() => setOpen(true)} />
+    return <LoginModal serviceId={SVC} featureId="messages" onClose={() => setOpen(false)} onSuccess={() => {}} />
+}
+const openDialog = () => act(() => { fireEvent.click(screen.getByTestId('open-dialog')) })
+/** The dialog's line that sign-ins are stored. */
+const storedLine = () => screen.queryByText(i18n.t('login.credentialsSaved'))
 
 const readStatus = (result: Mounted) => act(async () => { await result.current.auth.checkAuth() })
 
@@ -176,5 +193,35 @@ describe('useAuth: a session that ends takes its service out of the record of si
         expect(reads()).toBe(2)
         expect(result.current.auth.isServiceDisconnected(SVC)).toBe(false)
         expectStillOnRecord(result)
+    })
+
+    // The record is empty after such an ending, but nothing was stored: the run-wide flag stays,
+    // and the sign-in dialog goes by it.
+    describe('and what a sign-in dialog opened afterwards says about storing', () => {
+        // A dead session while the store refuses: the backend's answer carries both flags, and the
+        // page reads the dead session first, so the store does not read as unavailable for it.
+        const EXPIRED_STORE_AWAY: Status = { ...EXPIRED, store_unavailable: true }
+
+        it('after a sign-in that was not stored: not that sign-ins are stored, though the record is empty and the store reads as answering', async () => {
+            stubBackend([signedIn(), EXPIRED_STORE_AWAY])
+            const result = await mountOnRecord(<DialogOnRequest />)
+            await readStatus(result)
+            expectTakenOut(result)
+            expect(result.current.auth.isStoreUnavailable(SVC)).toBe(false)
+            openDialog()
+            expect(screen.getByRole('dialog')).toBeInTheDocument()
+            expect(storedLine()).toBeNull()
+        })
+
+        it('with no sign-in refused in the run: that sign-ins are stored, as before', async () => {
+            stubBackend([signedIn(), EXPIRED_STORE_AWAY])
+            const result = await mount(<DialogOnRequest />)
+            await readStatus(result)
+            expect(result.current.auth.isServiceDisconnected(SVC)).toBe(true)
+            expect(result.current.auth.isStoreUnavailable(SVC)).toBe(false)
+            openDialog()
+            expect(screen.getByRole('dialog')).toBeInTheDocument()
+            expect(storedLine()).not.toBeNull()
+        })
     })
 })
