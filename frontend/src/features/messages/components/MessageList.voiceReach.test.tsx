@@ -194,6 +194,44 @@ describe('MessageList: a playing voice whose row the list unmounted', () => {
         expect(voiceLines()).toEqual([KEPT, stopped('scrolled_away')]);
     });
 
+    describe('when messages are inserted above it, some on days that have several', () => {
+        /** Message `id` is number `id % 10` of day `id / 10`, like 43: the third of day 4. */
+        const onDay = (id: number) => ({ ...msg(id), timestamp: `2026-01-0${Math.floor(id / 10)}T12:0${id % 10}:00Z` });
+        const timelineOf = (ids: number[]) => buildTimeline(ids.map(onDay), []);
+        // msg-43 is row 5 under the 3rd day header: 8 heights above it, at 1600..1800.
+        const BEFORE = timelineOf([21, 31, 32, 41, 42, 43]);
+        // With day 1 and a second message on day 2: row 7 under the 4th header, 11 heights, at 2200..2400.
+        const AFTER = timelineOf([11, 21, 22, 31, 32, 41, 42, 43]);
+
+        /** msg-43 is held with the list at `scrollTop`, then the messages come in: no scroll, no range change. */
+        function insertAbove(scrollTop: number) {
+            const { rerender } = render(room('room', { timeline: BEFORE }));
+            const el = play(43);
+            mount(0, 1);
+            scrollTo(scrollTop);
+            expect(holder().firstElementChild).toBe(el);
+            rerender(room('room', { timeline: AFTER }));
+            frame();
+            return el;
+        }
+
+        it('goes on while its new place is within 800 px, and stops one pixel further', () => {
+            const el = insertAbove(800);
+            expect(holder().firstElementChild).toBe(el);
+            expect(voiceLines()).toEqual([KEPT]);
+            scrollTo(799);
+            expect(holder()).toBeEmptyDOMElement();
+            expect(voiceLines()).toEqual([KEPT, stopped('scrolled_away')]);
+        });
+
+        it('stops without a scroll when the insertion itself puts it out of reach', () => {
+            const el = insertAbove(799);
+            expect(holder()).toBeEmptyDOMElement();
+            expect(el.hasAttribute('src')).toBe(false);
+            expect(voiceLines()).toEqual([KEPT, stopped('scrolled_away')]);
+        });
+    });
+
     it('is looked at after a range change too, without a scroll event', () => {
         render(room('room'));
         play(1);
