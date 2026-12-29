@@ -3667,7 +3667,8 @@ class TestAuthCacheInvalidation:
         order: list[str] = []
         tm = MagicMock()
         tm.delete_session.side_effect = lambda s: order.append("delete")
-        client = self._client(refresh_error=RefreshFailedError("x"), get_groups=None)
+        client = self._client(refresh_error=RefreshFailedError("x"))
+        client.get_groups = AsyncMock(side_effect=SessionExpiredError("expired"))
         svc = SyncService()
         with (
             patch.object(
@@ -3686,11 +3687,42 @@ class TestAuthCacheInvalidation:
             pytest.raises(SessionExpiredError),
         ):
             await svc._authenticated_client(MagicMock())
-        # A failed verification deletes in both the inner branch and the outer
-        # handler; every delete is followed by an invalidate.
-        assert order[:2] == ["delete", "invalidate:hinatazaka46"]
-        assert order[-1] == "invalidate:hinatazaka46"
-        assert order.count("delete") == order.count("invalidate:hinatazaka46")
+        assert order == ["delete", "invalidate:hinatazaka46"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", ["refused", "rate_limited"])
+    async def test_a_verification_without_an_answer_keeps_the_session(self, answer):
+        """Only SessionExpiredError forgets the session, never an ApiError."""
+        from pysaka import ApiError, RateLimitedError, RefreshFailedError
+
+        error = (
+            ApiError("private", 403)
+            if answer == "refused"
+            else RateLimitedError("private", 30.0)
+        )
+        tm = MagicMock()
+        client = self._client(refresh_error=RefreshFailedError("x"))
+        client.get_groups = AsyncMock(side_effect=error)
+        svc = SyncService()
+        with (
+            patch.object(
+                svc,
+                "load_config",
+                new_callable=AsyncMock,
+                return_value={"access_token": "tok"},
+            ),
+            patch("backend.services.sync_service.Client", return_value=client),
+            patch("backend.services.sync_service.get_session_dir", return_value="x"),
+            patch("backend.services.sync_service.get_token_manager", return_value=tm),
+            patch("backend.api.auth.auth_service.invalidate_session") as invalidate,
+            patch.object(svc, "_forget_session") as forget,
+            pytest.raises(ApiError) as raised,
+        ):
+            await svc._authenticated_client(MagicMock())
+        assert raised.value is error
+        forget.assert_not_called()
+        tm.delete_session.assert_not_called()
+        invalidate.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_confirmed_expiry_via_get_groups_raising_invalidates(self):

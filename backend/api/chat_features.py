@@ -20,6 +20,7 @@ from typing import List, Optional, Dict
 
 from pysaka import Client
 from pysaka.credentials import get_token_manager
+from backend.api.errors import CodedHTTPException, service_failure
 from backend.services import session_store
 from backend.services.auth_service import renew_through_gate
 from backend.services.platform import (
@@ -111,24 +112,33 @@ def _get_output_dir() -> Path:
 
 
 async def _get_client_and_session(service: str):
-    """Get pysaka client and aiohttp session with auth for given service."""
+    """Get pysaka client and aiohttp session with auth for given service.
+
+    Raises ``CodedHTTPException``: 503 ``test_mode``, 400 ``unknown_service``,
+    401 ``not_signed_in``, 500 ``failed`` when the client cannot be built or the
+    stored sign-in cannot be read (a sign-in kept in memory is used instead).
+    """
     if is_test_mode():
-        raise HTTPException(status_code=503, detail="Not available in test mode")
+        logger.info("chat_client_skipped", code="test_mode")
+        raise CodedHTTPException(503, "test_mode", "test_mode")
 
     # Validate service
     try:
         validate_service(service)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        # The id came from the request, so it is not logged.
+        logger.warning("chat_client_skipped", code="unknown_service")
+        raise CodedHTTPException(400, "unknown_service", "Unknown service") from None
 
     group = get_service_enum(service)
     session = None
     try:
-        tm = get_token_manager()
+        tm = session_store.open_store(get_token_manager)
         token_data = await session_store.aload(group.value, tm=tm)
 
         if not token_data or not token_data.get("access_token"):
-            raise HTTPException(status_code=401, detail="Not authenticated")
+            logger.warning("chat_client_skipped", service=service, code="not_signed_in")
+            raise CodedHTTPException(401, "not_signed_in", "not_signed_in")
 
         connector = aiohttp.TCPConnector(limit=5)
         session = aiohttp.ClientSession(connector=connector)
@@ -153,7 +163,7 @@ async def _get_client_and_session(service: str):
         if session:
             await session.close()
         logger.error("chat_client_failed", service=service, error_type=type(e).__name__)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise CodedHTTPException(500, "failed", "failed") from None
 
 
 @router.get("/letters/{group_id}", response_model=LettersResponse)
@@ -161,7 +171,8 @@ async def get_letters(group_id: int, service: str, count: int = 200):
     """
     Fetch user's sent letters to a member.
 
-    Uses pysaka.Client.get_letters() to fetch from the official API.
+    Uses pysaka.Client.get_letters() to fetch from the official API. A failure
+    answers ``{"detail", "code"}`` with a code of :func:`service_failure`.
 
     Args:
         group_id: The member's group ID.
@@ -205,15 +216,16 @@ async def get_letters(group_id: int, service: str, count: int = 200):
     except HTTPException:
         raise
     except Exception as e:
+        status, code = service_failure(e)
         logger.error(
             "letters_fetch_failed",
             service=service,
             group_id=group_id,
+            code=code,
+            status=getattr(e, "status_code", None),
             error_type=type(e).__name__,
         )
-        raise HTTPException(
-            status_code=500, detail=f"Failed to fetch letters: {str(e)}"
-        )
+        raise CodedHTTPException(status, code, code) from None
     finally:
         await session.close()
 
@@ -289,6 +301,12 @@ async def get_streak(group_id: int, service: str):
     Fetch subscription streak for a member.
 
     Uses pysaka.Client.get_subscription_streak() to fetch consecutive days.
+    ``days`` is the first of the answer's ``current`` and ``consecutive_day``
+    that is a number above 0. It is 0 when neither is above 0 but at least one is
+    a number, or when the service knows no streak for this room (404). A failure
+    is never 0 days: it answers ``{"detail", "code"}`` with a code of
+    :func:`service_failure`, or 502 ``unreadable`` when neither value is a number
+    (missing, null, text or a boolean; also for an empty answer).
 
     Args:
         group_id: The member's group ID.
@@ -307,32 +325,51 @@ async def get_streak(group_id: int, service: str):
             keys=sorted(streak_data) if isinstance(streak_data, dict) else [],
         )
 
-        if not streak_data:
+        if streak_data is None:
+            logger.info("streak_none", service=service, group_id=group_id)
             return StreakResponse(days=0, is_active=False)
 
         # API uses 'current' for consecutive days and 'current_start_at_date' for start date
-        days = streak_data.get("current") or streak_data.get("consecutive_day") or 0
+        answer = streak_data if isinstance(streak_data, dict) else {}
+        counts = [
+            value
+            for value in (answer.get("current"), answer.get("consecutive_day"))
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        ]
+        if not counts:
+            logger.warning(
+                "streak_fetch_failed",
+                service=service,
+                group_id=group_id,
+                code="unreadable",
+            )
+            raise CodedHTTPException(502, "unreadable", "unreadable")
 
-        # If current > 0, user is actively subscribed
+        # Which field a service fills is not known, so a 0 never hides the other's count.
+        days = next((count for count in counts if count > 0), 0)
+
+        # If days > 0, user is actively subscribed
         is_active = days > 0
 
         return StreakResponse(
-            days=days,
+            days=int(days),
             is_active=is_active,
-            start_date=streak_data.get("current_start_at_date")
-            or streak_data.get("start_date"),
+            start_date=answer.get("current_start_at_date") or answer.get("start_date"),
         )
 
     except HTTPException:
         raise
     except Exception as e:
+        status, code = service_failure(e)
         logger.error(
             "streak_fetch_failed",
             service=service,
             group_id=group_id,
+            code=code,
+            status=getattr(e, "status_code", None),
             error_type=type(e).__name__,
         )
-        raise HTTPException(status_code=500, detail=f"Failed to fetch streak: {str(e)}")
+        raise CodedHTTPException(status, code, code) from None
     finally:
         await session.close()
 
@@ -448,7 +485,9 @@ async def mark_room_read_remote(req: MarkRoomReadRemoteRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
-        token_data = await session_store.aload(group.value, tm=get_token_manager())
+        token_data = await session_store.aload(
+            group.value, tm=session_store.open_store(get_token_manager)
+        )
         if not token_data or not token_data.get("access_token"):
             # Breadcrumb: the most common silent failure (opted into phone sync
             # but the session is missing/expired). The service rail's disconnect

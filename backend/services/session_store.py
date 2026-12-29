@@ -1,16 +1,17 @@
 """The one place the backend reads, saves and deletes a stored service session.
 
-Every caller goes through :func:`load`, :func:`save` and :func:`delete`
-(``backend/tests/test_session_store_guard.py`` fails on a direct use of the
-token manager's ``load_session`` / ``save_session`` / ``delete_session``
-outside this module). The module makes the app correct whatever the OS
-credential store returns right after a save:
+Every caller goes through :func:`load`, :func:`save`, :func:`delete` and
+:func:`delete_confirmed` (``backend/tests/test_session_store_guard.py`` fails
+on a direct use of the token manager's ``load_session`` / ``save_session`` /
+``delete_session``, or of a ``_strict`` one, outside this module). The module
+makes the app correct whatever the OS credential store returns right after a
+save:
 
 - **Serialised.** One process-wide :class:`threading.Lock` is held around each
   store call (a load, a save with its read-back, a delete). It is never held
-  across an ``await``: :func:`load`, :func:`save` and :func:`delete` are
-  synchronous. Other users of the same credential store (the translation API
-  key) take it through :func:`credential_lock`.
+  across an ``await``: :func:`load`, :func:`save`, :func:`delete` and
+  :func:`delete_confirmed` are synchronous. Other users of the same credential
+  store (the translation API key) take it through :func:`credential_lock`.
 - **Off the event loop.** The lock and the store can both block, so a caller
   on the event loop never calls them there: it reads with :func:`aload` and
   runs a save or delete (with what must follow it) through
@@ -20,25 +21,40 @@ credential store returns right after a save:
   own deep copy of that session per service, with the time of the save. A
   delete, or a load that finds nothing stored, forgets it; a load that finds
   a newer session replaces it.
+- **Tells "nothing stored" from "could not be read".** pysaka's
+  ``load_session`` answers ``None`` for both, so after a ``None`` the strict
+  read is asked why. A store that cannot be reached says nothing about the
+  sign-in: ``credential_store_unavailable`` (warning), nothing is forgotten,
+  and the remembered session is returned, or without one the error is raised.
+  An entry that is there but damaged counts as no session:
+  ``credential_store_unreadable`` (warning). Both are throttled like the
+  write lines below (``count``). :func:`open_store` gives the same answer when
+  pysaka's token manager cannot even be made:
+  ``credential_store_not_opened`` (warning), one throttle for the whole store,
+  and ``credential_store_opened_again`` (info) once it can be made again. That
+  throttle has its own small lock, not the store lock.
 - **Verifies after writing.** Inside the same lock hold the saved session is
   read back. A different access token logs ``credential_readback`` (warning)
   and the session is saved once more and read back again (``attempt`` 2,
   logged at info when it matches, at error when it still differs). When it
   still differs the remembered session is the truth for this run. A clean
   first read-back logs at debug. Only the first write of a save may raise,
-  and only a login's (see below; then nothing new is remembered); a
+  and only some logins' (see below; then nothing new is remembered); a
   failing retry write, or a failing write-back during a stale correction, is
   logged and the remembered session is kept and used.
 - **Keeps a renewed session the store refused.** The service has already
-  replaced the old session, so unless the save is a ``login`` (which reports
-  the failure) a failing first write does not raise: ``credential_save_kept_in_memory`` (warning,
-  throttled like the write lines below), and the new session is remembered as
+  replaced the old session, so a failing first write does not raise:
+  ``credential_save_kept_in_memory`` (warning, throttled like the write lines
+  below), and the new session is remembered as
   *unwritten*. Until a write of it succeeds, every :func:`load` that reads
   nothing, one of the tokens it replaced or an older one tries the write
   again and returns the remembered session. A read that raises returns it too
   (``credential_read_failed``). It lives in memory only: when the app quits
   before a write succeeded, that sign-in is gone. A :func:`delete` that
   leaves an entry in the store keeps it too: that entry is one it replaced.
+  A ``login`` is kept like this only while the store cannot be reached at all;
+  a store that can be read but refuses the write raises, so that the sign-in
+  reports the failure.
 - **Keeps a removed service removed.** After :func:`mark_removed` a save that
   is not a ``login`` is refused (``credential_save_refused``, info, ``reason``
   ``removed``), so a renewal that ends late cannot bring the sign-in back. A
@@ -104,7 +120,7 @@ from typing import Any, Callable, Dict, Iterator, Optional, TypeVar, cast
 
 import structlog
 from pysaka import parse_jwt_expiry
-from pysaka.credentials import TokenManager, get_token_manager
+from pysaka.credentials import CredentialStoreError, TokenManager, get_token_manager
 
 logger = structlog.get_logger(__name__)
 
@@ -130,6 +146,13 @@ class _Throttle:
 _write_failures: Dict[str, int] = {}
 # per (service, event): when its last line was logged and what came since
 _throttles: Dict[tuple[str, str], _Throttle] = {}
+
+# The failed opens of the store (``open_store``); ``None``: none since the last
+# success. Changed only under ``_OPEN_LOCK``, which is never held across
+# ``get_manager()`` or a store call and is independent of ``_LOCK``, so
+# ``open_store`` never waits for a store call another thread is making.
+_OPEN_LOCK = threading.Lock()
+_not_opened: Optional[_Throttle] = None
 
 
 def _throttled(service: str, event: str) -> int | None:
@@ -405,8 +428,9 @@ def save(
 
     Logs ``credential_readback`` (see the module doc). When the store's first
     write raises, the session is remembered and written later (see the module
-    doc). With ``login`` (new credentials from a sign-in), or without an access
-    token, that error is raised instead; then nothing new is remembered. The
+    doc). With ``login`` (new credentials from a sign-in) while the store can be
+    reached, or without an access token, that error is raised instead; then
+    nothing new is remembered. The
     read-back and the retry write never raise (a failing retry logs
     ``credential_retry_write_failed`` and keeps the remembered session).
     Refused for a removed service unless ``login`` (see the module doc). Ends
@@ -426,11 +450,105 @@ def save(
         try:
             _save_verified_locked(manager, service, session)
         except Exception as e:
-            if login or not access_token:
+            if not access_token or (login and _can_be_reached(manager, service)):
                 raise
             _keep_unwritten(service, session)
             _note_write_failed("credential_save_kept_in_memory", service, e)
         _removed.discard(service)
+
+
+class _UnreachableStore:
+    """Stands in for a token manager that could not be made: nothing is read,
+    and the strict calls and every write say ``unavailable``."""
+
+    def __init__(self, error_type: str) -> None:
+        self._error_type = error_type
+
+    def load_session(self, group: str) -> None:
+        return None
+
+    def _refuse(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise CredentialStoreError("unavailable", self._error_type)
+
+    save_session = delete_session = _refuse
+    load_session_strict = delete_session_strict = _refuse
+
+
+def _note_not_opened() -> Optional[int]:
+    """Count one failed open; the count to log, or ``None`` when a
+    ``credential_store_not_opened`` line was logged less than
+    :data:`WRITE_FAILURE_LOG_INTERVAL_S` ago. Takes ``_OPEN_LOCK``."""
+    global _not_opened
+    with _OPEN_LOCK:
+        now = _clock()
+        entry = _not_opened
+        if entry is None:
+            entry = _not_opened = _Throttle(unlogged=0, logged_at=now)
+            due = True
+        else:
+            due = now - entry.logged_at >= WRITE_FAILURE_LOG_INTERVAL_S
+        entry.unlogged += 1
+        if not due:
+            return None
+        count = entry.unlogged
+        entry.unlogged = 0
+        entry.logged_at = now
+        return count
+
+
+def _note_opened() -> None:
+    """End a streak of failed opens with ``credential_store_opened_again``.
+
+    Without one it returns without taking ``_OPEN_LOCK``."""
+    global _not_opened
+    if _not_opened is None:
+        return
+    with _OPEN_LOCK:
+        entry, _not_opened = _not_opened, None
+    if entry is not None:
+        logger.info("credential_store_opened_again", count=entry.unlogged)
+
+
+def open_store(get_manager: Callable[[], TokenManager]) -> TokenManager:
+    """``get_manager()``, or a stand-in for a store that cannot be reached.
+
+    pysaka tests the OS store when it makes its manager and raises when that
+    fails, e.g. right after the PC started. The next call tries again. A
+    failure logs ``credential_store_not_opened`` (warning, ``error_type``,
+    ``count``: the failed opens since the last such line, this one included):
+    the first one at once, later ones at most once per
+    :data:`WRITE_FAILURE_LOG_INTERVAL_S`. The first success after a failure
+    logs ``credential_store_opened_again`` (info, ``count``: the failed opens
+    no line has reported, 0 when there are none), and the next failure is
+    logged at once again. A success with no failure before it logs nothing
+    and takes no lock. Otherwise only ``_OPEN_LOCK`` is taken, never
+    ``_LOCK``: the bookkeeping never waits for a store call another thread is
+    making, and a caller may hold ``_LOCK``. ``get_manager()`` itself can
+    still block (pysaka's test of the OS store).
+    """
+    try:
+        manager = get_manager()
+    except Exception as e:
+        error_type = type(e).__name__
+        count = _note_not_opened()
+        if count is not None:
+            logger.warning(
+                "credential_store_not_opened", error_type=error_type, count=count
+            )
+        return cast(TokenManager, _UnreachableStore(error_type))
+    _note_opened()
+    return manager
+
+
+def _can_be_reached(manager: TokenManager, service: str) -> bool:
+    """Whether the store answers a read, whatever it holds (caller holds ``_LOCK``)."""
+    try:
+        manager.load_session_strict(service)
+    except CredentialStoreError as e:
+        return e.reason != "unavailable"
+    except Exception:
+        return True  # not known to be out of reach: the write's error is raised
+    return True
 
 
 def _write_back(manager: TokenManager, service: str) -> Optional[Dict[str, Any]]:
@@ -445,6 +563,18 @@ def _write_back(manager: TokenManager, service: str) -> Optional[Dict[str, Any]]
     return _copy(_remembered[service].session)
 
 
+def _note_not_read(service: str, error: CredentialStoreError) -> None:
+    """Log why a stored session could not be read (caller holds ``_LOCK``)."""
+    event = (
+        "credential_store_unreadable"
+        if error.reason == "unreadable"
+        else "credential_store_unavailable"
+    )
+    count = _throttled(service, event)
+    if count is not None:
+        logger.warning(event, service=service, error_type=error.error_type, count=count)
+
+
 def load(
     service: str, *, tm: Optional[TokenManager] = None
 ) -> Optional[Dict[str, Any]]:
@@ -453,10 +583,13 @@ def load(
     With nothing remembered, or the same access token as remembered, the read
     is returned. Otherwise:
 
-    - the store returns nothing: ``None``, the remembered session is forgotten
-      and never written back (``credential_store_missing``, info). Not so for
-      an unwritten session (the store refused it, so it says nothing about
-      it): the write is tried again and a copy of it is returned;
+    - nothing is stored, or the entry is damaged: ``None``, the remembered
+      session is forgotten and never written back
+      (``credential_store_missing``, info). Not so for an unwritten session
+      (the store refused it, so it says nothing about it): the write is tried
+      again and a copy of it is returned;
+    - the store cannot be reached: a copy of the remembered session is
+      returned and stays remembered;
     - the read is the token this process's last save replaced (``read_is``
       ``previous``), or one an unwritten session replaced: it is stale
       whatever its expiry and is corrected like an earlier-expiring read
@@ -475,7 +608,9 @@ def load(
       program renewed it): the read is returned and remembered instead
       (``credential_store_adopted``, info).
 
-    Always returns a copy. An error raised by the store's read propagates
+    Always returns a copy. Raises ``CredentialStoreError`` when the store cannot
+    be reached and nothing is remembered: the caller must not take that for
+    signed out. Any other error raised by the store's read propagates
     and changes nothing remembered; with an unwritten session it is logged
     (``credential_read_failed``) and a copy of that session is returned. Like
     :func:`save` and :func:`delete` it ends with the held-back stale line when
@@ -493,6 +628,19 @@ def load(
                 "credential_read_failed", service=service, error_type=type(e).__name__
             )
             return _copy(entry.session)
+        if not read and (entry is None or not entry.unwritten):
+            # ``load_session`` first: it also moves an entry of the old layout.
+            try:
+                answer = manager.load_session_strict(service)
+            except CredentialStoreError as e:
+                _note_not_read(service, e)
+                if e.reason != "unreadable":
+                    if entry is None:
+                        raise
+                    return _copy(entry.session)
+            else:
+                if isinstance(answer, dict):  # the first read only failed in passing
+                    read = answer
         if read:
             _removed.discard(service)
         if entry is None:
@@ -577,10 +725,25 @@ def delete(service: str, *, tm: Optional[TokenManager] = None) -> None:
                 _forget(service)
 
 
+def delete_confirmed(service: str, *, tm: Optional[TokenManager] = None) -> None:
+    """Delete ``service``'s stored session; returning means nothing is stored.
+
+    Raises ``CredentialStoreError`` when the entry is still there (``reason``
+    ``not_deleted``) or that could not be confirmed (``unavailable``,
+    ``unreadable``). Then what is remembered stays as it was; otherwise it is
+    forgotten. Ends with the held-back stale line when one is due (see the
+    module doc).
+    """
+    manager = tm if tm is not None else get_token_manager()
+    with _LOCK, _ending_with_held_stale(service):
+        manager.delete_session_strict(service)  # True or False: gone either way
+        _forget(service)
+
+
 def _still_stored(manager: TokenManager, service: str) -> bool:
     """Whether the store holds an entry, or cannot say (caller holds ``_LOCK``)."""
     try:
-        return bool(manager.load_session(service))
+        return bool(manager.load_session_strict(service))
     except Exception:
         return True
 
@@ -645,6 +808,9 @@ def credential_lock() -> Iterator[None]:
 
 def _reset_for_tests() -> None:
     """Forget everything remembered (test isolation)."""
+    global _not_opened
+    with _OPEN_LOCK:
+        _not_opened = None
     with _LOCK:
         _remembered.clear()
         _removed.clear()

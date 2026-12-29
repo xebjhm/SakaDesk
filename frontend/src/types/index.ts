@@ -62,6 +62,7 @@ export interface Group {
 export interface ServiceAuthStatus {
     authenticated: boolean;
     token_expired?: boolean;
+    store_unavailable?: boolean;
     app_id?: string;
     storage_type?: string;
     message?: string;

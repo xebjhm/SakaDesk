@@ -208,7 +208,9 @@ barrier). One tracked task (``recap_prep_wakes``) waits
 the JST date (before the passes, so passes that cross midnight do not cost
 that day's midnight wake), then runs a pass of every service, oshi services first
 (``media_pregen.default_oshi_services``), one after another
-(``source=startup``); then it sleeps until JST midnight (at most
+(``source=startup``; "every service" is each one given to :func:`start`
+and each one :func:`request_safely` was called for since, in season or
+not); then it sleeps until JST midnight (at most
 :data:`MAX_SLEEP_S` at a time, so a clock change or a resume is seen) and,
 once per new JST day, asks the face feed for every service in the same
 order (``faces.feed.request_service_safely``; the feed decides its own
@@ -330,6 +332,8 @@ _epochs: dict[str, int] = {}
 _told: set[tuple[str, str]] = set()  # quiet skips already logged at info
 _listeners: list[PreparedListener] = []
 _tasks: set[asyncio.Task[None]] = set()
+# The services the start-up, midnight and drained wakes run: those given to
+# ``start`` and those a request came for since (``_join``).
 _services: list[str] = []
 _wake_task: asyncio.Task[None] | None = None
 _retry_task: asyncio.Task[None] | None = None  # the one timer for owed passes
@@ -878,8 +882,21 @@ def _schedule(service: str, source: str) -> None:
     task.add_done_callback(_tasks.discard)
 
 
+def _join(service: str) -> None:
+    """Count ``service`` among those the wakes run, in the sync order."""
+    from backend.services.sync_coordinator import order_services
+
+    if service not in _services:
+        _services[:] = order_services([*_services, service])
+
+
 def request_safely(service: str, *, source: str) -> None:
     """Request a pass of ``service`` (on the loop thread); never raises.
+
+    A service that was not given to :func:`start` (a group added while the
+    app runs) joins the ones the midnight and the drained wake run, also when
+    the request comes out of season and starts no pass; a request before
+    :func:`start` or after :func:`stop` joins nothing.
 
     ``source`` is the wake's code (``sync`` in the app; the drained wake
     does not come through here, it drops the answers itself in
@@ -894,6 +911,7 @@ def request_safely(service: str, *, source: str) -> None:
         if _loop is None:
             _skip(service, "not_started")
             return
+        _join(service)
         if not _in_season(service):
             return
         if source in FRESH_DATA_SOURCES:
@@ -1077,8 +1095,9 @@ def _set_drained_listener(listener: Callable[[], None] | None) -> None:
 
 
 def start(services: Sequence[str], *, startup_delay_s: float = STARTUP_DELAY_S) -> None:
-    """Take requests for ``services`` and start the wakes on the running loop.
+    """Take requests and start the wakes of ``services`` on the running loop.
 
+    A service a later request names joins them (:func:`request_safely`).
     Idempotent while started. The wakes run as one tracked task
     (``recap_prep_wakes``); the face worker's drained listener is set.
     """

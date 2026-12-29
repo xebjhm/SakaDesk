@@ -1,15 +1,22 @@
-"""Coded HTTP errors for the AI (translation/transcription) endpoints.
+"""Coded HTTP errors for the AI endpoints and the routes that call a message service.
 
 The frontend keys off a stable ``code`` to show a localized, actionable message,
 so errors carry a machine code in addition to the (English, log-friendly)
 ``detail``. ``detail`` stays a plain string for backward compatibility.
 """
 
-from typing import cast
+from typing import Tuple, cast
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 import httpx
+
+from pysaka import (
+    ApiError,
+    RateLimitedError,
+    RefreshFailedError,
+    SessionExpiredError,
+)
 
 from backend.services.ai_errors import ProviderError
 
@@ -31,6 +38,26 @@ async def coded_http_exception_handler(
         status_code=coded.status_code,
         content={"detail": coded.detail, "code": coded.code},
     )
+
+
+def service_failure(e: Exception) -> Tuple[int, str]:
+    """The HTTP status and stable code for a failed call to a message service.
+
+    Shared by the streak, letters, favourite and profile routes. Codes:
+    ``not_signed_in`` (the sign-in is lost), ``rate_limited``, ``refused`` (any other 4xx),
+    ``unavailable`` (5xx, no connection, no readable answer) and ``failed``
+    (anything that did not come from the service). The text of ``e`` is never
+    used: it can carry a path or a signed URL.
+    """
+    if isinstance(e, (SessionExpiredError, RefreshFailedError)):
+        return 401, "not_signed_in"
+    if isinstance(e, RateLimitedError):
+        return 429, "rate_limited"
+    if isinstance(e, ApiError):
+        if e.status_code is not None and 400 <= e.status_code < 500:
+            return 502, "refused"
+        return 503, "unavailable"
+    return 500, "failed"
 
 
 def _is_daily_limit(response: httpx.Response) -> bool:

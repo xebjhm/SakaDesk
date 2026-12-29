@@ -14,6 +14,7 @@ import time
 from typing import Any, Callable, Optional
 
 import pytest
+from pysaka.credentials import CredentialStoreError
 from structlog.testing import capture_logs
 
 from backend.services import session_store
@@ -46,7 +47,9 @@ def fp(token: str) -> str:
 
 class FakeTM:
     """In-memory TokenManager. ``reads[group]`` scripts the next load results;
-    ``drop_saves[group]`` counts writes to ignore (a lost write)."""
+    ``drop_saves[group]`` counts writes to ignore (a lost write);
+    ``trouble[group]`` is the reason the store has for not reading an entry:
+    ``load_session`` then answers None and the strict calls raise, like pysaka."""
 
     def __init__(self) -> None:
         self.data: dict[str, dict[str, Any]] = {}
@@ -55,6 +58,7 @@ class FakeTM:
         self.saves: list[str] = []
         self.loads: list[str] = []
         self.deletes: list[str] = []
+        self.trouble: dict[str, str] = {}
 
     def save_session(self, group, access_token, refresh_token=None, cookies=None):
         self.saves.append(group)
@@ -74,12 +78,24 @@ class FakeTM:
         scripted = self.reads.get(group)
         if scripted:
             return scripted.pop(0)()
-        value = self.data.get(group)
-        return copy.deepcopy(value) if value is not None else None
+        if group in self.trouble:
+            return None
+        return copy.deepcopy(self.data.get(group))
+
+    def load_session_strict(self, group):
+        if group in self.trouble:
+            raise CredentialStoreError(self.trouble[group], "StoreError")
+        return copy.deepcopy(self.data.get(group))
 
     def delete_session(self, group):
         self.deletes.append(group)
         self.data.pop(group, None)
+
+    def delete_session_strict(self, group):
+        self.deletes.append(group)
+        if group in self.trouble:
+            raise CredentialStoreError(self.trouble[group], "StoreError")
+        return self.data.pop(group, None) is not None
 
     def put(self, group: str, token: str, cookies: Optional[dict] = None) -> None:
         """Seed the store as if another program wrote it."""
@@ -421,6 +437,13 @@ class OverlapDetectingTM(FakeTM):
         self._enter()
         try:
             return super().load_session(group)
+        finally:
+            self._leave()
+
+    def load_session_strict(self, group):
+        self._enter()
+        try:
+            return super().load_session_strict(group)
         finally:
             self._leave()
 
@@ -1090,3 +1113,220 @@ def test_a_sign_in_by_another_program_ends_the_removed_mark(tm):
     assert _token(session_store.load(H, tm=tm)) == NEW
     session_store.save(H, NEWER, tm=tm)
     assert _token(session_store.load(H, tm=tm)) == NEWER
+
+
+# --- "nothing stored" and "could not be read" ----------------------------------
+
+
+def test_an_unreachable_store_keeps_the_remembered_session(tm):
+    session_store.save(H, NEW, tm=tm)
+    tm.trouble[H] = "unavailable"
+    with capture_logs() as logs:
+        for _ in range(3):
+            assert _token(session_store.load(H, tm=tm)) == NEW
+    (line,) = _events(logs, "credential_store_unavailable")  # throttled
+    assert line["log_level"] == "warning" and line["error_type"] == "StoreError"
+    assert _events(logs, "credential_store_missing") == []
+    _assert_no_secret(logs)
+
+    del tm.trouble[H]
+    tm.reads[H] = [stale(OLD)]  # still remembered: a stale read is corrected
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+
+def test_an_unreachable_store_with_nothing_remembered_raises(tm):
+    tm.put(H, NEW)
+    tm.trouble[H] = "unavailable"
+    with pytest.raises(CredentialStoreError):
+        session_store.load(H, tm=tm)
+    del tm.trouble[H]
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+
+def test_a_damaged_entry_reads_as_no_session_and_is_left_in_the_store(tm):
+    session_store.save(H, NEW, tm=tm)
+    tm.trouble[H] = "unreadable"
+    with capture_logs() as logs:
+        assert session_store.load(H, tm=tm) is None
+        assert session_store.load(H, tm=tm) is None
+    (line,) = _events(logs, "credential_store_unreadable")
+    assert line["log_level"] == "warning"
+    assert H in tm.data and tm.deletes == [] and tm.saves == [H]
+
+
+def test_a_read_that_failed_only_in_passing_is_answered_by_the_strict_one(tm):
+    tm.put(H, NEW)
+    tm.reads[H] = [lambda: None]
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+
+def test_a_confirmed_delete_forgets_the_session(tm):
+    session_store.save(H, NEW, tm=tm)
+    session_store.delete_confirmed(H, tm=tm)
+    assert session_store.load(H, tm=tm) is None
+    session_store.delete_confirmed(H, tm=tm)  # nothing stored: gone as well
+
+
+@pytest.mark.parametrize("reason", ["not_deleted", "unavailable", "unreadable"])
+def test_a_delete_that_is_not_confirmed_raises_and_forgets_nothing(tm, reason):
+    session_store.save(H, NEW, tm=tm)
+    tm.trouble[H] = reason
+    with pytest.raises(CredentialStoreError) as caught:
+        session_store.delete_confirmed(H, tm=tm)
+    assert caught.value.reason == reason
+    del tm.trouble[H]
+    tm.reads[H] = [stale(OLD)]
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+
+def test_another_error_of_the_strict_read_is_raised_and_forgets_nothing(
+    tm, monkeypatch
+):
+    """Like an error of the first read: only "out of reach" is answered from memory."""
+    session_store.save(H, NEW, tm=tm)
+    tm.reads[H] = [lambda: None]
+    with monkeypatch.context() as m:
+        m.setattr(tm, "load_session_strict", _raise_runtime_error)
+        with pytest.raises(RuntimeError):
+            session_store.load(H, tm=tm)
+    tm.reads[H] = [stale(OLD)]
+    assert _token(session_store.load(H, tm=tm)) == NEW
+
+
+def _raise_runtime_error(*_args, **_kwargs):
+    raise RuntimeError("store error")
+
+
+def test_a_sign_in_is_kept_for_this_run_while_the_store_is_out_of_reach():
+    tm = AlwaysFailingWrites()
+    tm.failing = True
+    tm.trouble[H] = "unavailable"
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "新"}, tm=tm, login=True)
+        assert _token(session_store.load(H, tm=tm)) == NEW
+    assert _events(logs, "credential_save_kept_in_memory")
+    _assert_no_secret(logs)
+
+    tm.failing = False
+    del tm.trouble[H]
+    session_store.load(H, tm=tm)
+    assert tm.data[H]["access_token"] == NEW  # written once the store is back
+
+
+def test_a_manager_that_cannot_be_made_reads_as_out_of_reach():
+    with capture_logs() as logs:
+        away = session_store.open_store(_raise_runtime_error)
+    (line,) = _events(logs, "credential_store_not_opened")
+    assert line["error_type"] == "RuntimeError"
+    for call in (session_store.load, session_store.delete_confirmed):
+        with pytest.raises(CredentialStoreError) as caught:
+            call(H, tm=away)
+        assert caught.value.reason == "unavailable"
+
+
+def test_a_manager_that_can_be_made_is_passed_on(tm):
+    with capture_logs() as logs:
+        assert session_store.open_store(lambda: tm) is tm
+    assert logs == []
+
+
+def _assert_stand_in(manager) -> None:
+    with pytest.raises(CredentialStoreError) as caught:
+        manager.load_session_strict(H)
+    assert caught.value.reason == "unavailable"
+
+
+def test_a_store_that_keeps_failing_to_open_logs_once_per_interval(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    with capture_logs() as logs:
+        _assert_stand_in(session_store.open_store(_raise_runtime_error))  # logged
+        for _ in range(5):
+            clock.now += 60
+            _assert_stand_in(session_store.open_store(_raise_runtime_error))
+        assert len(_events(logs, "credential_store_not_opened")) == 1
+        clock.now += interval
+        _assert_stand_in(session_store.open_store(_raise_runtime_error))  # due
+    lines = _events(logs, "credential_store_not_opened")
+    assert [e["count"] for e in lines] == [1, 6]
+    assert all(
+        e["log_level"] == "warning" and e["error_type"] == "RuntimeError" for e in lines
+    )
+    assert len(logs) == 2
+
+    with capture_logs() as logs:  # the second line started a new interval
+        for _ in range(3):
+            clock.now += 60
+            session_store.open_store(_raise_runtime_error)
+        clock.now += interval - 181
+        session_store.open_store(_raise_runtime_error)  # one second early
+        assert logs == []
+        clock.now += 1
+        session_store.open_store(_raise_runtime_error)  # due
+    (line,) = logs
+    assert line["event"] == "credential_store_not_opened" and line["count"] == 5
+
+
+@pytest.mark.parametrize("held_back", [0, 3])
+def test_a_store_that_opens_again_is_logged_and_the_next_failure_at_once(
+    monkeypatch, tm, held_back
+):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    for _ in range(1 + held_back):  # the first is logged, the others held back
+        session_store.open_store(_raise_runtime_error)
+    with capture_logs() as logs:
+        assert session_store.open_store(lambda: tm) is tm
+        assert session_store.open_store(lambda: tm) is tm  # written once
+    (line,) = logs
+    assert line["event"] == "credential_store_opened_again"
+    assert line["log_level"] == "info" and line["count"] == held_back
+    with capture_logs() as logs:  # still inside the interval
+        _assert_stand_in(session_store.open_store(_raise_runtime_error))
+    (line,) = _events(logs, "credential_store_not_opened")
+    assert line["count"] == 1
+
+
+def test_a_failing_open_does_not_wait_for_the_store_lock():
+    """``open_store`` is called on the event loop, and another thread can hold
+    the store lock for long during a store call."""
+    opened: list[Any] = []
+    worker = threading.Thread(
+        target=lambda: opened.append(session_store.open_store(_raise_runtime_error)),
+        daemon=True,
+    )
+    with capture_logs() as logs:
+        session_store._LOCK.acquire()
+        try:
+            worker.start()
+            worker.join(timeout=5)
+            finished = not worker.is_alive()
+        finally:
+            session_store._LOCK.release()
+    assert finished
+    _assert_stand_in(opened[0])
+    (line,) = _events(logs, "credential_store_not_opened")
+    assert line["count"] == 1
+
+
+def test_a_successful_open_does_not_wait_for_the_store_lock(tm):
+    """Also not when it ends a streak of failed opens."""
+    session_store.open_store(_raise_runtime_error)
+    opened: list[Any] = []
+    worker = threading.Thread(
+        target=lambda: opened.append(session_store.open_store(lambda: tm)),
+        daemon=True,
+    )
+    with capture_logs() as logs:
+        session_store._LOCK.acquire()
+        try:
+            worker.start()
+            worker.join(timeout=5)
+            finished = not worker.is_alive()
+        finally:
+            session_store._LOCK.release()
+    assert finished
+    assert opened[0] is tm
+    (line,) = _events(logs, "credential_store_opened_again")
+    assert line["count"] == 0

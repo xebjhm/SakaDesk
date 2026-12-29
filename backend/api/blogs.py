@@ -11,8 +11,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from typing import List, Optional
 
+import aiohttp
 import structlog
+from pysaka.blog import BlogDetailError
 
+from backend.api.errors import CodedHTTPException
 from backend.services import avatar_resize
 from backend.services import blog_service as blog_service_module
 from backend.security_headers import SANDBOX_CSP
@@ -484,12 +487,28 @@ async def get_blog_gallery(service: str = Query(...), member_id: str = Query(...
         raise HTTPException(status_code=500, detail="An internal error occurred")
 
 
+def _content_failed(service: str, blog_id: str, error: Exception) -> HTTPException:
+    """Log ``blog_content_failed`` with the type of ``error``; the 500 to raise."""
+    logger.error(
+        "blog_content_failed",
+        service=service,
+        blog_id=blog_id,
+        error_type=type(error).__name__,
+    )
+    return HTTPException(status_code=500, detail="An internal error occurred")
+
+
 @router.get("/content", response_model=BlogContentResponse)
 async def get_blog_content(service: str = Query(...), blog_id: str = Query(...)):
     """Get full blog content (fetches on-demand if not cached).
 
     With ``meta.date_only`` true the page must show the day in Japan (the first
     ten characters of ``meta.published_at``) and no time.
+
+    Answers 404 for a post that is not known, and 502 with the code
+    ``blog_try_later`` when the official page answered but could not be read (for
+    example during maintenance): the same request may work later. A network
+    failure, a certificate error included, answers 500 like any other failure.
     """
     try:
         validate_service(service)
@@ -506,18 +525,24 @@ async def get_blog_content(service: str = Query(...), blog_id: str = Query(...))
             # block every other request (report-hardening #52).
             content["html"] = await asyncio.to_thread(_sanitize_blog_html, html)
         return result
+    except BlogDetailError as e:  # a ValueError, so before it
+        logger.warning(
+            "blog_content_unreadable",
+            service=service,
+            blog_id=blog_id,
+            reason=e.reason,
+            status=e.status_code,
+        )
+        raise CodedHTTPException(502, "blog_try_later", "blog_try_later")
+    except (aiohttp.ClientError, TimeoutError) as e:
+        # Before ValueError: a certificate error is one too.
+        raise _content_failed(service, blog_id, e)
     except ValueError as e:
         raise HTTPException(
             status_code=400 if "Invalid service" in str(e) else 404, detail=str(e)
         )
     except Exception as e:
-        logger.error(
-            "blog_content_failed",
-            service=service,
-            blog_id=blog_id,
-            error_type=type(e).__name__,
-        )
-        raise HTTPException(status_code=500, detail="An internal error occurred")
+        raise _content_failed(service, blog_id, e)
 
 
 @router.get("/cache-size", response_model=CacheSizeResponse)
@@ -642,9 +667,9 @@ async def sync_blog_metadata(service: str = Query(...)):
 
     Returns:
         Stats about the sync operation. Answers 502 when every member's sync
-        failed, the site listed no member, or the site is stood down after it
-        asked for fewer requests or kept failing (``last_sync`` is not
-        stamped). That answer also has ``resting_until`` and ``resting_kind``
+        failed, the site's member list was empty or could not be read, or the
+        site is stood down after it asked for fewer requests or kept failing
+        (``last_sync`` is not stamped). That answer also has ``resting_until`` and ``resting_kind``
         (see ``RecentPostsResponse``).
     """
     try:

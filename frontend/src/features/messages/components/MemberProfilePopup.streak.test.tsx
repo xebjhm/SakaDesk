@@ -20,6 +20,16 @@ describe('MemberProfilePopup streak', () => {
         expect(onRetry).toHaveBeenCalledOnce();
     });
 
+    it('keeps "not known" and "0 days" apart', () => {
+        const zero = i18n.t('memberProfile.startSubscription');
+        const { rerender } = render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="A" streak={{ status: 'error', message: i18n.t('memberProfile.fetchFailed') }} />);
+        expect(screen.getByText(i18n.t('memberProfile.fetchFailed'))).toBeInTheDocument();
+        expect(screen.queryByText(zero)).toBeNull();
+        rerender(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="A" streak={{ status: 'ready', days: 0 }} />);
+        expect(screen.getByText(zero)).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('shows no streak line without a streak (group chat)', () => {
         render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="A" />);
         expect(screen.queryByText(/Subscribed for/)).toBeNull();

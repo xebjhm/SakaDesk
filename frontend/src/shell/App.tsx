@@ -64,6 +64,7 @@ function App() {
         isServiceConnected,
         isServiceDisconnected,
         isServiceRenewing,
+        isStoreUnavailable,
         checkAuth,
     } = useAuth();
 
@@ -350,13 +351,14 @@ function App() {
 
     // A sync the user starts may ask to sign in again, also after they closed that dialog. On a
     // service that reads neither connected nor renewing, the status is read again first: without a
-    // usable sign-in the dialog opens instead of a sync that can only fail. An unknown status syncs.
+    // usable sign-in, or while the stored one cannot be read for a while, the dialog opens instead of
+    // a sync that can only fail. An unknown status syncs.
     const syncNow = useCallback(async () => {
         setClosedLoginPrompt(null);
         const service = useAppStore.getState().activeService;
         if (service && !isServiceConnected(service) && !isServiceRenewing(service)) {
             const statuses = await checkAfterSave();
-            if (statuses && needsSignIn(statuses[service])) {
+            if (statuses && (needsSignIn(statuses[service]) || statuses[service]?.store_unavailable)) {
                 const expired = isServiceDisconnected(service) || statuses[service]?.session_expired === true;
                 setFirstSignInService(expired ? null : service);
                 setDisconnectedLoginService(service);
@@ -481,9 +483,10 @@ function App() {
                         }
                     }
                     // Start login carousel for services that support messages, except those already
-                    // signed in: a login would replace a working one.
+                    // signed in: a login would replace a working one. These steps come only once, so
+                    // they include a group whose stored sign-in cannot be read.
                     const messageServices = services.filter(svc => SERVICE_FEATURES[svc]?.includes('messages')
-                        && !isServiceConnected(svc) && !isServiceRenewing(svc));
+                        && !isServiceConnected(svc) && (!isServiceRenewing(svc) || isStoreUnavailable(svc)));
                     if (messageServices.length > 0) {
                         setLoginCarousel(messageServices);
                         setLoginCarouselIndex(0);
@@ -678,6 +681,7 @@ function App() {
                                 appSettings={appSettings}
                                 syncVersion={syncVersion}
                                 onSyncNow={syncNow}
+                                signInUnreadable={!!activeService && isStoreUnavailable(activeService)}
                             />
                         }
                     />

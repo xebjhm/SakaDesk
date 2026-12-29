@@ -38,7 +38,7 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 
 Your messages and files stay on your computer, and the app collects no usage data. This is what it does send:
 
-- **Your sign-in** is kept by Windows Credential Manager and is sent only to the service it belongs to. Syncing talks to that service; blogs are read from the groups' official sites.
+- **Your sign-in** is kept by Windows Credential Manager and is sent only to the service it belongs to. Syncing talks to that service, and so do the changes you make there: marking a favourite and, if you turn it on, clearing the unread count on your phone when you open a chat. Blogs are read from the groups' official sites.
 - **Updates**: the app asks GitHub whether a newer release exists, and fetches the installer from GitHub when you choose to update.
 - **Transcription and translation** are optional and run only after you add your own Google Gemini API key. Each time you use one, that one item goes to Google, together with the member's and group's names: the voice message or the whole video file for a transcript; the text for a translation.
 - **Signing in to Yodel**: Yodel works in Japan only, so before the sign-in window opens the app asks `ipwho.is` which country your connection comes from, to warn you first. That lookup shows your IP address to ipwho.is and sends nothing else.

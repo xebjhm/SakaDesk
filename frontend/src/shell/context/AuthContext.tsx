@@ -32,6 +32,13 @@ export interface ServiceAuthState {
      */
     renewing: boolean;
     /**
+     * When the backend first said that the store of the sign-ins cannot be reached
+     * (`store_unavailable`), in ms; null once it answers. Whether the service is signed in is
+     * unknown then: it counts as `renewing` for `STORE_GRACE_MS`, later as not connected, so the
+     * ways to sign in are open. Never a lost session.
+     */
+    storeUnavailableSince: number | null;
+    /**
      * The disconnect came from `markServiceDisconnected` (sync reported the
      * session expired), not from a status. Only such a disconnect survives a
      * later authenticated status with the same token expiry.
@@ -39,9 +46,10 @@ export interface ServiceAuthState {
     syncMarked: boolean;
 }
 
-/** The login is lost: once signed in, now neither connected nor renewing. */
+/** The login is lost: once signed in, now neither connected nor renewing nor unknown. */
 const isLost = (state: ServiceAuthState): boolean =>
-    state.wasEverConnected === true && state.connected === false && state.renewing !== true;
+    state.wasEverConnected === true && state.connected === false && state.renewing !== true
+    && !state.storeUnavailableSince;
 
 /** Map of service IDs to their authentication states. */
 export type ServiceAuthRecord = Record<string, ServiceAuthState>;
@@ -54,14 +62,18 @@ export type ServiceAuthRecord = Record<string, ServiceAuthState>;
  * `GET /api/auth/status` per service, as `checkAuth` read it (`expires_at` in epoch seconds).
  * `session_expired: true` means the session is dead; `token_expired` without it
  * means "not renewed this time, will retry" (the backend's `_settle` contract).
+ * `store_unavailable: true` beside it: the stored sign-in cannot be read, so there may be none.
  */
-export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; session_expired?: boolean; expires_at?: number }>;
+export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; session_expired?: boolean; store_unavailable?: boolean; expires_at?: number }>;
 
 /**
  * While a service is renewing, the status is checked again after these delays
  * (the backend's retry cooldown is 60 s); the last delay repeats.
  */
 const RENEW_RECHECK_DELAYS_MS = [65_000, 120_000, 300_000] as const;
+
+/** An unreachable store may answer soon (e.g. right after the PC started): the first re-check comes later than this. */
+const STORE_GRACE_MS = 60_000;
 
 /**
  * When the status of a lost service is read again; the last delay repeats. The backend retries a
@@ -86,6 +98,8 @@ export interface AuthContextValue {
     isServiceDisconnected: (serviceId: string) => boolean;
     /** The token expired and the backend retries its renewal: signed in, not yet connected, needs no login. */
     isServiceRenewing: (serviceId: string) => boolean;
+    /** The stored sign-in cannot be read just now, so whether there is one is unknown. */
+    isStoreUnavailable: (serviceId: string) => boolean;
     getServiceError: (serviceId: string) => string | null;
     clearServiceError: (serviceId: string) => void;
     disconnectedServices: string[];
@@ -109,7 +123,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *   status decides whether the service is still connected
  * - Per-service connection tracking
  * - Session expiry detection
- * - Re-checking the status while a service is renewing
+ * - Re-checking the status while a service is renewing or its stored sign-in cannot be read
  *   (`RENEW_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
  * - Re-checking the status of a lost service, which the backend may still recover
  *   (`LOST_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
@@ -153,8 +167,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 for (const [serviceId, status] of Object.entries(data.services)) {
                     const connected = status.authenticated === true;
                     const dead = !connected && status.session_expired === true;
-                    const renewing = !connected && !dead && status.token_expired === true;
-                    const wasEverConnected = connected || dead || renewing;
+                    const unavailable = !connected && !dead && status.store_unavailable === true;
+                    const storeUnavailableSince = unavailable ? prev[serviceId]?.storeUnavailableSince ?? Date.now() : null;
+                    const renewing = !connected && !dead && status.token_expired === true
+                        && (storeUnavailableSince === null || Date.now() - storeUnavailableSince < STORE_GRACE_MS);
+                    const wasEverConnected = connected || dead || (renewing && !unavailable);
                     const newExpiresAt = status.expires_at ? status.expires_at * 1000 : null;
 
                     const prevState = prev[serviceId];
@@ -179,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             error: dead ? 'Session expired' : null,
                             wasEverConnected: wasEverConnected || (prevState?.wasEverConnected ?? false),
                             renewing,
+                            storeUnavailableSince,
                             syncMarked: false,
                         };
 
@@ -186,6 +204,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             log(`${serviceId}: connected, expires at ${status.expires_at ? new Date(status.expires_at * 1000).toLocaleTimeString() : 'unknown'}`);
                         } else if (dead) {
                             log(`${serviceId}: disconnected (session expired)`);
+                        } else if (unavailable) {
+                            log(`${serviceId}: unknown (the stored sign-in cannot be read)`);
                         } else if (renewing) {
                             log(`${serviceId}: renewing (token expired, the backend retries)`);
                         } else {
@@ -338,6 +358,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 error: error || 'Session expired. Please re-login.',
                 wasEverConnected: true,
                 renewing: false,
+                storeUnavailableSince: null,
                 syncMarked: true,
             },
         }));
@@ -378,7 +399,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, [serviceAuth, scheduleRefreshForService]);
 
     const anyRenewing = useMemo(
-        () => Object.values(serviceAuth).some(s => s.renewing === true),
+        () => Object.values(serviceAuth).some(s => s.renewing === true || !!s.storeUnavailableSince),
         [serviceAuth]
     );
 
@@ -391,7 +412,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         checkAuthRef.current = checkAuth;
     }, [checkAuth]);
 
-    // One re-check loop at a time. While any service is renewing it follows
+    // One re-check loop at a time. While any service is renewing (or unknown) it follows
     // RENEW_RECHECK_DELAYS_MS; else, while one is lost (the backend recovers a service that was
     // only offline, and nothing else would tell the window), LOST_RECHECK_DELAYS_MS; else, after
     // a failed check, FAILED_CHECK_DELAYS_MS. Each also checks when the window becomes visible.
@@ -472,6 +493,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [serviceAuth]
     );
 
+    const isStoreUnavailable = useCallback(
+        (serviceId: string) => !!serviceAuth[serviceId]?.storeUnavailableSince,
+        [serviceAuth]
+    );
+
     const isServiceDisconnected = useCallback(
         (serviceId: string) => {
             const state = serviceAuth[serviceId];
@@ -510,7 +536,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const disconnectedServices = useMemo(
         () => Object.entries(serviceAuth)
-            .filter(([_, state]) => state.wasEverConnected && !state.connected && !state.renewing)
+            .filter(([_, state]) => isLost(state))
             .map(([serviceId]) => serviceId),
         [serviceAuth]
     );
@@ -527,6 +553,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             isServiceConnected,
             isServiceDisconnected,
             isServiceRenewing,
+            isStoreUnavailable,
             getServiceError,
             clearServiceError,
             disconnectedServices,
@@ -537,7 +564,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }),
         [
             isAuthenticated, authCheckComplete, authStatus, authError, setAuthError,
-            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing,
+            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, isStoreUnavailable,
             getServiceError, clearServiceError, disconnectedServices,
             markServiceDisconnected, forgetService, getServiceExpiresAt, getScheduledRefreshServices,
         ]

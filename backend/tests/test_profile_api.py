@@ -99,7 +99,7 @@ class TestGetProfile:
         assert response.status_code == 200
         data = response.json()
         assert data["nickname"] is None
-        assert data["error"] == "Not authenticated"
+        assert data["error"] == "not_signed_in"
 
     def test_session_without_access_token_returns_error(self):
         """Session exists but has no access_token."""
@@ -112,7 +112,7 @@ class TestGetProfile:
                 response = client.get("/api/profile?service=hinatazaka46")
 
         assert response.status_code == 200
-        assert response.json()["error"] == "Not authenticated"
+        assert response.json()["error"] == "not_signed_in"
 
     def test_api_returns_no_name(self):
         """Profile API responds but without a 'name' field."""
@@ -146,7 +146,7 @@ class TestGetProfile:
 
         data = response.json()
         assert data["nickname"] is None
-        assert data["error"] == "No name in profile"
+        assert data["error"] == "no_name"
 
     def test_api_returns_none_profile(self):
         """Profile API responds with None."""
@@ -174,10 +174,10 @@ class TestGetProfile:
 
                         response = client.get("/api/profile?service=hinatazaka46")
 
-        assert response.json()["error"] == "No name in profile"
+        assert response.json()["error"] == "no_name"
 
     def test_api_exception_returns_error(self):
-        """Any exception during API call returns error in response body."""
+        """Any exception during API call answers with a code, never its text."""
         with patch(
             "backend.api.profile._store_load", new_callable=AsyncMock
         ) as mock_load:
@@ -190,7 +190,7 @@ class TestGetProfile:
 
         data = response.json()
         assert data["nickname"] is None
-        assert "keyring broken" in data["error"]
+        assert data["error"] == "failed"
 
     def test_different_services_cached_independently(self):
         """Each service has its own nickname cache entry."""
@@ -226,18 +226,12 @@ class TestRefreshProfile:
         data = response.json()
         assert data["error"] is not None
 
-    def test_clears_cache_then_fetches_fresh(self):
-        """Refresh should clear cached nickname and fetch from API."""
-        # refresh_profile flow:
-        #   1. _store_update (clear nickname)
-        #   2. get_profile -> _store_load (should see empty cache now)
-        #   3. get_profile -> fetches from API
-        #   4. get_profile -> _store_update (cache new nickname)
+    def test_fetches_fresh_then_replaces_the_cache(self):
+        """Refresh asks the API whatever is cached, then stores the new nickname."""
         with patch(
             "backend.api.profile._store_load", new_callable=AsyncMock
         ) as mock_load:
-            # After clear, get_profile sees no cached nickname
-            mock_load.return_value = {"user_nicknames": {}}
+            mock_load.return_value = {"user_nicknames": {"hinatazaka46": "Old"}}
 
             with patch(
                 "backend.api.profile._store_update", new_callable=AsyncMock
@@ -271,11 +265,11 @@ class TestRefreshProfile:
         assert response.status_code == 200
         data = response.json()
         assert data["nickname"] == "NewNick"
-        # _store_update called twice: once to clear, once to cache new
-        assert mock_update.call_count == 2
+        # One write: the new nickname replaces the old one, with no clearing first.
+        assert mock_update.call_count == 1
 
     def test_refresh_when_not_authenticated(self):
-        """Refresh when no session should return 'Not authenticated' error."""
+        """Refresh when no session should return the not_signed_in code."""
         with patch("backend.api.profile._store_update", new_callable=AsyncMock):
             with patch(
                 "backend.api.profile._store_load", new_callable=AsyncMock
@@ -286,11 +280,11 @@ class TestRefreshProfile:
                     response = client.post("/api/profile/refresh?service=hinatazaka46")
 
         assert response.status_code == 200
-        assert response.json()["error"] == "Not authenticated"
+        assert response.json()["error"] == "not_signed_in"
 
-    def test_refresh_clears_only_target_service(self):
+    def test_refresh_replaces_only_target_service(self):
         """Refreshing one service should not affect other services' caches."""
-        cleared_services = []
+        stored = []
 
         async def capture_update(updater):
             cfg = {
@@ -300,15 +294,13 @@ class TestRefreshProfile:
                 }
             }
             updater(cfg)
-            remaining = list(cfg.get("user_nicknames", {}).keys())
-            cleared_services.append(remaining)
+            stored.append(cfg["user_nicknames"])
             return cfg
 
         with patch("backend.api.profile._store_update", side_effect=capture_update):
             with patch(
                 "backend.api.profile._store_load", new_callable=AsyncMock
             ) as mock_load:
-                # After clear, return no cache so get_profile hits API
                 mock_load.return_value = {"user_nicknames": {}}
                 with patch("backend.api.profile.get_token_manager") as mock_tm:
                     mock_tm.return_value.load_session.return_value = {
@@ -334,9 +326,7 @@ class TestRefreshProfile:
 
                             client.post("/api/profile/refresh?service=hinatazaka46")
 
-        # The first update (clear) should remove hinatazaka46 but keep sakurazaka46
-        assert "sakurazaka46" in cleared_services[0]
-        assert "hinatazaka46" not in cleared_services[0]
+        assert stored == [{"hinatazaka46": "New", "sakurazaka46": "Sakura"}]
 
 
 # ---------------------------------------------------------------------------

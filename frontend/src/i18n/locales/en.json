@@ -327,6 +327,8 @@
     "incompleteDetail": "What is missing will be tried again next time.",
     "leftOutRooms": "Rooms not fully saved: {{count}}",
     "leftOutFiles": "Files not saved: {{count}}",
+    "givenUpFiles": "Files not available from the service: {{count}}",
+    "signInUnreadable": "Sign-in can't be read right now",
     "scanningMedia": "Looking for missing media..."
   },
   "about": {
@@ -918,6 +920,7 @@
     "diskUsageComputedAt": "Calculated {{time}}",
     "diskUsageCalculating": "Calculating…",
     "sessionRenewing": "Renewing the session",
+    "sessionUnreadable": "Sign-in can't be read right now",
     "diskUsageFailed": "Couldn't calculate"
   },
   "memories": {

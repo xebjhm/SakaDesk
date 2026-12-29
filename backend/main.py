@@ -100,8 +100,9 @@ logger = structlog.get_logger(__name__)
 # OS-level exclusive lock over the data directory's writer subsystem (see
 # backend/services/data_lock.py). Acquired on startup, off the event loop, so
 # a close->reopen race between an outgoing and incoming instance never lets
-# both write at once. Released only after every writer below has been
-# stopped and drained (see quiesce_writers / lifespan shutdown).
+# both write at once. Released after every writer below has been stopped
+# and drained, has gone over its time limit and been left running, or has
+# failed to stop (see quiesce_writers / lifespan shutdown).
 data_lock = DataDirLock(get_app_data_dir() / ".write.lock")
 
 # How long start-up waits for a closing instance to release the lock.
@@ -165,7 +166,9 @@ async def _wait_for_renewals(services: Sequence[str]) -> None:
 
 
 async def quiesce_writers() -> None:
-    """Stop and drain every data-dir writer. Returns only once none can write.
+    """Stop and drain every data-dir writer.
+
+    One that went over its time limit, or whose stop failed, may still write.
 
     Per-hook error isolation (I2): one failing hook must not skip the others,
     since a hung/failed sync stop must not also leave the blog or search
@@ -532,9 +535,10 @@ async def lifespan(app: FastAPI):
     # writer registered above, THEN allow final synchronous writes (window
     # geometry, saved by desktop.py's on_closing before process exit), THEN
     # release the lock. Releasing before every writer is stopped would let a
-    # still-running writer race an incoming instance; only after this
-    # sequence completes is it guaranteed no further data-dir write occurs
-    # from this process.
+    # still-running writer race an incoming instance. After this sequence
+    # no writer that stopped within its limit writes again; one over its
+    # limit, or whose stop failed, was logged and may still write (see
+    # quiesce_writers).
     await quiesce_writers()
     _stop_deadline = None
     # (Final synchronous writes — e.g. window geometry — happen in
@@ -555,7 +559,7 @@ async def lifespan(app: FastAPI):
 
 async def _deferred_blog_backup():
     """Auto-resume blog backup of the selected groups if enabled but not
-    triggered by sync."""
+    triggered by sync. A group whose sign-in cannot be read is left out."""
     await asyncio.sleep(60)  # Wait long enough for sync to finish and enqueue
     try:
         from backend.services.settings_store import load_config
@@ -580,15 +584,25 @@ async def _deferred_blog_backup():
         from backend.services.auto_sync_scheduler import selected_services
 
         manager = get_blog_backup_manager()
-        tm = get_token_manager()
+        tm = await asyncio.to_thread(session_store.open_store, get_token_manager)
         selected = await selected_services()
-        services = [
-            g.value
-            for g in Group
-            if g.value in selected
-            and await session_store.aload(g.value, tm=tm)
-            and _is_blog_supported(g.value)
-        ]
+        services = []
+        for g in Group:
+            if g.value not in selected or not _is_blog_supported(g.value):
+                continue
+            try:
+                stored = await session_store.aload(g.value, tm=tm)
+            except Exception as e:
+                # Not known to be signed out: only this group waits for the next start.
+                logger.warning(
+                    "blog_backup_resume_skipped",
+                    service=g.value,
+                    reason="unreadable",
+                    error_type=type(e).__name__,
+                )
+                continue
+            if stored:
+                services.append(g.value)
         if services:
             # start() skips services already running (e.g. frontend toggle)
             manager.start(services)

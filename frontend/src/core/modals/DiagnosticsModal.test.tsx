@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { DiagnosticsModal, DISK_USAGE_POLL_MS } from './DiagnosticsModal';
+import i18n from '../../i18n';
 import en from '../../i18n/locales/en.json';
 import ja from '../../i18n/locales/ja.json';
 import zhCN from '../../i18n/locales/zh-CN.json';
@@ -9,6 +10,7 @@ import yue from '../../i18n/locales/yue.json';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
+import { useAppStore } from '../../store/appStore';
 
 const auth = vi.hoisted(() => ({ renewing: [] as string[], connected: [] as string[] }));
 vi.mock('../../shell/hooks/useAuth', () => ({
@@ -118,6 +120,22 @@ describe('DiagnosticsModal', () => {
             expect(screen.queryByText('Connected')).toBeNull();
             expect(screen.queryByText('Not logged in')).toBeNull();
             expect(screen.queryByText(/Expires:/)).toBeNull();
+        });
+
+        it('says that the sign-in of a group on the rail cannot be read, never that it is renewing or not logged in', async () => {
+            auth.renewing = ['nogizaka46'];
+            const { selectedServices } = useAppStore.getState();
+            useAppStore.setState({ selectedServices: ['nogizaka46'] });
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({ ...DATA, auth_status: { has_token: false, groups_configured: [], groups_unreadable: ['nogizaka46', 'yodel'] } }),
+            }));
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            expect(await screen.findAllByText(i18n.t('diagnostics.sessionUnreadable'))).toHaveLength(1);
+            expect(screen.queryByText(i18n.t('diagnostics.sessionRenewing'))).toBeNull();
+            expect(screen.queryByText('Not logged in')).toBeNull();
+            expect(screen.queryByText('No services configured')).toBeNull();
+            useAppStore.setState({ selectedServices });
         });
 
         it('shows a signed-in service as connected', async () => {

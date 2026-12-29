@@ -12,6 +12,7 @@ import collections
 import contextlib
 import sqlite3
 import threading
+import time
 import structlog
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, cast
@@ -22,16 +23,18 @@ from pysaka import (
     BrowserAuth,
     Group,
     Client,
+    RateLimitedError,
     RefreshFailedError,
     SessionExpiredError,
     is_jwt_expired,
     parse_jwt_expiry,
     get_jwt_remaining_seconds,
 )
-from pysaka.credentials import get_token_manager
+from pysaka.credentials import CredentialStoreError, TokenManager, get_token_manager
 
-from backend.services import refresh_gate, session_alert, session_store
+from backend.services import refresh_gate, session_alert, session_store, settings_store
 from backend.services.background_tasks import track_background_task
+from backend.services.log_throttle import LogThrottle
 from backend.services.platform import get_session_dir, is_dev_mode, is_test_mode
 from backend.services.service_utils import (
     get_all_services,
@@ -41,6 +44,16 @@ from backend.services.service_utils import (
 )
 
 logger = structlog.get_logger(__name__)
+
+# Budget, per event name, for the lines that repeat while the credential store
+# cannot be reached: ``auth_status_unverified``, and ``session_renew_error`` when
+# its error is a ``CredentialStoreError``. Eight lines let two rounds over four
+# services through; then nothing until the ten-minute window ends, and the next
+# line is preceded by the ``log_throttled`` count of the lines left out. The
+# budget is shared by all services, so when only some of them fail at first, a
+# later one may get no line of these two events in that window: its first
+# failed read is still named by ``session_store``'s own per-service line.
+_store_outage_logs = LogThrottle(limit=8, window_s=600.0)
 
 _GEO_PROVIDERS: tuple[tuple[str, Callable[[dict[str, Any]], Optional[str]]], ...] = (
     (
@@ -55,6 +68,10 @@ changed on the way (report-hardening #32, audit 2026-11-13)."""
 # on) waits for an in-line renewal. A slower renewal keeps running in the
 # background and saves its result; this status call answers outcome ``error``.
 STATUS_RENEW_TIMEOUT_SECONDS = 20.0
+
+# The longest wait a rate-limited renewal's ``retry_after`` can ask for (the most
+# pysaka itself holds refreshes back after a 429).
+RATE_LIMIT_MAX_WAIT_SECONDS = 900.0
 
 # How long ``cancel_login`` waits for a cancelled browser login to unwind (its
 # browser closing) before it answers anyway; the login keeps unwinding.
@@ -96,13 +113,39 @@ def _region_is_blocked(country_code: Optional[str]) -> bool:
     return country_code.upper() != "JP"
 
 
+def _open_store() -> TokenManager:
+    """pysaka's token manager, or a stand-in that reads as "cannot be reached"
+    when it cannot be made (``session_store.open_store``)."""
+    return session_store.open_store(get_token_manager)
+
+
+def _note_renew_failure(service: str, error: Optional[Exception] = None) -> None:
+    """Start the retry cooldown after a renewal that failed with ``error``.
+
+    After a ``RateLimitedError`` that asks for a longer wait than the usual one,
+    the cooldown ends when its ``retry_after`` (at most
+    ``RATE_LIMIT_MAX_WAIT_SECONDS``) is over: pysaka sends no refresh before
+    then. Logs ``session_renew_rate_limited`` (service, ``wait_s``) in that case.
+    """
+    asked = error.retry_after if isinstance(error, RateLimitedError) else None
+    wait = min(asked or 0.0, RATE_LIMIT_MAX_WAIT_SECONDS)
+    extra = wait - session_alert.RENEW_RETRY_SECONDS
+    if extra <= 0:
+        session_alert.note_renew_failure(service)
+        return
+    logger.info("session_renew_rate_limited", service=service, wait_s=round(wait))
+    # The cooldown has a fixed length, so a longer one starts later.
+    session_alert.note_renew_failure(service, now=time.monotonic() + extra)
+
+
 def renew_through_gate(client: Client, service: str) -> Client:
     """Make ``client`` renew through ``AuthService.renew_for_client``; return it.
 
-    pysaka calls ``client.refresh_access_token`` itself on a 401 and keeps the
-    result in memory only, so every client that talks to a service must be
-    passed through here. Never bind a client that is used while its caller holds
-    ``refresh_gate`` (the gate is not reentrant).
+    pysaka calls ``client.refresh_access_token`` itself (see
+    ``AuthService.renew_for_client`` for when) and keeps the result in memory
+    only, so every client that talks to a service must be passed through here.
+    Never bind a client that is used while its caller holds ``refresh_gate``
+    (the gate is not reentrant).
     """
 
     async def refresh_access_token(session: aiohttp.ClientSession) -> bool:
@@ -178,7 +221,8 @@ class AuthService:
         The read is stored only when no invalidate happened while it ran (a
         save in another thread invalidates after writing), so a read from
         before a save never fills the cache with the older session; it is
-        returned either way.
+        returned either way. A store that cannot be reached raises
+        (``session_store.load``) and caches nothing.
         """
         # one lookup: an invalidate in another thread may pop the entry at any time
         cached = self._session_cache.get(group_value, _MISSING)
@@ -186,7 +230,7 @@ class AuthService:
             return cast(Optional[Dict[str, Any]], cached)
         with self._cache_lock:
             before = (self._cache_epoch, self._cache_generation.get(group_value, 0))
-        session = session_store.load(group_value, tm=get_token_manager())
+        session = session_store.load(group_value, tm=_open_store())
         with self._cache_lock:
             after = (self._cache_epoch, self._cache_generation.get(group_value, 0))
             filled = before == after
@@ -267,7 +311,16 @@ class AuthService:
         return cast(Optional[int], parse_jwt_expiry(token))
 
     def _get_service_auth_status(self, service: str) -> dict:
-        """Get authentication status for a single service."""
+        """Get authentication status for a single service.
+
+        A credential store that cannot be reached, now or since the start, is not
+        "signed out": it reads ``token_expired`` without a token, which
+        :meth:`_settle` retries, and ``store_unavailable``, so the app keeps the
+        ways to sign in open when it lasts. Each such read logs
+        ``auth_status_unverified`` (warning) through ``_store_outage_logs``: at
+        most 8 lines per 10 minutes for all services together, then one
+        ``log_throttled`` count before the next line.
+        """
         try:
             group = self._get_group(service)
             token_data = self._load_session_cached(group.value)
@@ -313,6 +366,19 @@ class AuthService:
                     }
             else:
                 logger.debug("No token data found in TokenManager", service=service)
+        except CredentialStoreError as e:
+            _store_outage_logs.log(
+                logger.warning,
+                "auth_status_unverified",
+                service=service,
+                reason=e.reason,
+                error_type=e.error_type,
+            )
+            return {
+                "authenticated": False,
+                "token_expired": True,
+                "store_unavailable": True,
+            }
         except Exception as e:
             logger.error(
                 "Failed to check auth status",
@@ -541,7 +607,7 @@ class AuthService:
             new_token,
             client.refresh_token,  # persist any refresh_token returned; parity with sync_service
             client.cookies,
-            tm=get_token_manager(),
+            tm=_open_store(),
         )
         refresh_gate.note_saved()
         # SD-BE-API-04: refresh rotated the stored token; invalidate the cache so
@@ -567,7 +633,9 @@ class AuthService:
         ``dead`` (SessionExpiredError), ``refresh_failed`` (RefreshFailedError,
         a ``False`` refresh, or a refused token that has not expired and has no
         cookie to renew it with), ``error`` (anything else, e.g. pysaka's
-        ``ApiError`` while the service cannot be reached, or a gate timeout) or
+        ``ApiError`` while the service cannot be reached, a credential store that
+        cannot be reached, or a gate timeout; after a ``RateLimitedError`` the
+        cooldown lasts as long as it asks, ``_note_renew_failure``) or
         ``skipped`` (``session_alert.renew_block_reason``: an
         ``expired`` mark, a ``refresh_failed`` mark before its slow retry, or the
         retry cooldown; checked before and again right after acquiring the gate,
@@ -579,9 +647,16 @@ class AuthService:
         ``session_renew`` (with ``reason`` when skipped, ``after_wait`` when the
         re-check skipped, ``mark_kept`` for an unproven marked retry) and
         ``session_renew_retry`` when a marked service is retried; never raises.
+        Outcome ``error`` also logs ``session_renew_error`` (warning,
+        ``error_type``): every time, except for a ``CredentialStoreError``,
+        which goes through ``_store_outage_logs`` (at most 8 lines per 10 minutes
+        for all services together, then one ``log_throttled`` count before the
+        next such line).
         Cancellation propagates (a running refresh and save get a bounded time to
         finish first, ``refresh_gate.finish_on_cancel``).
         """
+
+        failure: Optional[Exception] = None
 
         def blocked(reason: Optional[str]) -> bool:
             return reason is not None and (
@@ -638,9 +713,19 @@ class AuthService:
         except RefreshFailedError:
             outcome = "refresh_failed"
         except Exception as e:
-            logger.warning(
-                "session_renew_error", service=service, error_type=type(e).__name__
-            )
+            error_type = type(e).__name__
+            if isinstance(e, CredentialStoreError):
+                _store_outage_logs.log(
+                    logger.warning,
+                    "session_renew_error",
+                    service=service,
+                    error_type=error_type,
+                )
+            else:
+                logger.warning(
+                    "session_renew_error", service=service, error_type=error_type
+                )
+            failure = e
             outcome = "error"
         if outcome == "ok":
             await session_alert.clear(service)
@@ -656,7 +741,7 @@ class AuthService:
         elif outcome == "not_expired":
             session_alert.report_success(service)
         elif outcome in ("refresh_failed", "error"):
-            session_alert.note_renew_failure(service)
+            _note_renew_failure(service, failure)
         logger.info("session_renew", service=service, outcome=outcome)
         return outcome
 
@@ -664,7 +749,8 @@ class AuthService:
         """Renew ``service`` for ``client``, whose token the server refused.
 
         pysaka asks for this on a 401, and also once when the first page of a
-        room's timeline failed for another reason (e.g. 403 or 404).
+        room's timeline was answered with 404 or came back empty. Any other
+        refusal (e.g. 403) never comes here.
 
         Goes through ``_renew_and_report`` (gate, save, ``session_alert``), then
         gives ``client`` the stored token and cookies: the ones just renewed, or
@@ -692,7 +778,7 @@ class AuthService:
         if outcome in ("ok", "not_expired"):
             try:
                 stored = await session_store.aload(
-                    self._get_group(service).value, tm=get_token_manager()
+                    self._get_group(service).value, tm=_open_store()
                 )
             except Exception as e:
                 logger.warning(
@@ -790,7 +876,8 @@ class AuthService:
             attempt: The frontend's id for this login, so a cancel that arrives
                 before the login registers is not lost.
 
-        Returns True once the credentials are saved, False when the browser flow
+        Returns True once the credentials are saved (then the cached nickname,
+        maybe of another account, is forgotten), False when the browser flow
         returned nothing or failed. A cancellation (``cancel_login``, a newer
         login superseding this one, or shutdown) re-raises ``CancelledError``;
         the caller tells the user's Cancel apart with ``consume_login_cancel``.
@@ -852,6 +939,7 @@ class AuthService:
                         service=service,
                     )
                     self._signed_in.add(group.value)
+                    await self._forget_nickname(group.value)
                     await session_alert.clear(service)
                     return True
 
@@ -992,7 +1080,11 @@ class AuthService:
             await self._cancel_and_wait(task)
 
     def _save_credentials(self, service: str, creds: Mapping[str, Any]):
-        """Save credentials through ``session_store`` (pysaka's TokenManager, CLI pattern)."""
+        """Save a sign-in through ``session_store`` (pysaka's TokenManager).
+
+        While the store cannot be reached the sign-in is kept for this run. A
+        store that can be read but refuses the write raises.
+        """
         group = self._get_group(service)
         try:
             # Pass missing keys through as None (partial/cleared creds).
@@ -1001,7 +1093,7 @@ class AuthService:
                 creds.get("access_token"),
                 creds.get("refresh_token"),
                 creds.get("cookies"),
-                tm=get_token_manager(),
+                tm=_open_store(),
                 login=True,
             )
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
@@ -1017,13 +1109,17 @@ class AuthService:
             raise
 
     def _delete_session(self, service: str, group: Group) -> None:
-        """Delete the stored session (``session_store.delete``) and its cached status. Never raises."""
+        """Delete the stored session (``session_store.delete``) and its cached status.
+
+        Never raises. The store does not confirm this delete, so the log line
+        says that it was asked for (``credential_delete_requested``), not done.
+        """
         try:
-            session_store.delete(group.value, tm=get_token_manager())
+            session_store.delete(group.value, tm=_open_store())
             # SD-BE-API-04: drop the cached session so a subsequent status read
             # does not report the logged-out service as still authenticated.
             self._invalidate_session_cache(group.value)
-            logger.info("Credentials cleared from TokenManager", service=service)
+            logger.info("credential_delete_requested", service=service)
         except Exception as e:
             logger.error(
                 "Failed to clear credentials",
@@ -1058,6 +1154,28 @@ class AuthService:
             await session_store.finish_off_loop(self._delete_session, service, group)
         await self._after_sign_out(service)
 
+    async def _forget_nickname(self, service: str) -> None:
+        """Drop the cached nickname of ``service``: a new sign-in may be another
+        account. ``api/profile.py`` fetches it again. Never raises; logs
+        ``profile_nickname_cleared`` or ``profile_nickname_clear_failed``."""
+
+        def drop(config: dict) -> None:
+            (config.get("user_nicknames") or {}).pop(service, None)
+
+        try:
+            config = await settings_store.load_config()
+            if service not in (config.get("user_nicknames") or {}):
+                return
+            await settings_store.update_config(drop)
+        except Exception as e:
+            logger.warning(
+                "profile_nickname_clear_failed",
+                service=service,
+                error_type=type(e).__name__,
+            )
+            return
+        logger.info("profile_nickname_cleared", service=service)
+
     async def _after_sign_out(self, service: str) -> None:
         """Drop the needs-login mark of ``service`` and the pending memories exports."""
         # A logged-out service must not keep reporting session_expired.
@@ -1073,20 +1191,20 @@ class AuthService:
         """Stop ``service`` and delete its stored sign-in ("Remove service").
 
         Cancels its browser login and its running or queued sync, then deletes
-        the stored session inside the service's ``refresh_gate`` and reads the
-        credential store back, because pysaka's delete reports no failure. Once
-        nothing is stored, no renewal may write the sign-in back until the next
-        login (``session_store.mark_removed``), a sync or blog backup that
+        the stored session inside the service's ``refresh_gate``
+        (``session_store.delete_confirmed``). Once the credential store confirms
+        that nothing is stored, no renewal may write the sign-in back until the
+        next login (``session_store.mark_removed``), a sync or blog backup that
         started meanwhile is stopped, and what the sign-in browser keeps for it
-        is cleared (:meth:`_clear_browser_sign_in`). Backed-up files are not
-        touched.
+        is cleared (:meth:`_clear_browser_sign_in`), and so is its cached
+        nickname. Backed-up files are not touched.
 
         Returns False when that could not be confirmed: a renewal kept the gate
-        past ``GATE_WAIT_SECONDS`` (nothing was deleted), or a sign-in is still
-        stored or cannot be read. The service then stays as it was, except that
-        its sync was cancelled; the next one runs as usual. Logs
-        ``service_remove`` (service, outcome ``removed`` | ``renewal_running`` |
-        ``still_stored`` | ``unverified`` | ``test_mode``).
+        past ``GATE_WAIT_SECONDS`` (nothing was deleted), the sign-in is still
+        stored, or the store could not say. The service then stays as it was,
+        except that its sync was cancelled, and removing it can be tried again.
+        Logs ``service_remove`` (service, outcome ``removed`` |
+        ``renewal_running`` | ``still_stored`` | ``unverified`` | ``test_mode``).
 
         Raises:
             ValueError: ``service`` is not a known service.
@@ -1098,14 +1216,13 @@ class AuthService:
         from backend.services.blog_service import get_blog_backup_manager
         from backend.services.sync_coordinator import get_coordinator
 
-        group = self._get_group(service)
-        service = group.value  # the id as every job and list spells it
+        service = self._get_group(service).value  # as every job and list spells it
         await self.cancel_login(service)
         await get_coordinator().cancel_service(service)
         try:
             async with refresh_gate.hold(service):
                 outcome = await session_store.finish_off_loop(
-                    self._delete_for_removal, service, group
+                    self._delete_for_removal, service
                 )
         except TimeoutError:
             outcome = "renewal_running"
@@ -1113,6 +1230,7 @@ class AuthService:
             logger.warning("service_remove", service=service, outcome=outcome)
             return False
         self._signed_in.discard(service)
+        await self._forget_nickname(service)
         await self._after_sign_out(service)
         await get_coordinator().cancel_service(service)
         # Last: a sync that was still running may have started one.
@@ -1121,24 +1239,27 @@ class AuthService:
         logger.info("service_remove", service=service, outcome=outcome)
         return True
 
-    def _delete_for_removal(self, service: str, group: Group) -> str:
-        """Delete the session, read the store back and, when nothing is left,
-        refuse later renewals. Blocking; the caller holds the service's gate.
-        Returns the outcome (see :meth:`remove_service`)."""
-        self._delete_session(service, group)
-        # pysaka cannot tell "no entry" from "could not read" yet: it answers
-        # None for both, so a store that refuses every call reads as removed.
+    def _delete_for_removal(self, service: str) -> str:
+        """Delete the session and, once the store confirms it is gone, refuse
+        later renewals. Blocking; the caller holds the service's gate. Returns
+        the outcome (see :meth:`remove_service`); a failure logs
+        ``service_remove_failed`` (service, ``reason``, ``error_type``)."""
+        reason: Optional[str] = None
         try:
-            stored = session_store.load(service, tm=get_token_manager())
+            session_store.delete_confirmed(service, tm=_open_store())
         except Exception as e:
+            error_type: Optional[str] = type(e).__name__
+            if isinstance(e, CredentialStoreError):
+                reason, error_type = e.reason, e.error_type
             logger.warning(
-                "service_remove_read_failed",
+                "service_remove_failed",
                 service=service,
-                error_type=type(e).__name__,
+                reason=reason,
+                error_type=error_type,
             )
-            return "unverified"
-        if stored:
-            return "still_stored"
+            return "still_stored" if reason == "not_deleted" else "unverified"
+        finally:
+            self._invalidate_session_cache(service)
         session_store.mark_removed(service)
         return "removed"
 
@@ -1147,9 +1268,9 @@ class AuthService:
 
         Every service signs in through one profile, and the others still renew
         through it, so only the cookies of ``service``'s own sites go. The
-        profile is never emptied: that no other service is signed in cannot be
-        known (pysaka answers "no entry" and "could not read" alike). Best
-        effort, never raises: the stored session is already deleted. Logs
+        profile is never emptied: another service may still need it although its
+        stored entry is missing or cannot be read just now. Best effort, never
+        raises: the stored session is already deleted. Logs
         ``sign_in_profile_clear`` (service, outcome ``cookies`` |
         ``no_profile`` | ``skipped`` | ``failed``).
         """
@@ -1221,7 +1342,8 @@ class AuthService:
 
         Returns:
             dict with 'refreshed' (bool), 'remaining_seconds' (float) and 'status':
-            ``valid``, ``refreshed``, ``no_token``, ``refresh_failed`` (the refresh
+            ``valid``, ``refreshed``, ``no_token`` (nothing stored, or a damaged
+            entry; not a store that cannot be reached), ``refresh_failed`` (the refresh
             returned False), ``skipped`` (``session_alert.renew_block_reason``
             blocks a refresh: marked, or inside the retry cooldown), ``error``
             (an exception; logged by type only) or ``test_mode``.
@@ -1229,8 +1351,8 @@ class AuthService:
         Failures feed ``session_alert`` like ``renew_expired`` does:
         ``SessionExpiredError`` reports ``expired``; ``RefreshFailedError`` or a
         ``False`` refresh starts the cooldown and reports ``refresh_failed``; any
-        other error starts the cooldown. A refresh that worked calls
-        ``session_alert.clear``.
+        other error starts the cooldown (``_note_renew_failure``). A refresh that
+        worked calls ``session_alert.clear``.
 
         The check and the refresh run as a tracked task awaited through
         ``asyncio.shield`` (``_refresh_when_due``), like the renewal after a
@@ -1373,7 +1495,7 @@ class AuthService:
             logger.error(
                 "refresh_if_needed error", service=service, error_type=type(e).__name__
             )
-            session_alert.note_renew_failure(service)
+            _note_renew_failure(service, e)
         return {"refreshed": False, "remaining_seconds": 0, "status": "error"}
 
     def get_config(self, service: str) -> dict:
@@ -1392,7 +1514,7 @@ class AuthService:
             return cast(Dict[Any, Any], TEST_AUTH_CONFIG)
 
         try:
-            token_data = session_store.load(group.value, tm=get_token_manager())
+            token_data = session_store.load(group.value, tm=_open_store())
             return cast(Dict[Any, Any], token_data or {})
         except Exception as e:
             logger.error(

@@ -14,7 +14,7 @@ import sys
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Optional, Union
 from urllib.parse import urlencode, quote
 
@@ -31,7 +31,7 @@ from backend.services.platform import (
     get_settings_path,
 )
 from backend.services.settings_store import read_settings_file
-from pysaka.credentials import get_token_manager
+from pysaka.credentials import TokenManager, get_token_manager
 from backend.services import session_store
 from pysaka import Group, get_jwt_remaining_seconds
 
@@ -436,36 +436,72 @@ def _get_smart_logs(
     return {"errors": errors, "recent": recent}
 
 
+def read_stored_sessions(
+    get_manager: Callable[[], TokenManager], event: str
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The stored sessions by service, and the services that could not be read.
+
+    A service that cannot be read is not "not signed in", and it never hides
+    the others. ``event`` is logged once (warning, ``error_type``) when any
+    could not be read. Blocking; also used by the diagnostics panel.
+    """
+    sessions: dict[str, dict[str, Any]] = {}
+    unreadable: list[str] = []
+    error_type: Optional[str] = None
+    tm = session_store.open_store(get_manager)
+    for group in Group:
+        try:
+            session = session_store.load(group.value, tm=tm)
+        except Exception as e:
+            unreadable.append(group.value)
+            error_type = getattr(e, "error_type", None) or type(e).__name__
+            continue
+        if session and session.get("access_token"):
+            sessions[group.value] = session
+    if unreadable:
+        logger.warning(event, error_type=error_type)
+    return sessions, unreadable
+
+
 def _get_token_expiry() -> dict:
-    """Get token expiry info without exposing the token. Uses shared pysaka utility."""
+    """Get token expiry info without exposing the token. Uses shared pysaka utility.
+
+    ``groups_configured`` lists every service with a stored access token, in
+    :func:`read_stored_sessions` order, and ``has_token`` is true when there is
+    one. ``token_expires_in`` is taken from the first of those tokens whose
+    expiry can be read (``expired`` or ``<h>h <m>m``), else ``None``.
+    ``groups_unreadable`` lists the services whose sign-in could not be read;
+    ``token_expires_in`` is ``unreadable`` when there are any and no token is
+    stored. A failure of the whole lookup returns the signed-out values with
+    both lists empty.
+    """
+    none: dict[str, Any] = {
+        "has_token": False,
+        "token_expires_in": None,
+        "groups_configured": [],
+        "groups_unreadable": [],
+    }
     try:
-        tm = get_token_manager()
-
-        for group in Group:
-            session_data = session_store.load(group.value, tm=tm)
-            if session_data and session_data.get("access_token"):
-                token = session_data["access_token"]
-                remaining = get_jwt_remaining_seconds(token)
-
-                if remaining is not None:
-                    if remaining < 0:
-                        return {
-                            "has_token": True,
-                            "token_expires_in": "expired",
-                            "groups_configured": [group.value],
-                        }
-                    hours = remaining // 3600
-                    mins = (remaining % 3600) // 60
-                    return {
-                        "has_token": True,
-                        "token_expires_in": f"{hours}h {mins}m",
-                        "groups_configured": [group.value],
-                    }
-
-        return {"has_token": False, "token_expires_in": None, "groups_configured": []}
+        sessions, unreadable = read_stored_sessions(
+            get_token_manager, "report_auth_read_failed"
+        )
+        expires_in = "unreadable" if unreadable and not sessions else None
+        for session in sessions.values():
+            remaining = get_jwt_remaining_seconds(session["access_token"])
+            if remaining is None:
+                continue
+            hours, mins = remaining // 3600, (remaining % 3600) // 60
+            expires_in = "expired" if remaining < 0 else f"{hours}h {mins}m"
+            break
+        return {
+            "has_token": bool(sessions),
+            "token_expires_in": expires_in,
+            "groups_configured": list(sessions),
+            "groups_unreadable": unreadable,
+        }
     except Exception as e:
         logger.warning("report_auth_read_failed", error_type=type(e).__name__)
-        return {"has_token": False, "token_expires_in": None, "groups_configured": []}
+        return none
 
 
 def _last_sync_errors() -> dict[str, str]:

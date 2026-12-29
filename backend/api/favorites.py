@@ -29,6 +29,7 @@ from typing import Optional
 from pysaka import Client
 from pysaka.manager import SyncManager
 from pysaka.credentials import get_token_manager
+from backend.api.errors import CodedHTTPException, service_failure
 from backend.services import session_store
 from backend.services.auth_service import renew_through_gate
 from backend.services.platform import (
@@ -50,6 +51,14 @@ logger = structlog.get_logger(__name__)
 
 
 class FavoriteResponse(BaseModel):
+    """The answer of both routes, also (with status 200) for a call that failed.
+
+    On a failure ``success`` is false, ``is_favorite`` is the opposite of what was
+    asked for, and ``error`` is a stable code, never a sentence: ``not_found``
+    (the service does not know the message) or one of
+    ``errors.service_failure``.
+    """
+
     success: bool
     message_id: int
     is_favorite: bool
@@ -142,6 +151,27 @@ def _update_local_favorite(message_id: int, is_favorite: bool, service: str) -> 
     return False
 
 
+async def _save_local_favorite(
+    service: str, message_id: int, is_favorite: bool
+) -> None:
+    """Write the star the service has just saved into the local archive.
+
+    Best-effort: a failure is logged, never raised, because the service holds the
+    new state and the answer must say so. The file scan runs in a worker thread.
+    """
+    try:
+        await asyncio.to_thread(
+            _update_local_favorite, message_id, is_favorite, service
+        )
+    except Exception as e:
+        logger.warning(
+            "favorite_local_update_failed",
+            service=service,
+            message_id=message_id,
+            error_type=type(e).__name__,
+        )
+
+
 async def _record_favorite_log(
     service: str, message_id: int, is_favorite: bool
 ) -> None:
@@ -162,26 +192,35 @@ async def _record_favorite_log(
 
 
 async def _get_client_and_session(service: str):
-    """Get pysaka client and aiohttp session with auth for given service."""
+    """Get pysaka client and aiohttp session with auth for given service.
+
+    Raises ``CodedHTTPException``: 503 ``test_mode``, 400 ``unknown_service``,
+    401 ``not_signed_in``, 500 ``failed`` when the client cannot be built or the
+    stored sign-in cannot be read (a sign-in kept in memory is used instead).
+    """
     if is_test_mode():
-        raise HTTPException(
-            status_code=503, detail="Favorites not available in test mode"
-        )
+        logger.info("favorite_client_skipped", code="test_mode")
+        raise CodedHTTPException(503, "test_mode", "test_mode")
 
     # Validate service
     try:
         validate_service(service)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        # The id came from the request, so it is not logged.
+        logger.warning("favorite_client_skipped", code="unknown_service")
+        raise CodedHTTPException(400, "unknown_service", "Unknown service") from None
 
     group = get_service_enum(service)
 
     try:
-        tm = get_token_manager()
+        tm = session_store.open_store(get_token_manager)
         token_data = await session_store.aload(group.value, tm=tm)
 
         if not token_data or not token_data.get("access_token"):
-            raise HTTPException(status_code=401, detail="Not authenticated")
+            logger.warning(
+                "favorite_client_skipped", service=service, code="not_signed_in"
+            )
+            raise CodedHTTPException(401, "not_signed_in", "not_signed_in")
 
         connector = aiohttp.TCPConnector(limit=5)
         session = aiohttp.ClientSession(connector=connector)
@@ -204,7 +243,7 @@ async def _get_client_and_session(service: str):
         logger.error(
             "favorite_client_failed", service=service, error_type=type(e).__name__
         )
-        raise HTTPException(status_code=500, detail=str(e))
+        raise CodedHTTPException(500, "failed", "failed") from None
 
 
 @router.post("/{message_id}", response_model=FavoriteResponse)
@@ -220,32 +259,37 @@ async def add_favorite(message_id: int, service: str):
 
     try:
         success = await client.add_favorite(session, message_id)
-
-        if success:
-            # Update local cache (blocking FS scan + write offloaded off the loop)
-            await asyncio.to_thread(_update_local_favorite, message_id, True, service)
-            await _record_favorite_log(service, message_id, True)
-            return FavoriteResponse(
-                success=True, message_id=message_id, is_favorite=True
+        if not success:
+            # The service does not know the message (404).
+            logger.warning(
+                "favorite_add_failed",
+                service=service,
+                message_id=message_id,
+                code="not_found",
             )
-        else:
             return FavoriteResponse(
                 success=False,
                 message_id=message_id,
                 is_favorite=False,
-                error="Server returned failure",
+                error="not_found",
             )
-
     except Exception as e:
+        _, code = service_failure(e)
         logger.error(
             "favorite_add_failed",
             service=service,
             message_id=message_id,
+            code=code,
+            status=getattr(e, "status_code", None),
             error_type=type(e).__name__,
         )
         return FavoriteResponse(
-            success=False, message_id=message_id, is_favorite=False, error=str(e)
+            success=False, message_id=message_id, is_favorite=False, error=code
         )
+    else:
+        await _save_local_favorite(service, message_id, True)
+        await _record_favorite_log(service, message_id, True)
+        return FavoriteResponse(success=True, message_id=message_id, is_favorite=True)
     finally:
         await session.close()
 
@@ -263,31 +307,36 @@ async def remove_favorite(message_id: int, service: str):
 
     try:
         success = await client.remove_favorite(session, message_id)
-
-        if success:
-            # Update local cache (blocking FS scan + write offloaded off the loop)
-            await asyncio.to_thread(_update_local_favorite, message_id, False, service)
-            await _record_favorite_log(service, message_id, False)
-            return FavoriteResponse(
-                success=True, message_id=message_id, is_favorite=False
+        if not success:
+            # The service does not know the message (404).
+            logger.warning(
+                "favorite_remove_failed",
+                service=service,
+                message_id=message_id,
+                code="not_found",
             )
-        else:
             return FavoriteResponse(
                 success=False,
                 message_id=message_id,
                 is_favorite=True,
-                error="Server returned failure",
+                error="not_found",
             )
-
     except Exception as e:
+        _, code = service_failure(e)
         logger.error(
             "favorite_remove_failed",
             service=service,
             message_id=message_id,
+            code=code,
+            status=getattr(e, "status_code", None),
             error_type=type(e).__name__,
         )
         return FavoriteResponse(
-            success=False, message_id=message_id, is_favorite=True, error=str(e)
+            success=False, message_id=message_id, is_favorite=True, error=code
         )
+    else:
+        await _save_local_favorite(service, message_id, False)
+        await _record_favorite_log(service, message_id, False)
+        return FavoriteResponse(success=True, message_id=message_id, is_favorite=False)
     finally:
         await session.close()

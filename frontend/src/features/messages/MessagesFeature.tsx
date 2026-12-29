@@ -164,12 +164,14 @@ interface MessagesFeatureProps {
     appSettings: AppSettings | null;
     syncVersion: number; // Increments when sync completes - triggers refresh
     onSyncNow?: () => void; // Manual sync trigger
+    signInUnreadable?: boolean; // The active service's stored sign-in cannot be read just now
 }
 
 export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     appSettings,
     syncVersion,
     onSyncNow,
+    signInUnreadable,
 }) => {
     const { t } = useTranslation();
     // False while Messages is kept mounted behind another feature (ContentArea, Decision 7 of plan F).
@@ -286,6 +288,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const [favoriteOverrides, setFavoriteOverrides] = useState<ReadonlyMap<number, boolean>>(EMPTY_FAVORITES);
     // The room the overrides belong to, read after an await (a failed save must not touch another room).
     const overridesRoomRef = useRef<string | undefined>(undefined);
+    // `service|message id` of the ★ saves still waiting for their answer: one at a time per message.
+    const favoritePendingRef = useRef(new Set<string>());
     // Bumped after each successful fetch; the incoming-call hook evaluates on it
     // (never on the cached render, which may be stale).
     const [freshFetch, setFreshFetch] = useState<{ seq: number; dir: string } | null>(null);
@@ -1036,13 +1040,22 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             clientLog('chat_load', { outcome: 'favorite_no_service', message_id: messageId });
             return;
         }
+        // A second toggle before the first answer would take the unsaved ★ for the saved one, and
+        // two failures would then leave the wrong star lit.
+        const pendingKey = `${activeService}|${messageId}`;
+        if (favoritePendingRef.current.has(pendingKey)) {
+            clientLog('chat_load', { outcome: 'favorite_pending', message_id: messageId });
+            return;
+        }
+        favoritePendingRef.current.add(pendingKey);
         const room = overridesRoomRef.current;
         setFavoriteOverrides(prev => withFavorite(prev, messageId, !currentState));
 
         // setFavorite resolves false on an HTTP error, a network failure or a
         // 200 with {success: false} (SD-CONTRACT-01), so a favourite that was
         // never saved never keeps its optimistic star.
-        const saved = await setFavorite(activeService, messageId, !currentState);
+        const saved = await setFavorite(activeService, messageId, !currentState)
+            .finally(() => favoritePendingRef.current.delete(pendingKey));
         if (!saved) {
             // Revert on failure (unless the user already left that room: its overrides are gone).
             if (overridesRoomRef.current === room) {
@@ -1075,6 +1088,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     readStateVersion={readStateVersion}
                     onSyncNow={onSyncNow}
                     paused={!featureActive}
+                    signInUnreadable={signInUnreadable}
                 />
             </div>
 

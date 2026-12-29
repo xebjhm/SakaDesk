@@ -45,9 +45,12 @@ import structlog
 
 from pysaka import Group
 from pysaka.blog import (
+    BlogDetailError,
     BlogGoneError,
+    BlogListError,
     MAX_PAGES_SAFETY_CAP,
     MemberInfo,
+    SkippedPost,
     get_scraper,
 )
 
@@ -118,6 +121,10 @@ GONE_REVIEW_PAUSE = timedelta(days=30)
 """Wait before a member whose posts are all hidden is looked at again; also how
 long a post stays hidden although her list still names it."""
 
+REVIEW_RETRY_PAUSE = timedelta(days=1)
+"""Wait before that look is tried again when her list or her post's page was
+refused or unreadable."""
+
 GONE_REVIEWS_PER_RUN = 5
 """Members with only hidden posts one backup looks at (one request each)."""
 
@@ -131,8 +138,14 @@ LIST_CHECK_HOLD = timedelta(days=1)
 """Wait before that check goes on after the site asked it to slow down (429 or
 503), or after its progress could not be stored."""
 
-LIST_WALK_PAUSE = timedelta(hours=6)
-"""Wait before a Nogizaka member's list is walked again for a post it did not give."""
+LIST_WALK_PAUSES = (timedelta(hours=6), timedelta(hours=24), timedelta(days=7))
+"""Wait before a Nogizaka member's list is walked again for a post it did not give:
+after the 1st and 2nd walk that was cut or left the post out, then every time. A
+walk is one request per list page, up to pysaka's 100. A miss does not raise the
+count: after one, the wait is that of the walks counted so far."""
+
+NOGIZAKA_LIST_PAGE = 32
+"""Posts pysaka asks for per page of a Nogizaka list."""
 
 POST_MAX_MISSES = 5
 """Walks that went past a post (or to the list's end) without it, before backups leave it alone."""
@@ -1157,7 +1170,16 @@ class _RequestsEnded(Exception):
 
 
 class _ListCut(Exception):
-    """A list page answered with an error, which the scraper takes for the list's end."""
+    """A request of a list read failed although the scraper ended the list normally."""
+
+
+def _failure_codes(error: BaseException) -> dict[str, Any]:
+    """What the log says about ``error``: its type, and pysaka's ``reason`` and HTTP
+    status when it has them. Never its text."""
+    codes: dict[str, Any] = {"error_type": type(error).__name__}
+    if isinstance(error, (BlogListError, BlogDetailError)):
+        codes.update(reason=error.reason, status=error.status_code)
+    return codes
 
 
 @dataclass(frozen=True)
@@ -1422,6 +1444,8 @@ def _never_reached(error: BaseException) -> bool:
     disconnect, a timeout or a TLS error, may come from the site."""
     if isinstance(error, aiohttp.ClientConnectorDNSError):
         return True
+    if isinstance(error, aiohttp.ClientConnectorCertificateError):
+        return False  # reading its ``os_error`` raises: aiohttp never sets it
     return isinstance(error, aiohttp.ClientConnectorError) and (
         error.errno in _OFFLINE_ERRNOS
         or getattr(error.os_error, "winerror", None) in _OFFLINE_WINERRORS
@@ -1633,7 +1657,8 @@ class _GatedRequest:
                 if log is not None and not self._photos:
                     log.failed = True
                     log.unreached = unreached
-                if not isinstance(e, ValueError):  # a malformed URL was never sent
+                # A malformed URL was never sent.
+                if not isinstance(e, aiohttp.InvalidURL):
                     await run.note_failure(type(e).__name__, reached=not unreached)
                 raise
             self._status = response.status
@@ -1890,7 +1915,9 @@ def _is_post_on_hold(blog: dict, now: datetime) -> bool:
         return True
     pause = _step(POST_RETRY_PAUSES, _post_failures(blog))
     return _is_within(blog.get("failed_at"), pause, now) or _is_within(
-        blog.get("list_tried_at"), LIST_WALK_PAUSE, now
+        blog.get("list_tried_at"),
+        _step(LIST_WALK_PAUSES, _count(blog.get("list_waits"))),
+        now,
     )
 
 
@@ -2074,10 +2101,11 @@ def _listed_marks(
     """The ``date_only`` / ``details_due`` keys of a row whose date a list gave.
 
     ``asked``: the post's page has answered, so a missing photo is no gap.
-    Nogizaka's list holds the whole post, so there midnight is a real time.
+    Nogizaka's list holds the whole post, so there midnight is a real time; only
+    a photo may be missing, which the post's text can give once it is stored.
     """
     if get_service_enum(service) is Group.NOGIZAKA46:
-        return {}
+        return {} if thumbnail else {"details_due": True}
     marks: dict[str, bool] = {}
     if _is_midnight(published_at):
         marks["date_only"] = marks["details_due"] = True
@@ -2473,7 +2501,8 @@ class BlogService:
     async def get_blog_members(self, service: str) -> Dict[str, str]:
         """Members who have blogs for a service, from the site.
 
-        While the service is stood down, those of the stored index.
+        While the service is stood down, or when the site's list cannot be read,
+        those of the stored index.
         """
         validate_service(service)
         if not _is_blog_supported(service):
@@ -2485,7 +2514,10 @@ class BlogService:
             async with aiohttp.ClientSession() as session:
                 scraper = get_scraper(group, run.session(session))
                 members = cast(Dict[str, str], await scraper.get_members())
-        except _RequestsEnded:
+        except (_RequestsEnded, BlogListError) as e:
+            logger.info(
+                "blog_members_from_stored_index", service=service, **_failure_codes(e)
+            )
             index = await self.load_blog_index(service)
             members = {
                 mid: _text(row.get("name")) for mid, row in index["members"].items()
@@ -2832,9 +2864,11 @@ class BlogService:
         Returns:
             Updated index dict with metadata for all members. ``sync_failed``
             is set, and ``last_sync`` not stamped, when every member failed,
-            the site listed no member (then also ``sync_failed_reason``
-            ``no_members``), the site is stood down (``stand_down``) or the
-            stored index cannot be opened (``index_unreadable``). What
+            the site listed no member or its member list was refused or
+            unreadable (then also ``sync_failed_reason`` ``no_members``), that
+            list met a network error (``members_unreachable``), the site is stood
+            down (``stand_down``) or the stored index cannot be opened
+            (``index_unreadable``). What
             was read until then is saved; when every member failed, only if
             a member with stored posts had her whole read cut short.
         """
@@ -2880,6 +2914,9 @@ class BlogService:
         await self._complete_rows(service, index)
 
         is_first_sync = not index.get("members")
+        # Nogizaka has none: pysaka looks for a post through up to 100 pages of the
+        # whole group's list, whose row holds nothing that hers did not.
+        has_post_pages = group is not Group.NOGIZAKA46
 
         connector = aiohttp.TCPConnector(limit=REQUESTS_AT_ONCE)
         async with aiohttp.ClientSession(connector=connector) as session:
@@ -2888,6 +2925,16 @@ class BlogService:
                 listed = await scraper.get_members()
             except _RequestsEnded:  # another run was told to stand down just now
                 listed = {}
+            except BlogListError as e:
+                logger.warning(
+                    "blog_member_list_failed", service=service, **_failure_codes(e)
+                )
+                if e.reason == "network":
+                    # A backup would only fail post by post.
+                    index["sync_failed"] = True
+                    index["sync_failed_reason"] = "members_unreachable"
+                    return index
+                listed = {}  # goes on as no_members: known posts are backed up
             members = _safe_blog_members(service, listed)
             _name_restored_members(service, index.setdefault("members", {}), members)
             completed = 0
@@ -2978,6 +3025,14 @@ class BlogService:
                 pending, dropped = _clean_pending(member_row.get("pending_dates"), now)
                 pending = [p for p in pending if p["id"] not in existing_ids]
                 batch = pending[:PENDING_RETRIES_PER_SYNC]
+                if not has_post_pages:
+                    if pending:
+                        logger.info(
+                            "blog_pending_not_asked",
+                            service=service,
+                            count=len(pending),
+                        )
+                    batch = []
                 if cancel_event and cancel_event.is_set():
                     batch = []
                 waiting = pending[len(batch) :]
@@ -3121,7 +3176,9 @@ class BlogService:
                                     and _parse_published(blog_data["published_at"])
                                     is None
                                 )
-                                if not blog_data["thumbnail"] or unknown_date:
+                                if has_post_pages and (
+                                    not blog_data["thumbnail"] or unknown_date
+                                ):
                                     needs_detail.append(
                                         (len(new_entries) - 1, blog_data)
                                     )
@@ -3160,7 +3217,8 @@ class BlogService:
                 again = [
                     row
                     for row in met
-                    if _count(row.get("detail_tries")) < PENDING_MAX_ATTEMPTS
+                    if has_post_pages
+                    and _count(row.get("detail_tries")) < PENDING_MAX_ATTEMPTS
                     and not _is_stopped(cancel_event)
                 ]
                 await asyncio.gather(
@@ -3287,6 +3345,18 @@ class BlogService:
                             member_row["history_incomplete"] = False
                             member_row["history_failures"] = 0
                             member_row["history_tried_at"] = now.isoformat()
+                    elif (
+                        not has_post_pages
+                        and scan_error is None
+                        and given
+                        and not member_row["blogs"]
+                        and len(given) < NOGIZAKA_LIST_PAGE
+                    ):
+                        # Only undated posts, all on one page: nothing is owed, and
+                        # reading that page again costs what any look costs.
+                        logger.info(
+                            "blog_history_undated", service=service, given=len(given)
+                        )
                     elif given or (
                         stored_count and not isinstance(scan_error, _RequestsEnded)
                     ):
@@ -3335,7 +3405,7 @@ class BlogService:
                     logger.warning(
                         "blog_member_sync_failed",
                         service=service,
-                        error_type=type(result).__name__,
+                        **_failure_codes(result),
                     )
             if failed_members:
                 logger.warning(
@@ -3684,7 +3754,7 @@ class BlogService:
                         "blog_download_failed",
                         service=service,
                         blog_id=item.blog_id,
-                        error_type=type(e).__name__,
+                        **_failure_codes(e),
                     )
                     stats["failed"] += 1
                     if not asked.unreached:  # else it says nothing about the post
@@ -3722,7 +3792,7 @@ class BlogService:
                     if run.ended:
                         skip(len(items))
                         return
-                    missing = await self._download_from_list(
+                    missing, left_out = await self._download_from_list(
                         scraper,
                         member_id,
                         items,
@@ -3730,6 +3800,8 @@ class BlogService:
                         download_or_put_off,
                         cancel_event,
                     )
+                    for key, count in left_out.items():
+                        stats[key] += count
                     if run.ended:
                         skip(missing)
                     else:
@@ -3789,17 +3861,20 @@ class BlogService:
         index: dict,
         download_one,
         cancel_event: Optional[threading.Event],
-    ) -> int:
+    ) -> tuple[int, dict[str, int]]:
         """Download a member's queued posts from one walk of her full-content list.
 
         ``scraper.get_blogs`` gives the full posts, newest first; the walk ends
         with the last queued post or a day past the oldest one's date. Returns
-        how many posts it did not give. When it read anything at all, those are
-        put on hold in ``index`` (``LIST_WALK_PAUSE``), so the walk is not
-        repeated by every backup; it also counts as a miss (``POST_MAX_MISSES``)
-        for one the walk went past, and for all when it came to the list's end.
-        A walk that read nothing cost one request and one the gate ended was not
-        the posts' fault: neither holds anything back.
+        how many posts it did not give, and how many it named but had to leave
+        out: ``failed`` (refused or unreadable, a passing failure) and
+        ``removed`` (gone). When it read anything at all, or the first page
+        answered but was unreadable, those it did not give are put on hold in
+        ``index`` (``LIST_WALK_PAUSES``), so the walk is not repeated by every
+        backup; it also counts as a miss (``POST_MAX_MISSES``) for one the walk
+        went past, and for all when it came to the list's end. A walk whose
+        first page was refused or not reached cost one request and one the gate
+        ended was not the posts' fault: neither holds anything back.
         """
         wanted = {item.blog_id: item for item in items}
         margin = timedelta(days=1)
@@ -3808,13 +3883,29 @@ class BlogService:
         read_any = False
         at_end = False
         asked = _RequestLog()
-        pages = scraper.get_blogs(member_id)
+        skipped: list[SkippedPost] = []  # pysaka adds to it during the walk
+        reasons: dict[str, int] = {}
+        left_out = {"failed": 0, "removed": 0}
+
+        def take_skipped() -> None:
+            for post in skipped:
+                reasons[post.reason] = reasons.get(post.reason, 0) + 1
+                item = wanted.pop(post.id, None)
+                if item is None:
+                    continue
+                gone = post.reason == "gone"
+                left_out["removed" if gone else "failed"] += 1
+                self._note_post_result(index, item, "gone" if gone else "left_out")
+            skipped.clear()
+
+        pages = scraper.get_blogs(member_id, skipped=skipped)
         try:
             with _watch_requests() as asked:
                 async for entry in pages:
                     if _is_stopped(cancel_event):
-                        return 0
+                        return 0, left_out
                     read_any = True
+                    take_skipped()
                     if isinstance(entry.published_at, datetime):
                         reached = min(reached or entry.published_at, entry.published_at)
                     item = wanted.pop(entry.id, None)
@@ -3827,15 +3918,27 @@ class BlogService:
         except _RequestsEnded:
             asked.skipped = True
         except Exception as e:
+            # Such an answer used to look like the list's end, which held the posts.
+            read_any = read_any or (
+                isinstance(e, BlogListError) and e.reason == "unreadable"
+            )
             logger.warning(
                 "blog_list_read_failed",
                 service=items[0].service,
-                error_type=type(e).__name__,
+                **_failure_codes(e),
             )
         finally:
             await _close_pages(pages)
+        take_skipped()
+        if reasons:
+            logger.warning(
+                "blog_list_posts_left_out",
+                service=items[0].service,
+                queued=sum(left_out.values()),
+                **reasons,
+            )
         if _is_stopped(cancel_event) or not wanted:
-            return 0
+            return 0, left_out
         passed = 0
         for item in wanted.values():
             gone_by = (
@@ -3853,7 +3956,7 @@ class BlogService:
             count=len(wanted),
             passed=passed,
         )
-        return len(wanted)
+        return len(wanted), left_out
 
     def _note_post_result(
         self, index: dict, item: BlogDownloadItem, result: str
@@ -3862,8 +3965,9 @@ class BlogService:
 
         ``result``: ``stored``, ``failed`` (its download), ``gone`` (its page
         answered 404 or 410; the last of ``GONE_ANSWERS_TO_HIDE`` such answers
-        hides it), ``missed`` (its member's list does not have it) or
-        ``not_reached`` (the list was cut).
+        hides it), ``left_out`` (its member's list names it, but it could not be
+        read: a failure that also waits like a walk), ``missed`` (its member's
+        list does not have it) or ``not_reached`` (the list was cut).
         """
         rows = index.get("members", {}).get(item.member_id, {}).get("blogs", [])
         row = next((b for b in rows if b.get("id") == item.blog_id), None)
@@ -3877,6 +3981,7 @@ class BlogService:
                 row["failed_at"], row["failures"] = None, 0
             if "list_tried_at" in row:
                 row["list_tried_at"], row["list_misses"] = None, 0
+                row["list_waits"] = 0
             if "gone_count" in row:
                 _show_post(row, datetime.now(timezone.utc))
         elif result == "gone":
@@ -3891,14 +3996,19 @@ class BlogService:
                 answers=row["gone_count"],
                 hidden=hidden,
             )
-        elif result == "failed":
+        elif result in ("failed", "left_out"):
             row["failed_at"], row["failures"] = now, _post_failures(row) + 1
+            if result == "left_out":
+                row["list_tried_at"] = now
+                row["list_waits"] = _count(row.get("list_waits")) + 1
         else:
             misses = row.get("list_misses")
             row["list_tried_at"] = now
             row["list_misses"] = (misses if isinstance(misses, int) else 0) + int(
                 result == "missed"
             )
+            if result == "not_reached":
+                row["list_waits"] = _count(row.get("list_waits")) + 1
 
     async def _review_hidden_members(
         self,
@@ -3907,13 +4017,17 @@ class BlogService:
         index: dict,
         cancel_event: Optional[threading.Event],
     ) -> int:
-        """Look again at members with ``blogs_removed``; returns how many.
+        """Look again at members with ``blogs_removed``; returns how many rows changed.
 
         Each at most every ``GONE_REVIEW_PAUSE`` (at once when an earlier version
         set the flag without a time) and ``GONE_REVIEWS_PER_RUN`` per run, with
         one request: her newest post's page, or on Nogizaka, where no page tells,
         the first page of her list. When the site has it, she and all her posts
-        are shown again. ``index`` is changed, not saved.
+        are shown again. A list (``BlogListError``) or a post's page
+        (``BlogDetailError``) that was refused or could not be read is no look:
+        it ends the looks of this backup, and she is asked for again after
+        ``REVIEW_RETRY_PAUSE``. A list or page lost to the network ends them too,
+        without that pause. ``index`` is changed, not saved.
         """
         now = datetime.now(timezone.utc)
         due = [
@@ -3921,12 +4035,13 @@ class BlogService:
             for member_id, row in index.get("members", {}).items()
             if row.get("blogs_removed")
             and not _is_within(row.get("blogs_removed_at"), GONE_REVIEW_PAUSE, now)
+            and not _is_within(row.get("review_tried_at"), REVIEW_RETRY_PAUSE, now)
             and (posts := _readable_blogs(service, "review", row.get("blogs", [])))
         ][:GONE_REVIEWS_PER_RUN]
         if not due:
             return 0
         group = get_service_enum(service)
-        reviewed = shown = 0
+        reviewed = shown = put_off = 0
         async with aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(limit=1)
         ) as session:
@@ -3961,11 +4076,21 @@ class BlogService:
                     pass
                 except _RequestsEnded:
                     break
+                except (BlogListError, BlogDetailError) as e:
+                    if e.reason != "network":
+                        row["review_tried_at"] = now.isoformat()
+                        put_off = 1
+                    logger.info(
+                        "blog_member_review_put_off",
+                        service=service,
+                        **_failure_codes(e),
+                    )
+                    break
                 except Exception as e:
                     logger.info(
                         "blog_member_review_failed",
                         service=service,
-                        error_type=type(e).__name__,
+                        **_failure_codes(e),
                     )
                 if asked.skipped or (asked.failed and not asked.gone):
                     break  # it says nothing about her posts: a later backup asks
@@ -3983,7 +4108,7 @@ class BlogService:
             count=reviewed,
             shown=shown,
         )
-        return reviewed
+        return reviewed + put_off
 
     def _mark_blog_removed(self, index: dict, member_id: str, blog_id: str):
         """Mark a blog as permanently removed in the index."""
@@ -4331,10 +4456,10 @@ class BlogService:
                 results[idx] = _photo_not_asked(img_url)
             except Exception as e:
                 logger.warning("blog_image_download_error", error_type=type(e).__name__)
-                # A ValueError is a malformed URL (aiohttp.InvalidURL): final.
+                # A malformed URL (aiohttp.InvalidURL) is final.
                 results[idx] = (
                     {"original_url": img_url, "local_path": None}
-                    if isinstance(e, ValueError)
+                    if isinstance(e, aiohttp.InvalidURL)
                     else _photo_gap(img_url)
                 )
             if (
@@ -4374,7 +4499,9 @@ class BlogService:
         of the service it does nothing and returns ``{"held": True}``.
 
         A failed stage 1 ends the backup, except when only the member list came
-        back empty: the posts already in the index are then still backed up.
+        back empty, refused or unreadable (``no_members``): the posts already in
+        the index are then still backed up, and the result has
+        ``members_unread: True``.
         Both stages share one request budget (:class:`_BlogRun`); once it is
         spent, or while the site is stood down, the backup ends.
         """
@@ -4448,6 +4575,8 @@ class BlogService:
             total_elapsed=f"{time.monotonic() - t0:.1f}s",
             **{k: v for k, v in stats.items() if k != "cancelled"},
         )
+        if isinstance(stage1, dict) and stage1.get("sync_failed"):
+            return {**stats, "members_unread": True}
         return stats
 
     # =========================================================================
@@ -4604,6 +4733,27 @@ class BlogService:
         search index. A cached post opens as it is; photos it lacks for a
         passing reason are asked for once more in the background, whatever a
         backup's limits or a stand-down say (``_queue_photo_repair``).
+
+        Nothing is stored when the post itself could not be fetched. Raises:
+
+        - a plain ``ValueError`` for an unknown service, for a post that is not in
+          the index (or whose row there cannot be read, or while the index cannot
+          be opened), and on Nogizaka also for a post that is in the index but
+          that her list on the site does not have;
+        - ``UnsafePath`` (a ``ValueError``) when the post's folder name would not
+          be safe;
+        - ``BlogDetailError`` (a ``ValueError``) when the post's page, on Nogizaka
+          a page of her list, answered with a status other than 200, 404 and
+          410 or could not be read; it may work later;
+        - ``BlogGoneError`` when that page answered 404 or 410;
+        - ``aiohttp.ClientError`` or ``TimeoutError`` when the network failed (a
+          certificate error, ``aiohttp.ClientConnectorCertificateError``, is a
+          ``ValueError`` too);
+        - ``OSError`` when the stored post cannot be read or the fetched one
+          cannot be written.
+
+        A photo that cannot be fetched or written raises nothing: the post is
+        stored with a gap in its place.
         """
         validate_service(service)
         group = get_service_enum(service)
@@ -4963,7 +5113,7 @@ class BlogService:
                     "blog_list_check_page_failed",
                     service=service,
                     page=page,
-                    error_type=type(e).__name__,
+                    **_failure_codes(e),
                 )
             finally:
                 slow.first_page = 0
@@ -5471,10 +5621,20 @@ class BlogBackupManager:
         try:
             logger.info(f"Standalone blog backup started for {service}")
             result = await self._sync_until_stopped(service, cancel_event)
-            if lists_to_check(await BlogService().load_blog_index(service)):
+            outcome = result if isinstance(result, dict) else {}
+            if outcome.get("held"):
+                return  # nothing was read: nothing to index, no list check either
+            # The one-time check follows only a backup that has read the member
+            # list; after a failed one the site gets no further requests.
+            failed = next(
+                (k for k in ("sync_failed", "members_unread") if outcome.get(k)), None
+            )
+            if failed is not None:
+                logger.info(
+                    "blog_list_check_not_started", service=service, reason=failed
+                )
+            elif lists_to_check(await BlogService().load_blog_index(service)):
                 self.start_list_check(service, after=cancel_event)
-            if isinstance(result, dict) and result.get("held"):
-                return  # nothing was read, so there is nothing to index
             if cancel_event.is_set():
                 logger.info("blog_backup_stopped", service=service)
             else:
