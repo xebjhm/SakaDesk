@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Reporting a problem, or an idea, starts inside SakaDesk.** The entry in
+  the gear menu now shows you the whole report before anything leaves your
+  PC. You can copy it, save it as a file, or post it on GitHub after a note
+  that says what GitHub receives.
 - **Translate follows the language SakaDesk is shown in.** With SakaDesk in
   Japanese, the Translate button now appears only after you choose a
   translation language in Settings; before, it translated into English.
