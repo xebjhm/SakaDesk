@@ -192,6 +192,36 @@ def test_digits_and_separators_alone_are_no_code(trail, value):
     assert line["fields"] == {"detail": f"<str:{len(value)}>"}
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        *("memberid", "MEMBERID", "member_id_", "Member-Id", "groupid", "messageid"),
+        *("STATEKEY", "statekey", "APIKey", "api.key", "keptas", "nick_name", "e-mail"),
+    ],
+)
+@pytest.mark.parametrize("value", ["hanako", 58])
+def test_a_listed_key_is_dropped_however_its_words_are_joined(trail, key, value):
+    log.info("key_checked", count=7, **{key: value})
+    (line,) = _lines(trail)
+    assert line["fields"] == {"count": 7}
+
+
+@pytest.mark.parametrize(
+    "key", ["members", "groups", "newest", "renewal", "text_chars", "mode", "hosted"]
+)
+def test_a_key_that_only_looks_like_a_listed_one_is_kept(trail, key):
+    log.info("key_checked", **{key: 7})
+    (line,) = _lines(trail)
+    assert line["fields"] == {key: 7}
+
+
+@pytest.mark.parametrize("key", ["newservice", "NEWSERVICE", "new_service_", "Site_"])
+def test_a_service_key_is_known_however_its_words_are_joined(trail, key):
+    log.info("service_checked", **{key: "HanakoBackup"})
+    (line,) = _lines(trail)
+    assert line["fields"] == {key: "<str:12>"}
+
+
 @pytest.mark.parametrize("key", ["service", "new_service", "newService", "site"])
 @pytest.mark.parametrize(
     ("value", "kept"),

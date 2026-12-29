@@ -9,14 +9,17 @@ own service identifiers passes. Under any other key, booleans, integers and shor
 code-like strings with a letter in them pass. Everything else is replaced by its type,
 with the length when it has one, such as ``<str:57>``.
 
-The rules look at the form, not at the meaning, so two things can still pass:
+The rules look at the form, not at the meaning, so these can still pass:
 
 * an event name that has the form of a lower-case code (``synced_34``), also when it
   was put together at run time;
-* a short Latin word, such as a name, or an integer, as a value under any other key
-  that is not dropped.
+* a field's own name, when a caller builds the key from a value;
+* as a value under any other key that is not dropped: an integer, a short Latin word,
+  such as a name, or any other short code-like string with a letter in it, such as a
+  file name or joined ids (``34_58.jpg``, ``g34_m58``).
 
-An excerpt that is shown or sent must therefore still go through the scrubbers.
+An excerpt must therefore go through the scrubbers before it is shown or sent. They do
+not remove ids, so the excerpt must not rely on them for that.
 
 One JSON object per line, at most :data:`MAX_LINES` lines, in ``report_trail.log``
 in the app's log folder. Nothing reads the file yet.
@@ -65,6 +68,7 @@ _EVENT_CHARS = re.compile(r"[A-Za-z0-9_. -]{1,80}")
 _EVENT_CODE = re.compile(r"[a-z0-9]+(?:[_.-][a-z0-9]+)+")
 _LONG_RUN = re.compile(r"[A-Za-z0-9]{16,}")
 _CAMEL_STEP = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_KEY_SEPARATORS = re.compile(r"[_.-]")
 
 _DROPPED_KEYS = frozenset(
     {
@@ -87,6 +91,7 @@ _DROPPED_KEYS = frozenset(
         "url",
         "key",
         "state_key",
+        "api_key",
         "username",
         "userid",
         "filepath",
@@ -168,19 +173,24 @@ def _safe_value(value: Any) -> bool | int | str:
     return _marker(value)
 
 
-def _plain_key(key: str) -> str:
-    """The key in lower case with ``_`` between its parts (``memberId``, ``Member-ID``
-    and ``member.id`` are all ``member_id``)."""
-    return _CAMEL_STEP.sub("_", key).lower().replace("-", "_").replace(".", "_")
+def _joined(key: str) -> str:
+    """The key in lower case without ``_``, ``-`` and ``.`` (``memberId``, ``MEMBERID``
+    and ``member_id_`` are all ``memberid``)."""
+    return _KEY_SEPARATORS.sub("", key.lower())
+
+
+_DROPPED_JOINED = frozenset(_joined(key) for key in _DROPPED_KEYS)
+_SERVICE_JOINED = frozenset(_joined(key) for key in _SERVICE_KEYS)
 
 
 def _safe_field(key: str, value: Any) -> bool | int | str:
     """The value as the trail holds it under this key, which is not a dropped one.
 
-    Under :data:`_SERVICE_KEYS`, in any spelling, one of :data:`_SERVICES` as is and
-    anything else as a marker; under every other key :func:`_safe_value`.
+    Under :data:`_SERVICE_KEYS`, compared as :func:`_joined` gives them, one of
+    :data:`_SERVICES` as is and anything else as a marker; under every other key
+    :func:`_safe_value`.
     """
-    if _plain_key(key) in _SERVICE_KEYS:
+    if _joined(key) in _SERVICE_JOINED:
         known = isinstance(value, str) and value in _SERVICES
         return str(value) if known else _marker(value)
     return _safe_value(value)
@@ -190,11 +200,17 @@ def _is_dropped(key: Any) -> bool:
     """Whether a field goes with its key: the key is not code-like, or it is one of
     :data:`_DROPPED_KEYS` or ends in one of :data:`_DROPPED_SUFFIXES`.
 
-    The spelling makes no difference (:func:`_plain_key`)."""
+    A listed key is found however its words are joined (:func:`_joined`). An ending
+    is found in any letter case after ``_``, ``-``, ``.`` or a camelCase step
+    (``cache_path``, ``Cache-Path``, ``cachePath``), not inside one run of letters
+    (``cachepath``).
+    """
     if not isinstance(key, str) or not _CODE.fullmatch(key):
         return True
-    plain = _plain_key(key)
-    return plain in _DROPPED_KEYS or plain.endswith(_DROPPED_SUFFIXES)
+    if _joined(key) in _DROPPED_JOINED:
+        return True
+    parts = _KEY_SEPARATORS.sub("_", _CAMEL_STEP.sub("_", key)).lower()
+    return parts.endswith(_DROPPED_SUFFIXES)
 
 
 def _is_constant_of_the_caller(text: str) -> bool:

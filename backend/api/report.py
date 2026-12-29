@@ -592,7 +592,8 @@ def _get_nicknames() -> Optional[list[str]]:
     settings could not be read and no last good value exists: the callers
     then fail closed (:func:`_withhold_free_text`), never send unredacted logs.
     An absent settings file gives ``[]``: no nickname was ever saved, as on a
-    first run.
+    first run, or the file was set aside as damaged and the nicknames in it are
+    not known.
     """
     try:
         data = read_settings_file(get_settings_path())
