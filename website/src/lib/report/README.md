@@ -185,7 +185,8 @@ No rule may show a browser challenge to the app's `POST`: the app is not a brows
    503. Then put the setting back and deploy.
 8. Last, because it uses up the limit for ten minutes: with the app's user agent, more than 5
    `POST` requests in 10 minutes are answered 429, and a page of the site still loads and
-   counts its visit meanwhile.
+   counts its visit meanwhile. Send the bytes of check 2 again for this, so that no further
+   issue is filed.
 
 ## Runbook
 
