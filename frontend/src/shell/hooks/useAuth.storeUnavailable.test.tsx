@@ -86,4 +86,19 @@ describe('useAuth: the stored sign-in cannot be read', () => {
         await advance(300_000)
         expect(state()).toMatchObject({ renewing: true, unavailable: true })
     })
+
+    // An outage that outlasts the first wait leaves a group that was signed in as unknown, never as a lost login.
+    it('a group that was signed in is not shown as signed out while the store stays unreadable', async () => {
+        // The token is close to its end, so its renewal is due after exactly 60 s. That call gets an
+        // answer without a known result here, and the status is read again.
+        const nearExpiry = { authenticated: true, expires_at: Math.floor(Date.now() / 1000) + 300 }
+        stubStatuses(nearExpiry, UNAVAILABLE)
+        const state = await start()
+        expect(state()).toEqual({ connected: true, renewing: false, lost: false, unavailable: false })
+
+        await advance(60_000)
+        expect(state()).toEqual({ connected: false, renewing: true, lost: false, unavailable: true })
+        await advance(65_000)
+        expect(state()).toEqual({ connected: false, renewing: false, lost: false, unavailable: true })
+    })
 })

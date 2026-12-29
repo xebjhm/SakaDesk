@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,15 +12,33 @@ import i18n from '../i18n'
 
 const SVC = 'hinatazaka46'
 
-// The main layout is not under test: a stub keeps its data fetches from outliving the test.
+// The main layout is not under test: a stub keeps its data fetches from outliving the test. It can open Settings.
 vi.mock('../core/layout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../core/layout')>()),
-  Layout: () => <div data-testid="layout-stub" />,
+  Layout: ({ onOpenSettings }: { onOpenSettings: () => void }) => (
+    <div data-testid="layout-stub"><button onClick={onOpenSettings}>stub-settings</button></div>
+  ),
+}))
+
+// Settings: only its two sync actions, which close it as the real one does.
+type SettingsActions = Pick<ComponentProps<typeof import('./components/SettingsModal').SettingsModal>,
+  'activeService' | 'onVerifyAndFix' | 'onDeepResync' | 'onClose'>
+vi.mock('./components/SettingsModal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./components/SettingsModal')>()),
+  SettingsModal: ({ activeService, onVerifyAndFix, onDeepResync, onClose }: SettingsActions) => (
+    <div>
+      <button onClick={() => { onVerifyAndFix(activeService); onClose() }}>stub-verify</button>
+      <button onClick={() => { onDeepResync(activeService); onClose() }}>stub-deep-resync</button>
+    </div>
+  ),
 }))
 
 // The end of a running sync with an expired session, as the real hook reports it: it marks the
-// service and names it for the dialog. Everything else is the real hook.
-const { sync } = vi.hoisted(() => ({ sync: { expire: (_service: string): void => {} } }))
+// service and names it for the dialog. Verify and Deep re-sync are only noted in `asked`; the test
+// ends them with `expire`. Everything else is the real hook.
+const { sync } = vi.hoisted(() => ({
+  sync: { expire: (_service: string): void => {}, asked: [] as string[] },
+}))
 vi.mock('./hooks/useSync', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./hooks/useSync')>()
   const { useCallback, useState } = await import('react')
@@ -33,7 +52,12 @@ vi.mock('./hooks/useSync', async (importOriginal) => {
         args.markServiceDisconnected?.(service, 'Session expired')
         setExpired(service)
       }
-      return { ...real, sessionExpiredService: expired, clearSessionExpired }
+      const startSync: typeof real.startSync = async (blocking, service, forceResync) => {
+        if (forceResync) sync.asked.push(`deep-resync ${service}`)
+        else await real.startSync(blocking, service)
+      }
+      const verifyAndFix: typeof real.verifyAndFix = async (service) => { sync.asked.push(`verify ${service}`) }
+      return { ...real, startSync, verifyAndFix, sessionExpiredService: expired, clearSessionExpired }
     },
   }
 })
@@ -75,6 +99,7 @@ beforeEach(async () => {
   prefsGate = deferred()
   statusAnswered = 0
   status = LOST
+  sync.asked = []
   // The cache outlives a test (one module for the file), so each start reads the same saved values.
   vi.spyOn(persisted, 'getPref').mockImplementation(<T,>(key: string, fallback: T): T =>
     (key in PREFS ? (PREFS[key] as T) : fallback))
@@ -189,6 +214,31 @@ describe('one prompt per lost login', () => {
 
   it('closes by itself when the backend recovers the login, and asks again when it is lost anew', async () => {
     await startLost()
+    await statusBecomes(signedIn(), 'connected')
+    await noDialog()
+    act(() => { sync.expire(SVC) })
+    expect(await prompt()).toBeInTheDocument()
+  })
+
+  // Closing the dialog is not final: a sync the user starts themselves may ask to sign in again.
+  it.each([
+    ['Verify', 'stub-verify', `verify ${SVC}`],
+    ['Deep re-sync', 'stub-deep-resync', `deep-resync ${SVC}`],
+  ])('asks again after it was closed when %s finds the login lost', async (_name, button, asked) => {
+    await press(await startLost(), 'common.cancel')
+    await noDialog()
+    await userEvent.click(screen.getByRole('button', { name: 'stub-settings' }))
+    await userEvent.click(await screen.findByRole('button', { name: button }))
+    expect(sync.asked).toEqual([asked])
+    await noDialog()
+    act(() => { sync.expire(SVC) })
+    expect(await prompt()).toBeInTheDocument()
+  })
+
+  // Closing the dialog counts for that lost login only: once the login works again, the next loss asks anew.
+  it('asks again after it was closed when the login works again and is then lost anew', async () => {
+    await press(await startLost(), 'common.cancel')
+    await noDialog()
     await statusBecomes(signedIn(), 'connected')
     await noDialog()
     act(() => { sync.expire(SVC) })
