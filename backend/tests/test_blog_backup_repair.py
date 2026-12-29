@@ -3429,3 +3429,139 @@ def test_a_nogizaka_member_with_only_an_undated_post_owes_no_history(
     asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))  # at once
     assert _ids(nogizaka.read_index(), "58") == {"58003"}
     assert stub.count("list") == 1
+
+
+# --- Wave 3: a list whose dates cannot be read --------------------------------
+
+
+class ChangedDates(NogizakaSite):
+    """A Nogizaka list whose dates are written in a way pysaka cannot read;
+    ``kept``: the ids of the posts whose date is still written as before."""
+
+    kept: tuple = ()
+
+    def body(self, kind, key):
+        body = super().body(kind, key)
+        if kind != "list":
+            return body
+        rows = json.loads(body[len("res(") : -len(");")])["data"]
+        for row in rows:
+            if row["code"] not in self.kept:
+                row["date"] = row["date"].replace("/", "-")
+        return f"res({json.dumps({'data': rows}, ensure_ascii=False)});"
+
+
+@pytest.fixture
+def changed_dates(nogizaka, monkeypatch):
+    """``changed_dates(posts, kept)`` puts such a site in place; ``store`` writes
+    the index, with ``member`` added to each member's row."""
+    import pysaka.blog.nogizaka as scraper
+
+    monkeypatch.setattr(scraper, "PAGE_DELAY", 0)
+
+    def put(posts, kept=()) -> ChangedDates:
+        stub = ChangedDates(posts)
+        stub.kept = kept
+        monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+        return stub
+
+    def store(posts, **member):
+        nogizaka.index_path.parent.mkdir(parents=True, exist_ok=True)
+        rows = {
+            mid: {
+                "name": _name(mid),
+                "blogs": [_stored_row(mid, d) for d in days],
+                **member,
+            }
+            for mid, days in posts.items()
+        }
+        nogizaka.index_path.write_text(
+            json.dumps({"members": rows}, ensure_ascii=False), encoding="utf-8"
+        )
+
+    put.store = store
+    return put
+
+
+def _stopped_undated(logs) -> list[tuple]:
+    """``members`` and ``rows`` of every ``blog_list_stopped_undated`` line."""
+    return [
+        (e["members"], e["rows"])
+        for e in logs
+        if e["event"] == "blog_list_stopped_undated"
+    ]
+
+
+def test_a_list_without_a_readable_date_costs_one_request_per_member_and_check(
+    nogizaka, changed_dates
+):
+    """The first page of each list ends at a stored post, and the read with it."""
+    posts = {"58": SEVENTY, "59": SEVENTY}
+    changed_dates.store(posts)
+    stub = changed_dates({**posts, "58": [71, *SEVENTY]})
+    with capture_logs() as logs:
+        asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 2  # not the 3 pages of each list
+    assert _stopped_undated(logs) == [(2, 64)]  # one line for the run
+
+    asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 4
+    index = nogizaka.read_index()
+    assert len(_ids(index, "58")) == len(_ids(index, "59")) == 70
+    # Her new post waits for a date it can be stored with.
+    assert [p["id"] for p in index["members"]["58"]["pending_dates"]] == ["58071"]
+
+
+@pytest.mark.parametrize(
+    "stored,kept",
+    [
+        (SEVENTY, "58070"),  # her newest post, the first row
+        (SEVENTY[31:], "58039"),  # the last row of the page, 31 new posts above it
+    ],
+)
+def test_one_readable_date_on_the_first_page_lets_the_read_go_on(
+    nogizaka, changed_dates, stored, kept
+):
+    changed_dates.store({"58": stored})
+    stub = changed_dates({"58": SEVENTY}, kept=(kept,))
+    with capture_logs() as logs:
+        asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 3  # to the end of her list
+    assert _stopped_undated(logs) == []
+
+
+def test_a_whole_read_is_never_cut_for_want_of_a_date(nogizaka, changed_dates):
+    changed_dates.store({"58": SEVENTY}, history_incomplete=True)
+    stub = changed_dates({"58": SEVENTY})
+    with capture_logs() as logs:
+        asyncio.run(BlogService().sync_blog_metadata("nogizaka46"))
+    assert stub.count("list") == 3
+    assert nogizaka.read_index()["members"]["58"]["history_incomplete"] is False
+    assert _stopped_undated(logs) == []
+
+
+class ChangedDays(DatedSite):
+    """A Hinatazaka list whose days are written in a way pysaka cannot read; the
+    page of a post has its date as before."""
+
+    def body(self, kind, key):
+        body = super().body(kind, key)
+        if kind != "list":
+            return body
+        return re.sub(r"(\d{4})\.(\d\d)\.(\d\d)</div>", r"\1-\2-\3</div>", body)
+
+
+def test_such_a_read_ends_at_a_stored_post_and_leaves_no_unread_post_above_it(
+    archive, site, monkeypatch
+):
+    """The pages of her new posts date them, so the cursor moves past them all."""
+    days = list(range(45, 0, -1))
+    site.store({"58": days[40:]})
+    stub = ChangedDays({"58": days})
+    monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
+    with capture_logs() as logs:
+        _visit(archive)
+    assert _ids(archive.read_index(), "58") == {f"58{day:03d}" for day in days}
+    # 5 pages of 10 up to the first stored post, and a page for each new post.
+    assert (stub.count("list"), stub.count("post")) == (5, 40)
+    assert _stopped_undated(logs) == [(1, 41)]

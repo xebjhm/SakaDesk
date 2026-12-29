@@ -168,6 +168,10 @@ PHOTO_REPAIR_PARALLEL = 3
 KNOWN_ROWS_STOP = 100
 """An incremental list read ends after this many stored posts in a row."""
 
+UNDATED_ROWS_STOP = NOGIZAKA_LIST_PAGE
+"""An incremental list read ends at a stored post once it gave this many rows
+and none of them had a readable date (one page of a Nogizaka list)."""
+
 
 def _blog_folder(base: Path, member_name: str, blog_id: str, date: str) -> Path:
     """Folder of one cached blog under a service's blogs ``base``.
@@ -2855,8 +2859,9 @@ class BlogService:
         offers no other start. A read that gave no entry and left nothing
         stored has no such wait: it cost one request.
         Otherwise the read ends at her newest stored post, after
-        ``KNOWN_ROWS_STOP`` stored posts in a row, or after 5 pages when no
-        stored date can serve as that cursor.
+        ``KNOWN_ROWS_STOP`` stored posts in a row, at a stored post once
+        ``UNDATED_ROWS_STOP`` rows were read and none had a readable date, or
+        after 5 pages when no stored date can serve as that cursor.
 
         Args:
             run: The backup's request budget; without one the sync has its own.
@@ -2949,6 +2954,9 @@ class BlogService:
             # Members newly marked for the one-time check; hidden posts shown again.
             checks_due = 0
             shown_again = 0
+            # Incremental reads ended for want of a readable date; the rows they read.
+            stopped_undated = 0
+            undated_rows = 0
 
             async def sync_member(member_id: str, member_name: str):
                 nonlocal completed
@@ -2970,7 +2978,7 @@ class BlogService:
 
             async def _sync_one(member_id: str, member_name: str):
                 nonlocal rejected_blogs, skipped_dates, pending_resolved, cut_short
-                nonlocal checks_due, shown_again
+                nonlocal checks_due, shown_again, stopped_undated, undated_rows
 
                 if member_id not in index["members"]:
                     index["members"][member_id] = {"name": member_name, "blogs": []}
@@ -3097,6 +3105,7 @@ class BlogService:
                 needs_detail: list[tuple[int, dict]] = []
                 scan_error: Optional[Exception] = None
                 known_in_a_row = 0
+                dated = False  # whether a row of this read had a readable date
                 # What the list read came to: ids, the last one, the oldest date.
                 given: set[str] = set()
                 last_given: Optional[str] = None
@@ -3143,6 +3152,7 @@ class BlogService:
                                 seen_at = _parse_published(seen_at)
                             if isinstance(seen_at, datetime) and seen_at.tzinfo:
                                 reached = min(reached or seen_at, seen_at)
+                            dated = dated or isinstance(seen_at, datetime)
                             known_in_a_row = (
                                 known_in_a_row + 1 if entry.id in existing_ids else 0
                             )
@@ -3151,6 +3161,17 @@ class BlogService:
                                 logger.warning(
                                     "blog_list_stopped_at_known", service=service
                                 )
+                                break
+                            if (
+                                not read_all
+                                and not dated
+                                and len(given) >= UNDATED_ROWS_STOP
+                                and entry.id in existing_ids
+                            ):
+                                # No date can end this read. It ends at a stored
+                                # post: every row above it has been read.
+                                stopped_undated += 1
+                                undated_rows += len(given)
                                 break
                             if not is_safe_id(entry.id):
                                 rejected_blogs += 1
@@ -3417,6 +3438,13 @@ class BlogService:
                 )
             if checks_due:
                 logger.info("blog_list_checks_due", service=service, count=checks_due)
+            if stopped_undated:
+                logger.warning(
+                    "blog_list_stopped_undated",
+                    service=service,
+                    members=stopped_undated,
+                    rows=undated_rows,
+                )
             if shown_again:
                 logger.info(
                     "blog_posts_shown_again",
