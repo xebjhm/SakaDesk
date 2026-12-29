@@ -422,9 +422,11 @@
     "githubContinue": "Continue to GitHub",
     "githubOpened": "The page should open in your browser. Nothing is posted until you do so there.",
     "githubBlocked": "The page could not be opened from here. You can still copy the report or save it as a file.",
-    "crashAdded": "The app put the error details into the text when this opened.",
+    "crashAdded": "The app put the error details into the text at the start.",
     "expiredAfterSend": "The prepared report is no longer kept, and the earlier try may already have gone through. What you wrote is still here.",
-    "includesContact": "It includes the way to reach you."
+    "includesContact": "The report includes what you wrote as a way to reach you.",
+    "recalledNotSent": "The report you sent earlier may not have gone through. What you wrote is still here.",
+    "recalledPending": "The report you sent a moment ago is still on its way."
   },
   "addService": {
     "title": "Add Service",

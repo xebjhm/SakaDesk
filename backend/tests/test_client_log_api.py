@@ -1560,6 +1560,8 @@ def test_recap_load_attempt_must_be_a_non_negative_integer(attempt):
         {"phase": "not_sent", "reason": "way_out"},
         {"phase": "send_dropped"},
         {"phase": "send_recalled", "reason": "unknown"},
+        {"phase": "send_recalled", "reason": "pending"},
+        {"phase": "copy_failed", "reason": "timeout"},
         {"phase": "github_notice"},
         {"phase": "github_opened"},
         {"phase": "github_blocked"},

@@ -302,10 +302,10 @@ describe('ReportIssueModal, step two', () => {
         await screen.findByTestId('report-preview');
         await userEvent.click(button('Copy the report'));
         await waitFor(() => expect(status()).toHaveTextContent(/The report is copied\./));
-        expect(status()).toHaveTextContent(/It includes the way to reach you\./);
+        expect(status()).toHaveTextContent(/The report includes what you wrote as a way to reach you\./);
         await userEvent.click(button('Save as a file…'));
         await waitFor(() => expect(status()).toHaveTextContent(/Please choose where to keep the file/));
-        expect(status()).toHaveTextContent(/It includes the way to reach you\./);
+        expect(status()).toHaveTextContent(/The report includes what you wrote as a way to reach you\./);
     });
 
     it('Back returns to step one with everything kept, and the next preview is a new one', async () => {
@@ -350,6 +350,43 @@ describe('ReportIssueModal, step two', () => {
         await userEvent.click(button('Copy the report'));
         await waitFor(() => expect(status()).toHaveTextContent('The report could not be copied just now. You can also save it as a file.'));
         expect(phases()).toContainEqual({ phase: 'copy_failed' });
+    });
+
+    it('a clipboard that never answers ends as a failed copy after 5 s, and a late answer changes nothing', async () => {
+        let finish!: () => void;
+        writeText.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        vi.useFakeTimers();
+        fireEvent.click(button('Copy the report'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(4_999); });
+        expect(button('Back')).toHaveAttribute('aria-disabled', 'true');
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        const failed = /^The report could not be copied just now\. You can also save it as a file\.$/;
+        expect(status()).toHaveTextContent(failed);
+        for (const name of ['Back', 'Save as a file…', 'Post on GitHub instead']) expect(button(name)).not.toHaveAttribute('aria-disabled');
+        expect(phases()).toContainEqual({ phase: 'copy_failed', reason: 'timeout' });
+        await act(async () => { finish(); await vi.advanceTimersByTimeAsync(0); });
+        expect(status()).toHaveTextContent(failed);
+        expect(phases()).not.toContainEqual({ phase: 'copied' });
+    });
+
+    it('says nothing of a contact after a failed copy, nor of one of white space only', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        writeText.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'));
+        open();
+        type(textField(), TYPED);
+        type(contactField(), CONTACT);
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        await userEvent.click(button('Copy the report'));
+        await waitFor(() => expect(status()).toHaveTextContent(/^The report could not be copied just now\. You can also save it as a file\.$/));
+        await userEvent.click(button('Back'));
+        type(contactField(), ' \u3000 ');
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        await userEvent.click(button('Copy the report'));
+        await waitFor(() => expect(status()).toHaveTextContent(/^The report is copied\.$/));
     });
 
     it('saves through the kept report\'s own address', async () => {
@@ -497,11 +534,11 @@ describe('ReportIssueModal, what is kept', () => {
         await userEvent.click(button('Next'));
         await screen.findByTestId('report-preview');
         expect(screen.queryByText(/The app adds no message text/)).toBeNull();
-        const added = 'The app put the error details into the text when this opened.';
+        const added = 'The app put the error details into the text at the start.';
         expect(screen.getByText(added)).toBeInTheDocument();
         await userEvent.click(button('Post on GitHub instead'));
         expect(screen.getByText(added)).toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'Before you go to GitHub' })).toHaveAccessibleDescription(/The app put the error details into the text/);
+        expect(screen.getByRole('heading', { name: 'Before you go to GitHub' })).toHaveAccessibleDescription(/The app put the error details into the text at the start\./);
     });
 });
 
@@ -536,6 +573,8 @@ it('never logs what was typed, shown or kept, through every action', async () =>
 
 const SENDABLE = { ...PREVIEW, can_send: true };
 const NOT_SENT = 'It may not have gone through just now. What you wrote is still here.';
+const RECALLED = 'The report you sent earlier may not have gone through. What you wrote is still here.';
+const PENDING = 'The report you sent a moment ago is still on its way.';
 const WAY_OUT = 'It seems this report cannot be sent from here. You can still copy it, save it as a file, or post it on GitHub.';
 const threeWays = () => ['Copy the report', 'Save as a file…', 'Post on GitHub instead'].map(button);
 
@@ -666,17 +705,19 @@ describe('ReportIssueModal, Send', () => {
         expect(phases()).toContainEqual({ phase: 'not_sent', reason: 'way_out' });
     });
 
-    it.each<[string, Answer]>([
-        ['later', json(200, { outcome: 'later' })],
-        ['unanswered', () => Promise.reject(new TypeError('Failed to fetch'))],
-    ])('expired after a try that was %s: says that the earlier one may have arrived', async (_name, first) => {
+    it.each<[string, string, Answer]>([
+        ['Try again', 'later', json(200, { outcome: 'later' })],
+        ['Try again', 'unanswered', () => Promise.reject(new TypeError('Failed to fetch'))],
+        ['Save as a file…', 'later', json(200, { outcome: 'later' })],
+        ['Save as a file…', 'unanswered', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('%s: expired after a try that was %s says that the earlier one may have arrived', async (action, _name, first) => {
         let answer = first;
-        serve({ preview: json(200, SENDABLE), send: () => answer() });
+        serve({ preview: json(200, SENDABLE), file: json(404, { code: 'expired' }), send: () => answer() });
         await openPreview();
         await userEvent.click(button('Send'));
         await screen.findByRole('button', { name: 'Try again' });
         answer = json(200, { outcome: 'expired' });
-        await userEvent.click(button('Try again'));
+        await userEvent.click(button(action));
         await waitFor(() => expect(status()).toHaveTextContent(/^The prepared report is no longer kept, and the earlier try may already have gone through\. What you wrote is still here\.$/));
         expect(textField()).toHaveValue(TYPED);
     });
@@ -739,11 +780,12 @@ describe('ReportIssueModal, closed while a send is on its way', () => {
         expect(status()).toBeEmptyDOMElement();
     });
 
-    it.each([['later'], ['way_out'], ['expired'], [null]])('ended as %s: the next opening says once that it may not have gone through', async (outcome) => {
+    it.each([['later'], ['way_out'], ['expired']])('ended as %s: the next opening says once that it may not have gone through', async (outcome) => {
         const answer = await sendAndClose();
-        if (outcome) await answer({ outcome });
+        await answer({ outcome });
+        await waitFor(() => expect(phases()).toHaveLength(3));
         const { unmount } = open();
-        expect(status()).toHaveTextContent(NOT_SENT);
+        expect(status().textContent).toBe(RECALLED);
         expect(textField()).toHaveValue(TYPED);
         expect(phases()).toContainEqual({ phase: 'send_recalled', reason: 'unknown' });
         unmount();
@@ -752,14 +794,62 @@ describe('ReportIssueModal, closed while a send is on its way', () => {
         expect(textField()).toHaveValue(TYPED);
     });
 
-    it('arrived after the dialog was opened again and the text changed: the new text stays, the reference waits', async () => {
+    it('opened again before the answer: says it is on its way, holds nothing, then shows the reference beside the new text, once', async () => {
         const answer = await sendAndClose();
         const reopened = open();
+        expect(status().textContent).toBe(PENDING);
+        expect(phases()).toContainEqual({ phase: 'send_recalled', reason: 'pending' });
+        expect(button('Next')).not.toHaveAttribute('aria-disabled');
         type(textField(), '別のこと 🌸');
         await answer({ outcome: 'sent', ref: 'R-7K2M' });
-        await waitFor(() => expect(phases()).toContainEqual({ phase: 'sent' }));
+        await waitFor(() => expect(screen.getByTestId('report-earlier-ref')).toHaveTextContent(/^R-7K2M$/));
+        expect(status()).toHaveTextContent(/^Thank you\. It has reached us\. Reference R-7K2M$/);
         expect(textField()).toHaveValue('別のこと 🌸');
+        expect(phases()).toContainEqual({ phase: 'send_recalled', reason: 'sent' });
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('7K2M');
         reopened.unmount();
+        open();
+        expect(status()).toBeEmptyDOMElement();
+        expect(textField()).toHaveValue('別のこと 🌸');
+    });
+
+    it('opened again before the answer, which is no arrival: says so in the place of the line, once', async () => {
+        const answer = await sendAndClose();
+        const reopened = open();
+        await answer({ outcome: 'later' });
+        await waitFor(() => expect(status().textContent).toBe(RECALLED));
+        expect(phases()).toContainEqual({ phase: 'send_recalled', reason: 'unknown' });
+        reopened.unmount();
+        open();
+        expect(status()).toBeEmptyDOMElement();
+        expect(textField()).toHaveValue(TYPED);
+    });
+
+    it('opened again and closed before the answer: the next opening tells the end', async () => {
+        const answer = await sendAndClose();
+        open().unmount();
+        await answer({ outcome: 'later' });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'not_sent', reason: 'later' }));
+        open();
+        expect(status().textContent).toBe(RECALLED);
+    });
+
+    it('keeps an arrival nobody has seen when a second send left behind fails', async () => {
+        const answers: ((res: Response) => void)[] = [];
+        serve({ preview: json(200, SENDABLE), send: () => new Promise<Response>((resolve) => { answers.push(resolve); }) });
+        const end = (at: number, body: unknown) => act(async () => { answers[at](new Response(JSON.stringify(body), { status: 200 })); });
+        for (const text of [TYPED, '別のこと 🌸']) {
+            const { unmount } = open();
+            type(textField(), text);
+            await userEvent.click(button('Next'));
+            await screen.findByTestId('report-preview');
+            await userEvent.click(button('Send'));
+            unmount();
+        }
+        await end(0, { outcome: 'sent', ref: 'R-7K2M' });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'sent' }));
+        await end(1, { outcome: 'later' });
+        await waitFor(() => expect(phases()).toContainEqual({ phase: 'not_sent', reason: 'later' }));
         const told = open();
         expect(screen.getByTestId('report-ref')).toHaveTextContent('R-7K2M');
         told.unmount();

@@ -8,11 +8,13 @@ import { openExternal } from '../../utils/openExternal';
 import { cn } from '../../utils/classnames';
 import { joinIds } from '../../design/primitives/joinIds';
 import { checkReportFile, reportFileUrl, requestPreview, sendReport, type PreviewRefusal, type ReportPreview } from './reportApi';
-import { arrivedAfterClose, forgetDraft, keepDraft, leaveSend, readDraft, takeLeftSend, REPORT_AREAS, REPORT_KINDS, type ReportArea, type ReportDraft } from './reportDraft';
+import { endLeftSend, forgetDraft, keepDraft, leaveSend, readDraft, watchLeftSend, REPORT_AREAS, REPORT_KINDS, type LeftSend, type ReportArea, type ReportDraft } from './reportDraft';
 
 /** The backend's limits (`report_payload.MAX_TEXT_CHARS`, `MAX_CONTACT_CHARS`), in code points. */
 const TEXT_MAX = 4000;
 const CONTACT_MAX = 200;
+/** A clipboard that has not answered after this long counts as a failed copy. */
+const COPY_TIMEOUT_MS = 5_000;
 
 interface ReportIssueModalProps {
     isOpen: boolean;
@@ -59,7 +61,9 @@ type FocusTarget = 'heading' | 'text' | 'contact';
  *   again; after `way_out` Send is gone. The sentence of either stays as long as that holds, with the
  *   result of another action beside it.
  * - Closing the dialog does not stop a send. The next opening says once what became of it: the
- *   reference when the report arrived, else that it may not have gone through.
+ *   reference when the report arrived, else that it may not have gone through. While it has no answer
+ *   yet, that opening says so and takes the answer when it comes, as lines beside what the person is
+ *   doing: nothing is held, and neither the step nor what is written changes.
  * - "Post on GitHub instead" first shows a notice; only its Continue opens the backend's address, through
  *   `openExternal`. If that refuses, step two says so and the report stays.
  * - The clipboard is written only by a press on Copy.
@@ -77,6 +81,8 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
     /** The last send of this report: worth another try, or not possible from here. */
     const [unsent, setUnsent] = useState<'later' | 'way_out' | null>(null);
     const [sent, setSent] = useState<{ ref: string } | null>(null);
+    /** What there is to tell of a send whose dialog was closed. An end stays until the next send. */
+    const [recall, setRecall] = useState<LeftSend | null>(null);
     /** The notice before GitHub, over step two. */
     const [notice, setNotice] = useState(false);
     const [refusal, setRefusal] = useState<PreviewRefusal | null>(null);
@@ -102,18 +108,20 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         target.current?.focus();
     }, [focusRequest]);
 
-    // Once per opening: taking it forgets it.
     useEffect(() => {
-        const left = takeLeftSend(crashError);
-        if (!left) return;
-        logReport('send_recalled', left.outcome);
-        if (left.outcome === 'unknown') {
-            setStatus(['reportFlow.notSent']);
-            return;
-        }
-        setSent({ ref: left.ref });
-        setStatus(['reportFlow.sent']);
-        setFocusRequest({ to: 'heading' });
+        let opening = true;
+        const stop = watchLeftSend((left) => {
+            logReport('send_recalled', left.outcome);
+            if (!opening || left.outcome !== 'sent') {
+                setRecall(left);
+                return;
+            }
+            setSent({ ref: left.ref });
+            setStatus(['reportFlow.sent']);
+            setFocusRequest({ to: 'heading' });
+        }, crashError);
+        opening = false;
+        return stop;
     }, [crashError]);
 
     const change = (part: Partial<ReportDraft>) => {
@@ -181,16 +189,27 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         // Emptied first: the same line set again would not be announced again.
         setStatus([]);
         setBusy('copy');
-        let copied = true;
+        let outcome: 'copied' | 'failed' | 'timeout';
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), COPY_TIMEOUT_MS); });
         try {
-            await navigator.clipboard.writeText(shown.text);
+            outcome = await Promise.race([navigator.clipboard.writeText(shown.text).then(() => 'copied' as const), limit]);
         } catch {
-            copied = false;
+            outcome = 'failed';
         }
-        logReport(copied ? 'copied' : 'copy_failed');
+        clearTimeout(timer);
+        const copied = outcome === 'copied';
+        if (copied) logReport('copied');
+        else logReport('copy_failed', outcome === 'timeout' ? outcome : undefined);
         setBusy(null);
         setStatus(copied ? ['reportFlow.copied', ...contactLine] : ['reportFlow.copyFailed']);
     };
+
+    /**
+     * After a try without a known arrival the report may be gone because it did arrive: the backend
+     * drops it then.
+     */
+    const expiredLine = unsent === 'later' ? 'reportFlow.expiredAfterSend' : 'reportFlow.expired';
 
     const save = async (shown: ReportPreview) => {
         setStatus([]);
@@ -203,7 +222,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         setBusy(null);
         if (result.outcome === 'expired') {
             logReport('preview_expired', 'save');
-            showStep(null, 'reportFlow.expired');
+            showStep(null, expiredLine);
             return;
         }
         if (result.outcome === 'failed') {
@@ -219,6 +238,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
 
     const send = async (shown: ReportPreview) => {
         setStatus(['reportFlow.sending']);
+        setRecall((now) => (now?.outcome === 'pending' ? now : null));
         setBusy('send');
         const closing = closingRef.current.signal;
         const leave = () => {
@@ -233,20 +253,23 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
             logReport('sent');
             forgetDraft(draft, crashError);
             if (closing.aborted) {
-                arrivedAfterClose(result.ref, crashError);
+                endLeftSend(result, crashError);
                 return;
             }
             setSent({ ref: result.ref });
             showStep(null, 'reportFlow.sent');
             return;
         }
-        if (result.outcome === 'expired') {
-            logReport('preview_expired', 'send');
-            // The earlier try may be why the report is no longer kept: it is dropped once it has arrived.
-            showStep(null, unsent === 'later' ? 'reportFlow.expiredAfterSend' : 'reportFlow.expired');
+        if (result.outcome === 'expired') logReport('preview_expired', 'send');
+        else logReport('not_sent', result.outcome === 'failed' ? result.reason : result.outcome);
+        if (closing.aborted) {
+            endLeftSend({ outcome: 'unknown' }, crashError);
             return;
         }
-        logReport('not_sent', result.outcome === 'failed' ? result.reason : result.outcome);
+        if (result.outcome === 'expired') {
+            showStep(null, expiredLine);
+            return;
+        }
         setStatus([]);
         if (result.outcome === 'way_out') {
             setUnsent('way_out');
@@ -304,7 +327,15 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
             footer={
                 <div className="flex w-full flex-col">
                     {/* Always there, in both steps: a live region must exist before its text does. */}
-                    <div id={statusId} role="status" aria-atomic="false" className={cn('flex flex-col gap-1 text-small text-secondary', (standing || status.length > 0) && 'mb-3')}>
+                    <div id={statusId} role="status" aria-atomic="false" className={cn('flex flex-col gap-1 text-small text-secondary', (recall || standing || status.length > 0) && 'mb-3')}>
+                        {recall?.outcome === 'pending' && <p key="recall-pending">{t('reportFlow.recalledPending')}</p>}
+                        {recall?.outcome === 'unknown' && <p key="recall-unknown">{t('reportFlow.recalledNotSent')}</p>}
+                        {recall?.outcome === 'sent' && (
+                            <p key="recall-sent">
+                                {t('reportFlow.sent')} {t('reportFlow.refLabel')}{' '}
+                                <span data-testid="report-earlier-ref" className="select-text font-semibold text-primary">{recall.ref}</span>
+                            </p>
+                        )}
                         {standing && <p key={standing} className="text-primary">{t(standing)}</p>}
                         {status.map((line) => <p key={line}>{t(line)}</p>)}
                     </div>

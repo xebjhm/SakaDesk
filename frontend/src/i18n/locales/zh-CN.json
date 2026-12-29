@@ -422,9 +422,11 @@
     "githubContinue": "前往 GitHub",
     "githubOpened": "页面应该会在浏览器中打开。在那里发布之前，不会公开任何内容。",
     "githubBlocked": "没办法从这里打开页面。你还是可以复制报告，或保存为文件。",
-    "crashAdded": "打开这个画面时，应用已把错误信息填进正文。",
+    "crashAdded": "一开始，应用已把错误信息填进正文。",
     "expiredAfterSend": "准备好的报告已经不在了，刚才那次可能已经送到了。你写的内容还在这里。",
-    "includesContact": "里面包含你填的联系方式。"
+    "includesContact": "报告里包含你填的联系方式。",
+    "recalledNotSent": "之前发送的报告可能没有送到，你写的内容还在这里。",
+    "recalledPending": "刚才发送的报告还在发送中。"
   },
   "addService": {
     "title": "添加服务",

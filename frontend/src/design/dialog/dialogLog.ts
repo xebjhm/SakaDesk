@@ -48,10 +48,11 @@ export function logDialogLoad(surface: DialogLoadSurface, outcome: DialogLoadOut
  * What happened in the report dialog (opening and closing it are `dialog` breadcrumbs of
  * `report_issue`). `dropped`: the dialog was closed before a preview or a file check was answered;
  * `send_dropped`: the dialog was closed while a send was on its way (its result follows in a line
- * of its own); `send_recalled`: the next opening told of that send, `reason` being `sent` or
- * `unknown`; `save_opened`: the file was handed to the webview, which does not say whether it was
- * kept; `github_opened`: the address was handed over to be opened in the browser; `github_blocked`:
- * the app refused to open it (`openExternal`, whose `external_link` breadcrumb has the reason).
+ * of its own); `send_recalled`: a later opening told of that send, `reason` being `pending` (no
+ * answer yet), `sent` or `unknown`; `copy_failed` with `timeout`: the clipboard did not answer;
+ * `save_opened`: the file was handed to the webview, which does not say whether it was kept;
+ * `github_opened`: the address was handed over to be opened in the browser; `github_blocked`: the
+ * app refused to open it (`openExternal`, whose `external_link` breadcrumb has the reason).
  */
 export type ReportLogPhase =
     | 'preview_built' | 'preview_refused' | 'preview_expired' | 'back' | 'dropped'

@@ -422,9 +422,11 @@
     "githubContinue": "去 GitHub",
     "githubOpened": "個版面應該會喺瀏覽器度開。喺嗰度發布之前，唔會公開任何內容。",
     "githubBlocked": "喺呢度開唔到個版面。你仲可以複製份回報，或者存做檔案。",
-    "crashAdded": "開呢個畫面嗰陣，App 已經將錯誤資料填咗入內文。",
+    "crashAdded": "一開始，App 已經將錯誤資料填咗入內文。",
     "expiredAfterSend": "準備好嘅回報已經唔喺度，頭先嗰次可能已經送到。你寫嘅內容仲喺度。",
-    "includesContact": "入面包括你填嘅聯絡方法。"
+    "includesContact": "份回報入面包括你填嘅聯絡方法。",
+    "recalledNotSent": "之前送出嘅回報可能未送到，你寫嘅內容仲喺度。",
+    "recalledPending": "啱啱送出嘅回報仲送緊。"
   },
   "addService": {
     "title": "加服務",

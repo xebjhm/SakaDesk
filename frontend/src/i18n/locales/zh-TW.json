@@ -422,9 +422,11 @@
     "githubContinue": "前往 GitHub",
     "githubOpened": "頁面應該會在瀏覽器中開啟。在那裡發布之前，不會公開任何內容。",
     "githubBlocked": "沒辦法從這裡開啟頁面。你還是可以複製回報，或存成檔案。",
-    "crashAdded": "開啟這個畫面時，App 已把錯誤資訊填進內文。",
+    "crashAdded": "一開始，App 已把錯誤資訊填進內文。",
     "expiredAfterSend": "準備好的回報已經不在了，剛才那次可能已經送到了。你寫的內容還在這裡。",
-    "includesContact": "裡面包含你填的聯絡方式。"
+    "includesContact": "回報裡包含你填的聯絡方式。",
+    "recalledNotSent": "先前送出的回報可能沒有送到，你寫的內容還在這裡。",
+    "recalledPending": "剛才送出的回報還在傳送中。"
   },
   "addService": {
     "title": "新增服務",
