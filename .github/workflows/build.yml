@@ -130,7 +130,9 @@ jobs:
       run: npm run test:coverage
 
   # The website's report endpoint. Its tests are TypeScript run by Node's own
-  # test runner, which needs Node 22.18 or newer.
+  # test runner, which needs Node 22.18 or newer. No other job needs this one,
+  # on purpose: the app's release holds nothing of the website, and the host
+  # builds the site on its own.
   test-website:
     runs-on: ubuntu-latest
     permissions:
