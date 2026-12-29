@@ -904,6 +904,68 @@ async def test_the_face_worker_running_dry_wakes_every_service(started):
 
 
 @pytest.mark.asyncio
+async def test_a_service_requested_after_the_start_joins_the_midnight_wake(
+    wakes, monkeypatch
+):
+    """A group added while the app runs; its request comes out of season."""
+    w = wakes.world
+    w.now = jst(2026, 11, 30, 23, 59)
+
+    def midnight():
+        recap_prep.request_safely(OTHER_SERVICE, source="sync")
+        recap_prep.request_safely(OTHER_SERVICE, source="sync")
+        w.now = jst(2026, 12, 1, 0, 0)
+
+    sleeps = Sleeps([lambda: None, midnight])
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    recap_prep.start([SERVICE])
+    await asyncio.wait_for(sleeps.held.wait(), 5)
+    assert wakes.passes == [OTHER_SERVICE, SERVICE]  # once each, at midnight
+    assert wakes.asked == [OTHER_SERVICE, SERVICE]
+    assert recap_prep._services == [OTHER_SERVICE, SERVICE]  # the sync order
+
+
+@pytest.mark.asyncio
+async def test_a_service_requested_after_the_start_joins_the_drained_wake(
+    world, monkeypatch
+):
+    monkeypatch.setattr(recap_prep, "_sleep", Sleeps([]))
+    recap_prep.start([SERVICE])
+    try:
+        recap_prep.request_safely(OTHER_SERVICE, source="sync")
+        await settle()
+        with capture_logs() as logs:
+            recap_prep._drained()
+            await settle()
+    finally:
+        await recap_prep.stop()
+    assert [
+        (e["service"], e["source"], e["outcome"]) for e in events(logs, "prep.wake")
+    ] == [
+        (SERVICE, "faces_drained", "scheduled"),
+        (OTHER_SERVICE, "faces_drained", "scheduled"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_service_requested_before_the_start_joins_nothing(wakes, monkeypatch):
+    w = wakes.world
+    w.now = jst(2026, 12, 10, 23, 59)
+    recap_prep.request_safely(OTHER_SERVICE, source="sync")
+    assert recap_prep._services == []
+
+    def midnight():
+        w.now = jst(2026, 12, 11, 0, 0)
+
+    sleeps = Sleeps([lambda: None, midnight])
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    recap_prep.start([SERVICE])
+    await asyncio.wait_for(sleeps.held.wait(), 5)
+    assert wakes.passes == [SERVICE, SERVICE]  # at the start and at midnight
+    assert wakes.asked == [SERVICE]
+
+
+@pytest.mark.asyncio
 async def test_the_worker_hook_never_raises(world, monkeypatch):
     from backend.services.memories.faces import worker as face_worker
 
