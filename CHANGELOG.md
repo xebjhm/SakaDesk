@@ -296,6 +296,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The message list says when a saved sign-in cannot be read.** Below
   "Last synced", a line now says that the sign-in can't be read right now,
   so a list that has stopped updating is no longer a puzzle.
+- **The log no longer fills up while the saved sign-ins cannot be read.**
+  The same lines were written many times a minute for as long as it lasted.
+  They are now written a few times, and the repeats are counted instead.
 - **The sign-in window says when Google Chrome is missing.** Signing in
   needs Google Chrome. Without it, the window now says so instead of showing
   technical text.

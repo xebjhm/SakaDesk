@@ -34,6 +34,7 @@ from pysaka.credentials import CredentialStoreError, TokenManager, get_token_man
 
 from backend.services import refresh_gate, session_alert, session_store, settings_store
 from backend.services.background_tasks import track_background_task
+from backend.services.log_throttle import LogThrottle
 from backend.services.platform import get_session_dir, is_dev_mode, is_test_mode
 from backend.services.service_utils import (
     get_all_services,
@@ -43,6 +44,16 @@ from backend.services.service_utils import (
 )
 
 logger = structlog.get_logger(__name__)
+
+# Budget, per event name, for the lines that repeat while the credential store
+# cannot be reached: ``auth_status_unverified``, and ``session_renew_error`` when
+# its error is a ``CredentialStoreError``. Eight lines let two rounds over four
+# services through; then nothing until the ten-minute window ends, and the next
+# line is preceded by the ``log_throttled`` count of the lines left out. The
+# budget is shared by all services, so when only some of them fail at first, a
+# later one may get no line of these two events in that window: its first
+# failed read is still named by ``session_store``'s own per-service line.
+_store_outage_logs = LogThrottle(limit=8, window_s=600.0)
 
 _GEO_PROVIDERS: tuple[tuple[str, Callable[[dict[str, Any]], Optional[str]]], ...] = (
     (
@@ -305,7 +316,10 @@ class AuthService:
         A credential store that cannot be reached, now or since the start, is not
         "signed out": it reads ``token_expired`` without a token, which
         :meth:`_settle` retries, and ``store_unavailable``, so the app keeps the
-        ways to sign in open when it lasts (``auth_status_unverified``, warning).
+        ways to sign in open when it lasts. Each such read logs
+        ``auth_status_unverified`` (warning) through ``_store_outage_logs``: at
+        most 8 lines per 10 minutes for all services together, then one
+        ``log_throttled`` count before the next line.
         """
         try:
             group = self._get_group(service)
@@ -353,7 +367,8 @@ class AuthService:
             else:
                 logger.debug("No token data found in TokenManager", service=service)
         except CredentialStoreError as e:
-            logger.warning(
+            _store_outage_logs.log(
+                logger.warning,
                 "auth_status_unverified",
                 service=service,
                 reason=e.reason,
@@ -632,6 +647,11 @@ class AuthService:
         ``session_renew`` (with ``reason`` when skipped, ``after_wait`` when the
         re-check skipped, ``mark_kept`` for an unproven marked retry) and
         ``session_renew_retry`` when a marked service is retried; never raises.
+        Outcome ``error`` also logs ``session_renew_error`` (warning,
+        ``error_type``): every time, except for a ``CredentialStoreError``,
+        which goes through ``_store_outage_logs`` (at most 8 lines per 10 minutes
+        for all services together, then one ``log_throttled`` count before the
+        next such line).
         Cancellation propagates (a running refresh and save get a bounded time to
         finish first, ``refresh_gate.finish_on_cancel``).
         """
@@ -693,9 +713,18 @@ class AuthService:
         except RefreshFailedError:
             outcome = "refresh_failed"
         except Exception as e:
-            logger.warning(
-                "session_renew_error", service=service, error_type=type(e).__name__
-            )
+            error_type = type(e).__name__
+            if isinstance(e, CredentialStoreError):
+                _store_outage_logs.log(
+                    logger.warning,
+                    "session_renew_error",
+                    service=service,
+                    error_type=error_type,
+                )
+            else:
+                logger.warning(
+                    "session_renew_error", service=service, error_type=error_type
+                )
             failure = e
             outcome = "error"
         if outcome == "ok":

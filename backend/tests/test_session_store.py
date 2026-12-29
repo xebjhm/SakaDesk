@@ -1225,4 +1225,108 @@ def test_a_manager_that_cannot_be_made_reads_as_out_of_reach():
 
 
 def test_a_manager_that_can_be_made_is_passed_on(tm):
-    assert session_store.open_store(lambda: tm) is tm
+    with capture_logs() as logs:
+        assert session_store.open_store(lambda: tm) is tm
+    assert logs == []
+
+
+def _assert_stand_in(manager) -> None:
+    with pytest.raises(CredentialStoreError) as caught:
+        manager.load_session_strict(H)
+    assert caught.value.reason == "unavailable"
+
+
+def test_a_store_that_keeps_failing_to_open_logs_once_per_interval(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    with capture_logs() as logs:
+        _assert_stand_in(session_store.open_store(_raise_runtime_error))  # logged
+        for _ in range(5):
+            clock.now += 60
+            _assert_stand_in(session_store.open_store(_raise_runtime_error))
+        assert len(_events(logs, "credential_store_not_opened")) == 1
+        clock.now += interval
+        _assert_stand_in(session_store.open_store(_raise_runtime_error))  # due
+    lines = _events(logs, "credential_store_not_opened")
+    assert [e["count"] for e in lines] == [1, 6]
+    assert all(
+        e["log_level"] == "warning" and e["error_type"] == "RuntimeError" for e in lines
+    )
+    assert len(logs) == 2
+
+    with capture_logs() as logs:  # the second line started a new interval
+        for _ in range(3):
+            clock.now += 60
+            session_store.open_store(_raise_runtime_error)
+        clock.now += interval - 181
+        session_store.open_store(_raise_runtime_error)  # one second early
+        assert logs == []
+        clock.now += 1
+        session_store.open_store(_raise_runtime_error)  # due
+    (line,) = logs
+    assert line["event"] == "credential_store_not_opened" and line["count"] == 5
+
+
+@pytest.mark.parametrize("held_back", [0, 3])
+def test_a_store_that_opens_again_is_logged_and_the_next_failure_at_once(
+    monkeypatch, tm, held_back
+):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    for _ in range(1 + held_back):  # the first is logged, the others held back
+        session_store.open_store(_raise_runtime_error)
+    with capture_logs() as logs:
+        assert session_store.open_store(lambda: tm) is tm
+        assert session_store.open_store(lambda: tm) is tm  # written once
+    (line,) = logs
+    assert line["event"] == "credential_store_opened_again"
+    assert line["log_level"] == "info" and line["count"] == held_back
+    with capture_logs() as logs:  # still inside the interval
+        _assert_stand_in(session_store.open_store(_raise_runtime_error))
+    (line,) = _events(logs, "credential_store_not_opened")
+    assert line["count"] == 1
+
+
+def test_a_failing_open_does_not_wait_for_the_store_lock():
+    """``open_store`` is called on the event loop, and another thread can hold
+    the store lock for long during a store call."""
+    opened: list[Any] = []
+    worker = threading.Thread(
+        target=lambda: opened.append(session_store.open_store(_raise_runtime_error)),
+        daemon=True,
+    )
+    with capture_logs() as logs:
+        session_store._LOCK.acquire()
+        try:
+            worker.start()
+            worker.join(timeout=5)
+            finished = not worker.is_alive()
+        finally:
+            session_store._LOCK.release()
+    assert finished
+    _assert_stand_in(opened[0])
+    (line,) = _events(logs, "credential_store_not_opened")
+    assert line["count"] == 1
+
+
+def test_a_successful_open_does_not_wait_for_the_store_lock(tm):
+    """Also not when it ends a streak of failed opens."""
+    session_store.open_store(_raise_runtime_error)
+    opened: list[Any] = []
+    worker = threading.Thread(
+        target=lambda: opened.append(session_store.open_store(lambda: tm)),
+        daemon=True,
+    )
+    with capture_logs() as logs:
+        session_store._LOCK.acquire()
+        try:
+            worker.start()
+            worker.join(timeout=5)
+            finished = not worker.is_alive()
+        finally:
+            session_store._LOCK.release()
+    assert finished
+    assert opened[0] is tm
+    (line,) = _events(logs, "credential_store_opened_again")
+    assert line["count"] == 0

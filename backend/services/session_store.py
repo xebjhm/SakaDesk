@@ -29,7 +29,10 @@ save:
   An entry that is there but damaged counts as no session:
   ``credential_store_unreadable`` (warning). Both are throttled like the
   write lines below (``count``). :func:`open_store` gives the same answer when
-  pysaka's token manager cannot even be made.
+  pysaka's token manager cannot even be made:
+  ``credential_store_not_opened`` (warning), one throttle for the whole store,
+  and ``credential_store_opened_again`` (info) once it can be made again. That
+  throttle has its own small lock, not the store lock.
 - **Verifies after writing.** Inside the same lock hold the saved session is
   read back. A different access token logs ``credential_readback`` (warning)
   and the session is saved once more and read back again (``attempt`` 2,
@@ -143,6 +146,13 @@ class _Throttle:
 _write_failures: Dict[str, int] = {}
 # per (service, event): when its last line was logged and what came since
 _throttles: Dict[tuple[str, str], _Throttle] = {}
+
+# The failed opens of the store (``open_store``); ``None``: none since the last
+# success. Changed only under ``_OPEN_LOCK``, which is never held across
+# ``get_manager()`` or a store call and is independent of ``_LOCK``, so
+# ``open_store`` never waits for a store call another thread is making.
+_OPEN_LOCK = threading.Lock()
+_not_opened: Optional[_Throttle] = None
 
 
 def _throttled(service: str, event: str) -> int | None:
@@ -464,19 +474,70 @@ class _UnreachableStore:
     load_session_strict = delete_session_strict = _refuse
 
 
+def _note_not_opened() -> Optional[int]:
+    """Count one failed open; the count to log, or ``None`` when a
+    ``credential_store_not_opened`` line was logged less than
+    :data:`WRITE_FAILURE_LOG_INTERVAL_S` ago. Takes ``_OPEN_LOCK``."""
+    global _not_opened
+    with _OPEN_LOCK:
+        now = _clock()
+        entry = _not_opened
+        if entry is None:
+            entry = _not_opened = _Throttle(unlogged=0, logged_at=now)
+            due = True
+        else:
+            due = now - entry.logged_at >= WRITE_FAILURE_LOG_INTERVAL_S
+        entry.unlogged += 1
+        if not due:
+            return None
+        count = entry.unlogged
+        entry.unlogged = 0
+        entry.logged_at = now
+        return count
+
+
+def _note_opened() -> None:
+    """End a streak of failed opens with ``credential_store_opened_again``.
+
+    Without one it returns without taking ``_OPEN_LOCK``."""
+    global _not_opened
+    if _not_opened is None:
+        return
+    with _OPEN_LOCK:
+        entry, _not_opened = _not_opened, None
+    if entry is not None:
+        logger.info("credential_store_opened_again", count=entry.unlogged)
+
+
 def open_store(get_manager: Callable[[], TokenManager]) -> TokenManager:
     """``get_manager()``, or a stand-in for a store that cannot be reached.
 
     pysaka tests the OS store when it makes its manager and raises when that
-    fails, e.g. right after the PC started. The next call tries again. Logs
-    ``credential_store_not_opened`` (warning, ``error_type``).
+    fails, e.g. right after the PC started. The next call tries again. A
+    failure logs ``credential_store_not_opened`` (warning, ``error_type``,
+    ``count``: the failed opens since the last such line, this one included):
+    the first one at once, later ones at most once per
+    :data:`WRITE_FAILURE_LOG_INTERVAL_S`. The first success after a failure
+    logs ``credential_store_opened_again`` (info, ``count``: the failed opens
+    no line has reported, 0 when there are none), and the next failure is
+    logged at once again. A success with no failure before it logs nothing
+    and takes no lock. Otherwise only ``_OPEN_LOCK`` is taken, never
+    ``_LOCK``: the bookkeeping never waits for a store call another thread is
+    making, and a caller may hold ``_LOCK``. ``get_manager()`` itself can
+    still block (pysaka's test of the OS store).
     """
     try:
-        return get_manager()
+        manager = get_manager()
     except Exception as e:
         error_type = type(e).__name__
-        logger.warning("credential_store_not_opened", error_type=error_type)
+        count = _note_not_opened()
+        if count is not None:
+            logger.warning(
+                "credential_store_not_opened", error_type=error_type, count=count
+            )
         return cast(TokenManager, _UnreachableStore(error_type))
+    _note_opened()
+    return manager
 
 
 def _can_be_reached(manager: TokenManager, service: str) -> bool:
@@ -747,6 +808,9 @@ def credential_lock() -> Iterator[None]:
 
 def _reset_for_tests() -> None:
     """Forget everything remembered (test isolation)."""
+    global _not_opened
+    with _OPEN_LOCK:
+        _not_opened = None
     with _LOCK:
         _remembered.clear()
         _removed.clear()

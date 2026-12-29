@@ -1,6 +1,7 @@
 """A credential store that cannot be reached never reads as signed out and leaves
 the way to sign in open; a rate-limited renewal waits as long as it was asked to;
-a new sign-in forgets the nickname of the account before it.
+a new sign-in forgets the nickname of the account before it; the lines that repeat
+while the store is away are limited.
 
 The token manager is ``FakeTM`` (a dict): no network, no browser, no real store.
 """
@@ -15,7 +16,9 @@ from structlog.testing import capture_logs
 from backend.services import auth_service as auth_mod
 from backend.services import session_alert, session_store, settings_store
 from backend.services.auth_service import AuthService
+from backend.services.log_throttle import LogThrottle
 from backend.services.memories import notify_scheduler
+from backend.tests.test_log_throttle import FakeClock
 from backend.tests.test_session_store import NOW, AlwaysFailingWrites, FakeTM, jwt
 
 SVC = "hinatazaka46"
@@ -139,6 +142,176 @@ async def test_a_sign_in_while_the_store_is_away_works_for_this_run(
     monkeypatch.setattr(auth_mod, "get_token_manager", lambda: tm)
     assert (await svc.refresh_if_needed(SVC))["status"] == "valid"
     assert tm.data[SVC]["access_token"] == LIVE  # stored once the store is back
+
+
+# --- the lines that repeat while the store is away -------------------------------
+
+
+def _lines(logs, event):
+    return [e for e in logs if e["event"] == event]
+
+
+@pytest.fixture
+def outage_clock(monkeypatch) -> FakeClock:
+    """The module's throttle with its own numbers, on a fake clock."""
+    clock = FakeClock()
+    real = auth_mod._store_outage_logs
+    assert (real.limit, real.window_s) == (8, 600.0)
+    monkeypatch.setattr(
+        auth_mod,
+        "_store_outage_logs",
+        LogThrottle(limit=real.limit, window_s=real.window_s, clock=clock),
+    )
+    return clock
+
+
+async def _renew_again(svc: AuthService) -> str:
+    """One more renewal try, with the cooldown of the one before it over."""
+    session_alert._reset_for_tests()
+    return await svc.renew_expired(SVC)
+
+
+@pytest.mark.asyncio
+async def test_unverified_status_lines_stop_at_the_limit_and_the_answer_stays(
+    tm, svc, outage_clock
+):
+    tm.trouble[SVC] = "unavailable"
+    with capture_logs() as logs:
+        for _ in range(11):
+            assert await svc.get_status(SVC) == UNAVAILABLE
+    line = {
+        "event": "auth_status_unverified",
+        "log_level": "warning",
+        "service": SVC,
+        "reason": "unavailable",
+        "error_type": "StoreError",
+    }
+    assert _lines(logs, "auth_status_unverified") == [line] * 8
+    assert _lines(logs, "log_throttled") == []
+
+    outage_clock.now += 599.0
+    with capture_logs() as logs:
+        assert await svc.get_status(SVC) == UNAVAILABLE
+    assert _lines(logs, "auth_status_unverified") == []
+
+    outage_clock.now += 1.0
+    with capture_logs() as logs:
+        assert await svc.get_status(SVC) == UNAVAILABLE
+    names = ("log_throttled", "auth_status_unverified")
+    assert [e for e in logs if e["event"] in names] == [
+        {
+            "event": "log_throttled",
+            "log_level": "warning",
+            "event_name": "auth_status_unverified",
+            "suppressed": 4,
+        },
+        line,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_renewals_that_cannot_read_the_store_stop_logging_at_the_limit(
+    tm, svc, outage_clock
+):
+    tm.trouble[SVC] = "unavailable"
+    with capture_logs() as logs:
+        for _ in range(10):
+            assert await _renew_again(svc) == "error"
+    line = {
+        "event": "session_renew_error",
+        "log_level": "warning",
+        "service": SVC,
+        "error_type": "CredentialStoreError",
+    }
+    assert _lines(logs, "session_renew_error") == [line] * 8
+
+    outage_clock.now += 600.0
+    with capture_logs() as logs:
+        assert await _renew_again(svc) == "error"
+    assert _lines(logs, "session_renew_error") == [line]
+    (summary,) = _lines(logs, "log_throttled")
+    assert summary["event_name"] == "session_renew_error"
+    assert summary["suppressed"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_renewal_that_failed_for_another_reason_is_logged_every_time(
+    tm, svc, monkeypatch, outage_clock
+):
+    monkeypatch.setattr(
+        auth_mod.Client,
+        "refresh_access_token",
+        AsyncMock(side_effect=ApiError("Server error 503", 503)),
+    )
+    tm.trouble[SVC] = "unavailable"
+    for _ in range(9):  # the store-outage lines are used up
+        assert await _renew_again(svc) == "error"
+    del tm.trouble[SVC]
+    tm.put(SVC, EXPIRED)
+    with capture_logs() as logs:
+        for _ in range(12):
+            assert await _renew_again(svc) == "error"
+    assert (
+        _lines(logs, "session_renew_error")
+        == [
+            {
+                "event": "session_renew_error",
+                "log_level": "warning",
+                "service": SVC,
+                "error_type": "ApiError",
+            }
+        ]
+        * 12
+    )
+    assert _lines(logs, "log_throttled") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_first", [True, False])
+async def test_one_store_outage_line_at_its_limit_does_not_silence_the_other(
+    tm, svc, outage_clock, status_first
+):
+    tm.trouble[SVC] = "unavailable"
+
+    def read_status() -> None:
+        assert svc._get_service_auth_status(SVC) == UNAVAILABLE
+
+    with capture_logs() as logs:
+        if status_first:
+            for _ in range(9):
+                read_status()
+            assert await _renew_again(svc) == "error"
+        else:
+            for _ in range(9):
+                assert await _renew_again(svc) == "error"
+            read_status()
+    assert len(_lines(logs, "auth_status_unverified")) == (8 if status_first else 1)
+    assert len(_lines(logs, "session_renew_error")) == (1 if status_first else 8)
+
+
+@pytest.mark.asyncio
+async def test_all_services_share_one_budget_of_unverified_status_lines(
+    tm, svc, monkeypatch, outage_clock
+):
+    services = ["hinatazaka46", "nogizaka46", "sakurazaka46", "yodel"]
+    monkeypatch.setattr(  # nothing selected: a status check reads every service
+        notify_scheduler,
+        "read_selected_services",
+        AsyncMock(return_value=frozenset()),
+    )
+    for service in services:
+        tm.trouble[service] = "unavailable"
+    everything_away = {"services": {service: UNAVAILABLE for service in services}}
+
+    with capture_logs() as logs:
+        for _ in range(2):
+            assert await svc.get_status() == everything_away
+    named = [e["service"] for e in _lines(logs, "auth_status_unverified")]
+    assert sorted(named) == sorted(services * 2)
+
+    with capture_logs() as logs:
+        assert await svc.get_status() == everything_away
+    assert _lines(logs, "auth_status_unverified") == []
 
 
 # --- the nickname of the account before ----------------------------------------
