@@ -102,7 +102,7 @@ class TestGenerateReport:
         return_value={
             "has_token": True,
             "token_expires_in": "2h 0m",
-            "groups_configured": ["hinatazaka46"],
+            "groups_configured": ["hinatazaka46", "nogizaka46", "yodel"],
         },
     )
     @patch("backend.api.report._get_nicknames", return_value=[])
@@ -121,6 +121,9 @@ class TestGenerateReport:
         # login category should not have a "context" key
         assert "context" not in data["diagnostics"]
         assert data["diagnostics"]["auth"]["has_token"] is True
+        services = ["hinatazaka46", "nogizaka46", "yodel"]
+        assert data["diagnostics"]["auth"]["groups_configured"] == services
+        assert all(service in data["github_url"] for service in services)
 
     @patch(
         "backend.api.report._get_smart_logs", return_value={"errors": [], "recent": []}
@@ -366,8 +369,8 @@ class TestHelperFunctions:
             result = _get_token_expiry()
         assert result["token_expires_in"] == "expired"
 
-    def test_get_token_expiry_exception(self):
-        """Gracefully handles exceptions."""
+    def test_get_token_expiry_store_that_cannot_be_opened(self):
+        """A token manager that cannot be made is not reported as a token."""
         from backend.api.report import _get_token_expiry
 
         with patch(
@@ -375,6 +378,32 @@ class TestHelperFunctions:
         ):
             result = _get_token_expiry()
         assert result["has_token"] is False
+
+    def test_get_token_expiry_lookup_failure(self):
+        """When the whole lookup raises: signed-out values and the error type only."""
+        from backend.api.report import _get_token_expiry
+
+        with (
+            patch(
+                "backend.api.report.read_stored_sessions",
+                side_effect=RuntimeError("secret detail"),
+            ),
+            capture_logs() as logs,
+        ):
+            result = _get_token_expiry()
+        assert result == {
+            "has_token": False,
+            "token_expires_in": None,
+            "groups_configured": [],
+            "groups_unreadable": [],
+        }
+        assert logs == [
+            {
+                "event": "report_auth_read_failed",
+                "error_type": "RuntimeError",
+                "log_level": "warning",
+            }
+        ]
 
     def test_get_sync_state_no_settings(self, tmp_path):
         """Returns empty state when settings file doesn't exist."""

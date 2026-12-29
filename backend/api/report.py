@@ -466,8 +466,14 @@ def read_stored_sessions(
 def _get_token_expiry() -> dict:
     """Get token expiry info without exposing the token. Uses shared pysaka utility.
 
+    ``groups_configured`` lists every service with a stored access token, in
+    :func:`read_stored_sessions` order, and ``has_token`` is true when there is
+    one. ``token_expires_in`` is taken from the first of those tokens whose
+    expiry can be read (``expired`` or ``<h>h <m>m``), else ``None``.
     ``groups_unreadable`` lists the services whose sign-in could not be read;
-    ``token_expires_in`` is then ``unreadable`` when no other token is found.
+    ``token_expires_in`` is ``unreadable`` when there are any and no token is
+    stored. A failure of the whole lookup returns the signed-out values with
+    both lists empty.
     """
     none: dict[str, Any] = {
         "has_token": False,
@@ -479,20 +485,18 @@ def _get_token_expiry() -> dict:
         sessions, unreadable = read_stored_sessions(
             get_token_manager, "report_auth_read_failed"
         )
-        for service, session in sessions.items():
+        expires_in = "unreadable" if unreadable and not sessions else None
+        for session in sessions.values():
             remaining = get_jwt_remaining_seconds(session["access_token"])
             if remaining is None:
                 continue
             hours, mins = remaining // 3600, (remaining % 3600) // 60
-            return {
-                "has_token": True,
-                "token_expires_in": "expired" if remaining < 0 else f"{hours}h {mins}m",
-                "groups_configured": [service],
-                "groups_unreadable": unreadable,
-            }
+            expires_in = "expired" if remaining < 0 else f"{hours}h {mins}m"
+            break
         return {
-            **none,
-            "token_expires_in": "unreadable" if unreadable else None,
+            "has_token": bool(sessions),
+            "token_expires_in": expires_in,
+            "groups_configured": list(sessions),
             "groups_unreadable": unreadable,
         }
     except Exception as e:

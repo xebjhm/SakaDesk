@@ -255,6 +255,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in Report Issue, and the text of a crash, now have your Windows user name,
   archive folder and nicknames removed before the browser opens, like the
   rest of the report.
+- **A report lists every group you are signed in to.** Before, it named only
+  one of them.
 - **Logs no longer hold file paths, names or raw error text in the places
   found by this review.** Sync, blog, search, update and sign-in logs now
   record a short code and the kind of error instead.
