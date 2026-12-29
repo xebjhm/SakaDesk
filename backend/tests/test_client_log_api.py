@@ -794,7 +794,23 @@ def test_calendar_picker_rejects_holiday_text():
             "count": 1,
             "aborted": 2,
         },
+        {"surface": "voice", "phase": "row_left", "outcome": "kept"},
+        {"surface": "voice", "phase": "row_back", "outcome": "resumed"},
+        {"surface": "voice", "outcome": "ended"},
         {"surface": "voice", "outcome": "stopped", "reason": "scrolled_away"},
+        {"surface": "voice", "outcome": "stopped", "reason": "place_unknown"},
+        {"surface": "voice", "outcome": "stopped", "reason": "room_changed"},
+        {"surface": "voice", "outcome": "stopped", "reason": "list_closed"},
+        {"surface": "voice", "outcome": "stopped", "reason": "message_gone"},
+        {"surface": "voice", "outcome": "stopped", "reason": "row_without_player"},
+        {"surface": "voice", "outcome": "stopped", "reason": "row_rebuilt"},
+        {"surface": "voice", "outcome": "stopped", "reason": "paused"},
+        {
+            "surface": "voice",
+            "outcome": "stopped",
+            "reason": "error",
+            "error_code": 2,
+        },
     ],
 )
 def test_media_playback_breadcrumb_is_accepted(fields):

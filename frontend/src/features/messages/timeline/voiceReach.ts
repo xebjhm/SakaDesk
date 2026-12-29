@@ -1,24 +1,31 @@
 /**
- * How far (px) behind the scroll the chat list keeps rows mounted while a voice plays in the room.
- * A voice stops when its row is unmounted, so this is the furthest it can be scrolled away and
- * still play; KEEP_BEHIND_SCROLL says where the list keeps fewer rows.
+ * How far (px) outside the chat list's view, above or below, the row of a playing voice may be
+ * before the voice is stopped (MessageList's voice keeper). The distance is taken from the row
+ * heights the list knows ({@link voiceDistance}), so in practice it is about 800 px: a row the
+ * list has not measured counts with an estimated height, and after rows were inserted above, the
+ * heights stay with their old positions until the list measures again.
  */
 export const PLAYING_VOICE_REACH_PX = 800;
 
+/** A run of neighbouring rows with the same height, as react-virtuoso's `getState` gives them. */
+export interface RowSizeRange { startIndex: number; endIndex: number; size: number }
+
 /**
- * The chat list's `overscan` while a voice plays in the room (MessageList). What GroupedVirtuoso
- * 4.18 does with it (probe facts 7-10, e2e/probe/grouped-virtuoso.spec.ts):
- * - it picks its rows again only when a scroll leaves the rendered rows short of an edge of the
- *   view; it then keeps the rows up to PLAYING_VOICE_REACH_PX behind the scroll and renders
- *   nothing extra ahead, so a row is unmounted at the first pick after it got further away;
- * - changing the value mounts and unmounts nothing by itself;
- * - above the view it renders no row of a day before the one whose date header is stuck on top:
- *   after a scroll down, rows are kept back to the start of that day at most.
- * One object, so the list gets the same value on every render.
+ * How far (px) a row lies outside the view: from its nearest edge to the view's nearest edge,
+ * 0 or less when it touches the view. Null when `ranges` do not reach the row.
  *
- * A row that stays mounted stays as it was left: from the moment a voice plays until no voice plays
- * and no row is kept outside the list's box any more, MessageList tells no mounted row to
- * collapse its transcript or translation, also not a row hidden behind the date header. A panel
- * then ends with its row, when the list unmounts it.
+ * `ranges` start at index 0 in ascending order and `flatIndex` is an index of the same kind: in a
+ * grouped list both count the group headers. The view is the scroller's box; the date header
+ * stuck on top of it is not taken off.
  */
-export const KEEP_BEHIND_SCROLL = { main: 0, reverse: PLAYING_VOICE_REACH_PX };
+export function voiceDistance(ranges: readonly RowSizeRange[], flatIndex: number, scrollTop: number, viewHeight: number): number | null {
+    let top = 0;
+    for (const { startIndex, endIndex, size } of ranges) {
+        if (flatIndex <= endIndex) {
+            top += (flatIndex - startIndex) * size;
+            return Math.max(scrollTop - (top + size), top - (scrollTop + viewHeight));
+        }
+        top += (endIndex - startIndex + 1) * size;
+    }
+    return null;
+}

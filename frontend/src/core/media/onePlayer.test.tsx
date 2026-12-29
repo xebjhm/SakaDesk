@@ -4,6 +4,7 @@ import i18n from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
+import { createVoiceKeeper, VoiceKeeperContext } from './voiceKeeper';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
@@ -85,5 +86,53 @@ describe('one chat player at a time (FEMM-8)', () => {
         expect(a.pause).not.toHaveBeenCalled();
         fire(container.querySelector('video')!, 'play'); // the rule is at work for those that stay
         expect(b.pause).toHaveBeenCalledTimes(1);
+    });
+
+    describe('a voice that plays on without its row (voiceKeeper)', () => {
+        /** A held voice whose row was unmounted, and a second player `b` beside it. */
+        function heldBeside() {
+            const holder = document.createElement('div');
+            document.body.appendChild(holder);
+            const list = { distance: 0 };
+            const keeper = createVoiceKeeper({
+                holder: () => holder, shownRoom: () => 'room', hasRow: () => true, isRowMounted: () => false,
+                distance: () => list.distance, reachPx: 800,
+            });
+            keeper.open('room');
+            const ui = (withRow: boolean) => (
+                <VoiceKeeperContext.Provider value={keeper}>
+                    {withRow && <div id="msg-1"><VoicePlayer src={VOICE} /></div>}
+                    <VideoPlayer src={VIDEO} />
+                </VoiceKeeperContext.Provider>
+            );
+            const { container, rerender } = render(ui(true));
+            const [a, b] = players(container);
+            fire(a, 'play');
+            rerender(ui(false));
+            expect(a.parentElement).toBe(holder);
+            vi.mocked(clientLog).mockClear();
+            return { a, b, keeper, list, holder };
+        }
+
+        it('is paused when another player starts', () => {
+            const { a, b, keeper, holder } = heldBeside();
+            fire(b, 'play');
+            expect(a.pause).toHaveBeenCalledTimes(1);
+            expect(clientLog).toHaveBeenCalledWith('media_playback', expect.objectContaining({ outcome: 'paused_other' }));
+            act(() => { a.dispatchEvent(new Event('pause')); });
+            expect(keeper.holds()).toBe(false);
+            holder.remove();
+        });
+
+        it('is forgotten once the keeper stopped it', () => {
+            const { a, b, keeper, list, holder } = heldBeside();
+            list.distance = 801;
+            keeper.check();
+            vi.mocked(a.pause).mockClear();
+            setPaused(a, false); // so only the keeper's own clean-up can keep it out
+            fire(b, 'play');
+            expect(a.pause).not.toHaveBeenCalled();
+            holder.remove();
+        });
     });
 });

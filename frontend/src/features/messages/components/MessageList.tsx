@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react';
+import React, { useRef, useCallback, useMemo, useEffect, useLayoutEffect, useState } from 'react';
 import { GroupedVirtuoso, type GroupedVirtuosoHandle, type GroupedVirtuosoProps, type ListRange, type TopItemListProps } from 'react-virtuoso';
 import type { Message } from '../../../types';
 import { useChatScroll } from '../hooks/useChatScroll';
@@ -13,9 +13,9 @@ import { chatPictureThumbWidth } from '../mediaUrl';
 import { DatePill } from '../../../design/primitives';
 import { fromLocalDateStr } from '../../../utils/dateFormatters';
 import { rowKeyOf, type RowKey, type Timeline, type TimelineItem } from '../timeline/buildTimeline';
-import { bottomVisibleRowIndex, rangeReachesPastView, topVisibleRowIndex } from '../timeline/landing';
-import { KEEP_BEHIND_SCROLL } from '../timeline/voiceReach';
-import { clientLog } from '../../../utils/clientLog';
+import { topVisibleRowIndex } from '../timeline/landing';
+import { PLAYING_VOICE_REACH_PX, voiceDistance, type RowSizeRange } from '../timeline/voiceReach';
+import { createVoiceKeeper, VoiceKeeperContext } from '../../../core/media/voiceKeeper';
 import type { Letter } from '../letters';
 
 /**
@@ -42,11 +42,7 @@ interface ChatListProps {
     onReveal: (msgId: number) => void;
     /** Callback for long-press on unread message */
     onLongPress: () => void;
-    /**
-     * The rows the user sees (none hidden behind the sticky date header, none kept mounted outside
-     * the view for a playing voice), one frame after each range change, and after a scroll that
-     * changed them while such rows are mounted.
-     */
+    /** The rows the user sees (none hidden behind the sticky date header), one frame after each range change */
     onRangeChanged?: (range: { startIndex: number; endIndex: number }) => void;
     /** Ref to expose the list handle for external scroll control */
     virtuosoRef?: React.RefObject<GroupedVirtuosoHandle>;
@@ -112,9 +108,6 @@ const LIST_COMPONENTS: GroupedVirtuosoProps<unknown, unknown>['components'] = { 
 
 const DEFAULT_ITEM_HEIGHT = 80;
 
-/** Media events after which a voice no longer plays. */
-const VOICE_STOP_EVENTS = ['pause', 'ended', 'emptied', 'error'] as const;
-
 const MessageListComponent: React.FC<ChatListProps> = ({
     footer,
     memberId,
@@ -154,8 +147,7 @@ const MessageListComponent: React.FC<ChatListProps> = ({
     }, [scrollerRef]);
     const mediaBox = useChatMediaBox(scrollerEl);
 
-    // The first row the user can see; rows hidden behind a sticky date header, or kept mounted
-    // above the view while a voice plays, do not count.
+    // The first row the user can see; rows hidden behind a sticky date header do not count.
     const topVisibleIndex = useCallback((range: ListRange) =>
         topVisibleRowIndex(scrollerElRef.current, range, (i) => timeline.rowKeyAt(i)), [timeline]);
 
@@ -182,145 +174,93 @@ const MessageListComponent: React.FC<ChatListProps> = ({
 
     const initialTopMostItemIndex = targetIndex ?? savedScrollIndex;
 
-    // What the user sees: Virtuoso's range minus rows hidden behind the sticky date header and rows
-    // kept mounted outside the view. Like the scroll save, it is resolved one frame after
-    // rangeChanged (so the DOM matches the range), once per frame, and only for the room that
-    // reported it.
-    const latest = useRef({ memberId, timeline, onRangeChanged, topVisibleIndex });
-    latest.current = { memberId, timeline, onRangeChanged, topVisibleIndex };
+    // What the user sees: Virtuoso's range minus rows hidden behind the sticky date header. Like
+    // the scroll save, it is resolved one frame after rangeChanged (so the DOM matches the range),
+    // once per frame, and only for the room that reported it.
+    const latest = useRef({ memberId, timeline, onRangeChanged, topVisibleIndex, virtuosoRef });
+    latest.current = { memberId, timeline, onRangeChanged, topVisibleIndex, virtuosoRef };
     const pendingRangeRef = useRef<{ range: ListRange; memberId: string } | null>(null);
-    /** The last range the list reported: what a scroll is resolved against while it is followed. */
-    const renderedRangeRef = useRef<{ range: ListRange; memberId: string } | null>(null);
-    const lastVisibleRef = useRef<{ startIndex: number; endIndex: number } | null>(null);
     const frameRef = useRef<number | null>(null);
     useEffect(() => () => {
         if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     }, []);
 
-    /**
-     * The room a voice plays in. Only that room's list keeps rows mounted behind the scroll
-     * (KEEP_BEHIND_SCROLL says how far, and where it keeps none), so a voice can go on playing
-     * after its row left the view.
-     */
-    const [voiceRoom, setVoiceRoom] = useState<string | null>(null);
-    /** The voice playing in the list: its element, its row and its room. */
-    const voiceRef = useRef<{ el: HTMLAudioElement; rowKey: RowKey | null; memberId: string } | null>(null);
-    /**
-     * True from the moment a voice plays until a frame finds no voice playing and no row mounted
-     * wholly outside the view. Meanwhile the list's range holds rows the user cannot see, and a
-     * scroll can change what is in view without a range change: the range's end is resolved from
-     * the DOM like its start, every scroll is resolved too, and no mounted row is told to
-     * collapse its panels (resolveVisibleRange).
-     */
-    const followScrollRef = useRef(false);
-    // A room switch unmounts the old room's rows without any media event: forget its voice.
-    useEffect(() => {
-        voiceRef.current = null;
-        followScrollRef.current = false;
-        setVoiceRoom(null);
-    }, [memberId]);
-
-    /**
-     * Unread navigation and the panel auto-collapse registry (message rows only; letters have no
-     * panels), and the breadcrumb for a playing voice whose row the list unmounted.
-     *
-     * Unread navigation gets the rows in view. The registry gets every row of the list's range
-     * while scrolls are followed (followScrollRef, as this frame leaves it): no mounted row is
-     * told to collapse its panels, neither a row kept outside the scroller's box nor a row
-     * hidden behind the sticky date header, so a panel ends with its row when the list unmounts
-     * it. Otherwise (no voice has played in the room, or following has ended) the registry gets
-     * the range from the first row in view on, and the panels of the rows before it are collapsed.
-     */
+    /** Unread navigation and the panel auto-collapse registry (message rows only; letters have no panels). */
     const resolveVisibleRange = useCallback(() => {
         frameRef.current = null;
         const pending = pendingRangeRef.current;
         pendingRangeRef.current = null;
         const { memberId: room, timeline: current, onRangeChanged: report, topVisibleIndex: topOf } = latest.current;
-        // Without a range change, this frame was asked for by a followed scroll.
-        const rendered = pending ?? (followScrollRef.current ? renderedRangeRef.current : null);
-        if (!rendered || rendered.memberId !== room) return;
-        const { range } = rendered;
-
-        const voice = voiceRef.current;
-        if (voice && (voice.memberId !== room || !voice.el.isConnected)) {
-            // Its <audio> is out of the document: the row was unmounted, and no media event of a
-            // removed row reaches the list.
-            voiceRef.current = null;
-            setVoiceRoom(null);
-            const index = voice.memberId === room && voice.rowKey ? current.indexOfRowKey(voice.rowKey) : -1;
-            if (index !== -1 && (index < range.startIndex || index > range.endIndex)) {
-                clientLog('media_playback', { surface: 'voice', outcome: 'stopped', reason: 'scrolled_away' });
-            }
-        }
-
-        const startIndex = topOf(range);
-        let endIndex = range.endIndex;
-        if (followScrollRef.current) {
-            const scroller = scrollerElRef.current;
-            const rowKeyAt = (i: number) => current.rowKeyAt(i);
-            endIndex = Math.max(startIndex, bottomVisibleRowIndex(scroller, range, rowKeyAt));
-            if (!voiceRef.current && !rangeReachesPastView(scroller, range, rowKeyAt)) followScrollRef.current = false;
-        }
-        const last = lastVisibleRef.current;
-        const visible = { startIndex, endIndex };
-        lastVisibleRef.current = visible;
-        // A scroll that moved no row across an edge of the view has nothing new to report.
-        if (!pending && last && last.startIndex === startIndex && last.endIndex === endIndex) return;
+        if (!pending || pending.memberId !== room) return;
+        const visible = { startIndex: topOf(pending.range), endIndex: pending.range.endIndex };
         report?.(visible);
-        // While scrolls are followed every row of the range keeps its panels. Otherwise the rows
-        // before the first one in view lose theirs: they are hidden behind the sticky date header.
-        const firstKept = followScrollRef.current ? range.startIndex : startIndex;
-        const keepPanelIds = new Set<number>();
-        for (let i = firstKept; i <= range.endIndex && i < current.items.length; i++) {
+        const visibleIds = new Set<number>();
+        for (let i = visible.startIndex; i <= visible.endIndex && i < current.items.length; i++) {
             const item = current.items[i];
-            if (item.kind === 'message') keepPanelIds.add(item.message.id);
+            if (item.kind === 'message') visibleIds.add(item.message.id);
         }
-        notifyVisibleMessages(keepPanelIds);
+        notifyVisibleMessages(visibleIds);
     }, []);
+
+    // A voice that plays goes on after the list unmounted its row: the keeper holds its <audio> in
+    // `voiceHolderRef` until the row is mounted again, and stops it once the row is about
+    // PLAYING_VOICE_REACH_PX outside the view. It only reads the list; it moves and reports nothing.
+    const voiceHolderRef = useRef<HTMLDivElement>(null);
+    const [voiceKeeper] = useState(() => createVoiceKeeper({
+        holder: () => voiceHolderRef.current,
+        shownRoom: () => latest.current.memberId,
+        hasRow: (rowKey) => latest.current.timeline.indexOfRowKey(rowKey as RowKey) !== -1,
+        isRowMounted: (rowKey) => !!scrollerElRef.current?.querySelector(`[id="${rowKey}"]`),
+        distance: (rowKey) => {
+            const { timeline: current, virtuosoRef: handle } = latest.current;
+            const scroller = scrollerElRef.current;
+            const index = current.indexOfRowKey(rowKey as RowKey);
+            if (!scroller || !handle.current || index === -1) return null;
+            // Answered before getState returns, unless the list has not measured itself yet.
+            const sizes: { ranges: readonly RowSizeRange[] } = { ranges: [] };
+            handle.current.getState((state) => { sizes.ranges = state.ranges; });
+            // The list's sizes count the day headers too: one for each day up to the row's own.
+            const flatIndex = index + current.groupOfIndex(index) + 1;
+            return voiceDistance(sizes.ranges, flatIndex, scroller.scrollTop, scroller.clientHeight);
+        },
+        reachPx: PLAYING_VOICE_REACH_PX,
+    }));
+    const voiceFrameRef = useRef<number | null>(null);
+    /** Look one frame later, once per frame, whether a held voice may go on. */
+    const checkVoiceSoon = useCallback(() => {
+        if (!voiceKeeper.holds() || voiceFrameRef.current !== null) return;
+        voiceFrameRef.current = requestAnimationFrame(() => {
+            voiceFrameRef.current = null;
+            voiceKeeper.check();
+        });
+    }, [voiceKeeper]);
+    useEffect(() => () => {
+        if (voiceFrameRef.current !== null) cancelAnimationFrame(voiceFrameRef.current);
+        voiceFrameRef.current = null;
+    }, []);
+    // Layout effects: when the whole list is unmounted, this cleanup runs before those of its rows,
+    // so their voices are refused and end with them.
+    useLayoutEffect(() => {
+        voiceKeeper.open(memberId);
+        return () => voiceKeeper.close();
+    }, [voiceKeeper, memberId]);
+    useLayoutEffect(() => {
+        voiceKeeper.checkMessage();
+        checkVoiceSoon();
+    }, [voiceKeeper, checkVoiceSoon, timeline]);
+    useEffect(() => {
+        if (!scrollerEl) return;
+        scrollerEl.addEventListener('scroll', checkVoiceSoon, { passive: true });
+        return () => scrollerEl.removeEventListener('scroll', checkVoiceSoon);
+    }, [scrollerEl, checkVoiceSoon]);
 
     // Range change: restore position (resolved inside useChatScroll), then what the user sees.
     const onRangeChange = useCallback((range: ListRange) => {
         handleRangeChanged(range);
-        const reported = { range, memberId: latest.current.memberId };
-        pendingRangeRef.current = reported;
-        renderedRangeRef.current = reported;
+        pendingRangeRef.current = { range, memberId: latest.current.memberId };
         if (frameRef.current === null) frameRef.current = requestAnimationFrame(resolveVisibleRange);
-    }, [handleRangeChanged, resolveVisibleRange]);
-
-    // The list's own media and scroll events. Media events do not bubble, so they are caught on
-    // their way down to the <audio>; a <video> is left alone.
-    useEffect(() => {
-        if (!scrollerEl) return;
-        const onPlay = (event: Event) => {
-            const el = event.target;
-            if (!(el instanceof HTMLAudioElement)) return;
-            const room = latest.current.memberId;
-            const row = el.closest<HTMLElement>('[id^="msg-"]');
-            voiceRef.current = { el, rowKey: row ? (row.id as RowKey) : null, memberId: room };
-            followScrollRef.current = true;
-            setVoiceRoom(room);
-        };
-        const onStop = (event: Event) => {
-            if (voiceRef.current?.el !== event.target) return;
-            voiceRef.current = null;
-            setVoiceRoom(null);
-        };
-        // The reading position (useChatScroll) and what the user sees, against the last reported range.
-        const onScroll = () => {
-            const rendered = renderedRangeRef.current;
-            if (!followScrollRef.current || !rendered || rendered.memberId !== latest.current.memberId) return;
-            handleRangeChanged(rendered.range);
-            if (frameRef.current === null) frameRef.current = requestAnimationFrame(resolveVisibleRange);
-        };
-        scrollerEl.addEventListener('play', onPlay, true);
-        for (const type of VOICE_STOP_EVENTS) scrollerEl.addEventListener(type, onStop, true);
-        scrollerEl.addEventListener('scroll', onScroll, { passive: true });
-        return () => {
-            scrollerEl.removeEventListener('play', onPlay, true);
-            for (const type of VOICE_STOP_EVENTS) scrollerEl.removeEventListener(type, onStop, true);
-            scrollerEl.removeEventListener('scroll', onScroll);
-        };
-    }, [scrollerEl, handleRangeChanged, resolveVisibleRange]);
+        checkVoiceSoon();
+    }, [handleRangeChanged, resolveVisibleRange, checkVoiceSoon]);
 
     // One stable reveal callback per message id, calling the latest `onReveal`: an inline
     // `() => onReveal(msg.id)` was a new prop on every render and re-rendered every bubble.
@@ -388,6 +328,7 @@ const MessageListComponent: React.FC<ChatListProps> = ({
     // One group per local day; GroupedVirtuoso keeps the current day's header stuck on top and
     // lets the next one push it away. Indices passed around are item indices (probe fact 3).
     return (
+        <VoiceKeeperContext.Provider value={voiceKeeper}>
         <TimelineFooterContext.Provider value={footer ?? null}>
             {/* A revisited room shows its last painted list while Virtuoso positions the new one. */}
             <KeepListPainted roomKey={virtuosoKey} restore={targetMessageId == null}>
@@ -404,13 +345,15 @@ const MessageListComponent: React.FC<ChatListProps> = ({
                 )}
                 initialTopMostItemIndex={initialTopMostItemIndex}
                 defaultItemHeight={DEFAULT_ITEM_HEIGHT}
-                overscan={voiceRoom === memberId ? KEEP_BEHIND_SCROLL : 0}
                 followOutput={(isAtBottom: boolean) => isAtBottom ? 'smooth' : false}
                 rangeChanged={onRangeChange}
                 itemContent={(index) => renderItem(timeline.items[index])}
             />
             </KeepListPainted>
         </TimelineFooterContext.Provider>
+        {/* Outside KeepListPainted, whose snapshots copy the list; inside KeepMounted, which pauses what plays in it. */}
+        <div ref={voiceHolderRef} hidden data-testid="voice-holder" />
+        </VoiceKeeperContext.Provider>
     );
 };
 

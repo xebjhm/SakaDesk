@@ -5,17 +5,17 @@ import { test, expect, type Page } from '@playwright/test'
 // that changes one fails here first. Probe list: 200 groups x 10 rows (60 px), headers
 // 40 px, a 600 px viewport (src/features/messages/timeline/TimelineProbe.tsx).
 //
-// Facts 7-10: which rows it keeps mounted for `overscan`. The chat list sets it while a voice
-// plays, so that the voice's row stays mounted behind the scroll (MessageList,
-// src/features/messages/timeline/voiceReach.ts).
+// Facts 9-11: what the chat list's voice keeper relies on when the row of a playing voice is
+// unmounted (MessageList, src/core/media/voiceKeeper.ts,
+// src/features/messages/timeline/voiceReach.ts). Facts 7 and 8 are gone: they were about an
+// `overscan` the list no longer sets.
+
+// Fact 11 plays a sound without a click.
+test.use({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } })
 
 const ROW = 60
 const HEADER = 40
 const VIEW = 600
-/** A group of the default list: its header and ten rows. */
-const GROUP = HEADER + 10 * ROW
-/** PLAYING_VOICE_REACH_PX (src/features/messages/timeline/voiceReach.ts), which `keepBehindScroll(true)` asks the list for. */
-const REACH = 800
 
 interface Geometry { headerBottom: number | null; headerText: string | null; rowTop: number | null }
 
@@ -58,11 +58,6 @@ function lastRange(page: Page): Promise<{ startIndex: number; endIndex: number }
 async function openTallGroups(page: Page) {
   await page.goto('/?view=timeline-probe&perGroup=40')
   await expect(page.locator('[id^="row-"]').first()).toBeVisible({ timeout: 15000 })
-}
-
-/** Give the list the chat list's `overscan` for a room with a playing voice (true) or 0 (false). */
-function keepBehindScroll(page: Page, on: boolean) {
-  return page.evaluate((value) => (window as unknown as { __probe: { keepBehindScroll: (on: boolean) => void } }).__probe.keepBehindScroll(value), on)
 }
 
 interface Snapshot {
@@ -117,8 +112,6 @@ function walk(page: Page, stepPx: number, steps: number): Promise<Snapshot[]> {
 const above = (s: Snapshot) => Math.max(...s.rows.map((row) => -row.bottom))
 /** How far the mounted row furthest below the view starts below the scroller's bottom edge (0 or less: no row is wholly below it). */
 const below = (s: Snapshot) => Math.max(...s.rows.map((row) => row.top - VIEW))
-/** The group whose header is stuck on top. */
-const stickyGroup = (s: Snapshot) => Number((s.header ?? '').slice('Group '.length))
 
 test.describe('GroupedVirtuoso 4.18 semantics', () => {
   test('1: the sticky group header lives inside the scroller', async ({ page }) => {
@@ -158,56 +151,6 @@ test.describe('GroupedVirtuoso 4.18 semantics', () => {
     await expect.poll(() => belowHeader(page, 'row-1005'), { timeout: 3000 }).toBe(300)
   })
 
-  test('7: switching overscan between 0 and { main: 0, reverse: 800 } at rest mounts, unmounts and moves nothing', async ({ page }) => {
-    test.setTimeout(60000)
-    await open(page)
-    // At rest at the top, after a scroll down, and after a scroll back up.
-    for (const [stepPx, steps] of [[0, 0], [20, 75], [-20, 20]]) {
-      const walked = await walk(page, stepPx, steps)
-      const before = walked[walked.length - 1]
-      await keepBehindScroll(page, true)
-      expect((await walk(page, 0, 0))[0]).toEqual(before)
-      await keepBehindScroll(page, false)
-      expect((await walk(page, 0, 0))[0]).toEqual(before)
-    }
-  })
-
-  test('8: with { main: 0, reverse: 800 } a scroll down keeps the rows of the sticky header\'s group up to 800 px above the view', async ({ page }) => {
-    test.setTimeout(60000)
-    await openTallGroups(page)
-    await keepBehindScroll(page, true)
-    const walked = await walk(page, 20, 100)
-    const end = walked[walked.length - 1]
-    expect(end.scrollTop).toBe(2000)
-    expect(end.header).toBe('Group 0')
-    for (const s of walked) {
-      // The list picks its rows again within one row height of scrolling.
-      expect(above(s)).toBeLessThan(REACH + ROW)
-      // Nothing extra ahead of the scroll.
-      expect(below(s)).toBeLessThanOrEqual(0)
-    }
-    expect(above(end)).toBeGreaterThan(600)
-  })
-
-  test('8, mirrored: a scroll up keeps the rows up to 800 px below the view, across groups', async ({ page }) => {
-    test.setTimeout(60000)
-    await open(page)
-    await scrollTo(page, { index: 1005, align: 'start', behavior: 'auto' })
-    await expect.poll(() => belowHeader(page, 'row-1005'), { timeout: 3000 }).toBe(0)
-    await keepBehindScroll(page, true)
-    const walked = await walk(page, -20, 110)
-    const end = walked[walked.length - 1]
-    expect(walked[0].scrollTop - end.scrollTop).toBe(2200)
-    for (const s of walked) {
-      // Scrolling up, the list picks its rows again once the first one starts below the sticky header.
-      expect(below(s)).toBeLessThan(REACH + ROW + HEADER)
-      expect(above(s)).toBeLessThanOrEqual(0)
-    }
-    expect(below(end)).toBeGreaterThan(600)
-    // The view ends in the group after the sticky header's at the latest; the kept rows reach a later one.
-    expect(Math.floor(end.rows[end.rows.length - 1].index / 10)).toBeGreaterThanOrEqual(stickyGroup(end) + 2)
-  })
-
   test('9: with overscan 0 the same scrolls leave no mounted row further outside the view than a row and a header', async ({ page }) => {
     test.setTimeout(60000)
     await openTallGroups(page)
@@ -219,17 +162,94 @@ test.describe('GroupedVirtuoso 4.18 semantics', () => {
     for (const s of await walk(page, -20, 110)) expect(Math.max(above(s), below(s))).toBeLessThan(ROW + HEADER)
   })
 
-  test('10: with { main: 0, reverse: 800 } too, no row of a group before the sticky header\'s is mounted', async ({ page }) => {
+  test('10: getState gives the sizes of rows and headers together, and places unmounted rows of other groups too', async ({ page }) => {
     test.setTimeout(60000)
     await open(page)
-    await keepBehindScroll(page, true)
-    const walked = await walk(page, 20, 110)
-    expect(stickyGroup(walked[walked.length - 1])).toBe(3)
-    // Above the view the rows are kept back to the first row of the sticky header's group, and no further.
-    for (const s of walked) expect(s.rows[0].index).toBe(stickyGroup(s) * 10)
-    // So never the 800 px asked for: a group's first row ends 100 px into its 640 px.
-    const furthest = Math.max(...walked.map(above))
-    expect(furthest).toBeGreaterThan(400)
-    expect(furthest).toBeLessThan(GROUP - HEADER - ROW)
+    const distance = (index: number) => page.evaluate((i) => (window as unknown as { __probe: { distance: (i: number) => number | null } }).__probe.distance(i), index)
+    // Down over more than three groups: every row on the way gets measured.
+    const down = await walk(page, 200, 10)
+    const end = down[down.length - 1]
+    expect(end.scrollTop).toBe(2000)
+    for (const row of end.rows) expect(await distance(row.index)).toBe(Math.max(-row.bottom, row.top - VIEW))
+    // Row 0 (first of group 0) ends at 100 px, row 15 (group 1) at 1040 px; neither is mounted.
+    expect(end.rows[0].index).toBeGreaterThan(15)
+    expect(await distance(0)).toBe(1900)
+    expect(await distance(15)).toBe(2000 - (2 * HEADER + 16 * ROW))
+
+    // Back at the top, row 25 (group 2) is below the view.
+    const up = await walk(page, -200, 10)
+    expect(up[up.length - 1].scrollTop).toBe(0)
+    expect(await distance(25)).toBe(3 * HEADER + 25 * ROW - VIEW)
+  })
+
+  test('11: a sounding <audio> with a volume graph plays on when it is moved inside the document, and is paused when left outside it', async ({ page }) => {
+    test.setTimeout(60000)
+    // An empty page of this origin, without the app.
+    await page.route('**/voice-move', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><div id="list"><div id="row"><audio id="voice" preload="auto"></audio></div></div><div id="holder" hidden></div>',
+    }))
+    await page.goto('/voice-move')
+    await page.evaluate(async () => {
+      // A 60 s tone, 8 kHz mono 16 bit.
+      const rate = 8000, count = rate * 60
+      const view = new DataView(new ArrayBuffer(44 + count * 2))
+      const text = (at: number, s: string) => { for (let i = 0; i < s.length; i += 1) view.setUint8(at + i, s.charCodeAt(i)) }
+      text(0, 'RIFF'); view.setUint32(4, 36 + count * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true)
+      view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true)
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, count * 2, true)
+      for (let i = 0; i < count; i += 1) view.setInt16(44 + i * 2, Math.sin((i * 2 * Math.PI * 440) / rate) * 12000, true)
+      const audio = document.getElementById('voice') as HTMLAudioElement
+      const pauses: string[] = []
+      audio.addEventListener('pause', () => pauses.push('pause'))
+      audio.src = URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }))
+      const context = new AudioContext()
+      const gain = context.createGain()
+      gain.gain.value = 2
+      const analyser = context.createAnalyser()
+      context.createMediaElementSource(audio).connect(gain)
+      gain.connect(analyser)
+      analyser.connect(context.destination)
+      ;(window as unknown as { __voice: unknown }).__voice = { audio, analyser, pauses }
+      await context.resume()
+      await audio.play()
+    })
+    const read = () => page.evaluate(() => {
+      const { audio, analyser, pauses } = (window as unknown as { __voice: { audio: HTMLAudioElement; analyser: AnalyserNode; pauses: string[] } }).__voice
+      const samples = new Float32Array(analyser.fftSize)
+      analyser.getFloatTimeDomainData(samples)
+      return { paused: audio.paused, time: audio.currentTime, rate: audio.playbackRate, level: Math.max(...samples.map(Math.abs)), pauses: pauses.length }
+    })
+    /** It advances by half a second from here on, with a signal behind the gain, and was never paused. */
+    const expectSounding = async () => {
+      const from = (await read()).time
+      await expect.poll(async () => (await read()).time - from, { timeout: 15000 }).toBeGreaterThan(0.5)
+      await expect.poll(async () => (await read()).level, { timeout: 5000 }).toBeGreaterThan(0.3)
+      expect(await read()).toMatchObject({ paused: false, pauses: 0 })
+    }
+    // A cold audio path may take a while to start: nothing is moved before the voice really advances.
+    await expectSounding()
+
+    await page.evaluate(() => {
+      const { audio } = (window as unknown as { __voice: { audio: HTMLAudioElement } }).__voice
+      audio.playbackRate = 1.5
+      document.getElementById('holder')!.appendChild(audio)
+      document.getElementById('row')!.remove()
+    })
+    await expectSounding()
+
+    await page.evaluate(() => {
+      const { audio } = (window as unknown as { __voice: { audio: HTMLAudioElement } }).__voice
+      const row = document.createElement('div')
+      row.innerHTML = '<audio></audio>'
+      document.getElementById('list')!.appendChild(row)
+      row.firstElementChild!.after(audio)
+    })
+    await expectSounding()
+    expect((await read()).rate).toBe(1.5)
+
+    // Left out of the document it is paused: the move must be one step.
+    await page.evaluate(() => { (window as unknown as { __voice: { audio: HTMLAudioElement } }).__voice.audio.remove() })
+    await expect.poll(async () => (await read()).paused, { timeout: 5000 }).toBe(true)
   })
 })

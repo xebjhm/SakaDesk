@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
+import { persisted } from '../persistence/persisted';
 import { clientLog } from '../../utils/clientLog';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -90,7 +91,56 @@ describe('useAmplifiedVolume (lazy AudioContext)', () => {
     });
 });
 
+describe('useAmplifiedVolume: a graph that changes hands', () => {
+    beforeEach(() => { vi.spyOn(persisted, 'setPref').mockImplementation(() => {}); });
+    afterEach(() => { vi.mocked(persisted.setPref).mockRestore(); });
+
+    function playing() {
+        const hook = renderHook(() => useAmplifiedVolume('test_amp'));
+        const audio = document.createElement('audio');
+        act(() => { hook.result.current.connectElement(audio); });
+        act(() => { audio.dispatchEvent(new Event('play')); });
+        return { ...hook, audio };
+    }
+
+    it('detachGraph gives graph and levels away: unmounting closes nothing and hears no more plays', () => {
+        const { result, unmount, audio } = playing();
+        act(() => { result.current.setVolume(0.8); });
+        act(() => { result.current.toggleMute(); });
+        const graph = result.current.detachGraph();
+        expect(graph.context).toBe(contexts[0]);
+        expect(graph.levels).toEqual({ volume: 0, isMuted: true, mutedVolume: 0.8, savedVolume: 0.8 });
+        unmount();
+        expect(contexts[0].close).not.toHaveBeenCalled();
+        audio.dispatchEvent(new Event('play'));
+        expect(contexts).toHaveLength(1);
+        expect(contexts[0].resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('adoptGraph uses that graph on, with its levels, and closes it on unmount', () => {
+        const first = playing();
+        act(() => { first.result.current.setVolume(0.8); });
+        act(() => { first.result.current.toggleMute(); });
+        const graph = first.result.current.detachGraph();
+        first.unmount();
+
+        const { result, unmount } = renderHook(() => useAmplifiedVolume('test_amp', graph.levels));
+        act(() => { result.current.adoptGraph(first.audio, graph); });
+        act(() => { result.current.connectElement(first.audio); });
+        act(() => { first.audio.dispatchEvent(new Event('play')); });
+        expect(contexts).toHaveLength(1);
+        expect(contexts[0].createMediaElementSource).toHaveBeenCalledTimes(1);
+        expect(contexts[0].gains[0].value).toBe(0);
+        expect(result.current).toMatchObject({ volume: 0, isMuted: true });
+        act(() => { result.current.toggleMute(); });
+        expect(contexts[0].gains[0].value).toBeCloseTo(1.6);
+        unmount();
+        expect(contexts[0].close).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('useAmplifiedVolume failure breadcrumbs', () => {
+
     it('logs a failed createMediaElementSource once per hook instance', () => {
         globalThis.AudioContext = class extends FakeContext {
             constructor() {

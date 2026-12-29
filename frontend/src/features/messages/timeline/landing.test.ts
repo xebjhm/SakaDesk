@@ -1,8 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import {
-    bottomVisibleRowIndex, landingError, measureLanding, rangeReachesPastView, stickyHeaderBottom, topVisibleRowIndex,
-    LANDING_TOLERANCE_PX,
-} from './landing';
+import { landingError, measureLanding, stickyHeaderBottom, topVisibleRowIndex, LANDING_TOLERANCE_PX } from './landing';
 
 const view = { top: 100, bottom: 700 };
 const free = { atTop: false, atBottom: false };
@@ -95,36 +92,5 @@ describe('DOM measurement', () => {
         // The scroller spans 100..700; the first two rows end above it.
         const s = mount([-400, 40, 120, 400]);
         expect(topVisibleRowIndex(s, { startIndex: 0, endIndex: 3 }, keyAt)).toBe(2);
-    });
-
-    it('bottomVisibleRowIndex skips rows mounted below the scroller', () => {
-        // msg-3 starts on the scroller's last pixel, msg-4 below it.
-        const s = mount([300, 660, 699, 900]);
-        expect(bottomVisibleRowIndex(s, { startIndex: 0, endIndex: 3 }, keyAt)).toBe(1);
-        expect(bottomVisibleRowIndex(s, { startIndex: 0, endIndex: 1 }, keyAt)).toBe(1);
-    });
-
-    it('bottomVisibleRowIndex falls back to the range end', () => {
-        expect(bottomVisibleRowIndex(null, { startIndex: 4, endIndex: 9 }, () => null)).toBe(9);
-        const s = mount([]);
-        expect(bottomVisibleRowIndex(s, { startIndex: 2, endIndex: 3 }, () => 'msg-9')).toBe(3);
-        // No row of the range starts above the bottom edge.
-        expect(bottomVisibleRowIndex(mount([800, 900]), { startIndex: 0, endIndex: 1 }, keyAt)).toBe(1);
-    });
-
-    it('rangeReachesPastView is true when the first or the last row is wholly outside the scroller', () => {
-        expect(rangeReachesPastView(mount([40, 300, 660]), { startIndex: 0, endIndex: 2 }, keyAt)).toBe(true);
-        expect(rangeReachesPastView(mount([120, 300, 701]), { startIndex: 0, endIndex: 2 }, keyAt)).toBe(true);
-    });
-
-    it('rangeReachesPastView is false when both end rows touch the scroller, also behind the sticky header', () => {
-        // msg-1 spans 60..110: inside the box, behind the header (bottom 140).
-        expect(rangeReachesPastView(mount([60, 300, 690], 140), { startIndex: 0, endIndex: 2 }, keyAt)).toBe(false);
-        expect(rangeReachesPastView(mount([50, 300, 700]), { startIndex: 0, endIndex: 2 }, keyAt)).toBe(false);
-    });
-
-    it('rangeReachesPastView is false without a scroller or rendered rows', () => {
-        expect(rangeReachesPastView(null, { startIndex: 0, endIndex: 2 }, keyAt)).toBe(false);
-        expect(rangeReachesPastView(mount([]), { startIndex: 2, endIndex: 3 }, () => 'msg-9')).toBe(false);
     });
 });

@@ -65,7 +65,47 @@ describe('useMediaSource', () => {
     });
 });
 
+describe('useMediaSource with an element that plays on without its player', () => {
+    const Kept: React.FC<{ kept: boolean }> = ({ kept }) => {
+        const ref = useRef<HTMLVideoElement>(null);
+        const keptRef = useRef<HTMLMediaElement | null>(null);
+        React.useLayoutEffect(() => {
+            const el = ref.current;
+            return () => { if (kept) keptRef.current = el; };
+        }, [kept]);
+        useMediaSource(ref, '/a.mp4', undefined, keptRef);
+        return <video data-testid="v" ref={ref} />;
+    };
+
+    it.each([[true, '/a.mp4', 0], [false, null, 1]])('kept: %s', (kept, src, loads) => {
+        const { getByTestId, unmount } = render(<Kept kept={kept} />);
+        const video = getByTestId('v');
+        unmount();
+        expect(video.getAttribute('src')).toBe(src);
+        expect(HTMLMediaElement.prototype.load).toHaveBeenCalledTimes(loads);
+    });
+
+    it('does not set a source the element already has', () => {
+        const setAttribute = vi.spyOn(Element.prototype, 'setAttribute');
+        const Taken: React.FC = () => {
+            const ref = useRef<HTMLMediaElement | null>(null);
+            React.useState(() => {
+                ref.current = document.createElement('audio');
+                ref.current.setAttribute('src', '/a.mp4');
+                setAttribute.mockClear();
+                return null;
+            });
+            useMediaSource(ref, '/a.mp4');
+            return null;
+        };
+        render(<Taken />);
+        expect(setAttribute).not.toHaveBeenCalledWith('src', '/a.mp4');
+        setAttribute.mockRestore();
+    });
+});
+
 describe('useMediaDuration', () => {
+
     const Probe: React.FC<{ src?: string; onBind?: (el: HTMLVideoElement) => void }> = ({ src = '/a.mp4', onBind }) => {
         const ref = useRef<HTMLVideoElement>(null);
         useMediaSource(ref, src);
