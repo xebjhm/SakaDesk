@@ -1780,7 +1780,9 @@ class SearchService:
                     result: Dict[str, Any] = json.load(f)
                     return result
             except Exception as e:
-                logger.warning("Failed to load search aliases", error=str(e))
+                logger.warning(
+                    "Failed to load search aliases", error_type=type(e).__name__
+                )
         return {"term_aliases": {}, "member_nicknames": {}}
 
     def _expand_query(self, query: str) -> List[str]:
