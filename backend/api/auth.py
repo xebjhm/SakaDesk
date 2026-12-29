@@ -9,8 +9,9 @@ from backend.services.auth_service import (
     ChromeNotFoundError,
     LoginCancelledError,
 )
+from backend.services import session_store
 from backend.services.shutdown_state import is_shutting_down
-from backend.services.service_utils import validate_service
+from backend.services.service_utils import get_service_enum, validate_service
 
 router = APIRouter()
 auth_service = AuthService()
@@ -51,8 +52,11 @@ async def login(
 ):
     """Login to a specific service via browser OAuth.
 
-    Answers 200 ``{"status": "ok", "service": ...}`` once the credentials are
-    saved, 400 for an unknown service, 401 when the login failed, 503
+    Answers 200 ``{"status": "ok", "service": ..., "stored": ...}`` once the
+    sign-in can be used. ``stored`` is false when the credential store did not
+    take it and only memory holds it, for this run; true otherwise. 400 for an
+    unknown service, 401 when the login failed (also when a store that can be
+    read refused the credentials), 503
     ``{"detail": "chrome_not_found"}`` when Google Chrome is not installed, and 409
     ``{"detail": "login_cancelled"}`` when ``POST /login/cancel`` stopped it
     (also when the cancel for ``attempt`` arrived first: no browser opens).
@@ -86,7 +90,11 @@ async def login(
         raise HTTPException(status_code=409, detail="login_cancelled")
     if not success:
         raise HTTPException(status_code=401, detail="Login failed")
-    return {"status": "ok", "service": service}
+    # The read takes the store lock, which can block: off the event loop.
+    unwritten = await asyncio.to_thread(
+        session_store.is_unwritten, get_service_enum(service).value
+    )
+    return {"status": "ok", "service": service, "stored": not unwritten}
 
 
 @router.post("/login/cancel")

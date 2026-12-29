@@ -62,8 +62,10 @@ from unittest.mock import AsyncMock, MagicMock, patch  # noqa: E402
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
+from structlog.testing import capture_logs  # noqa: E402
 
 from backend.api import auth as auth_api  # noqa: E402
+from backend.tests.test_session_store import AlwaysFailingWrites, FakeTM  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -219,3 +221,84 @@ async def test_users_cancel_during_shutdown_propagates():
             with contextlib.suppress(asyncio.CancelledError):
                 await route
     assert route.cancelled()
+
+
+# ---------------------------------------------------------------------------
+# POST /api/auth/login answers whether the credential store took the sign-in.
+# The browser is faked and the store is a double from test_session_store.
+# ---------------------------------------------------------------------------
+
+SERVICE = "hinatazaka46"
+
+
+def _store_away() -> AlwaysFailingWrites:
+    """A store that can be neither read nor written."""
+    tm = AlwaysFailingWrites()
+    tm.failing = True
+    tm.trouble[SERVICE] = "unavailable"
+    return tm
+
+
+def _no_manager():
+    raise RuntimeError("C:\\Users\\花子")
+
+
+async def _sign_in_over_the_api(get_manager, service: str = SERVICE):
+    with patch("backend.services.auth_service.BrowserAuth") as mock_auth:
+        mock_auth.login = AsyncMock(return_value={"access_token": "fixture-token"})
+        with patch("backend.services.auth_service.get_token_manager", get_manager):
+            async with _async_client() as ac:
+                return await ac.post(f"/api/auth/login?service={service}")
+
+
+def _not_stored_lines(logs) -> list[dict]:
+    return [e for e in logs if e["event"] == "login_not_stored"]
+
+
+@pytest.mark.asyncio
+async def test_login_answers_stored_when_the_store_took_the_sign_in():
+    tm = FakeTM()
+    with capture_logs() as logs:
+        response = await _sign_in_over_the_api(lambda: tm)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": True}
+    assert tm.data[SERVICE]["access_token"] == "fixture-token"
+    assert _not_stored_lines(logs) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opens", [True, False])
+async def test_login_answers_not_stored_when_only_memory_holds_the_sign_in(opens):
+    tm = _store_away()
+    with capture_logs() as logs:
+        response = await _sign_in_over_the_api((lambda: tm) if opens else _no_manager)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": SERVICE, "stored": False}
+    assert _not_stored_lines(logs) == [
+        {"event": "login_not_stored", "log_level": "warning", "service": SERVICE}
+    ]
+    assert "fixture-token" not in str(logs) and "花子" not in str(logs)
+
+
+@pytest.mark.asyncio
+async def test_login_reads_the_store_under_the_id_the_sign_in_was_kept_under():
+    """A service id is accepted in any case; the store keeps it in lower case."""
+    tm = _store_away()
+    response = await _sign_in_over_the_api(lambda: tm, "Hinatazaka46")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "Hinatazaka46",
+        "stored": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_login_answers_401_when_a_store_that_can_be_read_refuses_the_sign_in():
+    tm = AlwaysFailingWrites()
+    tm.failing = True
+    with capture_logs() as logs:
+        response = await _sign_in_over_the_api(lambda: tm)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Login failed"}
+    assert _not_stored_lines(logs) == []

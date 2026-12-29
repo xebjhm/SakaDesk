@@ -54,7 +54,8 @@ save:
   leaves an entry in the store keeps it too: that entry is one it replaced.
   A ``login`` is kept like this only while the store cannot be reached at all;
   a store that can be read but refuses the write raises, so that the sign-in
-  reports the failure.
+  reports the failure. :func:`is_unwritten` says whether the session
+  remembered for a service is unwritten.
 - **Keeps a removed service removed.** After :func:`mark_removed` a save that
   is not a ``login`` is refused (``credential_save_refused``, info, ``reason``
   ``removed``), so a renewal that ends late cannot bring the sign-in back. A
@@ -752,6 +753,21 @@ def mark_removed(service: str) -> None:
     """Refuse every save of ``service`` until the next login (see the module doc)."""
     with _LOCK:
         _removed.add(service)
+
+
+def is_unwritten(service: str) -> bool:
+    """Whether the session remembered for ``service`` is unwritten.
+
+    Unwritten means the store refused its save (see the module doc) and no
+    write has succeeded since: it stays so until a save or a write-back
+    succeeds, another stored session is adopted instead (see :func:`load`) or
+    it is forgotten. False when nothing is remembered. Reads memory only,
+    never the store, but takes the store lock: a caller on the event loop
+    runs it in a worker thread.
+    """
+    with _LOCK:
+        entry = _remembered.get(service)
+        return entry is not None and entry.unwritten
 
 
 async def aload(

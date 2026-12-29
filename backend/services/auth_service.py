@@ -876,9 +876,12 @@ class AuthService:
             attempt: The frontend's id for this login, so a cancel that arrives
                 before the login registers is not lost.
 
-        Returns True once the credentials are saved (then the cached nickname,
-        maybe of another account, is forgotten), False when the browser flow
-        returned nothing or failed. A cancellation (``cancel_login``, a newer
+        Returns True once the sign-in can be used: the credentials are saved,
+        or held in memory for this run while the credential store cannot be
+        reached (``session_store.is_unwritten`` tells the two apart). The
+        cached nickname, maybe of another account, is then forgotten. False
+        when the browser flow returned nothing or failed, also when a store
+        that can be read refused the credentials. A cancellation (``cancel_login``, a newer
         login superseding this one, or shutdown) re-raises ``CancelledError``;
         the caller tells the user's Cancel apart with ``consume_login_cancel``.
         Once the save of the credentials starts the login can no longer be
@@ -934,10 +937,7 @@ class AuthService:
                         await session_store.finish_off_loop(
                             self._save_credentials, service, creds
                         )
-                    logger.info(
-                        "Login successful, credentials saved to TokenManager",
-                        service=service,
-                    )
+                    logger.info("Login successful", service=service)
                     self._signed_in.add(group.value)
                     await self._forget_nickname(group.value)
                     await session_alert.clear(service)
@@ -1099,7 +1099,11 @@ class AuthService:
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
             # so the next status read reflects them instead of the stale entry.
             self._invalidate_session_cache(group.value)
-            logger.info("Credentials saved to TokenManager", service=service)
+            if session_store.is_unwritten(group.value):
+                # The store did not take it: memory holds it for this run.
+                logger.warning("login_not_stored", service=service)
+            else:
+                logger.info("Credentials saved to TokenManager", service=service)
         except Exception as e:
             logger.error(
                 "Failed to save credentials",

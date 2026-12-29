@@ -1213,6 +1213,45 @@ def test_a_sign_in_is_kept_for_this_run_while_the_store_is_out_of_reach():
     assert tm.data[H]["access_token"] == NEW  # written once the store is back
 
 
+def test_a_session_the_store_took_is_not_unwritten(tm):
+    assert session_store.is_unwritten(H) is False  # nothing remembered
+    session_store.save(H, NEW, tm=tm, login=True)
+    assert session_store.is_unwritten(H) is False
+
+
+def test_a_sign_in_the_store_did_not_take_is_unwritten_until_the_write_back():
+    tm = AlwaysFailingWrites()
+    tm.failing = True
+    tm.trouble[H] = "unavailable"
+    session_store.save(H, NEW, None, {"session": "新"}, tm=tm, login=True)
+    assert session_store.is_unwritten(H) is True
+    assert session_store.is_unwritten(N) is False  # each service has its own answer
+    session_store.load(H, tm=tm)  # the write is tried again and refused again
+    assert session_store.is_unwritten(H) is True
+
+    tm.failing = False
+    del tm.trouble[H]
+    session_store.load(H, tm=tm)  # the write-back
+    assert tm.data[H]["access_token"] == NEW
+    assert session_store.is_unwritten(H) is False
+
+
+@pytest.mark.parametrize("ending", ["save", "adopt", "delete"])
+def test_a_refused_renewal_is_unwritten_until_it_is_replaced_or_forgotten(ending):
+    tm = AlwaysFailingWrites()
+    _refused_renewal(tm)
+    assert session_store.is_unwritten(H) is True
+    if ending == "save":
+        tm.failing = False
+        session_store.save(H, NEWER, tm=tm)  # the next renewal is stored
+    elif ending == "adopt":
+        tm.put(H, NEWER)  # e.g. a new login by the CLI
+        assert _token(session_store.load(H, tm=tm)) == NEWER
+    else:
+        session_store.delete(H, tm=tm)
+    assert session_store.is_unwritten(H) is False
+
+
 def test_a_manager_that_cannot_be_made_reads_as_out_of_reach():
     with capture_logs() as logs:
         away = session_store.open_store(_raise_runtime_error)

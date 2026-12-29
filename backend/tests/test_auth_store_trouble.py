@@ -1,7 +1,8 @@
 """A credential store that cannot be reached never reads as signed out and leaves
-the way to sign in open; a rate-limited renewal waits as long as it was asked to;
-a new sign-in forgets the nickname of the account before it; the lines that repeat
-while the store is away are limited.
+the way to sign in open; the log says whether a sign-in was stored, kept for this
+run or refused; a rate-limited renewal waits as long as it was asked to; a new
+sign-in forgets the nickname of the account before it; the lines that repeat while
+the store is away are limited.
 
 The token manager is ``FakeTM`` (a dict): no network, no browser, no real store.
 """
@@ -142,6 +143,74 @@ async def test_a_sign_in_while_the_store_is_away_works_for_this_run(
     monkeypatch.setattr(auth_mod, "get_token_manager", lambda: tm)
     assert (await svc.refresh_if_needed(SVC))["status"] == "valid"
     assert tm.data[SVC]["access_token"] == LIVE  # stored once the store is back
+
+
+# --- what the log says of a sign-in: stored, kept for this run, or refused ----------
+
+SAVED = "Credentials saved to TokenManager"
+SIGNED_IN = "Login successful"
+NOT_STORED = "login_not_stored"
+
+
+def _sign_in_lines(logs) -> list[dict]:
+    return [e for e in logs if e["event"] in (SAVED, SIGNED_IN, NOT_STORED)]
+
+
+@pytest.mark.asyncio
+async def test_a_stored_sign_in_is_logged_as_saved(tm, svc, monkeypatch):
+    _browser_signs_in(monkeypatch)
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+    assert tm.data[SVC]["access_token"] == LIVE
+    assert _sign_in_lines(logs) == [
+        {"event": SAVED, "log_level": "info", "service": SVC},
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
+    assert session_store.is_unwritten(SVC) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opens", [True, False])
+async def test_a_sign_in_the_store_did_not_take_is_not_logged_as_saved(
+    svc, monkeypatch, opens
+):
+    tm = AlwaysFailingWrites()
+    tm.failing = True
+    tm.trouble[SVC] = "unavailable"
+    monkeypatch.setattr(
+        auth_mod, "get_token_manager", (lambda: tm) if opens else _no_manager
+    )
+    _browser_signs_in(monkeypatch)
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is True
+    assert _sign_in_lines(logs) == [
+        {"event": NOT_STORED, "log_level": "warning", "service": SVC},
+        {"event": SIGNED_IN, "log_level": "info", "service": SVC},
+    ]
+    assert not [e["event"] for e in logs if "saved" in e["event"].lower()]
+    assert LIVE not in str(logs) and "花子" not in str(logs)
+    assert session_store.is_unwritten(SVC) is True
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_the_store_refuses_is_logged_as_failed(svc, monkeypatch):
+    tm = AlwaysFailingWrites()  # it can be read, and refuses the write
+    tm.failing = True
+    monkeypatch.setattr(auth_mod, "get_token_manager", lambda: tm)
+    _browser_signs_in(monkeypatch)
+    with capture_logs() as logs:
+        assert await svc.login_with_browser(SVC) is False
+    assert _lines(logs, "Failed to save credentials") == [
+        {
+            "event": "Failed to save credentials",
+            "log_level": "error",
+            "service": SVC,
+            "error_type": "OSError",
+        }
+    ]
+    assert _sign_in_lines(logs) == []
+    assert session_store.is_unwritten(SVC) is False
+    assert (await svc.get_status(SVC))["authenticated"] is False
 
 
 # --- the lines that repeat while the store is away -------------------------------
