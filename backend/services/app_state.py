@@ -32,8 +32,9 @@ the SQLite of the previous release: an older app reads such a schema as
 (``executescript`` would commit mid-migration).
 
 Prefs keys starting with ``memories_`` (``INTERNAL_PREF_PREFIX``) are
-backend-internal (e.g. the gacha salt, the ``recap_opened`` markers): the
-prefs API never returns or accepts them, and ``migrate_dump`` drops them.
+backend-internal (e.g. the gacha salt, the ``recap_opened`` markers, the marks
+of merged favourites): the prefs API never returns or accepts them, and
+``migrate_dump`` drops them.
 
 A damaged file is never overwritten: ``init_db`` sets it aside with its ``-wal`` /
 ``-shm`` files (``quarantine.set_aside``) and starts a new one, into which every table
@@ -55,14 +56,17 @@ dismisses it) and ``read`` (the user has dismissed the notice about what is stil
 middle loses nothing; rows written meanwhile win. One part of an older row is kept
 beside a newer one: the favourite members in the page's saved bundle (the pref
 ``sakadesk-app-state``) are added to those of the newer bundle, and a bundle that
-differs in nothing else does not count as having lost its place. While a copy is owed
-the new database has the ``_migrated`` pref, so the page does not post old browser
-storage as newer rows.
+differs in nothing else does not count as having lost its place. A kept bundle is
+added once: an internal pref written in the transaction of the merge marks it, so a
+copy the note still names as owed after that does not bring back a member removed
+since. While a copy is owed the new database has the ``_migrated`` pref, so the page
+does not post old browser storage as newer rows.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -904,7 +908,7 @@ def _copy_table(
 
     A row whose key is taken is not copied: the one in the new database is newer. Of
     such a row only the favourite members in the page's bundle are kept, added to the
-    newer row (:func:`_merge_favourites`).
+    newer row once (:func:`_merge_favourites`).
     ``ON CONFLICT DO NOTHING`` rather than ``INSERT OR IGNORE``, which would also drop
     a row that breaks another constraint without a word. Raises ``sqlite3.Error``.
     """
@@ -946,7 +950,7 @@ def _count_superseded(
     """How many of ``rows`` have their key taken by a row with another value.
     Backend-internal prefs are bookkeeping, not the user's, and do not count. Nor does
     the page's bundle when the two differ in their favourite members only: those are
-    merged (:func:`_merge_favourites`)."""
+    merged, or were before (:func:`_merge_favourites`)."""
     taken = {tuple(row[k] for k in keys): row for row in newer}
     count = 0
     for row in rows:
@@ -1007,6 +1011,21 @@ def _without_favourites(bundle: dict[str, Any]) -> dict[str, Any]:
     return {**bundle, "state": state}
 
 
+# Internal prefs key that says the favourite members of one kept bundle are in this
+# database: the prefix, then a digest of the kept row's value. It holds no file name.
+_MERGED_PREF_PREFIX = f"{INTERNAL_PREF_PREFIX}favourites_merged:"
+_SET_MERGED = (
+    "INSERT INTO prefs(key, value) VALUES(?, 'true') ON CONFLICT(key) DO NOTHING"
+)
+
+
+def _merged_mark(value: Any) -> str:
+    """The prefs key that marks a kept bundle row with this ``value`` as merged."""
+    if not isinstance(value, bytes):
+        value = str(value).encode("utf-8", "surrogatepass")
+    return f"{_MERGED_PREF_PREFIX}{hashlib.sha256(value).hexdigest()[:32]}"
+
+
 def _merge_favourites(
     new: sqlite3.Connection, rows: list[dict[str, Any]], newer: list[dict[str, Any]]
 ) -> Optional[tuple[int, int]]:
@@ -1017,15 +1036,32 @@ def _merge_favourites(
     Per service the newer ids stay as they are and the old ids that are not among them
     follow, in their order; a service that only the old bundle has comes after the
     newer ones. Everything else in the newer bundle stays. Returns how many services
-    gained an id and how many ids were added (nothing is written when none was), or
-    ``None`` when there was nothing to merge: one side has no bundle row, both rows
-    are the same, or a value is not a bundle (:func:`_read_bundle`). The last logs
-    ``app_state_favourites_not_merged`` (``reason=old_not_bundle|new_not_bundle``) and
-    leaves the newer row as it is. Raises ``sqlite3.Error``.
+    gained an id and how many ids were added (the bundle is not rewritten when none
+    was), or ``None`` when nothing was merged: one side has no bundle row, both rows
+    are the same, the kept row was merged before, or a value is not a bundle
+    (:func:`_read_bundle`).
+
+    A kept row is merged once. Its mark (:func:`_merged_mark`, among ``newer`` when it
+    is there) is written in the same transaction once its favourites are in ``new``:
+    after the merge, and when its row is the one ``new`` has or gets
+    (:func:`_copy_table` copies it when ``new`` has none). So a copy that is carried
+    over a second time does not bring back a member removed since. Kept copies with
+    the same row share one mark.
+
+    Logs ``app_state_favourites_not_merged`` when two bundle rows that differ were not
+    merged (``reason=already_merged``, or ``old_not_bundle|new_not_bundle``, which
+    write no mark); the newer row then stays as it is. Raises ``sqlite3.Error``.
     """
     old_row = next((r for r in rows if r["key"] == _BUNDLE_KEY), None)
     new_row = next((r for r in newer if r["key"] == _BUNDLE_KEY), None)
-    if old_row is None or new_row is None or old_row == new_row:
+    if old_row is None:
+        return None
+    mark = _merged_mark(old_row.get("value"))
+    if new_row is None or old_row == new_row:
+        new.execute(_SET_MERGED, (mark,))
+        return None
+    if any(r["key"] == mark for r in newer):
+        logger.warning("app_state_favourites_not_merged", reason="already_merged")
         return None
     old_bundle = _read_bundle(old_row.get("value"))
     new_bundle = _read_bundle(new_row.get("value"))
@@ -1045,10 +1081,13 @@ def _merge_favourites(
             services += 1
             added += len(missing)
     if added:
-        text = json.dumps(new_bundle, ensure_ascii=False, separators=(",", ":"))
+        # ASCII only (the default). The page writes half of a surrogate pair as an
+        # escape; written raw here, the prefs could not be sent to the page.
+        text = json.dumps(new_bundle, separators=(",", ":"))
         new.execute(
             "UPDATE prefs SET value=? WHERE key=?", (json.dumps(text), _BUNDLE_KEY)
         )
+    new.execute(_SET_MERGED, (mark,))
     return services, added
 
 
