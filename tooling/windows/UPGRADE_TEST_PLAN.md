@@ -94,13 +94,14 @@ the mutex). Decide this *before* releasing 0.3.1. See scenario 8.
 - [ ] Manual upgrade with the app **not** running → no delay, works.
 - [ ] **Uninstall** still works (its Sleep/retry path is unchanged).
 - [ ] Post-install **relaunch** works.
-- [ ] Launch the app **twice** → both launch (the mutex is create-only; verify it
-      did NOT become an accidental single-instance lock).
+- [ ] Launch the app **twice** → the second launch brings the running window to
+      the front and exits (the mutex is also the single-instance guard).
 
 ### 7. Edge — hung app
 - [ ] Freeze the app (debugger break / hung shutdown), run the installer.
-- [ ] Expect: `PrepareToInstall` waits **~12 s then proceeds** (bounded, not an
-      infinite hang); if still locked, the retry dialog appears (graceful).
+- [ ] Expect: `PrepareToInstall` waits **~30 s**, then Setup stops before it
+      touches any file and says that SakaDesk is still running (bounded, not an
+      infinite hang).
 
 ### 8. The caveat, verified — old→new
 - [ ] Install OLD **0.3.0**, launch, run NEW.
@@ -114,9 +115,8 @@ the mutex). Decide this *before* releasing 0.3.1. See scenario 8.
 
 - [ ] Scenarios **2–4**: **0** code-5 failures across ≥10 cycles each, on **both**
       Win10 and Win11.
-- [ ] Scenarios **5–6**: no added delay, no broken flow, no accidental
-      single-instance lock.
-- [ ] Scenario **7**: bounded ~12 s wait, graceful fallback.
+- [ ] Scenarios **5–6**: no added delay, no broken flow, one running instance.
+- [ ] Scenario **7**: bounded ~30 s wait, then a clear message and no changed files.
 - [ ] Scenario **8**: behavior documented → decision made on the process wait.
 
 ## Confirm the mechanism actually engaged (not luck)
