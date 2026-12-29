@@ -1,9 +1,9 @@
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Switch } from './Switch';
-import { Input, Select } from './Field';
+import { Input, Select, Textarea } from './Field';
 
 describe('Switch', () => {
     it('is a named switch that reports the next value', async () => {
@@ -131,5 +131,98 @@ describe('Input and Select', () => {
         render(<><Input ref={i} aria-label="a" /><Select ref={sel} aria-label="b"><option>x</option></Select></>);
         expect(i.current).toBeInstanceOf(HTMLInputElement);
         expect(sel.current).toBeInstanceOf(HTMLSelectElement);
+    });
+});
+
+describe('Textarea', () => {
+    /** The field as a form holds it: the text in state. */
+    const Held = ({ start = '', ...rest }: { start?: string } & Partial<React.ComponentPropsWithoutRef<typeof Textarea>>) => {
+        const [text, setText] = useState(start);
+        return <Textarea label="何がありましたか" {...rest} value={text} onChange={(e) => setText(e.target.value)} />;
+    };
+
+    it('has the field look with box corners, and its label as its name', async () => {
+        render(<Held />);
+        const field = screen.getByRole('textbox', { name: '何がありましたか' });
+        expect(field.tagName).toBe('TEXTAREA');
+        expect(field).toHaveClass('w-full', 'bg-sunken', 'text-body', 'rounded-md', 'h-auto', 'focus-visible:ring-2', 'focus-visible:ring-accent');
+        // The single-line height and pill corners must not survive the merge.
+        expect(field).not.toHaveClass('h-10');
+        expect(field).not.toHaveClass('rounded-pill');
+        await userEvent.click(screen.getByText('何がありましたか'));
+        expect(field).toHaveFocus();
+    });
+
+    it('takes several lines of CJK and emoji', async () => {
+        render(<Held />);
+        const field = screen.getByRole('textbox');
+        // Emoji are pasted: user-event types one UTF-16 unit at a time.
+        await userEvent.click(field);
+        await userEvent.paste('写真が出ません 🌸');
+        await userEvent.keyboard('{Enter}圖片看不到');
+        expect(field).toHaveValue('写真が出ません 🌸\n圖片看不到');
+    });
+
+    it('is described by a caller\'s own line, then the error, the hint and the count', () => {
+        render(
+            <>
+                <p id="own">Own line.</p>
+                <Textarea label="a" value="花🌸" onChange={vi.fn()} aria-describedby="own" error="書いてください。" hint="Hint." countMax={4000} />
+            </>,
+        );
+        const field = screen.getByRole('textbox', { name: 'a' });
+        expect(field).toHaveAccessibleDescription('Own line. 書いてください。 Hint. 2 / 4,000');
+    });
+
+    it('an error marks the field; without one it has no mark and no empty line', () => {
+        const { rerender } = render(<Textarea label="a" value="" onChange={vi.fn()} error="Please write something." />);
+        const field = screen.getByRole('textbox');
+        expect(field).toBeInvalid();
+        expect(field).toHaveClass('border-semantic-danger');
+        expect(field).not.toHaveClass('border-transparent');
+        expect(screen.getByText('Please write something.')).toHaveClass('text-semantic-danger');
+        rerender(<Textarea label="a" value="" onChange={vi.fn()} />);
+        expect(field).toBeValid();
+        // Drawn in forced colours, where the fill that shapes the field is gone.
+        expect(field).toHaveClass('border', 'border-transparent');
+        expect(field).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText('Please write something.')).toBeNull();
+    });
+
+    it('counts code points only when asked, and never cuts a text past the limit', async () => {
+        const { unmount } = render(<Held start="abc" />);
+        expect(screen.queryByText(/\//)).toBeNull();
+        unmount();
+
+        render(<Held start="花🌸" countMax={3} />);
+        const field = screen.getByRole('textbox');
+        await userEvent.click(field);
+        await userEvent.paste('🌸');
+        expect(screen.getByText('3 / 3')).not.toHaveClass('text-semantic-danger');
+        await userEvent.type(field, '咲');
+        expect(field).toHaveValue('花🌸🌸咲');
+        expect(screen.getByText('4 / 3')).toHaveClass('text-semantic-danger');
+    });
+
+    it('counts the part a caller names instead of the whole text', () => {
+        const { rerender } = render(<Textarea label="a" value={' 花🌸 \n'} onChange={vi.fn()} countMax={3} />);
+        expect(screen.getByText('5 / 3')).toHaveClass('text-semantic-danger');
+        rerender(<Textarea label="a" value={' 花🌸 \n'} onChange={vi.fn()} countMax={3} countedText="花🌸" />);
+        expect(screen.getByText('2 / 3')).not.toHaveClass('text-semantic-danger');
+        expect(screen.getByRole('textbox')).toHaveValue(' 花🌸 \n');
+    });
+
+    it('can be disabled, and passes its ref, id, rows and class to the field', async () => {
+        const ref = createRef<HTMLTextAreaElement>();
+        const onChange = vi.fn();
+        render(<Textarea ref={ref} label="a" value="" onChange={onChange} id="what" rows={9} className="mt-2" disabled />);
+        const field = screen.getByRole('textbox');
+        expect(ref.current).toBe(field);
+        expect(field).toHaveAttribute('id', 'what');
+        expect(field).toHaveAttribute('rows', '9');
+        expect(field).toHaveClass('mt-2', 'disabled:opacity-50');
+        expect(field).toBeDisabled();
+        await userEvent.type(field, 'x');
+        expect(onChange).not.toHaveBeenCalled();
     });
 });
