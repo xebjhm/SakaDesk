@@ -36,17 +36,18 @@ async def _drain():
     await asyncio.sleep(0)
 
 
-def _fetcher(result=None, exc=None, gate=None):
+def _fetcher(result=None, exc=None, gate=None, from_index=False):
+    """``from_index``: the names are the blog index's, the site gave none."""
     calls = {"n": 0}
 
     class Fetch:
-        async def get_blog_members(self, service):
+        async def read_blog_members(self, service):
             calls["n"] += 1
             if gate is not None:
                 await gate.wait()
             if exc is not None:
                 raise exc
-            return result
+            return result, from_index
 
     return Fetch, calls
 
@@ -183,6 +184,83 @@ async def test_empty_result_is_cached_as_failure():
         await _drain()
     assert calls["n"] == 1
     assert any(e["event"] == "oshi_members_empty" and e["service"] == "s" for e in logs)
+
+
+# --- the blog index's names in place of the site's -------------------------
+
+
+def _unavailable(logs) -> list[tuple]:
+    """``reason`` and ``filled`` of every ``oshi_members_unavailable`` line."""
+    return [
+        (e.get("reason"), e.get("filled"))
+        for e in logs
+        if e["event"] == "oshi_members_unavailable"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_index_names_are_a_failed_refresh_and_are_not_saved(_isolate):
+    fetch, calls = _fetcher({"12": "空野 ひかり"}, from_index=True)
+    now = [1000.0]
+    with (
+        patch.object(oshi, "BlogService", fetch),
+        patch.object(oshi, "_now", lambda: now[0]),
+        capture_logs() as logs,
+    ):
+        assert await oshi._blog_members("s") == {}
+        await _drain()
+        # Nothing else is known, so her name is served; not as the site's answer.
+        assert await oshi._blog_members("s") == {"12": "空野 ひかり"}
+        assert not (_isolate / "oshi_member_names.json").exists()
+        now[0] += 299
+        await oshi._blog_members("s")
+        assert calls["n"] == 1  # paused, as after any failed refresh
+        now[0] += 2
+        await oshi._blog_members("s")
+        await _drain()
+    assert calls["n"] == 2  # asked again after five minutes, not after an hour
+    assert not (_isolate / "oshi_member_names.json").exists()
+    assert _unavailable(logs) == [("stored_index", 1), ("stored_index", 0)]
+    assert "ひかり" not in repr(logs)
+
+
+@pytest.mark.asyncio
+async def test_index_names_fill_only_the_ids_that_have_no_name(_isolate):
+    saved = {"s": {"12": "空野 ひかり", "7": "月岡 あかり"}}
+    path = _isolate / "oshi_member_names.json"
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    index_names = {"12": "空野 ひかる", "34": "海野 つばさ", "56": ""}
+    fetch, _ = _fetcher(index_names, from_index=True)
+    config = {"oshi_members": {"s": ["7", "34", "56"]}}
+    with (
+        patch.object(oshi, "load_config", AsyncMock(return_value=config)),
+        patch.object(oshi, "BlogService", fetch),
+        capture_logs() as logs,
+    ):
+        assert await oshi.oshi_names("s") == {"月岡あかり"}
+        await _drain()
+        assert await oshi._blog_members("s") == {
+            "12": "空野 ひかり",  # the name held is kept
+            "7": "月岡 あかり",  # and so is one the index does not have
+            "34": "海野 つばさ",  # an id without a name gets the index's
+        }
+        assert await oshi.oshi_names("s") == {"月岡あかり", "海野つばさ"}
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
+    assert _unavailable(logs) == [("stored_index", 1)]
+
+
+@pytest.mark.asyncio
+async def test_an_index_without_names_is_a_failed_refresh_too():
+    fetch, calls = _fetcher({}, from_index=True)
+    with patch.object(oshi, "BlogService", fetch), capture_logs() as logs:
+        assert await oshi._blog_members("s") == {}
+        await _drain()
+        assert await oshi._blog_members("s") == {}
+        await _drain()
+    assert calls["n"] == 1  # paused
+    assert _unavailable(logs) == [("stored_index", 0)]
+    assert not any(e["event"] == "oshi_members_empty" for e in logs)
+    assert "s" not in oshi._members_cache
 
 
 @pytest.mark.asyncio

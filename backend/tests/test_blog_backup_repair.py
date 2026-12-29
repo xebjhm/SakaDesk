@@ -3105,6 +3105,31 @@ def test_the_members_come_from_the_index_when_the_site_fails(
     assert finished == [False]
 
 
+@pytest.mark.parametrize(
+    "answer,from_index",
+    [(None, False), (503, True), (aiohttp.ClientError("x"), True)],
+)
+def test_the_member_read_says_whether_the_names_are_those_of_the_index(
+    archive, site, answer, from_index
+):
+    site.store({"58": [2, 1], "59": [1]})
+    site({"58": [2, 1]}, {"members": answer})  # the site lists one of the two
+    names, given = asyncio.run(archive.svc.read_blog_members(SERVICE))
+    assert given is from_index
+    assert set(names) == ({"58", "59"} if from_index else {"58"})
+    assert asyncio.run(archive.svc.read_blog_members("yodel")) == ({}, False)
+
+
+def test_the_member_read_says_so_during_a_stand_down_too(archive, site):
+    site.store({"58": [2, 1]})
+    site({"58": [2, 1]}, {"members": 429})
+    _visit(archive)
+    stub = site({"58": [2, 1]})
+    read = asyncio.run(archive.svc.read_blog_members(SERVICE))
+    assert read == ({"58": _name("58")}, True)
+    assert stub.calls == []
+
+
 def test_a_nogizaka_post_left_out_of_her_list_is_no_miss(nogizaka):
     nogizaka.write_index([_blog_row(str(d), d) for d in (21, 20, 19, 18)])
     listing = [

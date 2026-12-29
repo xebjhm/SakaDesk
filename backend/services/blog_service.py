@@ -2508,12 +2508,21 @@ class BlogService:
         While the service is stood down, or when the site's list cannot be read,
         those of the stored index.
         """
+        members, _from_index = await self.read_blog_members(service)
+        return members
+
+    async def read_blog_members(self, service: str) -> tuple[Dict[str, str], bool]:
+        """:meth:`get_blog_members`, and whether the names are the stored index's.
+
+        ``False`` with the site's own list, and for a service without blogs.
+        """
         validate_service(service)
         if not _is_blog_supported(service):
-            return {}
+            return {}, False
         group = get_service_enum(service)
 
         run = await self._begin_run(service)
+        from_index = False
         try:
             async with aiohttp.ClientSession() as session:
                 scraper = get_scraper(group, run.session(session))
@@ -2526,8 +2535,9 @@ class BlogService:
             members = {
                 mid: _text(row.get("name")) for mid, row in index["members"].items()
             }
+            from_index = True
         await run.finish(completed=False)
-        return members
+        return members, from_index
 
     async def _begin_run(self, service: str, *, by_user: bool = False) -> _BlogRun:
         """A run of requests for ``service``, with its stand-down read."""
