@@ -1788,7 +1788,9 @@ dialog, so the card cannot wait for the dialogs to close. It is portaled to `<bo
 `text-small text-secondary`, an `Info` icon in `text-muted`: a note, with no danger colour), and
 its text is announced through `LiveRegion`. Above an open dialog it can be read and dismissed
 with the pointer; the keyboard reaches its Dismiss button only once the dialogs are closed,
-because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed.
+because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed;
+the line about a sign-in also goes by itself once every service it was about has a stored
+sign-in or was removed, and a dismissed line does not come back in the same run.
 
 While it shows, sheet dialogs and the welcome page open below it, so it does not cover their
 heading. The notice publishes the bottom edge of the fixed frame around its card (px from the

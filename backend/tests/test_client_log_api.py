@@ -611,7 +611,8 @@ def test_login_after_login_error_breadcrumb_is_accepted():
     assert events[0]["reason"] == "after_login"
 
 
-def test_login_not_stored_breadcrumb_is_accepted():
+@pytest.mark.parametrize("outcome", ["ok", "skipped"])
+def test_login_not_stored_breadcrumb_is_accepted(outcome):
     with capture_logs() as logs:
         res = client.post(
             "/api/client-log",
@@ -619,7 +620,7 @@ def test_login_not_stored_breadcrumb_is_accepted():
                 "event": "dialog_load",
                 "fields": {
                     "surface": "login",
-                    "outcome": "ok",
+                    "outcome": outcome,
                     "reason": "not_stored",
                 },
             },
@@ -628,12 +629,13 @@ def test_login_not_stored_breadcrumb_is_accepted():
     [entry] = _client_events(logs)
     assert entry["event"] == "dialog_load"
     assert entry["log_level"] == "info"
-    assert entry["outcome"] == "ok"
+    assert entry["outcome"] == outcome
     assert entry["reason"] == "not_stored"
 
 
-def test_startup_notice_breadcrumb_is_accepted():
-    fields = {"kind": "sign_in_run_only", "phase": "shown"}
+@pytest.mark.parametrize("phase", ["shown", "withdrawn"])
+def test_startup_notice_breadcrumb_is_accepted(phase):
+    fields = {"kind": "sign_in_run_only", "phase": phase}
     with capture_logs() as logs:
         res = client.post(
             "/api/client-log", json={"event": "startup_notice", "fields": fields}

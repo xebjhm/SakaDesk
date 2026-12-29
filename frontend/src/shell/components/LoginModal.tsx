@@ -15,7 +15,7 @@ import type { LoginAnswer } from '../../types';
 import { cn } from '../../utils/classnames';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useOptionalAuth } from '../context/AuthContext';
-import { noteSignInRunOnly, useSignInRunOnly } from '../hooks/useStartupNotices';
+import { noteSignInRunOnly, noteSignInStored, useSignInRunOnly } from '../hooks/useStartupNotices';
 import {
     type CancelLoginResult,
     type LoginVerifier,
@@ -106,12 +106,16 @@ interface LoginModalProps {
  * - The line that sign-ins are stored (`login.credentialsSaved`) is left out, with nothing in its
  *   place: until the shown service changes, once the store did not answer for it while this
  *   dialog showed it or once this dialog's sign-in is known not to be stored; and in every
- *   dialog once a sign-in of this run was reported as not stored (`useSignInRunOnly`).
- * - A sign-in that worked and is not stored is reported with `noteSignInRunOnly` when its
- *   success path goes on (1.5 s after it is known), which raises the start-up notice's line; the
- *   `login` breadcrumb with the outcome `ok` then carries the reason `not_stored`. Not stored
- *   means: the answer says `stored: false`, or, for a cancel that found the sign-in completed
- *   (it has no answer), the store did not answer for the service as that sign-in started.
+ *   dialog while some service's sign-in of this run is on record as not stored
+ *   (`useSignInRunOnly`).
+ * - A sign-in that worked is put on that record when its success path goes on (1.5 s after it
+ *   is known), whatever the dialog shows by then: not stored, with `noteSignInRunOnly`, which
+ *   raises the start-up notice's line; stored, with `noteSignInStored`, which takes its service
+ *   off the record again. The `login` breadcrumb of a sign-in that is not stored carries the
+ *   reason `not_stored`, with the outcome `ok` and with `skipped` (the dialog shows another
+ *   service by then). Not stored means: the answer says `stored: false`, or, for a cancel that
+ *   found the sign-in completed (it has no answer), the store did not answer for the service as
+ *   that sign-in started.
  */
 export const LoginModal: React.FC<LoginModalProps> = ({
     serviceId,
@@ -138,7 +142,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     const auth = useOptionalAuth();
     const authRef = useRef(auth);
     authRef.current = auth;
-    // A sign-in of this run, for any service, was not stored.
+    // Some service's sign-in of this run is on record as not stored.
     const signInRunOnly = useSignInRunOnly();
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
@@ -246,10 +250,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
             // Brief delay before advancing to prevent concurrent browser launches
             await new Promise(resolve => setTimeout(resolve, 1500));
-            // Whatever is open by now: the sign-in happened, so the notice has its line.
-            if (!stored) noteSignInRunOnly();
+            // Whatever is open by now: the sign-in happened, so the record of this run follows it
+            // (the notice gets its line, or loses it once no service is left on the record).
+            if (stored) noteSignInStored(loginService);
+            else noteSignInRunOnly(loginService);
+            const reason = stored ? undefined : 'not_stored';
             if (currentServiceRef.current === loginService) {
-                logDialogLoad('login', 'ok', undefined, stored ? undefined : 'not_stored');
+                logDialogLoad('login', 'ok', undefined, reason);
                 // Hold the lock until the caller has moved on (e.g. App's auth check has advanced).
                 // The login itself worked: a failure here is not a failed login, so the user is
                 // never asked to sign in again on a single-session token.
@@ -259,7 +266,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     logDialogLoad('login', 'error', undefined, 'after_login');
                 }
             } else {
-                logDialogLoad('login', 'skipped');
+                logDialogLoad('login', 'skipped', undefined, reason);
             }
         } catch {
             logDialogLoad('login', 'error', undefined, 'failed');

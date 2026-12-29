@@ -52,7 +52,8 @@ function stubFetch(cancelBody: unknown = { cancelled: true }) {
         init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
         if (url.startsWith('/api/auth/login/cancel')) resolve(json(cancelBody));
     })));
-    return { login: () => calls.filter((c) => c.url.startsWith('/api/auth/login?'))[0] };
+    const logins = () => calls.filter((c) => c.url.startsWith('/api/auth/login?'));
+    return { login: () => logins()[0], logins };
 }
 
 const SVC = 'hinatazaka46';
@@ -73,6 +74,8 @@ const storedLine = () => screen.queryByText(t('login.credentialsSaved'));
 const storeSentence = () => screen.queryAllByText(t('login.storeUnavailable')).filter((el) => el.getAttribute('role') !== 'status')[0] ?? null;
 const notice = () => screen.queryByTestId('startup-notice');
 const noticeLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'startup_notice');
+/** The `login` breadcrumbs of the sign-ins themselves, in order. */
+const loginLogs = () => vi.mocked(clientLog).mock.calls.filter(([event, fields]) => event === 'dialog_load' && fields?.surface === 'login');
 
 /** Starts the sign-in of the dialog on screen and returns after its request was sent. */
 async function startLogin() {
@@ -297,12 +300,108 @@ describe('the notice after a sign-in', () => {
         await settle();
         await goOn();
         expect(onSuccess).not.toHaveBeenCalled();
-        expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'login', outcome: 'skipped' });
+        expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'login', outcome: 'skipped', reason: 'not_stored' });
         expect(notice()).toHaveTextContent(t('login.keptForThisRun'));
         expect(storedLine()).toBeNull();
     });
 
-    it('after it, no sign-in dialog of this run says that sign-ins are stored', async () => {
+    it('a stored sign-in the dialog no longer shows is skipped with no reason, and raises nothing', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const onSuccess = vi.fn();
+        const { rerender } = render(<><LoginModal serviceId={SVC} {...props} onSuccess={onSuccess} /><StartupNotice /></>);
+        await startLogin();
+        rerender(<><LoginModal serviceId={OTHER} {...props} onSuccess={onSuccess} /><StartupNotice /></>);
+        net.login().resolve(json({ status: 'ok', service: SVC, stored: true }));
+        await settle();
+        await goOn();
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(loginLogs()).toEqual([['dialog_load', { surface: 'login', outcome: 'skipped' }]]);
+        expect(notice()).toBeNull();
+        expect(storedLine()).not.toBeNull();
+    });
+
+    it('a later stored sign-in of the same service takes the line away, and a later dialog says again that sign-ins are stored', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const onSuccess = vi.fn();
+        const page = (service: string) => <><LoginModal serviceId={service} {...props} onSuccess={onSuccess} /><StartupNotice /></>;
+        const { rerender } = render(page(SVC));
+        await startLogin();
+        net.logins()[0].resolve(json({ status: 'ok', service: SVC, stored: false }));
+        await settle();
+        await goOn();
+        expect(notice()).toHaveTextContent(t('login.keptForThisRun'));
+
+        await startLogin();
+        net.logins()[1].resolve(json({ status: 'ok', service: SVC, stored: true }));
+        await settle();
+        // It goes as it came: when the success path goes on.
+        expect(notice()).not.toBeNull();
+        await goOn();
+        expect(onSuccess).toHaveBeenCalledTimes(2);
+        expect(notice()).toBeNull();
+        expect(noticeLogs()).toEqual([
+            ['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }],
+            ['startup_notice', { kind: 'sign_in_run_only', phase: 'withdrawn' }],
+        ]);
+        expect(loginLogs()).toEqual([
+            ['dialog_load', { surface: 'login', outcome: 'ok', reason: 'not_stored' }],
+            ['dialog_load', { surface: 'login', outcome: 'ok' }],
+        ]);
+        // This dialog saw the service's sign-in not stored: its own line stays out until the service changes.
+        expect(storedLine()).toBeNull();
+        rerender(page(OTHER));
+        expect(storedLine()).not.toBeNull();
+    });
+
+    it('a stored sign-in the dialog no longer shows takes its service off the record all the same', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const page = (service: string) => <><LoginModal serviceId={service} {...props} onSuccess={vi.fn()} /><StartupNotice /></>;
+        const { rerender } = render(page(SVC));
+        await startLogin();
+        net.logins()[0].resolve(json({ status: 'ok', service: SVC, stored: false }));
+        await settle();
+        await goOn();
+        expect(notice()).not.toBeNull();
+
+        await startLogin();
+        rerender(page(OTHER));
+        expect(storedLine()).toBeNull();
+        net.logins()[1].resolve(json({ status: 'ok', service: SVC, stored: true }));
+        await settle();
+        await goOn();
+        expect(loginLogs()).toEqual([
+            ['dialog_load', { surface: 'login', outcome: 'ok', reason: 'not_stored' }],
+            ['dialog_load', { surface: 'login', outcome: 'skipped' }],
+        ]);
+        expect(notice()).toBeNull();
+        expect(storedLine()).not.toBeNull();
+    });
+
+    it('while another service is still on record, a stored sign-in leaves the line and the dialogs as they are', async () => {
+        authMock.value = auth(() => false);
+        const net = stubFetch();
+        const page = (service: string) => <><LoginModal serviceId={service} {...props} onSuccess={vi.fn()} /><StartupNotice /></>;
+        const { rerender } = render(page(SVC));
+        const signIn = async (index: number, service: string, stored: boolean) => {
+            await startLogin();
+            net.logins()[index].resolve(json({ status: 'ok', service, stored }));
+            await settle();
+            await goOn();
+        };
+        await signIn(0, SVC, false);
+        rerender(page(OTHER));
+        await signIn(1, OTHER, false);
+        rerender(page(SVC));
+        await signIn(2, SVC, true);
+        expect(notice()).toHaveTextContent(t('login.keptForThisRun'));
+        expect(noticeLogs()).toEqual([['startup_notice', { kind: 'sign_in_run_only', phase: 'shown' }]]);
+        expect(storedLine()).toBeNull();
+    });
+
+    it('while a sign-in that was not stored is on record, no sign-in dialog says that sign-ins are stored', async () => {
         authMock.value = auth(() => false);
         const net = stubFetch();
         const first = render(<LoginModal serviceId={SVC} {...props} onSuccess={vi.fn()} />);
