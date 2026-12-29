@@ -3188,15 +3188,16 @@ def test_a_post_page_that_cannot_be_read_is_no_look_at_a_hidden_member(
     stub = Maintenance({})
     monkeypatch.setattr(bs.aiohttp, "ClientSession", stub)
     # An unreadable page ends the looks of its backup; each member waits a day.
-    for hour, asked in ((0, 1), (1, 2), (23, 2), (24.5, 3)):
+    for hour, asked, looks in ((0, 1, 1), (1, 2, 1), (23, 2, 0), (24.5, 3, 1)):
         with _at(hour), capture_logs() as logs:
             asyncio.run(BlogService().download_blog_content(SERVICE))
         assert len(stub.calls) == asked
-        for event in logs:
-            if event["event"] == "blog_hidden_members_reviewed":
-                assert event["count"] == 0
-            if event["event"] == "blog_member_review_put_off":
-                assert (event["reason"], event["status"]) == ("unreadable", 200)
+        put_off = [e for e in logs if e["event"] == "blog_member_review_put_off"]
+        assert [(e["reason"], e["status"]) for e in put_off] == [
+            ("unreadable", 200)
+        ] * looks
+        reviewed = [e for e in logs if e["event"] == "blog_hidden_members_reviewed"]
+        assert [e["count"] for e in reviewed] == [0] * looks
     first, second, third = [key for _kind, key in stub.calls]
     assert {first, second} == {"58001", "59001"} and third == first
     for member in archive.read_index()["members"].values():
@@ -3231,6 +3232,28 @@ def test_a_post_page_that_cannot_be_read_says_try_later(archive, site, monkeypat
 
     site({"58": [2, 1]})
     assert client.get(f"{url}58002").status_code == 200
+
+
+def test_a_certificate_error_on_an_opened_post_is_a_logged_failure(archive, site):
+    site.store({"58": [1]})
+    stub = site({"58": [1]}, {"post": _certificate_error()})
+    with capture_logs() as logs:
+        response = TestClient(app).get(
+            f"/api/blogs/content?service={SERVICE}&blog_id=58001"
+        )
+    assert stub.count("post") == 1
+    assert response.status_code == 500  # not 404: the post is known
+    assert response.json()["detail"] == "An internal error occurred"
+    assert "certificate" not in response.text.lower()
+    (event,) = [e for e in logs if e["event"] == "blog_content_failed"]
+    assert event == {
+        "event": "blog_content_failed",
+        "service": SERVICE,
+        "blog_id": "58001",
+        "error_type": "ClientConnectorCertificateError",
+        "log_level": "error",
+    }
+    assert "has expired" not in repr(logs)
 
 
 def test_a_refused_post_page_also_says_try_later_without_its_text():

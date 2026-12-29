@@ -4026,8 +4026,8 @@ class BlogService:
         are shown again. A list (``BlogListError``) or a post's page
         (``BlogDetailError``) that was refused or could not be read is no look:
         it ends the looks of this backup, and she is asked for again after
-        ``REVIEW_RETRY_PAUSE``. A list lost to the network ends them too, without
-        that pause. ``index`` is changed, not saved.
+        ``REVIEW_RETRY_PAUSE``. A list or page lost to the network ends them too,
+        without that pause. ``index`` is changed, not saved.
         """
         now = datetime.now(timezone.utc)
         due = [
@@ -4746,7 +4746,9 @@ class BlogService:
           a page of her list, answered with a status other than 200, 404 and
           410 or could not be read; it may work later;
         - ``BlogGoneError`` when that page answered 404 or 410;
-        - ``aiohttp.ClientError`` or ``TimeoutError`` when the network failed;
+        - ``aiohttp.ClientError`` or ``TimeoutError`` when the network failed (a
+          certificate error, ``aiohttp.ClientConnectorCertificateError``, is a
+          ``ValueError`` too);
         - ``OSError`` when the stored post cannot be read or the fetched one
           cannot be written.
 
