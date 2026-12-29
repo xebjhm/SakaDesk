@@ -59,11 +59,13 @@ async def login(
     sign-in was saved or kept in memory. ``stored`` is what
     ``session_store.not_stored_reason`` says when this asks. It is true when
     the session remembered for the service is one the credential store showed
-    back: the sign-in, read back as written at its save or by a read since (or
-    a session another program stored since, read from the store). It is false
-    when the store did not take the sign-in, or took it and never showed it
-    back as written: the session is then remembered, a read that finds nothing
-    stored does not forget it, and whether a later run finds it is not known.
+    back: the sign-in, read back as written at its save, or taken by the store
+    without being shown back and then shown by a read since (or a session
+    another program stored since, read from the store). It is false when the
+    store did not take the sign-in, which no later read changes, or took it
+    and has not shown it back as written: the session is then remembered, a
+    read that finds nothing stored does not forget it, and whether a later run
+    finds it is not known.
     It is also false when nothing is remembered any more (a sign-out came in
     between, or a read found nothing stored for a sign-in the store had shown
     back): nothing is known to be stored then. Each false answer logs
