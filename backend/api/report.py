@@ -16,7 +16,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Callable, Sequence
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 from urllib.parse import urlencode, quote
 
 import structlog
@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
-from backend.services import report_payload
+from backend.services import report_payload, report_sender
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
@@ -851,7 +851,7 @@ def _generate_report(
     return ReportResponse(diagnostics=diagnostics, github_url=github_url)
 
 
-# --- The report a person writes and sees first (backend/services/report_payload.py) ---
+# --- The report a person writes and sees first (services report_payload, report_sender) ---
 
 REPORT_RECEIVER_URL: Optional[str] = None
 """Where a report would be sent; ``None``: nothing can be sent from the app."""
@@ -944,6 +944,12 @@ def _build_preview(request: PreviewRequest) -> PreviewResponse:
     )
 
 
+def _expire_preview(preview_id: str) -> None:
+    """Timer callback: drop a preview that has reached its time limit."""
+    if report_payload.previews.discard(preview_id):
+        logger.info("report_preview_expired", at="timer", count=1)
+
+
 @router.post("/preview", response_model=PreviewResponse)
 async def preview_report(request: PreviewRequest) -> PreviewResponse:
     """Build the report once and keep its bytes; sends nothing.
@@ -961,7 +967,7 @@ async def preview_report(request: PreviewRequest) -> PreviewResponse:
     # The bytes hold what the person wrote: drop them on time even when nothing
     # asks for a preview again.
     asyncio.get_running_loop().call_later(
-        report_payload.PREVIEW_TTL_SECONDS, report_payload.previews.discard, preview.id
+        report_payload.PREVIEW_TTL_SECONDS, _expire_preview, preview.id
     )
     return preview
 
@@ -984,3 +990,59 @@ async def report_file(preview_id: str) -> Response:
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+class SendRequest(BaseModel):
+    """The id of a kept preview."""
+
+    id: str
+
+
+class SendResponse(BaseModel):
+    """What happened; ``ref`` is present only with ``sent``."""
+
+    outcome: Literal["sent", "later", "way_out", "expired"]
+    ref: Optional[str] = None
+
+
+_sending: dict[str, "asyncio.Task[report_sender.SendResult]"] = {}
+"""The sends in flight by preview id. Used from the event loop only."""
+
+
+async def _send_kept(
+    url: str, preview_id: str, body: bytes
+) -> report_sender.SendResult:
+    """Send the kept bytes; a report that was sent is no longer kept."""
+    result = await report_sender.send(url, body, APP_VERSION)
+    if result.outcome == "sent":
+        report_payload.previews.discard(preview_id)
+    return result
+
+
+@router.post("/send", response_model=SendResponse, response_model_exclude_none=True)
+async def send_report(request: SendRequest) -> SendResponse:
+    """Send the bytes ``/preview`` kept under this id, never rebuilt.
+
+    ``sent`` drops the preview, so the same id then answers ``expired``; after
+    ``later`` and ``way_out`` it stays until it expires. A call that comes while
+    the same report is being sent makes no request and gets that send's answer.
+    Without a receiving address the answer is ``way_out`` and no request is made.
+    """
+    if REPORT_RECEIVER_URL is None:
+        result = report_sender.not_sent("way_out", error_type="no_receiver")
+        return SendResponse(outcome=result.outcome)
+    task = _sending.get(request.id)
+    if task is not None:
+        logger.info("report_send_joined")
+    else:
+        body = report_payload.previews.get(request.id)
+        if body is None:
+            logger.info("report_preview_expired", at="send")
+            return SendResponse(outcome="expired")
+        # No await between the look-up above and this entry: one task per id.
+        task = asyncio.create_task(_send_kept(REPORT_RECEIVER_URL, request.id, body))
+        _sending[request.id] = task
+        task.add_done_callback(lambda _: _sending.pop(request.id, None))
+    # Shielded: one caller that goes away does not stop the send.
+    result = await asyncio.shield(task)
+    return SendResponse(outcome=result.outcome, ref=result.ref)

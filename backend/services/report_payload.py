@@ -239,7 +239,7 @@ class PreviewStore:
 
     At most :data:`MAX_PREVIEWS`, the oldest dropped first, each for
     :data:`PREVIEW_TTL_SECONDS`. Expired entries are dropped on every ``put`` and
-    ``get``; ``discard`` lets the caller drop one on a timer.
+    ``get``; ``discard`` lets the caller drop one earlier or on a timer.
     """
 
     def __init__(self) -> None:
@@ -279,12 +279,10 @@ class PreviewStore:
             entry = self._entries.get(preview_id)
         return entry[0] if entry else None
 
-    def discard(self, preview_id: str) -> None:
-        """Drop one preview now, if it is still kept."""
+    def discard(self, preview_id: str) -> bool:
+        """Drop one preview now; ``False`` when it was not kept any more."""
         with self._lock:
-            dropped = self._entries.pop(preview_id, None)
-        if dropped is not None:
-            logger.info("report_preview_expired", at="timer", count=1)
+            return self._entries.pop(preview_id, None) is not None
 
     def __len__(self) -> int:
         with self._lock:
