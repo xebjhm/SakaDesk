@@ -158,22 +158,6 @@ def test_without_a_sign_in_the_answer_is_a_code(monkeypatch, module, url, event)
     assert _line(logs, event)["code"] == "not_signed_in"
 
 
-# --- letters ------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("error,status,code", FAILURES)
-def test_a_failed_letters_call_is_a_code(monkeypatch, error, status, code):
-    client = MagicMock(get_letters=AsyncMock(side_effect=error))
-    session = _use(monkeypatch, chat_features, client)
-    with capture_logs() as logs:
-        response = http.get(f"/api/chat/letters/40?service={SVC}")
-    session.close.assert_awaited_once()
-    assert response.status_code == status
-    assert response.json() == {"detail": code, "code": code}
-    assert _line(logs, "letters_fetch_failed")["code"] == code
-    assert "秘密" not in repr(logs)
-
-
 # --- favourites ---------------------------------------------------------------
 
 

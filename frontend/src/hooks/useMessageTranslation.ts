@@ -12,8 +12,11 @@ type TranslationState = 'idle' | 'loading' | 'done' | 'error';
 
 interface UseMessageTranslationReturn {
     translation: string | null;
-    /** The language `translation` is in: the target, or `storedLanguage` for an older stored one. */
-    language: string;
+    /**
+     * The language `translation` is in: the target, or `storedLanguage` for an older stored one.
+     * Undefined only when the hook mounted with no target and has shown nothing since.
+     */
+    language: string | undefined;
     state: TranslationState;
     trigger: () => Promise<void>;
     /** Re-translate: clears cache and calls API fresh */
@@ -103,9 +106,9 @@ async function lookupOlder(key: string, legacyKey: string): Promise<StoredTransl
     return old ? { value: old, legacy: true } : undefined;
 }
 
-/** A click that could not start: without its member folder a message cannot be translated. */
-function logTranslateSkipped(messageId: number | undefined): void {
-    clientLog('chat_load', { outcome: 'translate_skipped', reason: 'no_member_path', ...(messageId ? { message_id: messageId } : {}) });
+/** A request that could not start: a message cannot be translated without its member folder, or with no target language. */
+function logTranslateSkipped(messageId: number | undefined, reason: 'no_member_path' | 'no_target'): void {
+    clientLog('chat_load', { outcome: 'translate_skipped', reason, ...(messageId ? { message_id: messageId } : {}) });
 }
 
 let loggedOlderShown = false;
@@ -134,12 +137,16 @@ export function __isLegacyKeySettledForTests(key: string): boolean {
  * With `storedLanguage`, a message that has nothing stored in `targetLanguage` shows its stored
  * translation in that language (`language` says which one is shown). It is only read, never
  * requested, and stays under its own language's key; `retrigger()` makes the target's version.
+ *
+ * With no `targetLanguage` nothing is read, shown or requested (not in `storedLanguage` either):
+ * `trigger()` and `retrigger()` send nothing and log `translate_skipped` (reason `no_target`).
+ * Stored translations stay stored.
  */
 export function useMessageTranslation(params: {
     service: string | undefined;
     messageId: number | undefined;
     memberPath: string | undefined;
-    targetLanguage: string;
+    targetLanguage: string | undefined;
     storedLanguage?: string;
     contextMessageIds?: number[];
     userNickname?: string;
@@ -147,7 +154,7 @@ export function useMessageTranslation(params: {
     const { service, messageId, memberPath, targetLanguage, storedLanguage, contextMessageIds, userNickname } = params;
     const { t } = useTranslation();
 
-    const cacheKey = messageId && service
+    const cacheKey = messageId && service && targetLanguage
         ? getCacheKey('message', service, messageId, targetLanguage)
         : '';
     // Translations cached before the key carried the service were made in the chat of the group
@@ -155,7 +162,7 @@ export function useMessageTranslation(params: {
     // the new key, logged `translation_legacy_reuse`; a failed re-save logs
     // `translation_legacy_resave_failed`); another group's message with the same id never does.
     const activeService = useAppStore((s) => s.activeService);
-    const legacyKey = messageId && service && service === activeService
+    const legacyKey = messageId && service && targetLanguage && service === activeService
         ? getLegacyCacheKey('message', messageId, targetLanguage)
         : '';
     const olderLanguage = storedLanguage && storedLanguage !== targetLanguage ? storedLanguage : '';
@@ -236,8 +243,12 @@ export function useMessageTranslation(params: {
 
     // Shared fetch+persist path for both trigger (cache-miss) and retrigger (forced).
     const doTranslate = useCallback(async () => {
+        if (!targetLanguage) {
+            logTranslateSkipped(messageId, 'no_target');
+            return;
+        }
         if (!service || !messageId || !memberPath) {
-            logTranslateSkipped(messageId);
+            logTranslateSkipped(messageId, 'no_member_path');
             return;
         }
         askedKey.current = cacheKey;
@@ -291,8 +302,12 @@ export function useMessageTranslation(params: {
     }, [service, messageId, memberPath, targetLanguage, contextMessageIds, userNickname, cacheKey, t]);
 
     const trigger = useCallback(async () => {
+        if (!targetLanguage) {
+            logTranslateSkipped(messageId, 'no_target');
+            return;
+        }
         if (!service || !messageId || !memberPath) {
-            logTranslateSkipped(messageId);
+            logTranslateSkipped(messageId, 'no_member_path');
             return;
         }
         const gen = localGen.current;

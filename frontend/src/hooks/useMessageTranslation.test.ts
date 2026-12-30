@@ -519,3 +519,89 @@ describe('useMessageTranslation with a late answer', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
+
+describe('useMessageTranslation with no target language', () => {
+    type Params = Parameters<typeof useMessageTranslation>[0];
+    const withTarget: Params = baseParams;
+    const noTarget: Params = { ...baseParams, targetLanguage: undefined };
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        __resetTranslationLoaderForTests();
+        __resetLegacyTranslationKeysForTests();
+        vi.mocked(clientLog).mockClear();
+        store.clear();
+        useAppStore.setState({ activeService: 'hinatazaka46' });
+        vi.spyOn(persisted, 'getTranslations').mockImplementation(async (keys: string[]) =>
+            Object.fromEntries(keys.filter((k) => store.has(k)).map((k) => [k, store.get(k)!])));
+        vi.spyOn(persisted, 'putTranslations').mockImplementation(async (items: Record<string, string>) => {
+            for (const [k, v] of Object.entries(items)) store.set(k, v);
+            return undefined;
+        });
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        useAppStore.setState({ activeService: null });
+    });
+
+    it.each<[string, Params]>([
+        ['with nothing else', noTarget],
+        ['with an older language to fall back on', { ...noTarget, storedLanguage: 'en' }],
+    ])('reads nothing and shows nothing, %s; what is stored stays', async (_name, params) => {
+        store.set(KEY, 'Morning 🌸');
+        store.set('translation:message:500:en', 'legacy-en');
+        const { result } = renderHook(() => useMessageTranslation(params));
+        await settle();
+        expect(persisted.getTranslations).not.toHaveBeenCalled();
+        expect(result.current).toMatchObject({ translation: null, state: 'idle', error: null });
+        expect(store.get(KEY)).toBe('Morning 🌸');
+        expect(store.get('translation:message:500:en')).toBe('legacy-en');
+    });
+
+    it('trigger() and retrigger() send nothing and log the skip with a code', async () => {
+        const fetchMock = mockFetchOk('unused');
+        const { result } = renderHook(() => useMessageTranslation(noTarget));
+        await act(async () => { await result.current.trigger(); });
+        await act(async () => { await result.current.retrigger(); });
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(persisted.getTranslations).not.toHaveBeenCalled();
+        expect(result.current).toMatchObject({ translation: null, state: 'idle' });
+        const skip = ['chat_load', { outcome: 'translate_skipped', reason: 'no_target', message_id: 500 }];
+        expect(vi.mocked(clientLog).mock.calls).toEqual([skip, skip]);
+    });
+
+    it('a shown translation goes when the target goes, and comes back from the store with it', async () => {
+        store.set(KEY, 'Morning 🌸');
+        const fetchMock = mockFetchOk('unused');
+        const { result, rerender } = renderHook((props: Params) => useMessageTranslation(props), { initialProps: withTarget });
+        await waitFor(() => expect(result.current).toMatchObject({ translation: 'Morning 🌸', language: 'en', state: 'done' }));
+
+        rerender(noTarget);
+        expect(result.current).toMatchObject({ translation: null, state: 'idle' });
+        vi.mocked(persisted.getTranslations).mockClear();
+        await settle();
+        expect(persisted.getTranslations).not.toHaveBeenCalled();
+        expect(result.current.translation).toBeNull();
+
+        rerender(withTarget);
+        await waitFor(() => expect(result.current).toMatchObject({ translation: 'Morning 🌸', language: 'en', state: 'done' }));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(store.get(KEY)).toBe('Morning 🌸');
+    });
+
+    it('an answer that arrives after the target went is not shown, and is kept under its own language', async () => {
+        let answer!: (res: unknown) => void;
+        const fetchMock = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { result, rerender } = renderHook((props: Params) => useMessageTranslation(props), { initialProps: withTarget });
+        act(() => { void result.current.trigger(); });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+        rerender(noTarget);
+        await act(async () => { answer({ ok: true, json: async () => ({ ok: true, translation: 'Good morning🌸' }) }); });
+        await waitFor(() => expect(store.get(KEY)).toBe('Good morning🌸'));
+        expect(result.current).toMatchObject({ translation: null, state: 'idle' });
+    });
+});

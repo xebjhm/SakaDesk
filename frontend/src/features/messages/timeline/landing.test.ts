@@ -85,4 +85,12 @@ describe('DOM measurement', () => {
         const s = mount([]);
         expect(topVisibleRowIndex(s, { startIndex: 2, endIndex: 3 }, () => 'msg-9')).toBe(2);
     });
+
+    const keyAt = (i: number) => (i < 4 ? (`msg-${i + 1}` as const) : null);
+
+    it('topVisibleRowIndex skips rows mounted above the scroller', () => {
+        // The scroller spans 100..700; the first two rows end above it.
+        const s = mount([-400, 40, 120, 400]);
+        expect(topVisibleRowIndex(s, { startIndex: 0, endIndex: 3 }, keyAt)).toBe(2);
+    });
 });

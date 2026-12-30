@@ -1,6 +1,7 @@
 # backend/api/auth.py
 import asyncio
 
+import structlog
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
@@ -9,8 +10,11 @@ from backend.services.auth_service import (
     ChromeNotFoundError,
     LoginCancelledError,
 )
+from backend.services import session_store
 from backend.services.shutdown_state import is_shutting_down
-from backend.services.service_utils import validate_service
+from backend.services.service_utils import get_service_enum, validate_service
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter()
 auth_service = AuthService()
@@ -51,8 +55,24 @@ async def login(
 ):
     """Login to a specific service via browser OAuth.
 
-    Answers 200 ``{"status": "ok", "service": ...}`` once the credentials are
-    saved, 400 for an unknown service, 401 when the login failed, 503
+    Answers 200 ``{"status": "ok", "service": ..., "stored": ...}`` once the
+    sign-in was saved or kept in memory. ``stored`` is what
+    ``session_store.not_stored_reason`` says when this asks. It is true when
+    the session remembered for the service is one the credential store showed
+    back: the sign-in, read back as written at its save, or taken by the store
+    without being shown back and then shown by a read since (or a session
+    another program stored since, read from the store). It is false when the
+    store did not take the sign-in, which no later read changes, or took it
+    and has not shown it back as written: the session is then remembered, a
+    read that finds nothing stored does not forget it, and whether a later run
+    finds it is not known.
+    It is also false when nothing is remembered any more (a sign-out came in
+    between, or a read found nothing stored for a sign-in the store had shown
+    back): nothing is known to be stored then. Each false answer logs
+    ``login_answered_not_stored`` (warning; ``service``: the id the store
+    keeps the session under, ``reason``: what ``not_stored_reason`` said).
+    400 for an unknown service, 401 when the login failed (also when a store
+    that can be read refused the credentials), 503
     ``{"detail": "chrome_not_found"}`` when Google Chrome is not installed, and 409
     ``{"detail": "login_cancelled"}`` when ``POST /login/cancel`` stopped it
     (also when the cancel for ``attempt`` arrived first: no browser opens).
@@ -86,7 +106,13 @@ async def login(
         raise HTTPException(status_code=409, detail="login_cancelled")
     if not success:
         raise HTTPException(status_code=401, detail="Login failed")
-    return {"status": "ok", "service": service}
+    # The read takes the store lock, which can block: off the event loop.
+    group = get_service_enum(service).value
+    reason = await asyncio.to_thread(session_store.not_stored_reason, group)
+    if reason is not None:
+        # The login logged what it found; the sign-in may have gone since.
+        logger.warning("login_answered_not_stored", service=group, reason=reason)
+    return {"status": "ok", "service": service, "stored": reason is None}
 
 
 @router.post("/login/cancel")

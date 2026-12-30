@@ -10,10 +10,11 @@ import { getLoginPhase, resetLoginLock } from './loginLock';
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
 // The auth context the reconcile re-checks with (null: no provider, as in most dialog tests).
+// Its store of sign-ins answers here; the other state is in LoginModal.storeUnavailable.test.tsx.
 const authMock = vi.hoisted(() => ({ value: null as null | { checkAuth: () => Promise<unknown>; getServiceExpiresAt: (s: string) => number | null } }));
 vi.mock('../context/AuthContext', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../context/AuthContext')>()),
-    useOptionalAuth: () => authMock.value,
+    useOptionalAuth: () => authMock.value && { isStoreUnavailable: () => false, ...authMock.value },
 }));
 
 interface Call { url: string; init?: RequestInit; resolve: (r: Response) => void }

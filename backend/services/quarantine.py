@@ -38,7 +38,7 @@ def set_aside(
     path: Path,
     *,
     kind: str,
-    keep: int = 5,
+    keep: Optional[int] = 5,
     spare: Collection[str] = (),
     before_move: Optional[Callable[[Path], None]] = None,
 ) -> Optional[Path]:
@@ -46,7 +46,8 @@ def set_aside(
 
     Renames it to ``<name>.corrupt-<UTC %Y%m%dT%H%M%SZ>`` beside the original (a
     counter is added if that name is taken), keeps at most ``keep`` such copies of
-    that file (oldest removed, never the one just made or one named in ``spare``),
+    that file (oldest removed, never the one just made or one named in ``spare``;
+    with ``keep=None`` none is removed),
     remembers a notice of ``kind``, and logs ``file_set_aside`` (kind, kept count; never the path).
     Returns the new path, or None when the file could not be moved; the caller then
     must not write to ``path``. ``before_move`` is called with the new path just before
@@ -117,11 +118,12 @@ def _rename(source: Path, target: Path) -> None:
 
 
 def _prune(
-    path: Path, newest: Path, keep: int, kind: str, spare: Collection[str]
+    path: Path, newest: Path, keep: Optional[int], kind: str, spare: Collection[str]
 ) -> int:
     """Remove the oldest copies of ``path`` beyond ``keep``; return how many remain.
 
-    ``newest`` and those named in ``spare`` always stay. A copy that cannot be removed is left and counted.
+    ``newest`` and those named in ``spare`` always stay, and with ``keep=None`` every
+    copy does. A copy that cannot be removed is left and counted.
     """
     pattern = re.compile(
         re.escape(path.name) + r"\.corrupt-(\d{8}T\d{6}Z)(?:-(\d+))?\Z"
@@ -139,6 +141,8 @@ def _prune(
         return 1
     older.sort()
     kept = len(older) + 1
+    if keep is None:
+        return kept
     removable = [entry for entry in older if entry[2].name not in spare]
     for _, _, copy in removable[: max(0, kept - max(1, keep))]:
         try:

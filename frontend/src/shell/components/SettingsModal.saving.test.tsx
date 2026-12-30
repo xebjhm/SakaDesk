@@ -706,7 +706,7 @@ describe('AI tab', () => {
         await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('m2'));
     });
 
-    it.each([['en', 'English'], ['zh-TW', '繁體中文'], ['ja', 'English']] as const)(
+    it.each([['en', 'English'], ['zh-TW', '繁體中文']] as const)(
         'with no target chosen, a %s interface shows the language in force: %s', async (language, label) => {
             await i18n.changeLanguage(language);
             useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
@@ -720,6 +720,80 @@ describe('AI tab', () => {
             await act(async () => { await i18n.changeLanguage('en'); });
         },
     );
+
+    describe('a Japanese interface with no target chosen', () => {
+        const SENTENCE = '未選択です。表示言語が日本語のあいだは、ここで言語を選ぶまで翻訳ボタンは表示されません。';
+        const targetSelect = () => screen.findByLabelText<HTMLSelectElement>(i18n.t('translation.settings.targetLanguage'));
+
+        beforeEach(async () => {
+            setStoredAiConfig(null);
+            await i18n.changeLanguage('ja');
+            useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
+        });
+        afterEach(async () => {
+            // The dialog is still mounted here.
+            await act(async () => { await i18n.changeLanguage('en'); });
+            useAppStore.setState({ translationTargetLanguage: null });
+        });
+
+        it('names no language and says that the Translate button stays hidden; choosing a language takes the sentence away', async () => {
+            mockAi();
+            renderModal();
+            openTab(i18n.t('settings.tabAi'));
+            const select = await targetSelect();
+            expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+            expect(select).toBeEnabled();
+            expect(select).toHaveValue('');
+            expect(select.selectedOptions[0].textContent).toBe('—');
+            expect(select).toHaveAccessibleDescription(SENTENCE);
+
+            fireEvent.change(select, { target: { value: 'zh-TW' } });
+            expect(screen.queryByText(SENTENCE)).toBeNull();
+            expect(select).not.toHaveAccessibleDescription();
+            expect(useAppStore.getState().translationTargetLanguage).toBe('zh-TW');
+            await waitFor(() => expect(configureBodies()).toContainEqual({ target_language: 'zh-TW' }));
+            await waitFor(() => expect(vi.mocked(clientLog).mock.calls.some(([, f]) => f?.surface === 'settings_ai_save')).toBe(true));
+
+            // Opened again, the stored choice stands and the sentence stays away.
+            openTab(i18n.t('settings.tabGeneral'));
+            openTab(i18n.t('settings.tabAi'));
+            const again = await targetSelect();
+            await waitFor(() => expect(again).toBeEnabled());
+            expect(again).toHaveValue('zh-TW');
+            expect(screen.queryByText(SENTENCE)).toBeNull();
+        });
+
+        it('does not say it while the stored choice is still being read', async () => {
+            const answer = mockAi();
+            let release: () => void = () => {};
+            const held = new Promise<void>((resolve) => { release = resolve; });
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/config') await held;
+                return answer(url, init);
+            });
+            renderModal();
+            openTab(i18n.t('settings.tabAi'));
+            const select = await targetSelect();
+            expect(select).toBeDisabled();
+            expect(screen.queryByText(SENTENCE)).toBeNull();
+            await act(async () => { release(); });
+            expect(await screen.findByText(SENTENCE)).toBeInTheDocument();
+            expect(select).toBeEnabled();
+        });
+    });
+
+    it.each(['en', 'zh-TW'] as const)('with no target chosen, a %s interface does not say that the button is hidden', async (language) => {
+        await i18n.changeLanguage(language);
+        useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
+        mockAi();
+        renderModal();
+        openTab(i18n.t('settings.tabAi'));
+        const select = await screen.findByLabelText(i18n.t('translation.settings.targetLanguage')) as HTMLSelectElement;
+        await waitFor(() => expect(select).toBeEnabled());
+        expect(screen.queryByText(i18n.t('translation.settings.targetNotChosen'))).toBeNull();
+        expect(select).not.toHaveAccessibleDescription();
+        await act(async () => { await i18n.changeLanguage('en'); });
+    });
 
     it.each([['refused'], ['reject']] as const)('a %s config read says so in place of the controls; reading again brings them', async (outcome) => {
         setStoredAiConfig(null);

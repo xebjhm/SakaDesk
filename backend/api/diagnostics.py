@@ -588,18 +588,8 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
                                     )
                                     service_info.last_sync = utc_sync
 
-                            if metadata.get("last_error"):
-                                service_info.last_error = metadata.get("last_error")
-                                last_error = metadata.get("last_error")
-
                             groups = metadata.get("groups", {})
                             service_info.member_count = len(groups)
-                            # Sync writes no message_count; without one the
-                            # count of the archive's own files stays.
-                            if any("message_count" in g for g in groups.values()):
-                                service_info.message_count = sum(
-                                    g.get("message_count", 0) for g in groups.values()
-                                )
                     except Exception as e:
                         logger.warning(
                             "diagnostics_sync_metadata_read_failed",

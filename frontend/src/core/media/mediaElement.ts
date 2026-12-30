@@ -15,6 +15,9 @@ export function releaseMediaElement(el: HTMLMediaElement | null | undefined): vo
     el.load();
 }
 
+/** Whether `keptRef` says that `el` plays on without its player. */
+export const isKept = (el: HTMLMediaElement, keptRef?: RefObject<HTMLMediaElement | null>): boolean => keptRef?.current === el;
+
 /**
  * Bind `src` to the media element in `ref` imperatively (render the element
  * without a `src` prop). The element is released with
@@ -23,20 +26,27 @@ export function releaseMediaElement(el: HTMLMediaElement | null | undefined): vo
  * without a source (no request, no error event); passing `undefined` until the
  * element is mounted (e.g. `inView ? src : undefined`) also re-runs the binding
  * once it exists.
+ *
+ * An element that already has this `src` is not given it again (that would restart its load).
+ * The element in `keptRef` is not released: someone else has taken it over (the chat list's
+ * voice keeper, `voiceKeeper.ts`, while the row of a playing voice is unmounted).
  */
 export function useMediaSource(
     ref: RefObject<HTMLMediaElement | null>,
     src: string | undefined,
     /** Change this when the element behind `ref` is replaced (e.g. a variant that renders a different `<audio>`). */
     elementKey?: unknown,
+    keptRef?: RefObject<HTMLMediaElement | null>,
 ): void {
     // A layout effect binds the source before the first paint, so no frame shows a src-less element.
     useLayoutEffect(() => {
         const el = ref.current;
         if (!el || !src) return;
-        el.setAttribute('src', src);
-        return () => releaseMediaElement(el);
-    }, [ref, src, elementKey]);
+        if (el.getAttribute('src') !== src) el.setAttribute('src', src);
+        return () => {
+            if (!isKept(el, keptRef)) releaseMediaElement(el);
+        };
+    }, [ref, src, elementKey, keptRef]);
 }
 
 /**
