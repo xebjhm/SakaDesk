@@ -40,7 +40,7 @@ Completed items have been archived — see git history for details.
 ## P1: High Priority
 
 ### 1. Community Statistics (de-identified, opt-in)
-**Status:** Set aside on 2026-12-30: too few people use the app for the figures to mean anything, and most of the facts stay on each PC and can still be asked for later. Nothing is built, and the app sends no statistics today. App usage notes are designed separately (`docs/superpowers/specs/2026-12-30-app-usage-design.md`).
+**Status:** Set aside on 2026-12-30: too few people use the app for the figures to mean anything, and most of the facts stay on each PC and can still be asked for later. Nothing is built, and the app sends no statistics today. App usage notes are a separate item: built, but switched off, with no receiver deployed (`docs/superpowers/specs/2026-12-30-app-usage-design.md`).
 **Category:** Major Feature
 **Complexity:** Very High
 
