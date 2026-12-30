@@ -75,7 +75,8 @@ export interface SpotlightProps {
  * every pointer event, and a capture-phase window listener takes every key but Tab (Enter / →
  * next, ← back, Escape skip; with the focus on Skip or Back, Enter presses that button, and Space
  * presses whichever button has the focus) and Ctrl + wheel (the interface zoom). A held key acts
- * once: its repeats are swallowed (Escape's still skip). Tab cycles inside the card.
+ * once: its repeats are swallowed (Escape's still skip). A key with Ctrl, Alt or Meta, Tab included,
+ * is swallowed and does nothing. Tab and Shift + Tab cycle inside the card.
  * Focus goes to Next on mount and on every step change; giving focus back when the tour ends is
  * the caller's.
  */
@@ -121,8 +122,8 @@ export const Spotlight: React.FC<SpotlightProps> = (props) => {
     useLayoutEffect(() => { latest.current = props; });
     useLayoutEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Tab') {
-                if (e.ctrlKey || e.altKey || e.metaKey) return; // not focus navigation
+            const modified = e.ctrlKey || e.altKey || e.metaKey;
+            if (e.key === 'Tab' && !modified) {
                 const items = cardRef.current ? tabbables(cardRef.current) : [];
                 if (items.length === 0) return;
                 const at = items.findIndex((el) => el === document.activeElement);
@@ -132,8 +133,10 @@ export const Spotlight: React.FC<SpotlightProps> = (props) => {
                 items[next].focus();
                 return;
             }
-            e.stopPropagation();
+            // Immediate: later capture listeners on the window must not see it either.
+            e.stopImmediatePropagation();
             e.preventDefault();
+            if (modified) return;
             const now = latest.current;
             // One press, one step: a held key must not run through the tour.
             if (e.repeat && e.key !== 'Escape') return;

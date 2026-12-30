@@ -223,6 +223,38 @@ describe('Spotlight keys', () => {
         document.removeEventListener('keydown', onKey);
     });
 
+    it.each([
+        ['Enter', { ctrlKey: true }],
+        ['ArrowLeft', { altKey: true }],
+        ['Escape', { metaKey: true }],
+        ['Tab', { ctrlKey: true }],
+    ])('claims %s with %o without acting', (key, modifier) => {
+        const onKey = vi.fn();
+        document.addEventListener('keydown', onKey);
+        render(<Spotlight {...base} />);
+        expect(fireEvent.keyDown(button('Next'), { key, ...modifier })).toBe(false); // default prevented
+        (['onNext', 'onBack', 'onSkip'] as const).forEach((h) => expect(handlers[h]).not.toHaveBeenCalled());
+        expect(button('Next')).toHaveFocus();
+        expect(onKey).not.toHaveBeenCalled();
+        document.removeEventListener('keydown', onKey);
+    });
+
+    it('skips on a held Escape too', () => {
+        render(<Spotlight {...base} />);
+        expect(fireEvent.keyDown(button('Next'), { key: 'Escape', repeat: true })).toBe(false);
+        expect(handlers.onSkip).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps its keys from a window capture listener added after it', () => {
+        render(<Spotlight {...base} />);
+        const later = vi.fn();
+        window.addEventListener('keydown', later, true);
+        fireEvent.keyDown(document.body, { key: 'Enter' });
+        window.removeEventListener('keydown', later, true);
+        expect(handlers.onNext).toHaveBeenCalledTimes(1);
+        expect(later).not.toHaveBeenCalled();
+    });
+
     it('uses the latest handlers', () => {
         const { rerender } = render(<Spotlight {...base} />);
         const onNext = vi.fn();

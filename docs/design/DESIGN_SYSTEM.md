@@ -1017,7 +1017,7 @@ element and every string, translated; Next is the one `primary` button, Back `se
 - **Input.** Its layer takes every pointer event. While it shows, every key but Tab is kept from
   the app, and so is Ctrl + wheel. Enter / → is next, ← back, Escape skip; with the focus on Skip or
   Back, Enter presses that button instead, and Space presses whichever button has the focus; no other
-  key acts. A held key acts once (its repeats are swallowed; Escape's still skip). The card is a `role="dialog"`
+  key acts, and a key with Ctrl, Alt or Meta is swallowed and does nothing. A held key acts once (its repeats are swallowed; Escape's still skip). The card is a `role="dialog"`
   with `aria-modal`; Next takes the focus on mount and on every step change, and Tab cycles inside
   the card. The caller gives the focus back when the tour ends.
 - **Placement.** `placeCard` tries right, left, bottom, then top, 12 px from the lit area and from
