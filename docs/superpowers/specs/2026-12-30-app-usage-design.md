@@ -37,7 +37,8 @@ paths, or anything that identifies the PC, the Windows account or the person.
 - **Each note has its own random number.** The receiver uses it to count a repeated note once and
   to delete it on request. Two notes from one PC share no number, so they cannot be linked
   by it.
-- **Sent once**, at a random time in the following week while the app runs. If that fails, it is
+- **Sent once**, in the following week, 2 to 30 minutes after the app first runs in it. (A moment
+  spread over the whole week would leave out people who open the app rarely.) If that fails, it is
   tried again with the same number until that week ends, then dropped. The user sees no message.
 - **Nothing is sent** in development or test runs, during shutdown, or while no receiver address
   is set.
