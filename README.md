@@ -72,8 +72,9 @@ app; it checks the release signature before it installs an update.
   with posters you can save.
 - **Transcription and translation** (optional): turn a voice message or video
   into text, or translate a message or a blog post, with your own Google Gemini
-  API key. Translations come in the language SakaDesk is shown in; with
-  SakaDesk in Japanese, choose a translation language in Settings first.
+  API key. Translations come in the language SakaDesk is shown in, unless you
+  choose another in Settings; with SakaDesk in Japanese, choose one there
+  first.
 
 The app is available in English, Japanese, Traditional Chinese, Simplified
 Chinese and Cantonese.

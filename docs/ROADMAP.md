@@ -1,6 +1,6 @@
 # SakaDesk Feature Roadmap
 
-> **Last Updated:** 2026-12-29
+> **Last Updated:** 2026-12-30
 
 This document tracks planned features and improvements for SakaDesk.
 Completed items have been archived — see git history for details.
@@ -30,7 +30,7 @@ Completed items have been archived — see git history for details.
 | **Clipboard Copy** (new, was untracked) | Ctrl+C to copy media (photo/video/voice) from the media viewer. |
 | **Memories and the year recap** (0.5.0) | A Memories page: On This Day, an album by month, favourites, a memoir with milestone cards and a timeline for each member, a voice radio, a photo calendar and Windows reminders. A year recap per member with a savable poster in four styles, and a personal year poster per group. Photos are chosen by fixed rules and faces are found on the PC with two bundled models (OpenCV, numpy); nothing is sent anywhere for it. Thumbnails and video stills are pre-generated in the background (`media_pregen.py`). |
 | **Year recap prepared in the background** (0.5.2) | In December and January each group's recap is made ready ahead of time (`recap_prep.py`), and its notification waits until it is. |
-| **Report a problem or an idea in the app** (0.6.0) | The gear menu's report shows its whole text before it leaves the PC; it can be copied, saved, or posted on GitHub after a notice. Sending it straight from the app is not switched on: there is no Send button, and the website's endpoint for it is closed until it is set up. |
+| **Report a problem or an idea in the app** (0.6.0) | The gear menu's report shows its whole text before it leaves the PC; it can be copied, saved, or posted on GitHub after a notice. Sending it straight from the app is not switched on: there is no Send button, and the website does not serve an endpoint for it (`website/src/lib/report/README.md`). |
 | **Notifications, tray and incoming calls** (0.4.0) | Windows notifications, keep running in the tray, start with Windows, and a voice message that rings in the chat or in a small window while the app is in the background. |
 | **Signed updates** (0.5.0) | Every release carries a signed manifest and the in-app updater installs only what it can verify. |
 | **Mobile Auth Mode** | pysaka mobile request profile + `refresh_token` refresh — verified working end-to-end 2026-07-01. **Removed from SakaDesk** (per-service toggle, manual-token entry, `/api/auth/manual-token` all deleted): mobile is single-session and collides with the user's daily phone app, and the token needs root-level extraction. SakaDesk is web-only. Capability kept in **pysaka** for the CLI's one-shot use. |
@@ -53,7 +53,7 @@ Completed items have been archived — see git history for details.
 - No account and no lasting identifier. The earlier idea of linking a user on the server across reinstalls and devices is dropped: what the server stores should not let anyone rebuild one fan's list of members.
 - Nothing is published until enough installs take part, and member-level figures need a higher number than the overall picture.
 - A legal look at the services' terms and the members' rights comes before any member-level figure is published.
-- Hosting is not chosen. **No server code exists.** The project website (Vercel) records page views and download clicks with Vercel Web Analytics; that is separate from this item.
+- Hosting is not chosen. **No server code for statistics exists.** The project website (Vercel) records page views and download clicks with Vercel Web Analytics; that is separate from this item.
 
 **Already there, on the PC only:**
 - `GET /api/archive/stats` (archive totals: messages, photos, and the earliest message time that gives days).

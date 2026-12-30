@@ -14,14 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gear menu now shows you the whole report before anything leaves your
   PC. You can copy it, save it as a file, or post it on GitHub after a note
   that says what GitHub receives.
-- **Translate follows the language SakaDesk is shown in.** With SakaDesk in
-  Japanese, the Translate button now appears only after you choose a
-  translation language in Settings; before, it translated into English.
-  Translations made earlier are kept and show again once a language is
-  chosen.
-- **A voice message keeps playing while you scroll nearby.** It used to stop
-  as soon as its message left the view. It now plays on, and stops once you
-  have scrolled well past it, up or down.
+- **A report no longer carries logs.** It holds what you write, the kind and
+  the place in the app you choose, and a few version details. The menu's two
+  entries for issues and feature requests are now one.
+- **Translate no longer falls back to English when SakaDesk is in Japanese.**
+  The Translate button now appears there only after you choose a translation
+  language in Settings. Translations made earlier are kept, and show again
+  when you choose the language they were made in.
+- **A voice message in a chat keeps playing while you scroll nearby.** It used
+  to stop as soon as its message left the view. It now plays on, and stops
+  once you have scrolled well past it, up or down.
 - **Every earlier copy of a damaged preferences file is kept.** SakaDesk used
   to keep only the five newest copies of the file that holds your preferences
   and Memories notes. It now removes none of them, so a note in an older copy
@@ -29,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **SakaDesk now says so when a sign-in can't be kept.** If Windows can't
-  read or keep your sign-in, the sign-in window tells you, and after you sign
-  in a quiet note says that you may be asked again the next time you open
-  SakaDesk. Before, it said the sign-in was saved even when it was not.
+  read your sign-ins, the sign-in window tells you. If a new sign-in can't be
+  kept, a quiet note afterwards says that you may be asked again the next time
+  you open SakaDesk; before, it said the sign-in was saved.
 - **A member you favourite while your preferences cannot be read stays a
   favourite.** When SakaDesk could not read your saved preferences at start
   and you tapped the heart on a member meanwhile, that member was dropped
@@ -49,8 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A photo, video or voice message that is no longer available stops holding
   up the backup.** When the service keeps refusing a file while others arrive
   normally, SakaDesk stops asking for it after five tries spread over several
-  days and counts it as not available from the service. Before, it was asked
-  for at every sync, without end.
+  days and counts it as not available from the service. This does not yet cover
+  messages from before you subscribed, or pictures in letters.
 - **A closed chat room no longer sets off a sign-in renewal.** When a room
   could not be found on the service, SakaDesk used to renew your sign-in and
   ask once more, which could end in a message that you had to sign in again.
