@@ -581,8 +581,9 @@ async def configure(request: ConfigureRequest):
 async def clear_api_key():
     """Delete the saved provider's API key from the OS credential manager.
 
-    Another provider's key is kept. Provider/model settings are left intact; only the secret is removed. Used by
-    the settings "Clear API key" action for users who want to wipe the key.
+    Another provider's key is kept. Provider/model settings are left intact;
+    only the secret is removed. Used by the settings "Clear API key" action for
+    users who want to wipe the key.
     """
     provider = (await load_config()).get("translation_provider")
     await asyncio.to_thread(_delete_api_key, provider)

@@ -1,5 +1,6 @@
 """Groq: its key entry, model list, translation, transcription and errors."""
 
+import asyncio
 import json
 
 import httpx
@@ -148,6 +149,32 @@ async def test_only_active_text_models_are_offered(groq, tmp_path):
     assert catalog.auto_model() == NEXT
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_answer", ["list", "refused"])
+async def test_a_new_key_is_asked_while_the_old_key_is_still_being_read(
+    tmp_path, monkeypatch, old_answer
+):
+    catalog = GroqCatalog(tmp_path / "groq.json")
+    release = asyncio.Event()
+
+    async def read(key):
+        if key == "new":
+            return [NEXT], ""
+        await release.wait()
+        return ([BEST], "") if old_answer == "list" else ([], "http_401")
+
+    monkeypatch.setattr(catalog, "_read", read)
+    old = asyncio.create_task(catalog.refresh("old"))
+    await asyncio.sleep(0)
+    assert await catalog.refresh("old") is False  # not repeated
+    catalog.expire()
+    assert await catalog.refresh("new") is True
+    release.set()
+    assert await old is False
+    assert catalog.auto_model() == NEXT
+    assert not catalog.is_stale()
+
+
 def test_the_menu_lists_both_providers(settings):
     body = client.get("/api/translation/models").json()
     assert body["groq"][0] == {"id": AUTO_MODEL, "label": "gpt-oss-120b"}
@@ -269,7 +296,10 @@ async def test_a_silent_recording_gives_no_text(groq, clip):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", [{}, {"segments": [{"text": "春"}]}, ["x"]])
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"segments": [{"text": "春"}]}, ["x"], {"text": "春", "segments": []}],
+)
 async def test_a_malformed_transcript_is_an_error_without_its_text(groq, clip, body):
     groq["answers"] = [(200, body)]
     with pytest.raises(EmptyOutputError) as error:

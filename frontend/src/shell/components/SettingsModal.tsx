@@ -1095,6 +1095,8 @@ function AiTab() {
     const setTranslationTargetLanguage = useAppStore(s => s.setTranslationTargetLanguage);
     const [testing, setTesting] = useState(false);
     const [testResult, setTestResult] = useState<string | null>(null);
+    /** Counts tests and provider changes: an answer for an earlier provider is not shown. */
+    const testRun = useRef(0);
     const [confirmClear, setConfirmClear] = useState(false);
     const fieldId = useId();
 
@@ -1149,6 +1151,10 @@ function AiTab() {
         setConfigReads(n => n + 1);
     };
 
+    // A typed key is for the provider it was typed for: it goes when the user changes the provider,
+    // and when a change that could not be saved is taken back.
+    useEffect(() => { setApiKeyInput(''); }, [provider]);
+
     const chosen = provider ? AI_PROVIDERS[provider] : undefined;
     const company = chosen?.company ?? t('translation.settings.chosenProvider');
 
@@ -1192,6 +1198,8 @@ function AiTab() {
 
     const handleTestConnection = async () => {
         if (!provider || !model || (!apiKeyInput && !hasApiKey)) return;
+        const run = ++testRun.current;
+        const isCurrent = () => testRun.current === run;
         setTesting(true);
         setTestResult(null);
         try {
@@ -1201,6 +1209,7 @@ function AiTab() {
                 body: JSON.stringify({ provider, model, api_key: apiKeyInput || undefined }),
             });
             const data = await res.json();
+            if (!isCurrent()) return;
             if (data.ok) {
                 logDialogLoad('settings_ai_test', 'ok');
                 setTestResult(t('translation.settings.testSuccess'));
@@ -1218,10 +1227,11 @@ function AiTab() {
                 setTestResult(t(key));
             }
         } catch {
+            if (!isCurrent()) return;
             logDialogLoad('settings_ai_test', 'error', undefined, 'unreachable');
             setTestResult(t('translation.settings.testErrorUnreachable'));
         } finally {
-            setTesting(false);
+            if (isCurrent()) setTesting(false);
         }
     };
 
@@ -1312,9 +1322,20 @@ function AiTab() {
         });
     };
 
+    // The backend stores a key for the provider it has saved. While a provider change is not confirmed
+    // yet, it can still fail, so the key names its provider itself.
+    const saveKey = () => saveConfig({
+        ...(keyUnknown && provider ? { provider, ...(model ? { model } : {}) } : {}),
+        api_key: apiKeyInput,
+    });
+
     const handleProviderChange = (value: string | null) => {
         const newModels = modelOptions[value ?? ''] ?? [];
         const newModel = newModels[0]?.id ?? null;
+        // A test answer belongs to the provider it was made for.
+        testRun.current++;
+        setTesting(false);
+        setTestResult(null);
         saveConfig({ provider: value, model: newModel });
     };
 
@@ -1438,7 +1459,7 @@ function AiTab() {
                                         type="password"
                                         value={apiKeyInput}
                                         onChange={(e) => setApiKeyInput(e.target.value)}
-                                        onBlur={() => { if (apiKeyInput) saveConfig({ api_key: apiKeyInput }); }}
+                                        onBlur={() => { if (apiKeyInput) saveKey(); }}
                                         disabled={configUnread}
                                         className="flex-1"
                                         placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : chosen?.keyExample}

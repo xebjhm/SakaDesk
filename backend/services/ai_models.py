@@ -280,8 +280,8 @@ class ModelCatalog(ABC):
         """``request(model)`` for a model that ``auto`` chose, and the model used.
 
         When the provider refuses the model, the request runs once more with
-        another one (the built-in one for Gemini). Only when that works is the first one passed over, so a
-        request that no model accepts blames none.
+        another one (the built-in one for Gemini). Only when that works is the
+        first one passed over, so a request that no model accepts blames none.
         """
         try:
             return await request(model), model

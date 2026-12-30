@@ -1,9 +1,9 @@
 """
 Transcription service for SakaDesk.
 
-Gemini-only Japanese audio transcription: the Gemini API returns high-quality
-text together with timestamped segments in one structured-output call (no local
-Whisper model and no alignment step). Requires an API key — there is no offline
+Japanese audio transcription with Gemini or with Whisper on Groq: either returns
+the text together with timestamped segments in one call (no model runs on this
+PC and there is no alignment step). Requires an API key — there is no offline
 fallback.
 
 Storage: JSON sidecar files (transcriptions.json) alongside messages.json.
@@ -546,7 +546,12 @@ def _whisper_result(resp: httpx.Response) -> tuple[str, list[TranscriptionSegmen
     dropped = 0
     malformed = False
     try:
-        for raw in resp.json()["segments"]:
+        answer = resp.json()
+        # Text without its segments is not "no speech".
+        malformed = not answer["segments"] and bool(
+            str(answer.get("text") or "").strip()
+        )
+        for raw in answer["segments"]:
             text = _clean_cjk_spaces(raw["text"].strip())
             if not text:
                 continue

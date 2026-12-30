@@ -720,6 +720,65 @@ describe('AI tab', () => {
             await waitFor(() => expect(reads()).toBe(2));
         });
 
+        const keyField = () => document.querySelector<HTMLInputElement>('input[type="password"]')!;
+        const providerSelect = () => screen.getByLabelText('Provider');
+
+        it('a key typed for one provider is neither kept nor saved for the other', async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(keyField()).toBeEnabled());
+            fireEvent.change(keyField(), { target: { value: KEY } });
+            fireEvent.blur(keyField());
+            await waitFor(() => expect(configureBodies()).toContainEqual({ api_key: KEY }));
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            await waitFor(() => expect(keyField()).toHaveValue(''));
+            await waitFor(() => expect(keyField()).toBeEnabled());
+            fireEvent.blur(keyField());
+            await waitFor(() => expect(configureBodies().slice(-1)[0]).toMatchObject({ provider: 'groq' }));
+            expect(configureBodies().filter(b => b.api_key)).toHaveLength(1);
+        });
+
+        it('a key typed before the provider change is confirmed names its provider', async () => {
+            const answer = mockAi();
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(keyField()).toBeEnabled());
+            let release = () => {};
+            const held = new Promise<void>(resolve => { release = resolve; });
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/configure') await held;
+                return answer(url, init);
+            });
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            fireEvent.change(keyField(), { target: { value: KEY } });
+            fireEvent.blur(keyField());
+            release();
+            await waitFor(() => expect(configureBodies().slice(-1)[0]).toMatchObject({ provider: 'groq', api_key: KEY }));
+        });
+
+        it('a test answer goes when the provider changes, also one that comes later', async () => {
+            const answer = mockAi();
+            renderModal();
+            await openAi();
+            const button = screen.getByRole('button', { name: 'Test Connection' });
+            await waitFor(() => expect(button).toBeEnabled());
+            const success = i18n.t('translation.settings.testSuccess');
+            fireEvent.click(button);
+            expect(await screen.findByText(success)).toBeInTheDocument();
+            let release = () => {};
+            const held = new Promise<void>(resolve => { release = resolve; });
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/test-connection') await held;
+                return answer(url, init);
+            });
+            fireEvent.click(button);
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            expect(screen.queryByText(success)).not.toBeInTheDocument();
+            await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
+            expect(screen.queryByText(success)).not.toBeInTheDocument();
+        });
+
         it.each([
             ['gemini', 'Google', 'aistudio.google.com'],
             ['groq', 'Groq', 'console.groq.com'],
