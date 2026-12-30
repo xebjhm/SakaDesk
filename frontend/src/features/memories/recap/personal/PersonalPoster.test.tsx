@@ -23,6 +23,8 @@ describe('PersonalPoster', () => {
         expect(root.style.width).toBe('448px');
         expect(root.style.height).toBe('560px');
         expect(root).toHaveAttribute('data-step');
+        // Exact glyph widths: lines wrap alike at every display scaling and in the saved image.
+        expect(root).toHaveClass('[text-rendering:geometricPrecision]');
         expect(root).toHaveAttribute('data-fits', 'true');
         expect(screen.getByTestId('personal-title').tagName).toBe('H2');
     });

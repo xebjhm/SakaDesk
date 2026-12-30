@@ -6,6 +6,8 @@
  * the same for every group; only the title's words follow the group (`personalTitle`). The foot
  * ends with the wordmark alone: no tagline, for any group. Colour: the slope (line and dots), the
  * eyebrow, the year and the signature are the group's; each date is `text-secondary` (metadata, not identity).
+ * Text uses exact glyph widths (`geometricPrecision`): rounded ones differ with the display scaling, and a
+ * long line would then wrap at another place in the saved image than on screen.
  */
 import React, { forwardRef } from 'react';
 import { useTranslation } from '../../../../i18n';
@@ -71,7 +73,7 @@ export const PersonalPoster = forwardRef<HTMLDivElement, PersonalPosterProps>(({
             data-step={fit.step}
             data-fits={String(fit.fits)}
             data-phase={data.phase}
-            className="relative overflow-hidden bg-recap-warm text-primary [forced-color-adjust:none]"
+            className="relative overflow-hidden bg-recap-warm text-primary [forced-color-adjust:none] [text-rendering:geometricPrecision]"
             style={{ width: recap.poster.width, height: recap.poster.height }}
         >
             {/* One line always: the saved image keeps the width measured on screen, which display scaling makes a little narrower than its text. */}
