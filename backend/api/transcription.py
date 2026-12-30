@@ -21,6 +21,7 @@ from backend.services.transcription_service import (
     TranscriptionResult,
     GeminiTranscriptionProvider,
 )
+from backend.services.ai_models import AUTO_MODEL, gemini_catalog
 from backend.services.translation_service import join_in_flight
 from pysaka.media import get_audio_metadata
 from backend.api.content import get_output_dir, resolve_service_path_or_http
@@ -218,13 +219,16 @@ async def transcribe(request: TranscribeRequest):
             )
 
         # Provider and model come from settings (shared with translation)
-        from backend.api.translation import DEFAULT_GEMINI_MODEL, _valid_model_ids
+        catalog = await gemini_catalog()
+        catalog.refresh_in_background(api_key)
+        setting = catalog.clean_setting(config.get("translation_model"))
+        model = catalog.resolve(setting)
 
-        model = config.get("translation_model")
-        if not model or model not in _valid_model_ids():
-            model = DEFAULT_GEMINI_MODEL
-
-        gemini_provider = GeminiTranscriptionProvider(api_key=api_key, model=model)
+        gemini_provider = GeminiTranscriptionProvider(
+            api_key=api_key,
+            model=model,
+            auto=catalog if setting == AUTO_MODEL else None,
+        )
 
         async def _transcribe_and_save() -> tuple[TranscriptionResult, bool]:
             """The transcript, and whether it is an earlier one (nothing was paid)."""
@@ -272,7 +276,7 @@ async def transcribe(request: TranscribeRequest):
                 message_id=request.message_id,
                 media_type=media_type,
                 language="ja",
-                model=gemini_provider._model,  # already e.g. "gemini-3.1-flash-lite"
+                model=gemini_provider.model,
                 duration_seconds=round(duration, 2),
                 full_text=gemini_text,
                 segments=segments,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { RefreshCw, Shield, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
@@ -14,7 +14,7 @@ import { useUsageStore } from '../../core/usage/usageStore';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { clearTranslationCache } from '../../hooks/useMessageTranslation';
 import { apiKeyStatus } from './apiKeyStatus';
-import { aiRequestLimit, aiSavesSettled, getStoredAiConfig, queueAiSave, readAiConfig, setStoredAiConfig, type StoredAiConfig } from './aiConfigCache';
+import { AUTO_MODEL, aiRequestLimit, aiSavesSettled, getStoredAiConfig, queueAiSave, readAiConfig, readAiModels, setStoredAiConfig, type AiModels, type StoredAiConfig } from './aiConfigCache';
 import { defaultTranslationTarget } from '../../hooks/useTranslationTarget';
 import { persisted } from '../../core/persistence/persisted';
 import { useGroupMarker } from '../../design/useGroupMarker';
@@ -1049,6 +1049,13 @@ interface AiConfigChange {
     target_language?: string | null;
 }
 
+/** Google's own pages: the figures on them change without notice, so the app does not repeat them. */
+const GEMINI_LINKS = [
+    { href: 'https://aistudio.google.com/apikey', label: 'translation.settings.linkGetKey' },
+    { href: 'https://aistudio.google.com/rate-limit', label: 'translation.settings.linkLimits' },
+    { href: 'https://ai.google.dev/gemini-api/docs/pricing', label: 'translation.settings.linkPricing' },
+] as const;
+
 function AiTab() {
     const { t, i18n } = useTranslation();
     const transcriptionEnabled = useAppStore(s => s.transcriptionEnabled);
@@ -1118,27 +1125,35 @@ function AiTab() {
         { value: 'gemini', label: 'Google Gemini' },
     ];
 
-    const [modelOptions, setModelOptions] = useState<Record<string, { value: string; label: string }[]>>({});
+    const [modelOptions, setModelOptions] = useState<AiModels>({});
 
-    useEffect(() => {
-        fetch('/api/translation/models')
-            .then(res => {
-                if (!res.ok) throw new Error('models refused');
-                return res.json();
-            })
-            .then(data => {
-                logDialogLoad('settings_ai_models', 'ok');
-                // Transform backend format {gemini: [{id, label}]} to {gemini: [{value, label}]}
-                const opts: Record<string, { value: string; label: string }[]> = {};
-                for (const [prov, models] of Object.entries(data)) {
-                    opts[prov] = (models as { id: string; label: string }[]).map(m => ({ value: m.id, label: m.label }));
-                }
-                setModelOptions(opts);
-            })
-            .catch(() => logDialogLoad('settings_ai_models', 'error'));
+    // The last known list shows at once; then an old one is read again from the provider.
+    const refreshModels = useCallback(async (isCancelled: () => boolean = () => false) => {
+        try {
+            const models = await readAiModels(true);
+            if (isCancelled()) return;
+            setModelOptions(models);
+            // The saved model is gone from the list: the backend has a replacement for it.
+            const saved = getStoredAiConfig();
+            if (saved?.provider && saved.model && models[saved.provider]?.every(m => m.id !== saved.model)) {
+                setConfigReads(n => n + 1);
+            }
+        } catch {
+            // The last known list stays on screen; the backend logs why the read failed.
+        }
     }, []);
 
-    const MODELS = modelOptions;
+    useEffect(() => {
+        let cancelled = false;
+        readAiModels()
+            .then(models => {
+                logDialogLoad('settings_ai_models', 'ok');
+                if (!cancelled) setModelOptions(models);
+            })
+            .catch(() => logDialogLoad('settings_ai_models', 'error'))
+            .then(() => { if (!cancelled) void refreshModels(() => cancelled); });
+        return () => { cancelled = true; };
+    }, [refreshModels]);
 
     // Source content is Japanese, so Japanese is not offered as a target.
     const TARGET_LANGUAGES = [
@@ -1253,6 +1268,7 @@ function AiTab() {
                 });
                 if (!res.ok) throw new Error('configure refused');
                 logDialogLoad('settings_ai_save', 'ok');
+                if (change.api_key || change.provider) void refreshModels();
             } catch {
                 logDialogLoad('settings_ai_save', 'error');
                 setTestResult(failedMsg);
@@ -1270,8 +1286,8 @@ function AiTab() {
     };
 
     const handleProviderChange = (value: string | null) => {
-        const newModels = MODELS[value ?? ''] ?? [];
-        const newModel = newModels[0]?.value ?? null;
+        const newModels = modelOptions[value ?? ''] ?? [];
+        const newModel = newModels[0]?.id ?? null;
         saveConfig({ provider: value, model: newModel });
     };
 
@@ -1358,11 +1374,18 @@ function AiTab() {
                                 <div className="mt-2 flex flex-col gap-1 text-caption text-muted">
                                     <p>{t('translation.dataPolicy.geminiFree')}</p>
                                     <p>{t('translation.dataPolicy.geminiPaid')}</p>
+                                    <p className="flex flex-wrap gap-x-4 gap-y-1">
+                                        {GEMINI_LINKS.map(link => (
+                                            <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className="rounded-md text-accent-strong underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                                                {t(link.label)}
+                                            </a>
+                                        ))}
+                                    </p>
                                 </div>
                             )}
                         </div>}
 
-                        {!configFailed && provider && MODELS[provider] && (
+                        {!configFailed && provider && modelOptions[provider] && (
                             <div className="flex flex-col gap-1">
                                 <label htmlFor={`${fieldId}-model`} className={FIELD_LABEL}>{t('translation.settings.model')}</label>
                                 <Select
@@ -1371,8 +1394,10 @@ function AiTab() {
                                     onChange={(e) => saveConfig({ model: e.target.value || null })}
                                     disabled={configUnread}
                                 >
-                                    {MODELS[provider].map(m => (
-                                        <option key={m.value} value={m.value}>{m.label}</option>
+                                    {modelOptions[provider].map(m => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.id === AUTO_MODEL ? t('translation.settings.modelAuto', { model: m.label }) : m.label}
+                                        </option>
                                     ))}
                                 </Select>
                             </div>
@@ -1390,7 +1415,7 @@ function AiTab() {
                                         onBlur={() => { if (apiKeyInput) saveConfig({ api_key: apiKeyInput }); }}
                                         disabled={configUnread}
                                         className="flex-1"
-                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : 'sk-... / AIza...'}
+                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : 'AIza...'}
                                     />
                                     <Button
                                         variant="secondary"

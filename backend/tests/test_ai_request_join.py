@@ -342,7 +342,7 @@ async def test_a_different_model_starts_its_own_transcription(member_dir, monkey
         "backend.services.settings_store.load_config",
         AsyncMock(side_effect=lambda: dict(config)),
     )
-    models = [m["id"] for m in translation_api.GEMINI_MODELS[:2]]
+    models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
     tasks = []
     for calls, model in enumerate(models, start=1):
         config["translation_model"] = model

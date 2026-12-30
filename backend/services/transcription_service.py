@@ -28,6 +28,7 @@ from backend.services.ai_errors import (
     SafetyBlockedError,
     raise_no_candidates,
 )
+from backend.services.ai_models import BUILT_IN_MODEL, GeminiCatalog
 from backend.services.quarantine import set_aside
 from backend.services.service_utils import atomic_write_json
 
@@ -131,11 +132,24 @@ class GeminiTranscriptionProvider:
     """Gemini-based transcription with timestamps via multimodal audio input.
 
     Returns timestamped segments directly — no Whisper alignment needed.
+    ``auto`` is the model catalog when the app chose ``model`` itself; a model
+    that Google refuses is then replaced once (:meth:`GeminiCatalog.call`).
+    ``model`` is the one that made the transcript.
     """
 
-    def __init__(self, api_key: str, model: str = "gemini-3.1-flash-lite"):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = BUILT_IN_MODEL,
+        auto: Optional[GeminiCatalog] = None,
+    ):
         self._api_key = api_key
         self._model = model
+        self._auto = auto
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     # Inline data limit: use File API if audio + prompt exceeds ~15MB
     # (total request limit is 20MB, leaving headroom for prompt/schema)
@@ -216,6 +230,23 @@ class GeminiTranscriptionProvider:
         group_name: Optional[str] = None,
     ) -> tuple[str, list[TranscriptionSegment]]:
         """Send audio to Gemini and return (full_text, segments) with timestamps."""
+        if self._auto is None:
+            return await self._transcribe(
+                self._model, audio_path, member_name, group_name
+            )
+        result, self._model = await self._auto.call(
+            self._model,
+            lambda model: self._transcribe(model, audio_path, member_name, group_name),
+        )
+        return result
+
+    async def _transcribe(
+        self,
+        model: str,
+        audio_path: Path,
+        member_name: Optional[str],
+        group_name: Optional[str],
+    ) -> tuple[str, list[TranscriptionSegment]]:
         import base64
 
         audio_bytes = audio_path.read_bytes()
@@ -275,7 +306,7 @@ class GeminiTranscriptionProvider:
             "required": ["segments"],
         }
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
         uploaded_file_uri: Optional[str] = None
         async with httpx.AsyncClient(timeout=180.0) as client:
@@ -302,10 +333,9 @@ class GeminiTranscriptionProvider:
                     }
                 ],
                 "generationConfig": {
-                    # Deterministic decoding: transcription should read what was
-                    # said, not creatively fill silence. temperature 1.0 was a
-                    # root cause of fabricated transcripts on audio-less media.
-                    "temperature": 0,
+                    # No temperature: deprecated since Gemini 3.5, and later
+                    # models may refuse it. The system instruction forbids
+                    # inventing speech for silent media.
                     "responseMimeType": "application/json",
                     "responseJsonSchema": response_schema,
                 },
@@ -313,7 +343,7 @@ class GeminiTranscriptionProvider:
 
             logger.debug(
                 "transcription.gemini_request",
-                model=self._model,
+                model=model,
                 audio_bytes=len(audio_bytes),
                 mime_type=mime_type,
             )
@@ -326,7 +356,7 @@ class GeminiTranscriptionProvider:
                 if resp.status_code != 200:
                     logger.error(
                         "transcription.gemini_http_error",
-                        model=self._model,
+                        model=model,
                         status=resp.status_code,
                     )
                 resp.raise_for_status()

@@ -439,7 +439,7 @@ class TestGeminiTranscriptionProvider:
     def test_instantiates_with_api_key(self):
         provider = GeminiTranscriptionProvider(api_key="test-key")
         assert provider._api_key == "test-key"
-        assert provider._model == "gemini-3.1-flash-lite"
+        assert provider.model == "gemini-3.5-flash-lite"
 
     def test_custom_model(self):
         provider = GeminiTranscriptionProvider(
@@ -452,7 +452,7 @@ class TestGeminiPayloadHardening:
     """Guards against Gemini fabricating transcripts for silent/near-silent media."""
 
     @pytest.mark.asyncio
-    async def test_transcribe_uses_deterministic_temperature(self, tmp_path):
+    async def test_transcribe_sends_no_sampling_parameters(self, tmp_path):
         audio = tmp_path / "clip.mp4"
         audio.write_bytes(b"\x00\x00\x00\x08ftyp")
         provider = GeminiTranscriptionProvider(api_key="k", model="m")
@@ -464,9 +464,11 @@ class TestGeminiPayloadHardening:
             await provider.transcribe(audio)
 
         payload = json.loads(route.calls.last.request.content)
-        # temperature 1.0 makes transcription "creative" — a root cause of the
-        # hallucinated transcript on silent audio.
-        assert payload["generationConfig"]["temperature"] == 0
+        # Deprecated since Gemini 3.5; later models may refuse them.
+        assert not {"temperature", "topP", "topK"} & set(payload["generationConfig"])
+        # The guard against a made-up transcript for silent audio.
+        rules = payload["system_instruction"]["parts"][0]["text"]
+        assert "Never invent" in rules
 
     @pytest.mark.asyncio
     async def test_mp4_sent_as_video_mime(self, tmp_path):

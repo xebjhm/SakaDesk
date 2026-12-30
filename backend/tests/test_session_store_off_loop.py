@@ -244,8 +244,7 @@ def _translation_test_connection(mp):
         return {"translation_provider": "gemini"}
 
     mp.setattr(translation, "load_config", saved)
-    model = next(iter(translation._valid_model_ids()))
-    req = translation.TestConnectionRequest(provider="gemini", model=model)
+    req = translation.TestConnectionRequest(provider="gemini", model="auto")
     return translation.test_connection(req)
 
 

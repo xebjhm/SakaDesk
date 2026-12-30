@@ -14,7 +14,7 @@ from backend.services.translation_service import (
 
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/"
-    "models/gemini-3.1-flash-lite:generateContent"
+    "models/gemini-3.5-flash-lite:generateContent"
 )
 
 
@@ -92,7 +92,7 @@ class TestGeminiWithoutCandidates:
 
 
 GEMINI_MODELS_URL = (
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite"
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite"
 )
 
 

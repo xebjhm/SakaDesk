@@ -666,6 +666,72 @@ describe('AI tab', () => {
         expect(await screen.findByText('Saved securely in credential manager')).toBeInTheDocument();
     });
 
+    describe('models', () => {
+        const AUTO = (label: string) => ({ gemini: [{ id: 'auto', label }, { id: 'gemini-9-flash', label: 'Gemini 9 Flash' }] });
+        /** The last known list, then the one read again; `config` is what the backend has stored. */
+        function mockModels(second: () => Promise<unknown>, config: { model: string } = { model: 'auto' }) {
+            const answer = mockAi();
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/config') return { ok: true, json: async () => ({ provider: 'gemini', has_api_key: true, api_key_masked: MASKED, target_language: null, ...config }) };
+                if (url === '/api/translation/models') return { ok: true, json: async () => AUTO('Gemini 1 Flash-Lite') };
+                if (url === '/api/translation/models?refresh=true') return { ok: true, json: second };
+                return answer(url, init);
+            });
+        }
+
+        it('the automatic choice names its model, first the last known one and then the current one', async () => {
+            let release: () => void = () => {};
+            const held = new Promise<void>((resolve) => { release = resolve; });
+            mockModels(async () => { await held; return AUTO('Gemini 2 Flash-Lite'); });
+            renderModal();
+            await openAi();
+            expect(await screen.findByRole('option', { name: 'Automatic (recommended): Gemini 1 Flash-Lite' })).toBeInTheDocument();
+            await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('auto'));
+            release();
+            expect(await screen.findByRole('option', { name: 'Automatic (recommended): Gemini 2 Flash-Lite' })).toBeInTheDocument();
+        });
+
+        it('a failed second read leaves the last known list', async () => {
+            mockModels(async () => { throw new Error('offline'); });
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/translation/models?refresh=true')).toBe(true));
+            expect(screen.getByRole('option', { name: 'Automatic (recommended): Gemini 1 Flash-Lite' })).toBeInTheDocument();
+        });
+
+        it('a saved model that is no longer offered shows its replacement', async () => {
+            const config = { model: 'gemini-9-flash' };
+            mockModels(async () => { config.model = 'auto'; return { gemini: [{ id: 'auto', label: 'Gemini 2 Flash-Lite' }] }; }, config);
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('auto'));
+        });
+
+        it('a new key reads the list again', async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/translation/models?refresh=true').length;
+            await waitFor(() => expect(reads()).toBe(1));
+            const input = await screen.findByLabelText('API Key');
+            await waitFor(() => expect(input).toBeEnabled());
+            fireEvent.change(input, { target: { value: KEY } });
+            fireEvent.blur(input);
+            await waitFor(() => expect(reads()).toBe(2));
+        });
+
+        it("links to Google's own pages for the key, the limits and the prices", async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            for (const [name, host] of [['Get an API key', 'aistudio.google.com'], ['Your limits', 'aistudio.google.com'], ['Prices', 'ai.google.dev']]) {
+                const link = await screen.findByRole('link', { name });
+                expect(new URL(link.getAttribute('href')!).host).toBe(host);
+                expect(link).toHaveAttribute('target', '_blank');
+            }
+        });
+    });
+
     it('of two quick changes, a refused first one does not stay on screen or in force', async () => {
         useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
         const answer = mockAi();

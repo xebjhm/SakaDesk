@@ -413,7 +413,7 @@ class TestProviderModelRepair:
                 provider = await translation_api._get_provider_from_config()
 
         assert isinstance(provider, translation_api.GeminiProvider)
-        assert provider._model == translation_api.DEFAULT_GEMINI_MODEL
+        assert provider._model == translation_api.BUILT_IN_MODEL
 
 
 class TestTestConnectionCodes:
