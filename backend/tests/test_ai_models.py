@@ -1,5 +1,6 @@
 """The Gemini model list: what is offered, what ``auto`` stands for, the cache."""
 
+import asyncio
 import json
 
 import httpx
@@ -201,3 +202,31 @@ async def test_saved_settings_are_brought_up_to_date(catalog, google):
     assert catalog.clean_setting("gemini-3.8-flash") == "gemini-3.8-flash"
     # Replaced and gone: the replacement is not in the list either.
     assert catalog.clean_setting("gemini-3.5-flash") == AUTO_MODEL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_answer", ["list", "refused"])
+async def test_a_new_key_is_asked_while_the_old_key_is_still_being_read(
+    tmp_path, monkeypatch, old_answer
+):
+    catalog = ai_models.GeminiCatalog(tmp_path / "models.json")
+    release = asyncio.Event()
+
+    async def read(key):
+        if key == "new":
+            return ["gemini-3.9-flash-lite"], ""
+        await release.wait()
+        if old_answer == "list":
+            return ["gemini-3.8-flash-lite"], ""
+        return [], "http_401"
+
+    monkeypatch.setattr(catalog, "_read", read)
+    old = asyncio.create_task(catalog.refresh("old"))
+    await asyncio.sleep(0)
+    assert await catalog.refresh("old") is False  # not repeated
+    catalog.expire()
+    assert await catalog.refresh("new") is True
+    release.set()
+    assert await old is False
+    assert catalog.auto_model() == "gemini-3.9-flash-lite"
+    assert not catalog.is_stale()

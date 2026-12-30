@@ -118,7 +118,8 @@ class GeminiCatalog:
         self._next_try = 0.0
         self._refused: dict[str, float] = {}
         self._loaded = False
-        self._reading = False
+        self._generation = 0  # counts new keys
+        self._reading: Optional[int] = None  # the generation being read
 
     def load(self) -> None:
         """Read the kept list once (blocking). A damaged file reads as no list."""
@@ -202,6 +203,7 @@ class GeminiCatalog:
         """Read the list again at the next chance (a new key was saved)."""
         self._fetched_at = 0.0
         self._next_try = 0.0
+        self._generation += 1
 
     async def mark_refused(self, model: str) -> None:
         """Google refused ``model`` where the built-in one worked: pass over it."""
@@ -235,15 +237,21 @@ class GeminiCatalog:
     async def refresh(self, api_key: str) -> bool:
         """Read the list from Google. False (and the old list) when that failed.
 
-        A read already running is not repeated.
+        A read already running is not repeated, unless a new key was saved
+        meanwhile; then the answer to the old key is dropped.
         """
-        if self._reading:
+        generation = self._generation
+        if self._reading == generation:
             return False
-        self._reading = True
+        self._reading = generation
         try:
             models, reason = await self._read(api_key)
         finally:
-            self._reading = False
+            if self._reading == generation:
+                self._reading = None
+        if generation != self._generation:
+            logger.info("ai_models_read_dropped", reason="key_changed")
+            return False
         now = _now()
         if not models:
             self._next_try = now + RETRY_AFTER_SECONDS
