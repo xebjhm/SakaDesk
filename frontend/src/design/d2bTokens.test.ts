@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GROUP_IDS, ambientLayout, color, fontFamily, groupRoles, memberWash, typeScale } from './tokens';
+import { GROUP_IDS, ambientLayout, color, fontFamily, glyphFallback, groupRoles, memberWash, typeScale } from './tokens';
 import { groupTokenVars, staticTokenVars } from './cssVars';
 import { cn } from '../utils/classnames';
 
@@ -16,7 +16,7 @@ describe('D2b tokens', () => {
     });
 
     it('add the serif reading family', () => {
-        expect(fontFamily.reading).toBe('"Noto Serif JP Variable", "Yu Mincho", "Hiragino Mincho ProN", serif');
+        expect(fontFamily.reading).toBe(`"Noto Serif JP Variable", "Yu Mincho", "Hiragino Mincho ProN", serif, ${glyphFallback}`);
         expect(staticTokenVars()['--ds-font-family-reading']).toBe(fontFamily.reading);
     });
 

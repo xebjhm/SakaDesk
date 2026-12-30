@@ -171,7 +171,8 @@ function covers(face: ParsedFace, cp: number): boolean {
  * family with no face (a system or generic family) is passed over; a code point no face covers
  * needs none. Among faces of the same family covering the same code point, those whose weight
  * range holds the run's weight and whose style matches are kept; when none matches, all are
- * kept. A face present in several sheets (the same family, weight, style, `unicode-range` and
+ * kept. A family whose covering faces only name an installed font (`local()`, no file) is taken
+ * and the walk goes on, since the PC may not have that font or that character. A face present in several sheets (the same family, weight, style, `unicode-range` and
  * source, each `url()` resolved against its sheet's entry of `bases` when given) is taken from
  * the first of them only.
  *
@@ -200,7 +201,7 @@ export function pickFontFaces(cssTexts: string[], runs: TextRun[], bases?: strin
                 if (!covering.length) continue;
                 const matching = covering.filter((f) => f.weight[0] <= run.weight && run.weight <= f.weight[1] && f.style === style);
                 for (const f of matching.length ? matching : covering) chosen.add(f);
-                break;
+                if (covering.some((f) => /url\(/i.test(f.src))) break;
             }
         }
     }

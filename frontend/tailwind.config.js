@@ -51,6 +51,7 @@ export default {
                 sans: 'var(--ds-font-family-sans)',
                 display: 'var(--ds-font-family-serif)',
                 reading: 'var(--ds-font-family-reading)',
+                mono: 'var(--ds-font-family-mono)',
             },
             backgroundImage: {
                 'accent-gradient': 'var(--ds-accent-gradient)',

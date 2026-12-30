@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Kaomoji and new emoji no longer turn into boxes.** Faces such as
+  ( ･᷅-･᷄ ), letters borrowed from rare scripts, and emoji newer than your
+  Windows now show as the member wrote them, in messages, notes, blogs and
+  Memories.
+
 ## [0.6.0] - 2026-12-30
 
 ### Changed
