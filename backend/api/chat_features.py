@@ -41,6 +41,12 @@ from backend.services.letters_local import LocalLetter, read_local_letters
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = structlog.get_logger(__name__)
 
+# A streak answer with all of these keys and neither "current" nor
+# "consecutive_day" is a streak that has ended (observed 2026-12-30 for a room
+# not subscribed to at present). Any other answer without a count stays
+# unreadable.
+_ENDED_STREAK_KEYS = frozenset({"current_start_at_date", "max", "today"})
+
 
 class StreakResponse(BaseModel):
     days: int
@@ -225,10 +231,13 @@ async def get_streak(group_id: int, service: str):
     Uses pysaka.Client.get_subscription_streak() to fetch consecutive days.
     ``days`` is the first of the answer's ``current`` and ``consecutive_day``
     that is a number above 0. It is 0 when neither is above 0 but at least one is
-    a number, or when the service knows no streak for this room (404). A failure
-    is never 0 days: it answers ``{"detail", "code"}`` with a code of
-    :func:`service_failure`, or 502 ``unreadable`` when neither value is a number
-    (missing, null, text or a boolean; also for an empty answer).
+    a number, when the service knows no streak for this room (404), or when the
+    answer has neither field but has all of ``current_start_at_date``, ``max``
+    and ``today`` (the last two cases give no ``start_date``). A failure is never
+    0 days: it answers ``{"detail", "code"}`` with a code of
+    :func:`service_failure`, or 502 ``unreadable`` for any other answer in which
+    neither value is a number (missing, null, text or a boolean; also for an
+    empty answer).
 
     Args:
         group_id: The member's group ID.
@@ -248,11 +257,24 @@ async def get_streak(group_id: int, service: str):
         )
 
         if streak_data is None:
-            logger.info("streak_none", service=service, group_id=group_id)
+            logger.info(
+                "streak_none", service=service, group_id=group_id, reason="not_found"
+            )
             return StreakResponse(days=0, is_active=False)
 
         # API uses 'current' for consecutive days and 'current_start_at_date' for start date
         answer = streak_data if isinstance(streak_data, dict) else {}
+        if (
+            "current" not in answer
+            and "consecutive_day" not in answer
+            and _ENDED_STREAK_KEYS <= answer.keys()
+        ):
+            # Its start date is of the ended streak, so it is not passed on.
+            logger.info(
+                "streak_none", service=service, group_id=group_id, reason="no_current"
+            )
+            return StreakResponse(days=0, is_active=False)
+
         counts = [
             value
             for value in (answer.get("current"), answer.get("consecutive_day"))
