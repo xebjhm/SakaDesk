@@ -611,6 +611,42 @@ def test_login_after_login_error_breadcrumb_is_accepted():
     assert events[0]["reason"] == "after_login"
 
 
+@pytest.mark.parametrize("outcome", ["ok", "skipped"])
+def test_login_not_stored_breadcrumb_is_accepted(outcome):
+    with capture_logs() as logs:
+        res = client.post(
+            "/api/client-log",
+            json={
+                "event": "dialog_load",
+                "fields": {
+                    "surface": "login",
+                    "outcome": outcome,
+                    "reason": "not_stored",
+                },
+            },
+        )
+    assert res.status_code == 204
+    [entry] = _client_events(logs)
+    assert entry["event"] == "dialog_load"
+    assert entry["log_level"] == "info"
+    assert entry["outcome"] == outcome
+    assert entry["reason"] == "not_stored"
+
+
+@pytest.mark.parametrize("phase", ["shown", "withdrawn"])
+def test_startup_notice_breadcrumb_is_accepted(phase):
+    fields = {"kind": "sign_in_run_only", "phase": phase}
+    with capture_logs() as logs:
+        res = client.post(
+            "/api/client-log", json={"event": "startup_notice", "fields": fields}
+        )
+    assert res.status_code == 204
+    [entry] = _client_events(logs)
+    assert entry["event"] == "startup_notice"
+    assert entry["log_level"] == "info"
+    assert {key: entry[key] for key in fields} == fields
+
+
 @pytest.mark.parametrize("outcome", ["all_complete", "partial", "none", "cancelled"])
 def test_sync_sequence_breadcrumb_is_accepted(outcome):
     with capture_logs() as logs:
@@ -757,6 +793,23 @@ def test_calendar_picker_rejects_holiday_text():
             "error_code": 0,
             "count": 1,
             "aborted": 2,
+        },
+        {"surface": "voice", "phase": "row_left", "outcome": "kept"},
+        {"surface": "voice", "phase": "row_back", "outcome": "resumed"},
+        {"surface": "voice", "outcome": "ended"},
+        {"surface": "voice", "outcome": "stopped", "reason": "scrolled_away"},
+        {"surface": "voice", "outcome": "stopped", "reason": "place_unknown"},
+        {"surface": "voice", "outcome": "stopped", "reason": "room_changed"},
+        {"surface": "voice", "outcome": "stopped", "reason": "list_closed"},
+        {"surface": "voice", "outcome": "stopped", "reason": "message_gone"},
+        {"surface": "voice", "outcome": "stopped", "reason": "row_without_player"},
+        {"surface": "voice", "outcome": "stopped", "reason": "row_rebuilt"},
+        {"surface": "voice", "outcome": "stopped", "reason": "paused"},
+        {
+            "surface": "voice",
+            "outcome": "stopped",
+            "reason": "error",
+            "error_code": 2,
         },
     ],
 )
@@ -1265,6 +1318,20 @@ def test_translation_legacy_events_are_allowlisted():
         assert logs[-1]["log_level"] == level
 
 
+@pytest.mark.parametrize("surface", ["message", "blog"])
+def test_translation_hidden_breadcrumb_is_accepted(surface):
+    fields = {"surface": surface, "reason": "no_target"}
+    with capture_logs() as logs:
+        res = client.post(
+            "/api/client-log", json={"event": "translation_hidden", "fields": fields}
+        )
+    assert res.status_code == 204
+    [entry] = _client_events(logs)
+    assert entry["event"] == "translation_hidden"
+    assert entry["log_level"] == "info"
+    assert {key: entry[key] for key in fields} == fields
+
+
 def test_the_memories_fun_events_post_every_fixture_code():
     """The fun-wave events (radio, gacha, capsule) are allowlisted with each code.
 
@@ -1468,6 +1535,7 @@ def test_media_breadcrumbs_reject_text_and_unknown_keys(event, fields):
     "fields",
     [
         {"surface": "blog_post", "outcome": "opened"},
+        {"surface": "report", "outcome": "opened"},
         {"surface": "message", "outcome": "blocked", "reason": "scheme"},
         {"surface": "blog_post", "outcome": "blocked", "reason": "same_origin"},
     ],
@@ -1542,6 +1610,57 @@ def test_recap_load_attempt_must_be_a_non_negative_integer(attempt):
                 "event": "recap_load",
                 "fields": {"target": "years", "outcome": "ok", "attempt": attempt},
             },
+        )
+    assert r.status_code == 422
+    assert _client_events(logs) == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"phase": "preview_built"},
+        {"phase": "preview_refused", "reason": "redaction_unavailable"},
+        {"phase": "preview_expired", "reason": "save"},
+        {"phase": "copy_failed"},
+        {"phase": "save_opened"},
+        {"phase": "sent"},
+        {"phase": "not_sent", "reason": "way_out"},
+        {"phase": "send_dropped"},
+        {"phase": "send_recalled", "reason": "unknown"},
+        {"phase": "send_recalled", "reason": "pending"},
+        {"phase": "copy_failed", "reason": "timeout"},
+        {"phase": "github_notice"},
+        {"phase": "github_opened"},
+        {"phase": "github_blocked"},
+    ],
+)
+def test_report_flow_breadcrumb_is_accepted(fields):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log", json={"event": "report_flow", "fields": fields}
+        )
+    assert r.status_code == 204
+    event = _client_events(logs)[0]
+    assert event["log_level"] == "info"
+    for key, value in fields.items():
+        assert event[key] == value
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"phase": "preview_refused", "reason": "写真が出ません 🌸"},
+        {"phase": "copied", "text": "typed"},
+        {"phase": "copied", "contact": "fan"},
+        {"phase": "save_opened", "id": "abc"},
+        {"phase": "sent", "ref": "R-7K2M"},
+        {"phase": "not_sent", "reason": "R-7K2M"},
+    ],
+)
+def test_report_flow_breadcrumb_rejects_typed_text_contact_and_id(fields):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log", json={"event": "report_flow", "fields": fields}
         )
     assert r.status_code == 422
     assert _client_events(logs) == []

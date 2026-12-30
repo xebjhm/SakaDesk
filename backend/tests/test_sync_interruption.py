@@ -81,7 +81,7 @@ def _manager(member_dir: Path, message_ids: list[int], process) -> MagicMock:
 def _stopping_after_first_chunk(member_dir: Path, exc: BaseException):
     calls: list[int] = []
 
-    async def process(_session, queue, item_callback=None):
+    async def process(_session, queue, item_callback=None, run=None):
         calls.append(len(queue))
         if len(calls) > 1:
             raise exc
@@ -268,7 +268,7 @@ async def test_fill_probes_only_files_on_disk_without_data(tmp_path, monkeypatch
 async def test_a_sync_fills_the_members_it_downloaded_media_for(tmp_path, monkeypatch):
     member_dir = _member_dir(tmp_path)
 
-    async def process(_session, queue, item_callback=None):
+    async def process(_session, queue, item_callback=None, run=None):
         return {}
 
     mgr = _manager(member_dir, [60], process)
@@ -435,7 +435,7 @@ SECOND_GROUP = {**GROUPS[0], "id": 200, "name": "別の部屋"}
 SECOND_MEMBER = {**MEMBERS[0], "id": 12, "name": "星野 かなた"}
 
 
-async def _nothing_queued(_session, _queue, item_callback=None):
+async def _nothing_queued(_session, _queue, item_callback=None, run=None):
     return {}
 
 

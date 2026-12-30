@@ -9,6 +9,7 @@ import { SERVICES, getServiceShortCode, getServiceLogoUrl, getServiceDisplayName
 import { AddServiceModal } from './AddServiceModal';
 import { UpgradeIcon } from './UpgradeIcon';
 import { useAuth } from '../../shell/hooks/useAuth';
+import { noteSignedOut } from '../../shell/hooks/useStartupNotices';
 import { LoginModal } from '../../shell/components/LoginModal';
 import { RemoveServiceDialog } from './RemoveServiceDialog';
 import { useTranslation } from '../../i18n';
@@ -105,6 +106,9 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
         }
         setRemoval(null);
         forgetService(serviceId);
+        // No sign-in of it is left to be asked for again: off the record behind the start-up
+        // notice's line about sign-ins held for this run only.
+        noteSignedOut(serviceId);
         removeSelectedService(serviceId);
     };
 

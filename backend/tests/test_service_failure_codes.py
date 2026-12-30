@@ -140,6 +140,63 @@ def test_a_streak_of_zero_is_a_good_answer(monkeypatch):
     assert response.json()["days"] == 0
 
 
+# The shape for a room that is not subscribed to at present: no "current" at all.
+NO_CURRENT = {
+    "current_start_at_date": "2001-02-03T04:05:06Z",
+    "id": 7,
+    "max": 34,
+    "today": 0,
+}
+
+
+def test_an_answer_with_no_current_is_zero_days(monkeypatch):
+    response, logs = _streak(monkeypatch, return_value=NO_CURRENT)
+    assert response.status_code == 200
+    assert response.json() == {"days": 0, "is_active": False, "start_date": None}
+    line = _line(logs, "streak_none")
+    assert line["log_level"] == "info"
+    assert (line["service"], line["group_id"]) == (SVC, 40)
+    assert line["reason"] == "no_current"
+    assert not [e for e in logs if e["event"] == "streak_fetch_failed"]
+    assert "2001-02-03" not in repr(logs)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**NO_CURRENT, "current": None},
+        {**NO_CURRENT, "consecutive_day": None},
+        *(
+            {key: value for key, value in NO_CURRENT.items() if key != missing}
+            for missing in ("current_start_at_date", "max", "today")
+        ),
+    ],
+)
+def test_only_the_whole_no_current_shape_is_zero_days(monkeypatch, answer):
+    response, logs = _streak(monkeypatch, return_value=answer)
+    assert response.status_code == 502
+    assert response.json()["code"] == "unreadable"
+    assert _line(logs, "streak_fetch_failed")["log_level"] == "warning"
+
+
+@pytest.mark.parametrize("field", ["current", "consecutive_day"])
+def test_the_no_current_shape_with_a_count_keeps_its_start_date(monkeypatch, field):
+    response, _ = _streak(monkeypatch, return_value={**NO_CURRENT, field: 12})
+    assert response.status_code == 200
+    assert response.json() == {
+        "days": 12,
+        "is_active": True,
+        "start_date": NO_CURRENT["current_start_at_date"],
+    }
+
+
+def test_a_streak_the_service_does_not_know_is_logged_as_not_found(monkeypatch):
+    response, logs = _streak(monkeypatch, return_value=None)
+    assert response.status_code == 200
+    assert response.json()["days"] == 0
+    assert _line(logs, "streak_none")["reason"] == "not_found"
+
+
 @pytest.mark.parametrize(
     "module,url,event",
     [
@@ -156,22 +213,6 @@ def test_without_a_sign_in_the_answer_is_a_code(monkeypatch, module, url, event)
     assert response.status_code == 401
     assert response.json()["code"] == "not_signed_in"
     assert _line(logs, event)["code"] == "not_signed_in"
-
-
-# --- letters ------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("error,status,code", FAILURES)
-def test_a_failed_letters_call_is_a_code(monkeypatch, error, status, code):
-    client = MagicMock(get_letters=AsyncMock(side_effect=error))
-    session = _use(monkeypatch, chat_features, client)
-    with capture_logs() as logs:
-        response = http.get(f"/api/chat/letters/40?service={SVC}")
-    session.close.assert_awaited_once()
-    assert response.status_code == status
-    assert response.json() == {"detail": code, "code": code}
-    assert _line(logs, "letters_fetch_failed")["code"] == code
-    assert "秘密" not in repr(logs)
 
 
 # --- favourites ---------------------------------------------------------------

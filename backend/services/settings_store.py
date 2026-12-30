@@ -67,7 +67,7 @@ _SETTINGS_DEFAULTS: dict[str, Any] = {
     "ui_zoom": 100,  # Interface zoom, % (one of UI_ZOOM_STEPS); read via resolve_ui_zoom
     "translation_provider": None,  # "gemini" or "openai"
     "translation_model": None,  # e.g., "gemini-3.1-flash-lite", "gpt-4o-mini"
-    "translation_target_language": None,  # Defaults to UI language at runtime
+    "translation_target_language": None,  # None: the UI language at run time (none under Japanese)
     # Note: translation API key stored in OS credential manager, not here
 }
 

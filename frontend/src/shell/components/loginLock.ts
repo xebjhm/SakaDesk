@@ -7,7 +7,8 @@
  * and cancel it:
  * - `connecting`: from the click (the Yodel geo check included) until `POST /api/auth/login`
  *   answers. Cancel works (`cancelLogin`); while a cancel runs, `isLoginCancelling()` is true.
- * - `finishing`: the login answered OK and the credentials are saved; the follow-up steps run.
+ * - `finishing`: the login answered OK (its answer says whether the sign-in was stored); the
+ *   follow-up steps run.
  *   Cancel is refused, because undoing it would cost the single-session token.
  *
  * Pure module state with no logging imports: the test setup imports it before any test mocks
@@ -19,7 +20,7 @@ export type LoginPhase = 'idle' | 'connecting' | 'finishing';
 /** How long the client waits for `POST /api/auth/login/cancel` (the backend bounds its own wait at 10 s). */
 export const LOGIN_CANCEL_TIMEOUT_MS = 15000;
 
-/** Checks whether the login of `service` completed after all (the backend saved its credentials). */
+/** Checks whether the login of `service` completed after all (the backend holds its sign-in). */
 export type LoginVerifier = (service: string, baselineExpiresAt: number | null) => Promise<boolean>;
 
 /**

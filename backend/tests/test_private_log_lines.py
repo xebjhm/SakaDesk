@@ -37,7 +37,6 @@ def _client(monkeypatch, module, **methods):
     [
         (favorites, "add_favorite", "add_favorite", "favorite_add_failed"),
         (favorites, "remove_favorite", "remove_favorite", "favorite_remove_failed"),
-        (chat_features, "get_letters", "get_letters", "letters_fetch_failed"),
         (
             chat_features,
             "get_streak",

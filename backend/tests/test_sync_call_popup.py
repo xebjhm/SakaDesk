@@ -84,7 +84,7 @@ def _manager(
                 await item_callback(True)
         return {md: {int(i["message_id"]): {"duration": 1} for i in queue}}
 
-    async def process_media_queue(s, queue, item_callback=None):
+    async def process_media_queue(s, queue, item_callback=None, run=None):
         if process is not None:
             seen.append([int(i["message_id"]) for i in queue])
             return await process(s, queue, item_callback)

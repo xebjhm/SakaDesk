@@ -298,7 +298,7 @@ player's `bg-sunken` card, the mute and menu buttons hover one step darker
 
 ### When to use the group colour
 
-The group colour does exactly three jobs: **A. identity** (whose space this is: the group canvas and rail block, the chat header, the group's own content, group markers in cross-group lists, the dialog expressive header); **B. current state** (active tab, selected nav item or row, slider fill, switch on, checked, progress); **C. the one primary action** of a view (primary `Button`). Everything else is neutral: secondary and tertiary actions, disclosure and utility controls, counts and metadata, tooling surfaces. Decoration that stays group-coloured is pastel strength, never solid. Nothing accent-coloured sits on the accent gradient header. Semantic colours (danger, warning, success, oshi pink, yellow star) are unchanged. The 翻譯 translate control (`TranslateButton`, dark variant) is a neutral utility control: `text-secondary hover:text-primary`, no accent. In chat it is one icon-only "文A" button (`iconOnly`, lucide `Languages`; the label is its `aria-label` and `title`; spinner while loading, alert icon on error) in the trailing column at the bubble's bottom-right of every message, run start and continuation alike (never in the run-start header); the blog reader keeps the text-label form. The voice/video transcript 「顯示文字」 control (`TranscribeButton`, dark variant) is neutral in the same way: `border-subtle text-secondary hover:text-primary`.
+The group colour does exactly three jobs: **A. identity** (whose space this is: the group canvas and rail block, the chat header, the group's own content, group markers in cross-group lists, the dialog expressive header); **B. current state** (active tab, selected nav item or row, slider fill, switch on, checked, progress); **C. the one primary action** of a view (primary `Button`). Everything else is neutral: secondary and tertiary actions, disclosure and utility controls, counts and metadata, tooling surfaces. Decoration that stays group-coloured is pastel strength, never solid. Nothing accent-coloured sits on the accent gradient header. Semantic colours (danger, warning, success, oshi pink, yellow star) are unchanged. The 翻譯 translate control (`TranslateButton`, dark variant) is a neutral utility control: `text-secondary hover:text-primary`, no accent. In chat it is one icon-only "文A" button (`iconOnly`, lucide `Languages`; the label is its `aria-label` and `title`; spinner while loading, alert icon on error) in the trailing column at the bubble's bottom-right of every message, run start and continuation alike (never in the run-start header); the blog reader keeps the text-label form. Both draw it only while a translation language is in force: the one chosen in Settings, else the interface language. Under a Japanese interface with nothing chosen there is none, so neither draws it. The voice/video transcript 「顯示文字」 control (`TranscribeButton`, dark variant) is neutral in the same way: `border-subtle text-secondary hover:text-primary`.
 
 | Job | Examples |
 |---|---|
@@ -638,6 +638,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
 | Menu or dropdown of actions | `Menu` + `MenuItem` (`radio` for one-of options) |
 | On/off setting | `Switch` |
 | Text field / choice | `Input` / `Select` |
+| Text of several lines | `Textarea` (controlled; the translated `label` is shown above the box and names it; `hint`, `error` and the count sit below and describe it). The field look with `rounded-md` corners. `error` marks the field and says what is wrong. `countMax` turns the count on (`12 / 4,000`, in code points; `countedText` is what it counts when the limit measures only a part of the text, as in a form that trims); a text past the limit is never cut, the count turns `text-semantic-danger` and the form says so on submit |
 | Loading, empty, error or timeout of a pane, block or dialog | `StatusBlock` (see "Loading and waiting"); a Memories view reaches it through `MemoriesStatus` (below). It is the only status component: the older per-feature ones are gone |
 | A layout-shaped placeholder while a first load runs | `Skeleton` inside a `StatusBlock` `skeleton` |
 | A small wait that does not gate content (a row, a play control) | `Spinner` after `useDelayedLoading` |
@@ -645,7 +646,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
 | A refresh or step inside a loaded view | `BusyContent` around the kept content (`useKeepPrevious`) |
 | Empty list or screen | `EmptyState` |
 | Image still loading | `Skeleton` (`shape="tile"`, or `SafeImage` `skeletonClassName` with `SKELETON_PULSE` and `bg-sunken`); keep the `<img>` laid out at `opacity-0`, never `hidden`, so `loading="lazy"` can fire |
-| Video or voice buffering / failed | `useMediaPlayback` (`core/media/useMediaPlayback.ts`). Buffering (waiting for data while playing): a `Loader2` spinner with `animate-spin motion-reduce:animate-none`, centred over the video in `text-viewer` (`role="status"`, `common.loading`), or in place of the voice player's play icon (`aria-busy`). Failed: a neutral message (`videoPlayer.playbackError` / `voicePlayer.playbackError`, never danger red) with a Retry (`common.retry`) that reloads the element at the same position and plays: on the video a `bg-viewer-scrim` panel with an `overlay` Button, on the voice player a `text-secondary` caption with a `ghost` Button. Every `<video>` / `<audio>` element gets its source through `useMediaSource` (`core/media/mediaElement.ts`), which releases it (pause, drop `src`, `load()`) before the source changes and on unmount; viewers key the player by source. The one detached preload `Audio()` in `preloadAudio.ts` has no element to hook, so it is released manually |
+| Video or voice buffering / failed | `useMediaPlayback` (`core/media/useMediaPlayback.ts`). Buffering (waiting for data while playing): a `Loader2` spinner with `animate-spin motion-reduce:animate-none`, centred over the video in `text-viewer` (`role="status"`, `common.loading`), or in place of the voice player's play icon (`aria-busy`). Failed: a neutral message (`videoPlayer.playbackError` / `voicePlayer.playbackError`, never danger red) with a Retry (`common.retry`) that reloads the element at the same position and plays: on the video a `bg-viewer-scrim` panel with an `overlay` Button, on the voice player a `text-secondary` caption with a `ghost` Button. Every `<video>` / `<audio>` element gets its source through `useMediaSource` (`core/media/mediaElement.ts`), which releases it (pause, drop `src`, `load()`) before the source changes and on unmount; viewers key the player by source. One exception: in the chat list a voice that still plays when its row is unmounted is kept, in a hidden holder, by the voice keeper (`core/media/voiceKeeper.ts`), which gives it back to the row or stops and releases it. The one detached preload `Audio()` in `preloadAudio.ts` has no element to hook, so it is released manually |
 | Low-density screen background | `Atmosphere` |
 | One-time celebration | `CelebrationToast` / `MilestoneCard` |
 
@@ -668,7 +669,7 @@ Every dialog renders through `Modal` (`design/primitives/Modal.tsx`) on the dial
 | `placement` | `center` (default) or `top` (15 vh from the top: search) |
 | `dismissible` | `true` (default); `false` for flows that must not be skipped (ToS, setup, sync): no close button, and Escape and the backdrop do nothing |
 | `closeLabel` | Required whenever the dialog has a close button: `t('common.close')`. Without it there is no close button |
-| `logId` | Required on every dialog: its `DialogLogId`, which logs the `dialog` open / close breadcrumbs (data loads inside log `dialog_load`) |
+| `logId` | Required on every dialog: its `DialogLogId`, which logs the `dialog` open / close breadcrumbs (data loads inside log `dialog_load`; the report dialog's own steps log `report_flow`) |
 | `footerDivider` | A `border-subtle` hairline and 16 px above the footer, for a long body that scrolls under it (Diagnostics) |
 | `toolbar` | Standard layout only (the bare layout ignores it, with a development warning). A non-scrolling strip between the header and the body (the media gallery's tab bar): opaque `bg-sheet`, outside the scroller so the scrollbar starts below it; a body with sticky headers under it takes `pt-0` and the headers stick at `top-0` |
 | `bodyRef` | Standard layout only. A ref to the scrolling body element, for callers that must move its scroll (the media gallery resets it to the top when the tab changes) |
@@ -1781,13 +1782,16 @@ headers, viewer chrome).
 
 **The start-up notice** (`shell/components/StartupNotice.tsx`) is the exception to "a toast
 waits": one quiet card at the top centre of the window that says a saved file could not be read
-(settings, preferences and notes). A start like that usually opens on the terms or the setup
+(settings, preferences and notes), or that a sign-in of this run could not be stored and holds
+for this run only. A start with an unreadable file usually opens on the terms or the setup
 dialog, so the card cannot wait for the dialogs to close. It is portaled to `<body>` at
 `Z_INDEX.TOAST`, outside the inert `#root`, in brand scope (`bg-card`, `shadow-card`,
 `text-small text-secondary`, an `Info` icon in `text-muted`: a note, with no danger colour), and
 its text is announced through `LiveRegion`. Above an open dialog it can be read and dismissed
 with the pointer; the keyboard reaches its Dismiss button only once the dialogs are closed,
-because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed.
+because the dialog layer pulls focus back into the top dialog. It stays until it is dismissed;
+the line about a sign-in also goes by itself once every service it was about has a stored
+sign-in or was removed, and a dismissed line does not come back in the same run.
 
 While it shows, sheet dialogs and the welcome page open below it, so it does not cover their
 heading. The notice publishes the bottom edge of the fixed frame around its card (px from the
@@ -1814,7 +1818,7 @@ The welcome page (`LandingPage`) is a page, not a dialog, and can follow the Ter
 while the notice still shows. The wrapper that centres its sheet takes the same top padding,
 `calc(var(--sd-notice-inset, 0px) + 1rem)`: the sheet starts below the card, and the page
 scrolls when the sheet is taller than the space left. No other page is moved: over the main
-view the notice lies above the content until it is dismissed.
+view the notice lies above the content while it shows.
 
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,

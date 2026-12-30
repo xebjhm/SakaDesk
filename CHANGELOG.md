@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### Changed
+- **Reporting a problem, or an idea, starts inside SakaDesk.** The entry in
+  the gear menu now shows you the whole report before anything leaves your
+  PC. You can copy it, save it as a file, or post it on GitHub after a note
+  that says what GitHub receives.
+- **A report no longer carries logs.** It holds what you write, the kind and
+  the place in the app you choose, and a few version details. The menu's two
+  entries for issues and feature requests are now one.
+- **Translate no longer falls back to English when SakaDesk is in Japanese.**
+  The Translate button now appears there only after you choose a translation
+  language in Settings. Translations made earlier are kept, and show again
+  when you choose the language they were made in.
+- **A voice message in a chat keeps playing while you scroll nearby.** It used
+  to stop as soon as its message left the view. It now plays on, and stops
+  once you have scrolled well past it, up or down.
+- **Every earlier copy of a damaged preferences file is kept.** SakaDesk used
+  to keep only the five newest copies of the file that holds your preferences
+  and Memories notes. It now removes none of them, so a note in an older copy
+  stays on your disk.
+
+### Fixed
+- **SakaDesk now says so when a sign-in can't be kept.** If Windows can't
+  read your sign-ins, the sign-in window tells you. If a new sign-in can't be
+  kept, a quiet note afterwards says that you may be asked again the next time
+  you open SakaDesk; before, it said the sign-in was saved.
+- **A member you favourite while your preferences cannot be read stays a
+  favourite.** When SakaDesk could not read your saved preferences at start
+  and you tapped the heart on a member meanwhile, that member was dropped
+  again once the preferences loaded. The member is now added to your saved
+  favourites, and none of them is removed.
+- **Favourite members come back after a delayed recovery.** When SakaDesk had
+  to finish recovering a damaged preferences file at a later start, the
+  favourite members saved before were dropped if preferences had been saved
+  again in between. They are now added to the newer ones.
+- **Memories keeps your oshi's names when a group's site cannot be reached.**
+  A list of members taken from the blogs stored on this PC no longer replaces
+  the names SakaDesk had saved, so an oshi missing from that list is still
+  recognised. SakaDesk asks the site again a few minutes later, not an hour
+  later.
+- **A photo, video or voice message that is no longer available stops holding
+  up the backup.** When the service keeps refusing a file while others arrive
+  normally, SakaDesk stops asking for it after five tries spread over several
+  days and counts it as not available from the service. This does not yet cover
+  messages from before you subscribed, or pictures in letters.
+- **A closed chat room no longer sets off a sign-in renewal.** When a room
+  could not be found on the service, SakaDesk used to renew your sign-in and
+  ask once more, which could end in a message that you had to sign in again.
+- **The profile of a member you are not subscribed to opens without an
+  error.** It showed that the number of days in a row could not be loaded. It
+  now invites you to start a subscription, as it did before 0.5.2.
+
 ## [0.5.2] - 2026-12-29
 
 ### Added
@@ -1371,7 +1424,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate limiting on sensitive endpoints
 - Input validation and sanitization
 
-[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.5.0

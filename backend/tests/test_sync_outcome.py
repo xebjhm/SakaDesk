@@ -139,7 +139,7 @@ async def test_failed_files_are_counted_and_last_sync_stays(tmp_path):
             )
         return 2
 
-    async def process(_session, queue, item_callback=None):
+    async def process(_session, queue, item_callback=None, run=None):
         for item in queue:
             await item_callback(item["message_id"] == 10)
         return {}
@@ -439,7 +439,7 @@ def _files_that_fail(manager: MagicMock, member_dir: Path, ids: list[int]) -> No
         )
         return len(ids)
 
-    async def process(_session, queue, item_callback=None):
+    async def process(_session, queue, item_callback=None, run=None):
         for _ in queue:
             await item_callback(False)
         return {}

@@ -1,6 +1,7 @@
 """
 Bug Report API for SakaDesk.
-Collects diagnostics with smart log filtering and redaction.
+Collects diagnostics with smart log filtering and redaction, and builds the report
+a person previews before it leaves the app.
 """
 
 import asyncio
@@ -15,14 +16,16 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Callable, Sequence
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 from urllib.parse import urlencode, quote
 
 import structlog
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
+from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
+from backend.services import report_payload, report_sender
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
@@ -289,7 +292,7 @@ def _redact_diagnostics(
     """Recursively scrub an entire diagnostics structure before it leaves the app.
 
     The diagnostics dict is embedded in the *public* GitHub-issue URL body and
-    auto-copied to the clipboard; previously only `logs` were scrubbed, leaking
+    returned whole to the caller; previously only `logs` were scrubbed, leaking
     `member_path`, `sync_state.last_error` paths, etc. (Theme J / SD-FE-GAP-A-01).
     Every string gets path + nickname + secret + output-dir scrubbing; the special
     `member_path` key is additionally reduced to its group/service segment.
@@ -532,7 +535,7 @@ def _sync_error_summary() -> Optional[str]:
 def _get_sync_state() -> dict:
     """The newest ``last_sync`` of the metadata files, and ``last_error``.
 
-    Sync writes no ``last_error`` to those files, so without one there it is
+    ``last_error`` is not read from those files (sync writes none there): it is
     the failures known now (:func:`_sync_error_summary`), whether or not an
     archive exists yet. ``None`` is not proof that the last sync worked.
     """
@@ -546,7 +549,6 @@ def _get_sync_state() -> dict:
             )
             # Check per-service metadata files
             latest_sync = None
-            last_error = None
             output_path = Path(output_dir)
             if not output_path.exists():  # normal before the first sync
                 logger.info("report_sync_state_skipped", reason="no_archive_folder")
@@ -564,8 +566,6 @@ def _get_sync_state() -> dict:
                             if utc_sync:
                                 if latest_sync is None or utc_sync > latest_sync:
                                     latest_sync = utc_sync
-                            if metadata.get("last_error"):
-                                last_error = metadata.get("last_error")
                     except Exception as e:
                         logger.warning(
                             "report_sync_metadata_read_failed",
@@ -574,7 +574,7 @@ def _get_sync_state() -> dict:
 
             return {
                 "last_sync": latest_sync,
-                "last_error": last_error or run_error,
+                "last_error": run_error,
             }
     except Exception as e:
         logger.warning("report_sync_state_read_failed", error_type=type(e).__name__)
@@ -591,6 +591,9 @@ def _get_nicknames() -> Optional[list[str]]:
     retried, last good value on a transient failure). ``None`` means the
     settings could not be read and no last good value exists: the callers
     then fail closed (:func:`_withhold_free_text`), never send unredacted logs.
+    An absent settings file gives ``[]``: no nickname was ever saved, as on a
+    first run, or the file was set aside as damaged and the nicknames in it are
+    not known.
     """
     try:
         data = read_settings_file(get_settings_path())
@@ -656,7 +659,11 @@ def _clip(text: Any, limit: int) -> Any:
 def _render_github_url(
     category: str, what_doing: str, what_wrong: str, diagnostics: dict
 ) -> str:
-    """The untrimmed GitHub new-issue URL (see :func:`_build_github_url`)."""
+    """The untrimmed GitHub new-issue URL (see :func:`_build_github_url`).
+
+    The body still ends by saying that the diagnostics were copied to the clipboard.
+    No frontend code calls this route or makes that copy any more.
+    """
     category_labels = {
         "sync_data": "Sync / Data",
         "playback": "Playback",
@@ -719,8 +726,8 @@ def _build_github_url(
     user-written text is cut, all of it to the same length, found by bisection:
     ``what_doing``, ``what_wrong`` and the ``context`` fields ``error_message`` and
     ``current_screen``, each cut text ending in an ellipsis. The full text stays in
-    the ``report_text`` diagnostics (clipboard copy, scrubbed like the rest of the
-    diagnostics). A cut logs ``report_url_truncated`` with the URL length before
+    the ``report_text`` diagnostics (returned to the caller, scrubbed like the rest
+    of the diagnostics). A cut logs ``report_url_truncated`` with the URL length before
     and after and the characters kept per field, never the text.
     If the fixed part alone is over the limit, every cut text is reduced to the
     ellipsis alone (the URL is then returned over the limit) and the cut is
@@ -823,7 +830,7 @@ def _generate_report(
             "error_message": context.error_message,
         }
 
-    # The user's full text, for the clipboard copy (the URL may cut it)
+    # The user's full text, for the caller (the URL may cut it)
     diagnostics["report_text"] = {"what_doing": what_doing, "what_wrong": what_wrong}
 
     # Smart logs
@@ -835,7 +842,7 @@ def _generate_report(
         diagnostics["logs"] = _get_smart_logs(log_path, username, nickname, output_dir)
 
     # Scrub the WHOLE payload (not just logs) before it becomes a public issue URL
-    # body and a clipboard copy — member_path, sync errors, custom data paths.
+    # body and is returned to the caller — member_path, sync errors, custom data paths.
     diagnostics = _redact_diagnostics(diagnostics, username, nickname or [], output_dir)
 
     # Build the public GitHub URL from redacted values only, the user's text
@@ -849,3 +856,230 @@ def _generate_report(
     )
 
     return ReportResponse(diagnostics=diagnostics, github_url=github_url)
+
+
+# --- The report a person writes and sees first (services report_payload, report_sender) ---
+
+REPORT_RECEIVER_URL: Optional[str] = None
+"""Where a report would be sent; ``None``: nothing can be sent from the app."""
+
+
+async def _json_object(request: Request) -> Optional[dict[str, Any]]:
+    """The request's JSON object; ``None`` for any other or unreadable body.
+
+    The routes below take their body from here and not as a model: a body that
+    does not fit a model is answered with a copy of what was typed.
+    """
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):  # not JSON, not UTF-8, nested too deep
+        return None
+    return body if isinstance(body, dict) else None
+
+
+class PreviewResponse(BaseModel):
+    """A kept report: ``body`` is its exact bytes as a string, ``text`` the same
+    report in readable form."""
+
+    id: str
+    body: str
+    text: str
+    can_send: bool
+    github_url: str
+
+
+def _scrub_report_text(text: str) -> str:
+    """The person's text through :func:`scrub_log_line`, or :class:`ReportRefused`.
+
+    Unredacted text never goes further. Refused with ``redaction_unavailable``:
+
+    * the nicknames cannot be read;
+    * neither the login name nor the home folder can be read;
+    * a step raises.
+
+    Goes on, with a warning in the log and without that value being matched:
+
+    * only the login name or only the home folder cannot be read
+      (``report_redaction_partial``);
+    * the configured archive folder cannot be read (:func:`_get_output_dir`): the
+      default folder is matched in its place;
+    * earlier archive folders cannot be read (:func:`_indexed_output_dirs`). That
+      is acceptable while only the person's typed text is in the payload: a later
+      slice that adds log lines must refuse in that case too.
+
+    Blocking.
+    """
+    nicknames = _get_nicknames()
+    if nicknames is None:
+        raise _redaction_unavailable("nicknames_unavailable")
+    try:
+        username, home = _get_username(), _home_text()
+        if not username and not home:
+            raise _redaction_unavailable("user_folder_unknown")
+        if not username or not home:
+            logger.warning(
+                "report_redaction_partial",
+                unreadable="home_folder" if username else "login_name",
+            )
+        output_dirs = [
+            # None also stands for a settings file that does not exist yet.
+            _get_output_dir() or str(get_default_output_dir()),
+            *_indexed_output_dirs(),
+        ]
+        return scrub_log_line(text, username, nicknames, output_dirs, home=home)
+    except report_payload.ReportRefused:
+        raise
+    except Exception as e:
+        raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
+
+
+def _redaction_unavailable(
+    cause: str, error_type: Optional[str] = None
+) -> report_payload.ReportRefused:
+    """Log why the text cannot be redacted; return the refusal to raise."""
+    logger.warning("report_redaction_unavailable", cause=cause, error_type=error_type)
+    return report_payload.ReportRefused("redaction_unavailable", 503)
+
+
+def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
+    """Check, scrub, build once, keep; blocking body of :func:`preview_report`."""
+    if fields is None:
+        raise report_payload.ReportRefused("invalid_request")
+    draft = report_payload.check_draft(
+        *(fields.get(key) for key in ("kind", "area", "text", "contact", "locale"))
+    )
+    body = report_payload.build_body(
+        draft, _scrub_report_text(draft.text), APP_VERSION, PYSAKA_VERSION
+    )
+    text = report_payload.render_text(body)
+    github = report_payload.build_github_url(body)
+    preview_id, evicted = report_payload.previews.put(body)
+    can_send = REPORT_RECEIVER_URL is not None
+    logger.info(
+        "report_preview_built",
+        kind=draft.kind,
+        area=draft.area,
+        body_bytes=len(body),
+        text_chars=len(draft.text),
+        github_url_chars=len(github.url),
+        github_text_chars=github.text_chars,
+        evicted=evicted,
+        can_send=can_send,
+    )
+    return PreviewResponse(
+        id=preview_id,
+        body=body.decode("utf-8"),
+        text=text,
+        can_send=can_send,
+        github_url=github.url,
+    )
+
+
+def _expire_preview(preview_id: str) -> None:
+    """Timer callback: drop a preview that has reached its time limit."""
+    if report_payload.previews.discard(preview_id):
+        logger.info("report_preview_expired", at="timer", count=1)
+
+
+@router.post("/preview", response_model=PreviewResponse)
+async def preview_report(
+    fields: Optional[dict[str, Any]] = Depends(_json_object),
+) -> PreviewResponse:
+    """Build the report once and keep its bytes; sends nothing.
+
+    The body is a JSON object: ``kind``, ``area``, ``text`` and ``locale`` are
+    strings, ``contact`` is a string, ``null`` or absent. A refusal keeps nothing
+    and answers ``{"detail", "code"}``: 400 with ``invalid_request`` (not such an
+    object), ``invalid_kind``, ``invalid_area``, ``invalid_locale``,
+    ``text_required``, ``text_too_long`` or ``contact_too_long``; 413
+    ``too_large``; 503 ``redaction_unavailable``.
+    """
+    try:
+        preview = await asyncio.to_thread(_build_preview, fields)
+    except report_payload.ReportRefused as e:
+        logger.info("report_preview_refused", reason=e.code)
+        raise CodedHTTPException(e.status, e.code, "Report preview refused") from None
+    # The bytes hold what the person wrote: drop them on time even when nothing
+    # asks for a preview again.
+    asyncio.get_running_loop().call_later(
+        report_payload.PREVIEW_TTL_SECONDS, _expire_preview, preview.id
+    )
+    return preview
+
+
+@router.get("/file/{preview_id}")
+async def report_file(preview_id: str) -> Response:
+    """The kept report as a ``.txt`` attachment; 404 when unknown or expired."""
+    body = report_payload.previews.get(preview_id)
+    if body is None:
+        logger.info("report_preview_expired", at="file")
+        raise CodedHTTPException(404, "expired", "Report preview not found")
+    content = report_payload.render_text(body).encode("utf-8")
+    logger.info("report_file_served", file_bytes=len(content))
+    return Response(
+        content=content,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="sakadesk-report.txt"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+class SendResponse(BaseModel):
+    """What happened; ``ref`` is present only with ``sent``."""
+
+    outcome: Literal["sent", "later", "way_out", "expired"]
+    ref: Optional[str] = None
+
+
+_sending: dict[str, "asyncio.Task[report_sender.SendResult]"] = {}
+"""The sends in flight by preview id. Used from the event loop only."""
+
+
+async def _send_kept(
+    url: str, preview_id: str, body: bytes
+) -> report_sender.SendResult:
+    """Send the kept bytes; a report that was sent is no longer kept."""
+    result = await report_sender.send(url, body, APP_VERSION)
+    if result.outcome == "sent":
+        report_payload.previews.discard(preview_id)
+    return result
+
+
+@router.post("/send", response_model=SendResponse, response_model_exclude_none=True)
+async def send_report(
+    fields: Optional[dict[str, Any]] = Depends(_json_object),
+) -> SendResponse:
+    """Send the bytes ``/preview`` kept under the body's ``id``, never rebuilt.
+
+    A body that is not a JSON object with a string ``id`` is refused with 400
+    ``invalid_request``. The other answers are outcomes:
+    ``sent`` drops the preview, so the same id then answers ``expired``; after
+    ``later`` and ``way_out`` it stays until it expires. A call that comes while
+    the same report is being sent makes no request and gets that send's answer.
+    Without a receiving address the answer is ``way_out`` and no request is made.
+    """
+    preview_id = fields.get("id") if fields is not None else None
+    if not isinstance(preview_id, str):
+        logger.info("report_send_refused", reason="invalid_request")
+        raise CodedHTTPException(400, "invalid_request", "Report send refused")
+    if REPORT_RECEIVER_URL is None:
+        result = report_sender.not_sent("way_out", error_type="no_receiver")
+        return SendResponse(outcome=result.outcome)
+    task = _sending.get(preview_id)
+    if task is not None:
+        logger.info("report_send_joined")
+    else:
+        body = report_payload.previews.get(preview_id)
+        if body is None:
+            logger.info("report_preview_expired", at="send")
+            return SendResponse(outcome="expired")
+        # No await between the look-up above and this entry: one task per id.
+        task = asyncio.create_task(_send_kept(REPORT_RECEIVER_URL, preview_id, body))
+        _sending[preview_id] = task
+        task.add_done_callback(lambda _: _sending.pop(preview_id, None))
+    # Shielded: one caller that goes away does not stop the send.
+    result = await asyncio.shield(task)
+    return SendResponse(outcome=result.outcome, ref=result.ref)

@@ -2,7 +2,7 @@
 Chat Features API for SakaDesk.
 
 Provides endpoints for:
-- Sent letters (live API and local archive)
+- Sent letters (local archive)
 - Subscription streak
 - Message dates for calendar
 """
@@ -41,19 +41,11 @@ from backend.services.letters_local import LocalLetter, read_local_letters
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = structlog.get_logger(__name__)
 
-
-class Letter(BaseModel):
-    id: int
-    content: str
-    created_at: str
-    updated_at: str
-    image: Optional[str] = None
-    thumbnail: Optional[str] = None
-
-
-class LettersResponse(BaseModel):
-    letters: List[Letter]
-    total: int
+# A streak answer with all of these keys and neither "current" nor
+# "consecutive_day" is a streak that has ended (observed 2026-12-30 for a room
+# not subscribed to at present). Any other answer without a count stays
+# unreadable.
+_ENDED_STREAK_KEYS = frozenset({"current_start_at_date", "max", "today"})
 
 
 class StreakResponse(BaseModel):
@@ -166,70 +158,6 @@ async def _get_client_and_session(service: str):
         raise CodedHTTPException(500, "failed", "failed") from None
 
 
-@router.get("/letters/{group_id}", response_model=LettersResponse)
-async def get_letters(group_id: int, service: str, count: int = 200):
-    """
-    Fetch user's sent letters to a member.
-
-    Uses pysaka.Client.get_letters() to fetch from the official API. A failure
-    answers ``{"detail", "code"}`` with a code of :func:`service_failure`.
-
-    Args:
-        group_id: The member's group ID.
-        service: The service ID (e.g., 'hinatazaka46').
-        count: Maximum number of letters to fetch.
-    """
-    client, session = await _get_client_and_session(service)
-
-    try:
-        letters_data = await client.get_letters(session, group_id, count=count)
-
-        if letters_data:
-            # Log shape only: values hold letter text, signed URLs and tokens.
-            logger.debug(
-                "letters_api_response",
-                count=len(letters_data),
-                first_item_keys=(
-                    sorted(letters_data[0]) if isinstance(letters_data[0], dict) else []
-                ),
-            )
-
-        letters = []
-        for letter in letters_data:
-            # API uses 'text' for content and 'file' for image
-            content = letter.get("text") or letter.get("content") or ""
-            image = letter.get("file") or letter.get("image")
-
-            letters.append(
-                Letter(
-                    id=letter.get("id", 0),
-                    content=content,
-                    created_at=letter.get("created_at", ""),
-                    updated_at=letter.get("updated_at", ""),
-                    image=image,
-                    thumbnail=letter.get("thumbnail"),
-                )
-            )
-
-        return LettersResponse(letters=letters, total=len(letters))
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        status, code = service_failure(e)
-        logger.error(
-            "letters_fetch_failed",
-            service=service,
-            group_id=group_id,
-            code=code,
-            status=getattr(e, "status_code", None),
-            error_type=type(e).__name__,
-        )
-        raise CodedHTTPException(status, code, code) from None
-    finally:
-        await session.close()
-
-
 @router.get("/letters_local", response_model=LocalLettersResponse)
 async def get_letters_local(service: str, path: str):
     """The user's sent letters to one member, from the local archive only.
@@ -303,10 +231,13 @@ async def get_streak(group_id: int, service: str):
     Uses pysaka.Client.get_subscription_streak() to fetch consecutive days.
     ``days`` is the first of the answer's ``current`` and ``consecutive_day``
     that is a number above 0. It is 0 when neither is above 0 but at least one is
-    a number, or when the service knows no streak for this room (404). A failure
-    is never 0 days: it answers ``{"detail", "code"}`` with a code of
-    :func:`service_failure`, or 502 ``unreadable`` when neither value is a number
-    (missing, null, text or a boolean; also for an empty answer).
+    a number, when the service knows no streak for this room (404), or when the
+    answer has neither field but has all of ``current_start_at_date``, ``max``
+    and ``today`` (the last two cases give no ``start_date``). A failure is never
+    0 days: it answers ``{"detail", "code"}`` with a code of
+    :func:`service_failure`, or 502 ``unreadable`` for any other answer in which
+    neither value is a number (missing, null, text or a boolean; also for an
+    empty answer).
 
     Args:
         group_id: The member's group ID.
@@ -326,11 +257,24 @@ async def get_streak(group_id: int, service: str):
         )
 
         if streak_data is None:
-            logger.info("streak_none", service=service, group_id=group_id)
+            logger.info(
+                "streak_none", service=service, group_id=group_id, reason="not_found"
+            )
             return StreakResponse(days=0, is_active=False)
 
         # API uses 'current' for consecutive days and 'current_start_at_date' for start date
         answer = streak_data if isinstance(streak_data, dict) else {}
+        if (
+            "current" not in answer
+            and "consecutive_day" not in answer
+            and _ENDED_STREAK_KEYS <= answer.keys()
+        ):
+            # Its start date is of the ended streak, so it is not passed on.
+            logger.info(
+                "streak_none", service=service, group_id=group_id, reason="no_current"
+            )
+            return StreakResponse(days=0, is_active=False)
+
         counts = [
             value
             for value in (answer.get("current"), answer.get("consecutive_day"))

@@ -93,7 +93,7 @@ CI creates the release with auto-generated notes; replace the body with this
 template (title stays `SakaDesk X.Y.Z` — never change it):
 
 ```markdown
-SakaDesk X.Y.Z — <one-line theme>. Requires pysaka ≥ A.B.C.
+SakaDesk X.Y.Z — <one-line theme>. Requires pysaka A.B.C.
 
 ## Highlights
 

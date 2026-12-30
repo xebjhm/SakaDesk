@@ -9,7 +9,7 @@ beforeAll(async () => { await i18n.changeLanguage('en'); });
 describe('SettingsMenu', () => {
     it.each([
         ['Settings', 'onOpenSettings'],
-        ['Report Issue', 'onReportIssue'],
+        ['Report a problem or idea', 'onReportIssue'],
         ['About', 'onOpenAbout'],
     ] as const)('the %s item calls %s and closes the menu', async (text, prop) => {
         const handlers = { onOpenSettings: vi.fn(), onReportIssue: vi.fn(), onOpenAbout: vi.fn() };
@@ -20,12 +20,12 @@ describe('SettingsMenu', () => {
         expect(screen.queryByText('About', { exact: true })).toBeNull();
     });
 
-    it('the trigger is a named menu button and the items are menuitems', async () => {
+    it('the trigger is a named menu button, and problems and ideas share one entry', async () => {
         render(<SettingsMenu onOpenSettings={vi.fn()} onReportIssue={vi.fn()} onOpenAbout={vi.fn()} />);
         const trigger = screen.getByRole('button', { name: 'Settings' });
         expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
         await userEvent.click(trigger);
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getAllByRole('menuitem')).toHaveLength(4);
+        expect(screen.getAllByRole('menuitem')).toHaveLength(3);
     });
 });

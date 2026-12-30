@@ -1,6 +1,7 @@
 """Extended tests for diagnostics API endpoint (GET /api/diagnostics)."""
 
 import json
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -150,26 +151,46 @@ class TestDiagnosticsEndpoint:
     @patch("backend.api.diagnostics.get_logs_dir")
     @patch("backend.api.diagnostics.get_token_manager")
     @patch("backend.api.diagnostics.get_settings_path")
-    def test_diagnostics_sync_with_services(
+    def test_diagnostics_show_what_sync_saved_for_a_service(
         self, mock_settings, mock_tm, mock_logs, tmp_path
     ):
-        """Reads per-service sync metadata."""
+        """The member count and the last sync are read from the metadata file.
+
+        The file is what a sync that left nothing out saves
+        (``SyncService.save_metadata``): member rows, room states, ``last_sync``.
+        """
+
+        def member_row(group_id, member_id):
+            return {
+                "group_id": group_id,
+                "group_name": "架空 はな",
+                "group_thumbnail": None,
+                "member_id": member_id,
+                "member_name": "架空 はな",
+                "last_message_id": 3,
+                "thumbnail": None,
+                "portrait": None,
+                "last_sync_ts": "2025-06-01T11:59:00Z",
+            }
+
+        last_sync = "2025-06-01T12:00:05.123456+00:00"
+        synced = {
+            "groups": {
+                "1_10": member_row(1, 10),
+                "2_20": member_row(2, 20),
+                "2_21": member_row(2, 21),
+            },
+            "last_sync": last_sync,
+            "server_groups": {
+                "1": {"state": "open", "is_active": True, "unread_count": 0},
+                "2": {"state": "open", "is_active": True, "unread_count": 0},
+            },
+        }
         output_dir = tmp_path / "output"
         svc_dir = output_dir / "日向坂46"
         svc_dir.mkdir(parents=True)
-        meta = svc_dir / "sync_metadata.json"
-        meta.write_text(
-            json.dumps(
-                {
-                    "last_sync": "2025-06-01T12:00:00Z",
-                    "last_error": None,
-                    "groups": {
-                        "1": {"message_count": 100},
-                        "2": {"message_count": 50},
-                    },
-                }
-            ),
-            encoding="utf-8",
+        (svc_dir / "sync_metadata.json").write_text(
+            json.dumps(synced, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         settings_path = tmp_path / "settings.json"
         settings_path.write_text(
@@ -181,13 +202,11 @@ class TestDiagnosticsEndpoint:
         mock_logs.return_value = tmp_path / "logs"
 
         response = client.get("/api/diagnostics")
-        data = response.json()
-        services = data["sync_state"]["services"]
-        assert len(services) == 1
-        assert services[0]["display_name"] == "日向坂46"
-        assert services[0]["service_id"] == "hinatazaka46"
-        assert services[0]["member_count"] == 2
-        assert services[0]["message_count"] == 150
+        (service,) = response.json()["sync_state"]["services"]
+        assert service["member_count"] == 3  # the member rows, not the two rooms
+        # The panel shows the time of the sync in this machine's local time.
+        local = datetime.fromisoformat(last_sync).astimezone()
+        assert service["last_sync"] == local.strftime("%Y-%m-%d %H:%M:%S")
 
 
 class TestFormatDuration:

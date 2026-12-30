@@ -426,7 +426,7 @@ class TestHelperFunctions:
         service_dir.mkdir(parents=True)
         meta_file = service_dir / "sync_metadata.json"
         meta_file.write_text(
-            json.dumps({"last_sync": "2025-01-01T00:00:00Z", "last_error": None}),
+            json.dumps({"last_sync": "2025-01-01T00:00:00Z"}),
             encoding="utf-8",
         )
         settings_path.write_text(
@@ -438,26 +438,51 @@ class TestHelperFunctions:
         assert result["last_sync"] == "2025-01-01T00:00:00Z"
 
     @pytest.mark.parametrize("saved", ["", "   ", 5])
-    def test_get_sync_state_reads_the_default_folder_for_an_unusable_value(
+    def test_get_sync_state_reads_what_sync_saved_in_the_default_folder(
         self, tmp_path, saved
     ):
-        """Sync writes to the default folder for these values, so the report reads it."""
+        """Sync writes to the default folder for these values, so the report reads it.
+
+        The file is what a sync that left nothing out saves
+        (``SyncService.save_metadata``): member rows, room states, ``last_sync``.
+        """
+        from backend.api.progress import ProgressManager
         from backend.api.report import _get_sync_state
 
+        synced = {
+            "groups": {
+                "1_10": {
+                    "group_id": 1,
+                    "group_name": "架空 はな",
+                    "group_thumbnail": None,
+                    "member_id": 10,
+                    "member_name": "架空 はな",
+                    "last_message_id": 3,
+                    "thumbnail": None,
+                    "portrait": None,
+                    "last_sync_ts": "2025-02-02T00:00:00Z",
+                },
+            },
+            "last_sync": "2025-02-02T00:00:05.123456+00:00",
+            "server_groups": {
+                "1": {"state": "open", "is_active": True, "unread_count": 0},
+            },
+        }
         default = tmp_path / "default"
-        (default / "hinatazaka46").mkdir(parents=True)
-        (default / "hinatazaka46" / "sync_metadata.json").write_text(
-            json.dumps({"last_sync": "2025-02-02T00:00:00Z", "last_error": "boom"}),
-            encoding="utf-8",
+        (default / "日向坂46").mkdir(parents=True)
+        (default / "日向坂46" / "sync_metadata.json").write_text(
+            json.dumps(synced, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         settings_path = tmp_path / "settings.json"
         settings_path.write_text(json.dumps({"output_dir": saved}), encoding="utf-8")
         with (
             patch("backend.api.report.get_settings_path", return_value=settings_path),
             patch("backend.api.report.get_default_output_dir", return_value=default),
+            # No sync has failed in this run.
+            patch("backend.api.report.progress_manager", ProgressManager()),
         ):
             result = _get_sync_state()
-        assert result == {"last_sync": "2025-02-02T00:00:00Z", "last_error": "boom"}
+        assert result == {"last_sync": synced["last_sync"], "last_error": None}
 
     def test_get_nickname_from_settings(self, tmp_path):
         """Reads nickname from settings file."""

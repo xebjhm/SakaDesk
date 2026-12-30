@@ -43,7 +43,7 @@ async def coded_http_exception_handler(
 def service_failure(e: Exception) -> Tuple[int, str]:
     """The HTTP status and stable code for a failed call to a message service.
 
-    Shared by the streak, letters, favourite and profile routes. Codes:
+    Shared by the streak, favourite and profile routes. Codes:
     ``not_signed_in`` (the sign-in is lost), ``rate_limited``, ``refused`` (any other 4xx),
     ``unavailable`` (5xx, no connection, no readable answer) and ``failed``
     (anything that did not come from the service). The text of ``e`` is never

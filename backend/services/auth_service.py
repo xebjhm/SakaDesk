@@ -748,9 +748,8 @@ class AuthService:
     async def renew_for_client(self, service: str, client: Client) -> bool:
         """Renew ``service`` for ``client``, whose token the server refused.
 
-        pysaka asks for this on a 401, and also once when the first page of a
-        room's timeline was answered with 404 or came back empty. Any other
-        refusal (e.g. 403) never comes here.
+        pysaka asks for this on a 401 only. Any other refusal (e.g. 403 or 404)
+        never comes here.
 
         Goes through ``_renew_and_report`` (gate, save, ``session_alert``), then
         gives ``client`` the stored token and cookies: the ones just renewed, or
@@ -876,9 +875,14 @@ class AuthService:
             attempt: The frontend's id for this login, so a cancel that arrives
                 before the login registers is not lost.
 
-        Returns True once the credentials are saved (then the cached nickname,
-        maybe of another account, is forgotten), False when the browser flow
-        returned nothing or failed. A cancellation (``cancel_login``, a newer
+        Returns True once the sign-in was saved: stored (written and read back
+        as written), or kept in memory because the credential store cannot be
+        reached or never showed it back as written
+        (``session_store.not_stored_reason`` tells which, and whether it is
+        still remembered when asked). The
+        cached nickname, maybe of another account, is then forgotten. False
+        when the browser flow returned nothing or failed, also when a store
+        that can be read refused the credentials. A cancellation (``cancel_login``, a newer
         login superseding this one, or shutdown) re-raises ``CancelledError``;
         the caller tells the user's Cancel apart with ``consume_login_cancel``.
         Once the save of the credentials starts the login can no longer be
@@ -934,10 +938,7 @@ class AuthService:
                         await session_store.finish_off_loop(
                             self._save_credentials, service, creds
                         )
-                    logger.info(
-                        "Login successful, credentials saved to TokenManager",
-                        service=service,
-                    )
+                    logger.info("Login successful", service=service)
                     self._signed_in.add(group.value)
                     await self._forget_nickname(group.value)
                     await session_alert.clear(service)
@@ -1083,7 +1084,19 @@ class AuthService:
         """Save a sign-in through ``session_store`` (pysaka's TokenManager).
 
         While the store cannot be reached the sign-in is kept for this run. A
-        store that can be read but refuses the write raises.
+        store that can be read but refuses the write raises. After the save it
+        asks ``session_store.not_stored_reason`` once. For ``None`` it logs
+        ``Credentials saved to TokenManager``: the store showed the sign-in
+        back as written (at its save, or to a read since) and it is still
+        remembered (or a session another program stored since was read from
+        the store). Any other answer logs
+        ``login_not_stored`` (warning, ``service``, ``reason``):
+        ``not_written`` when the store did not take it, ``not_confirmed`` when
+        it took it and never showed it back as written, ``not_held`` when
+        nothing is remembered any more, as after a sign-out in between. With
+        the first two reasons the sign-in is remembered at that moment, and a
+        read that finds nothing stored does not forget it
+        (``session_store.load``); with ``not_held`` it is not.
         """
         group = self._get_group(service)
         try:
@@ -1099,7 +1112,12 @@ class AuthService:
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
             # so the next status read reflects them instead of the stale entry.
             self._invalidate_session_cache(group.value)
-            logger.info("Credentials saved to TokenManager", service=service)
+            reason = session_store.not_stored_reason(group.value)
+            if reason is None:
+                logger.info("Credentials saved to TokenManager", service=service)
+            else:
+                # Not shown back by the store, or gone again: not known to be stored.
+                logger.warning("login_not_stored", service=service, reason=reason)
         except Exception as e:
             logger.error(
                 "Failed to save credentials",
