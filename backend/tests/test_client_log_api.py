@@ -647,6 +647,23 @@ def test_startup_notice_breadcrumb_is_accepted(phase):
     assert {key: entry[key] for key in fields} == fields
 
 
+@pytest.mark.parametrize(
+    "event, fields",
+    [
+        ("tour", {"phase": "invite", "outcome": "shown"}),
+        ("key_card", {"kind": "photo", "phase": "shown"}),
+    ],
+)
+def test_tour_breadcrumbs_are_accepted(event, fields):
+    with capture_logs() as logs:
+        res = client.post("/api/client-log", json={"event": event, "fields": fields})
+    assert res.status_code == 204
+    [entry] = _client_events(logs)
+    assert entry["event"] == event
+    assert entry["log_level"] == "info"
+    assert {key: entry[key] for key in fields} == fields
+
+
 @pytest.mark.parametrize("outcome", ["all_complete", "partial", "none", "cancelled"])
 def test_sync_sequence_breadcrumb_is_accepted(outcome):
     with capture_logs() as logs:

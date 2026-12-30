@@ -27,11 +27,13 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * Keys whose written value is built from the saved one, or recorded by the app itself, not
- * chosen by the user: the app-state bundle, the celebrated milestones and the first-sync
- * mark. Written while the saved value was unknown they are incomplete, so the saved one wins.
+ * chosen by the user: the app-state bundle, the celebrated milestones, the first-sync
+ * mark and the feature-tour and key-card marks (shell/tour/tourMarks.ts). Written while the saved value was unknown they are incomplete, so the saved one wins.
  */
 export const DERIVED_PREF_KEYS: ReadonlySet<string> = new Set([
   'sakadesk-app-state', 'celebrated_milestones', 'first_sync_celebrated_at',
+  'tour_pending_at', 'tour_seen_at', 'tour_invited_at',
+  'key_card_photo_at', 'key_card_video_at', 'key_card_voice_at',
 ]);
 
 // SD-FE-STATE-04: exponential backoff between failed flushes so a transient

@@ -47,7 +47,8 @@ export type ClientLogEvent =
     | 'download_refused' | 'rail_reorder' | 'control_blocked'
     | 'report_flow'
     | 'auth_recheck_failed'
-    | 'startup_notice';
+    | 'startup_notice'
+    | 'tour' | 'key_card';
 
 export type ClientLogFieldKey =
     | 'service' | 'group_id' | 'member_id' | 'message_id' | 'reason'
