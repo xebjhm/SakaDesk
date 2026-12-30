@@ -14,7 +14,6 @@ export type DialogLoadSurface =
     | 'settings_blog_stats' | 'settings_ai_config' | 'settings_ai_models' | 'settings_ai_key_clear' | 'settings_ai_save'
     | 'settings_ai_cache_clear' | 'settings_ai_test' | 'settings_app_save'
     | 'settings_media_cache' | 'settings_media_clean' | 'media_gallery_pregen'
-    | 'report_issue'
     | 'search_status' | 'search_backup_status' | 'search_more' | 'search_members'
     | 'background_upload'
     | 'login' | 'login_geo' | 'login_cancel';
@@ -44,4 +43,24 @@ export function logDialogLoad(surface: DialogLoadSurface, outcome: DialogLoadOut
         ...(count === undefined ? {} : { count }),
         ...(reason === undefined ? {} : { reason }),
     });
+}
+
+/**
+ * What happened in the report dialog (opening and closing it are `dialog` breadcrumbs of
+ * `report_issue`). `dropped`: the dialog was closed before a preview or a file check was answered;
+ * `send_dropped`: the dialog was closed while a send was on its way (its result follows in a line
+ * of its own); `send_recalled`: a later opening told of that send, `reason` being `pending` (no
+ * answer yet), `sent` or `unknown`; `copy_failed` with `timeout`: the clipboard did not answer;
+ * `save_opened`: the file was handed to the webview, which does not say whether it was kept;
+ * `github_opened`: the address was handed over to be opened in the browser; `github_blocked`: the
+ * app refused to open it (`openExternal`, whose `external_link` breadcrumb has the reason).
+ */
+export type ReportLogPhase =
+    | 'preview_built' | 'preview_refused' | 'preview_expired' | 'back' | 'dropped'
+    | 'copied' | 'copy_failed' | 'save_opened' | 'save_failed'
+    | 'sent' | 'not_sent' | 'send_dropped' | 'send_recalled' | 'github_notice' | 'github_opened' | 'github_blocked';
+
+/** One `report_flow` breadcrumb. `reason` is a refusal, outcome or failure code, or the step (`preview`, `save`, `send`) it happened in. Never pass typed text, the contact, a length, an id, the reference or a URL. */
+export function logReport(phase: ReportLogPhase, reason?: string): void {
+    clientLog('report_flow', reason === undefined ? { phase } : { phase, reason });
 }
