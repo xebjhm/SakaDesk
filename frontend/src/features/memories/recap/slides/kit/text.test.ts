@@ -14,6 +14,13 @@ describe('dlen (Ref §B "Shared text helpers")', () => {
         expect(dlen('👨‍👩‍👧', '')).toBe(3);
     });
 
+    it('counts a combining mark as 0: it is drawn on the character before it', () => {
+        expect(dlen('に\u0741', '')).toBe(1);
+        expect(dlen('\u00A8\u032E', '')).toBe(1);
+        expect(dlen('か\u3099', '')).toBe(1);
+        expect(dlen('\u02C3\u0323\u0323\u0325', '')).toBe(1);
+    });
+
     it('counts a placeholder of either form as the nickname\'s own width', () => {
         expect(dlen('%%%', 'ゆき')).toBe(2);
         expect(dlen('％％％', 'ゆき')).toBe(2);

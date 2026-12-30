@@ -5,7 +5,7 @@ vi.mock('../../../utils/download', () => ({ openDownloadUrl: vi.fn() }));
 import { toCanvas } from 'html-to-image';
 import { openDownloadUrl } from '../../../utils/download';
 import {
-    buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, FONT_SIZE_ATTR, withExactFontSizes, ImageUnreadableError, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
+    buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, FONT_SIZE_ATTR, withExactFontSizes, ImageUnreadableError, markedClusters, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
 } from './posterImage';
 import type { TextRun } from './posterImage';
 
@@ -20,7 +20,7 @@ const CSS = `
 
 /** A text run as the browser sees it: one family stack, normal weight and style. */
 const run = (families: string[], text: string, weight = 400, style = 'normal'): TextRun =>
-    ({ families, codePoints: cps(text), weight, style });
+    ({ families, codePoints: cps(text), clusters: new Set(markedClusters(text)), weight, style });
 
 describe('pickFontFaces', () => {
     it('keeps only used families whose range covers the poster text', () => {
@@ -67,6 +67,26 @@ describe('pickFontFaces', () => {
         expect(picked).toEqual([expect.stringContaining('Segoe UI Emoji'), expect.stringContaining('emoji.woff2')]);
     });
 
+    it('adds the first later face that holds a base and its marks together, since one font draws a cluster', () => {
+        // The base's own family has no such mark and the marks' font no such base: only `KM` can draw them.
+        const css = `
+@font-face { font-family: 'JP'; src: url(/jp.woff2); unicode-range: U+6F22, U+3042; }
+@font-face { font-family: 'Marks'; src: url(/marks.woff2); unicode-range: U+0300-036F, U+1DC4-1DC5, U+3042; }
+@font-face { font-family: 'KM'; src: url(/km-1.woff2); unicode-range: U+1DC4-1DC5, U+4E00; }
+@font-face { font-family: 'KM'; src: url(/km-2.woff2); unicode-range: U+1DC4-1DC5, U+6F22; }
+`;
+        const families = ['jp', 'marks', 'km'];
+        expect(pickFontFaces([css], [run(families, '\u6F22\u1DC5')])[0]).toEqual([
+            expect.stringContaining('/jp.woff2'), expect.stringContaining('/marks.woff2'), expect.stringContaining('/km-2.woff2'),
+        ]);
+        // The marks' font holds this base too: nothing more is needed.
+        expect(pickFontFaces([css], [run(families, '\u3042\u1DC5')])[0]).toEqual([
+            expect.stringContaining('/jp.woff2'), expect.stringContaining('/marks.woff2'),
+        ]);
+        // The same characters apart are no cluster.
+        expect(pickFontFaces([css], [run(families, '\u6F22')])[0]).toEqual([expect.stringContaining('/jp.woff2')]);
+    });
+
     it('lets a face without unicode-range cover every code point of its family', () => {
         const [picked] = pickFontFaces([CSS], [run(['noto sans', 'noto serif jp'], 'あA')]);
         expect(picked).toEqual([expect.stringContaining('c.woff2')]);
@@ -104,6 +124,14 @@ describe('pickFontFaces', () => {
         const a = "@font-face { font-family: 'JP'; src: url(/jp.woff2); unicode-range: U+4E00; }";
         const b = "@font-face { font-family: 'TC'; src: url(/tc.woff2); unicode-range: U+4E00; }";
         expect(pickFontFaces([a, b], [run(['tc', 'jp'], '一')])).toEqual([[], [expect.stringContaining('tc.woff2')]]);
+    });
+});
+
+describe('markedClusters', () => {
+    it('gives each base with its combining marks, without the variation selectors', () => {
+        expect(markedClusters('漢\u1DC5字( \u00A8\u032E )')).toEqual(['漢\u1DC5', '\u00A8\u032E']);
+        expect(markedClusters('\u2764\uFE0F \u2B1B\uFE0E 漢字')).toEqual([]);
+        expect(markedClusters('\uFF65\u1DC4\uFE0E')).toEqual(['\uFF65\u1DC4']);
     });
 });
 
@@ -217,6 +245,26 @@ describe('buildFontEmbedCSS', () => {
             'jp-han.woff2', 'jp-kana.woff2', 'lower.woff2', 'tc-han.woff2', 'upper.woff2',
         ]);
         expect(out).toEqual(expect.objectContaining({ needed: 5, truncated: 0, dropped: 0 }));
+    });
+
+    it('embeds the face that holds a kanji and its mark together', async () => {
+        const node = stage('', [{ href: 'https://fonts.example/css' }]);
+        const text = document.createElement('p');
+        text.style.fontFamily = '"JP", "Marks", "KM"';
+        text.textContent = '漢\u1DC5';
+        node.append(text);
+        const sheet = [
+            "@font-face { font-family: 'JP'; src: url(https://fonts.example/jp.woff2); unicode-range: U+6F22; }",
+            "@font-face { font-family: 'Marks'; src: url(https://fonts.example/marks.woff2); unicode-range: U+1DC4-1DC5; }",
+            "@font-face { font-family: 'KM'; src: url(https://fonts.example/km.woff2); unicode-range: U+1DC4-1DC5, U+6F22; }",
+        ].join('\n');
+        const fetched: string[] = [];
+        const fetchImpl = vi.fn(async (url: string) => {
+            fetched.push(url);
+            return new Response(url.endsWith('/css') ? sheet : 'x');
+        });
+        await buildFontEmbedCSS(node, { fetchImpl: fetchImpl as unknown as typeof fetch });
+        expect(fetched.slice(1).map((u) => u.split('/').pop()).sort()).toEqual(['jp.woff2', 'km.woff2', 'marks.woff2']);
     });
 
     it.each([

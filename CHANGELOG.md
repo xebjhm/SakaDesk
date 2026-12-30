@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Kaomoji and new emoji no longer turn into boxes.** Faces such as
   ( ･᷅-･᷄ ), letters borrowed from rare scripts, and emoji newer than your
   Windows now show as the member wrote them, in messages, notes, blogs and
-  Memories.
+  Memories. A saved year poster also keeps a kanji or kana with a rare mark.
+- **A kaomoji stays in one piece in the year recap.** On the sentence page and
+  the year poster, a face such as ( ¨̮ ) is no longer split between two
+  columns.
 
 ## [0.6.0] - 2026-12-30
 
