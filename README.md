@@ -72,7 +72,8 @@ app; it checks the release signature before it installs an update.
   with posters you can save.
 - **Transcription and translation** (optional): turn a voice message or video
   into text, or translate a message or a blog post, with your own Google Gemini
-  API key.
+  API key. Translations come in the language SakaDesk is shown in; with
+  SakaDesk in Japanese, choose a translation language in Settings first.
 
 The app is available in English, Japanese, Traditional Chinese, Simplified
 Chinese and Cantonese.
@@ -93,7 +94,7 @@ Your messages and files stay on your computer, and the app collects no usage dat
 - **Updates**: the app asks GitHub whether a newer release exists, and fetches the installer from GitHub when you choose to update, or by itself if you turn on **Auto-Download Updates**.
 - **Transcription and translation** are optional and run only after you add your own Google Gemini API key. Each time you use one, that one item goes to Google, together with the member's and group's names: the voice message or the whole video file for a transcript; the text for a translation.
 - **Signing in to Yodel**: Yodel works in Japan only, so before the sign-in window opens the app asks `ipwho.is` which country your connection comes from, to warn you first. That lookup shows your IP address to ipwho.is and sends nothing else.
-- **Report Issue** opens a GitHub page in your browser, filled in with what you wrote and a few technical details. GitHub issues are public; nothing is posted until you submit that page yourself.
+- **Report a problem or idea** shows you the whole report inside the app first; from there you can copy it, save it as a file, or post it on GitHub. Continuing to GitHub opens a page in your browser, and with it GitHub receives the report's text, the kind and area you chose, and the versions of the app, its SDK and Windows. GitHub issues are public; nothing is posted until you submit that page yourself.
 
 Memories and the year recap are worked out on your PC by fixed rules, and faces in photos are found by two small models that come with the app. No AI service is used for them and they send nothing.
 

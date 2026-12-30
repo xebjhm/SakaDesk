@@ -1,4 +1,5 @@
-"""Routes that nothing called stay removed (audit 2026-12-25, API-8)."""
+"""Routes that nothing called stay removed (audit 2026-12-25, API-8, and the
+live letters route)."""
 
 import pytest
 
@@ -24,6 +25,7 @@ REMOVED = [
     ("GET", "/api/settings/service/{service}"),
     ("POST", "/api/settings/service/{service}"),
     ("POST", "/api/settings/service/{service}/init"),
+    ("GET", "/api/chat/letters/{group_id}"),
 ]
 
 # Next to a removed route and still used by the app.
@@ -35,6 +37,7 @@ KEPT = [
     ("POST", "/api/report"),
     ("POST", "/api/translation/translate"),
     ("GET", "/api/version"),
+    ("GET", "/api/chat/letters_local"),
 ]
 
 

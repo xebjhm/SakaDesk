@@ -9,7 +9,11 @@ memory, else from disk: ``oshi_member_names.json`` next to ``settings.json``
 (written here after each successful refresh), else the blog page's
 ``members_cache.json``. A refresh from the official site runs in the
 background with a short timeout; a failed refresh is not retried for five
-minutes, and concurrent callers share one refresh per service.
+minutes, and concurrent callers share one refresh per service. A refresh that
+was given the blog index's names (the site's list could not be read) is a
+failed one: nothing is written, the names held are kept, and the index's names
+fill only the ids that have none. When memory holds no names by then, the disk
+is read once more first, so a saved name wins over the index's.
 """
 
 import asyncio
@@ -35,7 +39,8 @@ _FAILURE_TTL_SECONDS = 300.0
 _NAMES_FILE = "oshi_member_names.json"
 
 # service -> (monotonic expiry, blog member id -> name). An expiry of 0 marks
-# names read from disk: served at once, refreshed in the background.
+# names read from disk or from the blog index: served at once, refreshed in the
+# background.
 _members_cache: dict[str, tuple[float, dict[str, str]]] = {}
 # service -> monotonic time before which no refresh is attempted.
 _failed_until: dict[str, float] = {}
@@ -113,11 +118,53 @@ def _write_disk_members(service: str, members: dict[str, str]) -> None:
         _write_file(path, data)
 
 
+async def _members_from_disk(service: str) -> dict[str, str]:
+    """The names on disk for ``service``, put in memory (expiry 0) when there are any.
+
+    Logs ``oshi_members_from_disk`` (source and count).
+    """
+    names, source = await asyncio.to_thread(_read_disk_members, service)
+    logger.info(
+        "oshi_members_from_disk", service=service, source=source, count=len(names)
+    )
+    if names:
+        _members_cache[service] = (0.0, names)
+    return names
+
+
+async def _fill_missing(service: str, names: dict[str, str]) -> int:
+    """Give ``names`` to the ids that have no name in memory; how many got one.
+
+    When memory holds no names for ``service``, those on disk are read into it
+    first (:func:`_members_from_disk`). The names held are kept, and are no
+    fresher than they were. Nothing is written to disk.
+    """
+    if service not in _members_cache:
+        await _members_from_disk(service)
+    expiry = 0.0
+    held: dict[str, str] = {}
+    hit = _members_cache.get(service)
+    if hit is not None:
+        expiry, held = hit
+    missing = {
+        member_id: name
+        for member_id, name in names.items()
+        if name and not held.get(member_id)
+    }
+    if missing:
+        _members_cache[service] = (expiry, {**held, **missing})
+    return len(missing)
+
+
 async def _refresh(service: str) -> None:
-    """Fetch names from the official site; never raises."""
+    """Fetch names from the official site; never raises.
+
+    The blog index's names in place of the site's are a failed refresh, see
+    the module docstring.
+    """
     try:
-        members = await asyncio.wait_for(
-            BlogService().get_blog_members(service),
+        members, from_index = await asyncio.wait_for(
+            BlogService().read_blog_members(service),
             timeout=_REFRESH_TIMEOUT_SECONDS,
         )
     except Exception as exc:  # TimeoutError included
@@ -126,6 +173,16 @@ async def _refresh(service: str) -> None:
             "oshi_members_unavailable",
             service=service,
             error_type=type(exc).__name__,
+        )
+        return
+    if from_index:
+        _failed_until[service] = _now() + _FAILURE_TTL_SECONDS
+        filled = await _fill_missing(service, members)
+        logger.warning(
+            "oshi_members_unavailable",
+            service=service,
+            reason="stored_index",
+            filled=filled,
         )
         return
     if not members:
@@ -169,8 +226,8 @@ async def _blog_members(service: str) -> dict[str, str]:
     """Blog member id -> name for ``service``; ``{}`` when none are known yet.
 
     Returns at once from memory or disk and never waits on the network. When
-    the names are older than an hour (or only on disk), a background refresh
-    is started; see the module docstring.
+    memory does not hold the site's answer of the last hour, a background
+    refresh is started; see the module docstring.
     """
     hit = _members_cache.get(service)
     if hit is not None and hit[0] > _now():
@@ -178,12 +235,7 @@ async def _blog_members(service: str) -> dict[str, str]:
     if hit is not None:
         names = hit[1]
     else:
-        names, source = await asyncio.to_thread(_read_disk_members, service)
-        logger.info(
-            "oshi_members_from_disk", service=service, source=source, count=len(names)
-        )
-        if names:
-            _members_cache[service] = (0.0, names)
+        names = await _members_from_disk(service)
     _start_refresh(service)
     return names
 

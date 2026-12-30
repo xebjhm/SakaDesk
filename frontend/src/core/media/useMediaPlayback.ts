@@ -176,6 +176,8 @@ export function useMediaPlayback(
         el.addEventListener('pause', onPause);
         el.addEventListener('progress', onProgress);
         el.addEventListener('timeupdate', onProgress);
+        // An element that already plays (a voice taken back by its row) sent its `waiting` before.
+        if (!el.paused && el.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) setStatus('buffering');
         return () => {
             el.removeEventListener('waiting', onWaiting);
             el.removeEventListener('stalled', onStalled);

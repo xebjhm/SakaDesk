@@ -2,7 +2,6 @@
 
 Items found during D2a, D2b, D2c and D2d that were left on purpose. Pick them up in E.
 
-- **Live letters endpoint unused.** `GET /api/chat/letters/{group_id}` (`backend/api/chat_features.py`) is no longer called by the UI (letters come from `letters_local`); remove it and its model, or keep it only if something else needs it.
 - **Visible range resolved twice per frame.** `MessageList.resolveVisibleRange` (`frontend/src/features/messages/components/MessageList.tsx`) and `useChatScroll.resolvePending` (`frontend/src/features/messages/hooks/useChatScroll.ts`) both resolve the visible range on each frame; share one result.
 - **Backend layering.** `backend/services/archive_urls.py` imports fastapi and content helpers, so a service depends on the api layer (used by `backend/api/chat_features.py` and `backend/api/account.py`); move the HTTP parts up into `api`.
 - **Duplicate helpers.** `LetterRow.timeOf` (`frontend/src/features/messages/components/LetterRow.tsx`) repeats the time format of `MessageBubble`; the single-item `MediaViewerModal` use for letters repeats what `frontend/src/core/media/PhotoDetailModal.tsx` already does.

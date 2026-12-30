@@ -84,6 +84,9 @@ ClientEvent = Literal[
     "translation_batch_failed",
     "translation_legacy_reuse",
     "translation_legacy_resave_failed",
+    # a Translate control is not shown because there is no target language
+    # (hooks/useTranslationTarget.ts): `surface` and `reason` codes
+    "translation_hidden",
     "conv_hydrate_retry",
     "conv_hydrate_failed",
     "oshi_mirror_failed",
@@ -121,6 +124,12 @@ ClientEvent = Literal[
     "auth_recheck_failed",
     # a press swallowed by a held Button, IconButton, Pill or Switch (design/primitives/heldPress.ts)
     "control_blocked",
+    # the report dialog: `phase` and `reason` codes only (design/dialog/dialogLog.ts `logReport`)
+    "report_flow",
+    # the start-up notice's line about a sign-in held for this run only starts to
+    # show, or goes because no such sign-in is left on the page's record
+    # (shell/hooks/useStartupNotices.ts): `kind` and `phase` codes
+    "startup_notice",
 ]
 
 ALLOWED_FIELDS = frozenset(

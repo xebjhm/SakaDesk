@@ -15,7 +15,7 @@ import { contrastRatio } from './contrast';
 import { GROUP_IDS, SCALE_STEPS, brandInk, color, groupRoles, groupTokens, radius, shadow, typeScale, type GroupId, type RadiusStep, type ShadowStep, type TypeStep } from './tokens';
 import {
     Atmosphere, Avatar, Badge, BusyContent, Button, Canvas, Card, CelebrationToast, EmptyState, MilestoneCard, DatePill, IconButton, InfoTip, Input, Menu, MenuItem, MenuSeparator, Modal, Pill,
-    ProgressBar, RailItem, Select, Sheet, Skeleton, Spinner, StatusBlock, Switch,
+    ProgressBar, RailItem, Select, Sheet, Skeleton, Spinner, StatusBlock, Switch, Textarea,
 } from './primitives';
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
@@ -301,6 +301,7 @@ export const DesignPage: React.FC = () => {
     const [landingKey, setLandingKey] = useState(0);
     const [modalOpen, setModalOpen] = useState(false);
     const [switchOn, setSwitchOn] = useState(true);
+    const [noteText, setNoteText] = useState('');
     const [menuOpen, setMenuOpen] = useState(false);
     const menuTrigger = useRef<HTMLButtonElement>(null);
 
@@ -598,6 +599,9 @@ export const DesignPage: React.FC = () => {
                         <Switch checked onCheckedChange={() => {}} aria-label={t('designPage.disabled')} disabledReason={t('designPage.sampleDisabledReason')} />
                         <Input aria-label={t('designPage.inputSample')} placeholder={t('designPage.inputSample')} />
                         <Select aria-label={t('designPage.selectSample')}><option>{t('designPage.selectSample')}</option></Select>
+                        <Textarea label={t('designPage.inputSample')} value={noteText} onChange={(e) => setNoteText(e.target.value)} hint={t('designPage.sampleEmptyBody')} countMax={200} rows={3} />
+                        <Textarea label={t('designPage.danger')} value="" readOnly error={t('designPage.sampleDisabledReason')} rows={3} />
+                        <Textarea label={t('designPage.disabled')} value={t('designPage.sample')} readOnly disabled hint={t('designPage.sampleDisabledReason')} rows={3} />
                     </div>
 
                     <h3 className="text-title text-secondary">{t('designPage.menu')}</h3>

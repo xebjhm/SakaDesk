@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useContext, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
 import { Volume2, VolumeX, Play, Pause, MoreVertical, Download, RotateCcw, RotateCw } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
 import { useOnePlayer } from './onePlayer';
+import { VoiceKeeperContext } from './voiceKeeper';
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
@@ -144,7 +145,8 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
 }) => {
     const { t } = useTranslation();
     const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
-    const audioRef = useRef<HTMLAudioElement>(null);
+    // The element this player controls: its own <audio>, or the one it took back from the keeper.
+    const audioRef = useRef<HTMLAudioElement | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const volumeHideTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -183,15 +185,21 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         setInternalSeek({ time, seq: seekSeqRef.current });
     }, []);
 
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [currentTime, setCurrentTime] = useState(0);
-    const { volume, setVolume, isMuted: isVolumeMuted, toggleMute: handleMuteToggle, startVolumeDrag, endVolumeDrag, connectElement, prepareForPlayback } = useAmplifiedVolume(VOLUME_STORAGE_KEY);
+    // In the chat list a voice goes on playing without its row (voiceKeeper.ts). A row that comes
+    // back starts from what that element plays, not from 0:00: the effects below write speed and
+    // volume to the element on mount, so these must be right from the first render.
+    const keeper = useContext(VoiceKeeperContext);
+    const [returned] = useState(() => keeper?.peek(src) ?? null);
+
+    const [isPlaying, setIsPlaying] = useState(returned !== null);
+    const [currentTime, setCurrentTime] = useState(returned?.currentTime ?? 0);
+    const { volume, setVolume, isMuted: isVolumeMuted, toggleMute: handleMuteToggle, startVolumeDrag, endVolumeDrag, connectElement, prepareForPlayback, detachGraph, adoptGraph } = useAmplifiedVolume(VOLUME_STORAGE_KEY, returned?.levels);
     const { status: playbackStatus, play, retry } = useMediaPlayback(audioRef, 'voice', src, variant);
     const isBuffering = playbackStatus === 'buffering';
     const [showVolume, setShowVolume] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
-    const [playbackRate, setPlaybackRate] = useState(1);
+    const [playbackRate, setPlaybackRate] = useState(returned?.playbackRate ?? 1);
 
     // For smooth progress animation
     const [animatedProgress, setAnimatedProgress] = useState(0);
@@ -230,12 +238,42 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         };
     }, [connectElement, variant]);
 
+    // Hand a playing voice over on unmount, and take it back on mount. Declared before
+    // useMediaSource, so that its cleanup already knows the element is kept.
+    const keptRef = useRef<HTMLMediaElement | null>(null);
+    const ownAudioRef = useRef<HTMLMediaElement | null>(null);
+    const mountedWith = useRef({ src, onTimeUpdate });
+    useLayoutEffect(() => {
+        ownAudioRef.current ??= audioRef.current;
+        const own = ownAudioRef.current;
+        if (!keeper || !own) return;
+        const taken = keeper.take(own, mountedWith.current.src, returned !== null);
+        if (taken) {
+            // This player's own <audio> stays where React put it, without a source.
+            audioRef.current = taken.el as HTMLAudioElement; // only voice players offer elements
+            keptRef.current = null;
+            adoptGraph(taken.el, taken.graph);
+            // Now, not at the next `timeupdate`: the transcript's current line follows this.
+            mountedWith.current.onTimeUpdate?.(taken.el.currentTime);
+        } else if (returned) {
+            // It stopped between the render and now.
+            setIsPlaying(false);
+            setCurrentTime(0);
+            setPlaybackRate(1);
+        }
+        return () => {
+            const el = audioRef.current;
+            if (el && keeper.offer(el, detachGraph)) keptRef.current = el;
+        };
+    }, [keeper, returned, adoptGraph, detachGraph]);
+
     // The source is bound imperatively so the element is released (pause, drop
-    // src, load) before the source changes and on unmount (matches VideoPlayer).
+    // src, load) before the source changes and on unmount (matches VideoPlayer),
+    // unless the keeper took it.
     // `variant` renders a different <audio> element, so it rebinds the source too.
-    useMediaSource(audioRef, src, variant);
+    useMediaSource(audioRef, src, variant, keptRef);
     const duration = useMediaDuration(audioRef, src, variant);
-    useOnePlayer(audioRef, 'voice', variant);
+    useOnePlayer(audioRef, 'voice', variant, keptRef);
 
     // Build the amplification graph (first play) before starting playback.
     const startPlayback = useCallback(() => {

@@ -218,13 +218,6 @@ async def _streak() -> bool:
         return False
 
 
-async def _letters() -> bool:
-    try:
-        return (await chat_features.get_letters(1, service=SVC)).total == 0
-    except HTTPException:
-        return False
-
-
 async def _profile() -> bool:
     return (await profile.get_profile(SVC)).nickname == "花子🌸"
 
@@ -247,7 +240,6 @@ CALLS = [
     _add_favorite,
     _remove_favorite,
     _streak,
-    _letters,
     _profile,
     _mark_read,
     _running_sync,

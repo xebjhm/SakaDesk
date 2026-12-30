@@ -12,7 +12,7 @@ export { InfoTip, type InfoTipProps } from './InfoTip';
 export { Modal, type ModalProps } from './Modal';
 export { Menu, MenuItem, MenuLabel, MenuSeparator, type MenuProps, type MenuItemProps } from './Menu';
 export { Switch, type SwitchProps } from './Switch';
-export { Input, Select, FIELD_CLASS } from './Field';
+export { Input, Select, Textarea, FIELD_CLASS, type TextareaProps } from './Field';
 export { clampToViewport } from './menuPosition';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Atmosphere } from './Atmosphere';

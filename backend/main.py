@@ -40,6 +40,12 @@ configure_logging(
     file_level=logging.DEBUG,
 )
 
+# A second, small record of events at INFO and above, allow-listed values only. Attached
+# here because configure_logging starts by removing every handler of the root logger.
+from backend.services.report_trail import attach_trail  # noqa: E402
+
+attach_trail(log_dir)
+
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402

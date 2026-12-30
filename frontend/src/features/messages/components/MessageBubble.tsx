@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useLayoutEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useLayoutEffect } from 'react';
 import type { Message } from '../../../types';
 import { cn } from '../../../utils/classnames';
 import { VoicePlayer } from '../../../core/media/VoicePlayer';
@@ -11,7 +11,7 @@ import { TranscribeButton } from '../../../core/media/TranscribeButton';
 import { TranscriptPanel } from '../../../core/media/TranscriptPanel';
 import { useTranscription } from '../../../hooks/useTranscription';
 import { useMessageTranslation } from '../../../hooks/useMessageTranslation';
-import { useFormerTranslationTarget, useTranslationTarget } from '../../../hooks/useTranslationTarget';
+import { logTranslationHidden, useFormerTranslationTarget, useTranslationTarget } from '../../../hooks/useTranslationTarget';
 import { TranslateButton } from '../../../core/common/TranslateButton';
 import { InlineTranslation } from '../../../core/common/InlineTranslation';
 import { useAppStore } from '../../../store/appStore';
@@ -335,9 +335,17 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
     // Translation — active for messages with text content
     const hasTextContent = !!message.content && message.content.trim().length > 0;
+    // Undefined when there is no target (a Japanese interface with no language chosen in Settings).
     const translationTargetLanguage = useTranslationTarget();
     // Translations stored before the interface language became the default stay visible.
     const formerTranslationTarget = useFormerTranslationTarget();
+    // A revealed text message with translation on: where the Translate button and a translation go.
+    const translatable = translationEnabled && hasTextContent && !isUnread;
+    // With no target there is no button and no translation is shown, a stored one included.
+    const canTranslate = translatable && !!translationTargetLanguage;
+    useEffect(() => {
+        if (translatable && !translationTargetLanguage) logTranslationHidden('message');
+    }, [translatable, translationTargetLanguage]);
     const {
         translation,
         language: translationLanguage,
@@ -426,7 +434,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <Star aria-hidden="true" className={cn('h-3.5 w-3.5', starred && 'fill-current text-semantic-star')} />
         </button>
     );
-    const translateButton = translationEnabled && hasTextContent && !isUnread && translationState !== 'done' && (
+    const translateButton = canTranslate && translationState !== 'done' && (
         <div className={cn(
             'transition-opacity duration-fast ease-standard',
             // Revealed on row hover and whenever the button (or the row) has keyboard focus
@@ -579,7 +587,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                         )}
 
                         {/* Inline translation display */}
-                        {translationEnabled && hasTextContent && !isUnread && translation && (
+                        {canTranslate && translation && (
                             <InlineTranslation
                                 translation={translation}
                                 variant="message"

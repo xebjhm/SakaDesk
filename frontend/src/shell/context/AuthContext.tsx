@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useEffect, useRef, useCallback, us
 import type { MultiGroupAuthStatus } from '../../types';
 import { useAppStore } from '../../store/appStore';
 import { clientLog } from '../../utils/clientLog';
+import { noteSignedOut } from '../hooks/useStartupNotices';
 
 // Debug logging for auth flows - enable via localStorage for troubleshooting
 const AUTH_DEBUG = typeof localStorage !== 'undefined' && localStorage.getItem('DEBUG_AUTH') === 'true';
@@ -67,6 +68,18 @@ export type ServiceAuthRecord = Record<string, ServiceAuthState>;
 export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; session_expired?: boolean; store_unavailable?: boolean; expires_at?: number }>;
 
 /**
+ * Whether a status answer calls the service signed out: its session is dead (`session_expired`),
+ * or it is not authenticated and the answer has neither of the two readings that leave the
+ * question open (`token_expired`: the backend retries the renewal; `store_unavailable`: there may
+ * be a sign-in that cannot be read). These are the answers that `checkAuth` reads as not
+ * connected, not renewing and not unknown.
+ */
+const saysSignedOut = (status: AuthStatusSnapshot[string]): boolean =>
+    status.authenticated !== true
+    && (status.session_expired === true
+        || (status.token_expired !== true && status.store_unavailable !== true));
+
+/**
  * While a service is renewing, the status is checked again after these delays
  * (the backend's retry cooldown is 60 s); the last delay repeats.
  */
@@ -129,6 +142,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *   (`LOST_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
  * - Trying a failed status check again (`FAILED_CHECK_DELAYS_MS`, and whenever the window
  *   becomes visible); until one succeeds, what was known before stays
+ * - Taking a service out of the page's record of sign-ins held for this run only
+ *   (`noteSignedOut`, which the start-up notice's line follows) at the three places where this
+ *   provider learns that it is signed out: a status answer that says so (`saysSignedOut`), a
+ *   renewal that finds no sign-in of it (`no_token`), and sync's report
+ *   (`markServiceDisconnected`); never after a status read that failed, and never for an answer
+ *   that leaves the question open (the token is being renewed, the store cannot be read)
  *
  * Every status replaces the earlier one per service, with one exception: a
  * disconnect that sync reported (`markServiceDisconnected`) stays when a
@@ -219,6 +238,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             setAuthStatus(data.services);
 
+            // A service this answer calls signed out has no sign-in left that is held for this
+            // run: it leaves the page's record of them. Here, not in the updater above: this
+            // tells the record's subscribers, and an updater must have no effects.
+            for (const [serviceId, status] of Object.entries(data.services)) {
+                if (saysSignedOut(status)) noteSignedOut(serviceId);
+            }
+
             // Compute authenticated services from backend response for activeService fallback.
             // isAuthenticated is derived from serviceAuth below (useMemo).
             const authenticatedServices = Object.entries(data.services)
@@ -277,7 +303,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, []);
 
     // Asks the backend to renew the token when it is near its expiry (`refresh_if_needed`).
-    // Only `no_token` ends the connection here. Any answer that is neither a success nor
+    // Only `no_token` ends the connection here (and takes the service out of the record of
+    // sign-ins held for this run). Any answer that is neither a success nor
     // `no_token`, and a call that fails, says nothing final about the session (the backend
     // allows a first failed renewal): the status decides, as it does for a renewing service.
     const refreshServiceToken = useCallback(async (serviceId: string) => {
@@ -323,6 +350,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             error: 'Session expired. Please re-login.',
                         },
                     }));
+                    noteSignedOut(serviceId);
                     return;
                 case 'error':
                 case 'skipped':
@@ -362,6 +390,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 syncMarked: true,
             },
         }));
+        // The session ended: no sign-in of the service is held for this run any more.
+        noteSignedOut(serviceId);
     }, []);
 
     const forgetService = useCallback((serviceId: string) => {
