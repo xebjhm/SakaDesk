@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A closed chat room no longer sets off a sign-in renewal.** When a room
   could not be found on the service, SakaDesk used to renew your sign-in and
   ask once more, which could end in a message that you had to sign in again.
+- **The profile of a member you are not subscribed to opens without an
+  error.** It showed that the number of days in a row could not be loaded. It
+  now invites you to start a subscription, as it did before 0.5.2.
 
 ## [0.5.2] - 2026-12-29
 
