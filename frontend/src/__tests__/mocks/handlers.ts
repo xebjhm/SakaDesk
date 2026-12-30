@@ -226,6 +226,11 @@ export const handlers = [
   // Every saved file could be read: no start-up notice.
   http.get('/api/app-state/set-aside', () => HttpResponse.json({ kinds: [] })),
 
+  // App usage notes: a build without a receiver, as shipped.
+  http.get('/api/usage-notes/status', () => HttpResponse.json({
+    available: false, on: false, invite: false, forget_waiting: false, unreadable: false,
+  })),
+
   // Read-state search copy (fire-and-forget)
   http.put('/api/read-states', () => new HttpResponse(null, { status: 204 })),
 

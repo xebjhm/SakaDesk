@@ -40,7 +40,7 @@ Completed items have been archived — see git history for details.
 ## P1: High Priority
 
 ### 1. Community Statistics (de-identified, opt-in)
-**Status:** Design proposal written 2026-12, waiting for the owner's decisions. Nothing is built, and the app sends no statistics today.
+**Status:** Set aside on 2026-12-30: too few people use the app for the figures to mean anything, and most of the facts stay on each PC and can still be asked for later. Nothing is built, and the app sends no statistics today. App usage notes are designed separately (`docs/superpowers/specs/2026-12-30-app-usage-design.md`).
 **Category:** Major Feature
 **Complexity:** Very High
 
@@ -331,6 +331,7 @@ Phase 4: Post-processing (NEW)
 
 | Date | Changes |
 |------|---------|
+| 2026-12-30 | Set P1.1 Community Statistics aside; app usage notes are designed on their own |
 | 2026-12-30 | Added the in-app report (0.6.0) to completed |
 | 2026-12-29 | Added the finished 0.4.0, 0.5.0 and 0.5.2 items to completed |
 | 2026-12-25 | Alignment audit: moved Two-way Unread Sync to completed; corrected the translation provider and route, the website analytics statements, the search-index task and the item references |

@@ -7,6 +7,7 @@ import { loadCachedTranslation, readCachedTranslation } from '../core/persistenc
 import { useAppStore } from '../store/appStore';
 import { clientLog } from '../utils/clientLog';
 import { breadcrumbCode } from '../utils/breadcrumbCode';
+import { noteUse } from '../core/usage/usageStore';
 
 type TranslationState = 'idle' | 'loading' | 'done' | 'error';
 
@@ -251,6 +252,7 @@ export function useMessageTranslation(params: {
             logTranslateSkipped(messageId, 'no_member_path');
             return;
         }
+        noteUse('translation');
         askedKey.current = cacheKey;
         // A cached lookup still pending from mount must not replace this fresh result.
         localGen.current += 1;
@@ -310,6 +312,7 @@ export function useMessageTranslation(params: {
             logTranslateSkipped(messageId, 'no_member_path');
             return;
         }
+        noteUse('translation');
         const gen = localGen.current;
         const isCurrent = () => shownKey.current === cacheKey && localGen.current === gen;
         const cachedValue = await readCachedTranslation(cacheKey, 'trigger');

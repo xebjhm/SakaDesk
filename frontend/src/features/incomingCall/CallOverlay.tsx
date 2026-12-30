@@ -11,6 +11,7 @@ import { CallScreen } from './CallScreen';
 import type { AnswerStyle } from './CallScreen';
 import type { IncomingCall } from './useIncomingCall';
 import { useAnchorRect } from './useAnchorRect';
+import { setCallShowing } from './callShowing';
 import { LiveRegion } from '../../design/primitives';
 
 interface CallOverlayProps {
@@ -54,6 +55,13 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({ call, accentColor = AC
     const { phase, answer, decline, hangUp } = call;
     const hasOverlay = phase !== 'idle' && !!call.message;
     const messageId = call.message?.id ?? null;
+
+    // Said to the rest of the page before it is painted: no card may lie over a call.
+    useLayoutEffect(() => {
+        if (!hasOverlay) return undefined;
+        setCallShowing(true);
+        return () => setCallShowing(false);
+    }, [hasOverlay]);
 
     // The layer is fixed for the call's life, so the audio never remounts; it is forgotten when
     // the call goes away, so the same message ringing again (after leaving the chat) decides afresh.

@@ -29,6 +29,7 @@ import structlog
 
 from backend.services.platform import get_settings_path
 from backend.services.quarantine import forget, remember, set_aside
+from backend.services.usage_notes import flags as usage_flags
 
 logger = structlog.get_logger(__name__)
 
@@ -279,6 +280,7 @@ def _read_file(path: Path) -> dict:
         error_type=error_type,
         outcome="set_aside" if moved else "memory_only",
     )
+    usage_flags.problem("settings_unreadable")
     return dict(_SETTINGS_DEFAULTS)
 
 

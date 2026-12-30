@@ -28,6 +28,7 @@ import { resolveWash } from '../memberWash';
 import { clientLog } from '../../../utils/clientLog';
 import { loadLanguageFaces } from '../../../design/fonts';
 import { openExternal } from '../../../utils/openExternal';
+import { noteUse } from '../../../core/usage/usageStore';
 
 export interface BlogReaderProps {
     content: BlogContentResponse | null;
@@ -118,6 +119,7 @@ export const BlogReader: React.FC<BlogReaderProps> = ({
         const container = blogContentRef.current;
         const paragraphs = container ? collectBlogSegments(container).map((segment) => segment.text) : [];
         if (paragraphs.length === 0) return;
+        noteUse('translation');
 
         translateGen.current += 1;
         const gen = translateGen.current;
