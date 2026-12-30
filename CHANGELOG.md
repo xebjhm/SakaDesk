@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-01
+
 ### Added
 - **You can copy her words.** Message text, translations and voice transcripts
   can now be selected and copied with Ctrl+C. Or right-click a message and
@@ -34,8 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the full viewer, and the radio's voice on air can be saved or copied too.
 - **The Gemini model keeps itself up to date.** Settings → AI now offers
   "Automatic", which uses Google's newest Flash-Lite model and names it. You
-  can still pick a model yourself from the list, which now comes from Google.
-  If you used Gemini 3.1 Flash-Lite, you are moved to Automatic.
+  can still pick a Flash or Flash-Lite model from the list, which now comes
+  from Google. If you used Gemini 3.1 Flash-Lite, you are moved to Automatic; if
+  you used 3.5 Flash, to 3.6 Flash.
 - **Settings → AI links to Google's own pages for limits and prices.** The
   figures shown before could be out of date without notice.
 
@@ -1501,7 +1504,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate limiting on sensitive endpoints
 - Input validation and sanitization
 
-[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.5.0...v0.5.1
