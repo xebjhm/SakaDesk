@@ -184,7 +184,7 @@ async def test_a_completed_sync_logs_no_names_and_the_real_download_count(tmp_pa
         )
         return 0
 
-    async def process(_session, queue, item_callback=None):
+    async def process(_session, queue, item_callback=None, run=None):
         for i, _ in enumerate(queue):
             await item_callback(i == 0)  # one arrives, two fail
         return {}

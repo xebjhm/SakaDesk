@@ -748,9 +748,8 @@ class AuthService:
     async def renew_for_client(self, service: str, client: Client) -> bool:
         """Renew ``service`` for ``client``, whose token the server refused.
 
-        pysaka asks for this on a 401, and also once when the first page of a
-        room's timeline was answered with 404 or came back empty. Any other
-        refusal (e.g. 403) never comes here.
+        pysaka asks for this on a 401 only. Any other refusal (e.g. 403 or 404)
+        never comes here.
 
         Goes through ``_renew_and_report`` (gate, save, ``session_alert``), then
         gives ``client`` the stored token and cookies: the ones just renewed, or
