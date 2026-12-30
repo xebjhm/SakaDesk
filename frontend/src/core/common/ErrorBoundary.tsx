@@ -4,6 +4,7 @@ import i18n from '../../i18n';
 import { Button } from '../../design/primitives';
 import { brandScopeStyle } from '../../design/brandScope';
 import { breadcrumbCode, clientLog } from '../../utils/clientLog';
+import { noteProblem } from '../usage/usageStore';
 
 interface Props {
     children: ReactNode;
@@ -31,6 +32,8 @@ export class ErrorBoundary extends Component<Props, State> {
         console.error('ErrorBoundary caught an error:', error, errorInfo);
         // The class name only (no message, no stack): a crash must be findable in debug.log.
         clientLog('app_load_failed', { target: 'render', error_type: breadcrumbCode(error) });
+        // Only that it happened, and only while app usage notes are on.
+        noteProblem('page_crash');
     }
 
     handleRetry = () => {

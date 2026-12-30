@@ -1820,6 +1820,11 @@ while the notice still shows. The wrapper that centres its sheet takes the same 
 scrolls when the sheet is taller than the space left. No other page is moved: over the main
 view the notice lies above the content while it shows.
 
+**The app usage invitation** (`shell/components/UsageInvite.tsx`) is a card in `#root` at
+`Z_INDEX.DROPDOWN`, brand scope, beside the rails (`left-32`) and above the row of floating controls
+at the bottom (`bottom-20`). It is hidden, still mounted, while a dialog, a call or the settings
+error toast is on screen.
+
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,
 visually hidden polite `role="status"` mounted once beside `App` (`shell/main.tsx`). Components

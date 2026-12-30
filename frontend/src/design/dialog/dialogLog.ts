@@ -13,6 +13,7 @@ export type DialogLoadSurface =
     | 'settings_blog_cache' | 'settings_blog_backup' | 'settings_update_check' | 'settings_blog_clean'
     | 'settings_blog_stats' | 'settings_ai_config' | 'settings_ai_models' | 'settings_ai_key_clear' | 'settings_ai_save'
     | 'settings_ai_cache_clear' | 'settings_ai_test' | 'settings_app_save'
+    | 'settings_usage_note' | 'settings_usage_sent' | 'settings_usage_switch' | 'settings_usage_delete'
     | 'settings_media_cache' | 'settings_media_clean' | 'media_gallery_pregen'
     | 'search_status' | 'search_backup_status' | 'search_more' | 'search_members'
     | 'background_upload'
@@ -21,13 +22,14 @@ export type DialogLoadSurface =
 /** `skipped`: nothing to do (no images, a rejected file); `cancelled`: aborted or superseded. */
 export type DialogLoadOutcome = 'ok' | 'error' | 'partial' | 'cancelled' | 'skipped';
 /**
- * Code for why a load failed or was skipped (the AI connection test's backend codes, the
+ * Code for why a load failed or was skipped (the AI connection test's backend codes, `unavailable`
+ * for app usage notes this build cannot send, the
  * background upload's rejections, an empty result, a login whose follow-up step failed), or,
  * with `not_stored`, what else is known about a login that worked: it is held for this run only.
  * Never message text.
  */
 export type DialogLoadReason = 'auth' | 'unreachable' | 'no_key' | 'failed' | 'too_large' | 'not_image' | 'empty' | 'blocked'
-    | 'after_login' | 'completed' | 'not_cancelled' | 'timeout' | 'not_stored';
+    | 'after_login' | 'completed' | 'not_cancelled' | 'timeout' | 'not_stored' | 'unavailable';
 export type CloseReason = 'escape' | 'backdrop' | 'button';
 
 /** One `dialog` breadcrumb. Never pass names, ids, paths or text. */

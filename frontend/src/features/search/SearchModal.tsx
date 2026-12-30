@@ -19,6 +19,7 @@ import { SearchInput } from './components/SearchInput';
 import { SearchFilterBar } from './components/SearchFilterBar';
 import { SearchResultList } from './components/SearchResultList';
 import { snippetMarks } from './snippetHtml';
+import { noteUse } from '../../core/usage/usageStore';
 import { INDEX_WAITING, type SearchResult, type SearchResponse, type SearchStatus, type FilterChip, type DateRangePreset, type ContentTypeFilter } from './types';
 
 /** Whether a refused search says that the index waits for its next build, by the code in its body. */
@@ -112,6 +113,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
 
   const open = useCallback(() => {
     setIsOpen(true);
+    noteUse('search');
     resetState();
     // Default content type based on blog backup setting
     setContentType(blogBackupEnabled ? 'all' : 'messages');

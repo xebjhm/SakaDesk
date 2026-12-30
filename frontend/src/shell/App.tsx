@@ -36,7 +36,9 @@ import { celebrateFirstSync } from './firstSyncCelebration'
 import { getLoginPhase } from './components/loginLock'
 import { SkipLink } from './components/SkipLink'
 import { StartupNotice } from './components/StartupNotice'
+import { UsageInvite } from './components/UsageInvite'
 import { keepHeldChoices } from './heldChoices'
+import { readUsageStatus } from '../core/usage/usageStore'
 
 function App() {
     const { t } = useTranslation()
@@ -88,6 +90,15 @@ function App() {
         settingsReadFailed,
         readSettingsAgain,
     } = useSettings(isAuthenticated);
+
+    // App usage notes: whether there is anything to show about them, at start and when Settings opens.
+    useEffect(() => { void readUsageStatus(); }, []);
+    useEffect(() => { if (showSettingsModal) void readUsageStatus(); }, [showSettingsModal]);
+    const [openPrivacyTab, setOpenPrivacyTab] = useState(false);
+    const seeUsageNote = useCallback(() => {
+        setOpenPrivacyTab(true);
+        openSettingsModal();
+    }, [openSettingsModal]);
 
     // Ctrl + mouse wheel steps the interface zoom setting (the window's only zoom).
     useCtrlWheelZoom(uiZoomOf(appSettings?.ui_zoom), (zoom) => saveSettings({ ui_zoom: zoom }));
@@ -607,7 +618,11 @@ function App() {
                         onSelectFolder={handleSelectFolder}
                         folderErrorKey={folderErrorKey}
                         onSaveSettings={saveSettings}
-                        onClose={() => setShowSettingsModal(false)}
+                        onClose={() => {
+                            setShowSettingsModal(false);
+                            setOpenPrivacyTab(false);
+                        }}
+                        initialTab={openPrivacyTab ? 'privacy' : undefined}
                         activeService={activeService ?? ''}
                         onVerifyAndFix={(service) => {
                             setClosedLoginPrompt(null);
@@ -685,6 +700,7 @@ function App() {
                         }
                     />
                 )}
+                {!isOnboarding && !showSyncModal && <UsageInvite onSee={seeUsageNote} held={settingsErrorKey !== null} />}
             </div>
         </div>
     )

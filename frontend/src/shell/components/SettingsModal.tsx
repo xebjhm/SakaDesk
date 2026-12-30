@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
-import { RefreshCw, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
+import { RefreshCw, Shield, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
 import { Modal, Button, Switch, Input, Select, Spinner, StatusBlock, announce } from '../../design/primitives';
@@ -8,7 +8,9 @@ import { logDialogLoad, type DialogLoadSurface, type DialogLoadReason } from '..
 import { cn } from '../../utils/classnames';
 import { joinIds } from '../../design/primitives/joinIds';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PrivacyTab } from './PrivacyTab';
 import { SettingRow } from './SettingRow';
+import { useUsageStore } from '../../core/usage/usageStore';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { clearTranslationCache } from '../../hooks/useMessageTranslation';
 import { apiKeyStatus } from './apiKeyStatus';
@@ -42,9 +44,11 @@ interface SettingsModalProps {
     activeService: string;
     onVerifyAndFix: (service: string) => void;
     onDeepResync: (service: string) => void;
+    /** The tab the dialog opens on (default General). A tab that is not there shows General. */
+    initialTab?: SettingsTab;
 }
 
-type SettingsTab = 'general' | 'sync' | 'ai' | 'updates';
+type SettingsTab = 'general' | 'sync' | 'ai' | 'updates' | 'privacy';
 
 /** A settings row that saves app settings (the failure shows on that row). */
 type SaveRow = 'uiZoom' | 'outputDir' | 'incomingCall' | 'callPopup' | 'closeToTray' | 'autostart' | 'notifications'
@@ -94,6 +98,8 @@ const SETTINGS_TABS: { id: SettingsTab; labelKey: string; Icon: typeof SlidersHo
     { id: 'sync', labelKey: 'settings.tabSync', Icon: RefreshCw },
     { id: 'ai', labelKey: 'settings.tabAi', Icon: Sparkles },
     { id: 'updates', labelKey: 'settings.tabUpdates', Icon: Download },
+    // Only while app usage notes can be sent (`usageStatus.available`).
+    { id: 'privacy', labelKey: 'settings.tabPrivacy', Icon: Shield },
 ];
 
 /** A sync-mode radio row (the radio, its title and hint). */
@@ -186,13 +192,17 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     activeService,
     onVerifyAndFix,
     onDeepResync,
+    initialTab = 'general',
 }) => {
     const { t, i18n } = useTranslation();
     const selectedServices = useAppStore(s => s.selectedServices);
     const setTranscriptionEnabled = useAppStore(s => s.setTranscriptionEnabled);
     const setTranslationEnabled = useAppStore(s => s.setTranslationEnabled);
     const setTranslationTargetLanguage = useAppStore(s => s.setTranslationTargetLanguage);
-    const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+    const [chosenTab, setActiveTab] = useState<SettingsTab>(initialTab);
+    const usageStatus = useUsageStore((s) => s.status);
+    const usageAvailable = usageStatus?.available === true;
+    const activeTab: SettingsTab = chosenTab === 'privacy' && !usageAvailable ? 'general' : chosenTab;
     const [confirm, setConfirm] = useState<ConfirmKind>(null);
     const [blogCacheSize, setBlogCacheSize] = useState<string | null>(null);
     const [blogSizeLoading, setBlogSizeLoading] = useState(false);
@@ -539,7 +549,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
             </>}
         >
             <nav aria-label={t('settings.sections')} className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto p-3">
-                {SETTINGS_TABS.map(({ id, labelKey, Icon }) => (
+                {SETTINGS_TABS.filter(({ id }) => id !== 'privacy' || usageAvailable).map(({ id, labelKey, Icon }) => (
                     <button
                         key={id}
                         type="button"
@@ -730,6 +740,8 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                         />
                     ))}
                 </>)}
+
+                {activeTab === 'privacy' && usageStatus && <PrivacyTab status={usageStatus} />}
 
                 {activeTab === 'sync' && (<>
                     <SettingRow

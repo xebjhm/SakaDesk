@@ -5,6 +5,7 @@ import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../desi
 import { settleDelay } from '../../../design/loading';
 import { logRecapLoad, logRecapOpening, logRecapPersonal, outcomeOf } from '../memoriesLog';
 import type { PollResult } from '../../../utils/pollJson';
+import { useFeatureUse } from '../../../core/usage/useFeatureUse';
 import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
@@ -309,6 +310,7 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
     const { t } = useTranslation();
+    useFeatureUse('recap');
     // The router's year list is not read yet (or failed): nothing is asked for meanwhile, and the
     // only year is the route's (no year steps: the router's list is the only source of a year).
     const held = years === null;
