@@ -129,8 +129,9 @@ jobs:
       working-directory: ./frontend
       run: npm run test:coverage
 
-  # The website's report endpoint. Its tests are TypeScript run by Node's own
-  # test runner, which needs Node 22.18 or newer. No other job needs this one,
+  # The website: its report receiver's logic (no route serves it) and the check
+  # that the site stays static. The tests are TypeScript run by Node's own test
+  # runner, which needs Node 22.18 or newer. No other job needs this one,
   # on purpose: the app's release holds nothing of the website, and the host
   # builds the site on its own.
   test-website:

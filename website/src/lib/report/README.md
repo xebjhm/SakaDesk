@@ -1,11 +1,63 @@
 # The report receiver
 
-`POST /api/report` takes a report the SakaDesk app sends when a person presses Send, and
-files it as an issue in a private GitHub repository through a GitHub App. It keeps nothing
-itself. The route is `src/pages/api/report.ts`; the logic is in this folder; the tests are
-in `tests/report/` (`npm test`, Node 22.18 or later).
+**No route serves this code, so the site has no `/api/report` and no report endpoint.** The
+logic is in this folder and is tested in `tests/report/` (`npm test`, Node 22.18 or later),
+but the site is built as static files only. The reason is a weakness of the installed
+adapter (below).
 
-**Without its configuration it answers 503 and calls nobody.**
+The receiver is meant to take a report the SakaDesk app sends when a person presses Send, at
+`POST /api/report`, and to file it as an issue in a private GitHub repository through a
+GitHub App. It keeps nothing itself. **Everything below about requests and answers says what
+the handler does once a route serves it.** Without its configuration the handler answers
+503 and calls nobody.
+
+## A weakness of the installed adapter
+
+`@astrojs/vercel` 8.2.11 lets any caller replace the path of a request, with the header
+`x-astro-path` or the query value `x_astro_path` (CVE-2026-33768, GHSA-mr6q-rp88-fx84). It
+matters as soon as **any** route is built on demand (`prerender = false`, or
+`output: 'server'`), whether or not that route is configured, because the site then ships a
+server function:
+
+- A caller can use `/_image?x_astro_path=...` to make the function fetch another host and
+  serve its content, scripts included, from the site's official domain.
+- A firewall rule that goes by a path does not hold. The build sends `/api/report`,
+  `/_image` and `/_server-islands/...` to one function, and the host may also serve that
+  function under its own name, `/_render` (not tried on the real host). So a request to
+  `/_image?x_astro_path=/api/report` reaches the report handler, while the firewall sees
+  `/_image`. What the handler itself checks (shape, size, the private repository, repeats,
+  the cap) still applies to such a request. The code cannot see the query form, so it does
+  not try to close this.
+
+**So the adapter must be moved to a fixed version before any on-demand route is added.** This
+weakness is fixed in 10.0.2, a later related one in 11.0.3. The upgrade changes the site's
+framework version and is the owner's decision. The firewall rules below do not replace it.
+`tests/static.test.ts` fails when a page asks to be built on demand, or when
+`astro.config.mjs` sets `output: 'server'`.
+
+## The route
+
+After the upgrade, restore this as `src/pages/api/report.ts`, and change
+`tests/static.test.ts` to allow it:
+
+```ts
+import type { APIRoute } from 'astro';
+import { handleReport } from '../../lib/report/handler.ts';
+
+export const prerender = false;
+
+const answer: APIRoute = ({ request }) =>
+  handleReport(request, {
+    fetch: globalThis.fetch,
+    now: Date.now,
+    env: process.env,
+    log: (line) => console.log(line),
+  });
+
+export const POST = answer;
+/** Every other method; the handler answers 405. */
+export const ALL = answer;
+```
 
 ## Request
 
@@ -40,12 +92,12 @@ answer repeats anything from the request.
 | 415 | `{"error": "media_type"}` | not `application/json` in UTF-8 |
 | 503 | `{"error": "closed"}` | not configured, the daily cap, GitHub refused or was too slow, anything unexpected |
 
-Some answers do not come from this code and are not in this form. For example:
+Some answers would not come from this code and are not in this form. For example:
 
 - 429 from the host's firewall, once the rule below exists;
 - 413 from the host, for a body above its own limit (4.5 MB);
 - 5xx from the host, when the function fails or cannot start;
-- 403 from the adapter, to a request with an `x-astro-locals` header;
+- 403 from the adapter (seen in 8.2.11), to a request with an `x-astro-locals` header;
 - 403 from Astro's origin check (`security.checkOrigin`), before the route runs, to a
   cross-origin `POST`, `PUT`, `PATCH` or `DELETE` with a form or `text/plain` type or with
   no type at all.
@@ -106,26 +158,9 @@ Outcomes: `filed`, `repeat`, `refused`, `not_configured`, `cap`, `deadline`, `ne
 connection, or it broke before the answer was read), `github_refused` (see `github_status`),
 `github_answer` (not the expected JSON), `not_private` (see above), `unexpected`.
 
-## A weakness of the installed adapter
-
-`@astrojs/vercel` 8.2.11 lets any caller replace the path of a request, with the header
-`x-astro-path` or the query value `x_astro_path` (CVE-2026-33768, GHSA-mr6q-rp88-fx84). The
-build sends `/api/report`, `/_image` and `/_server-islands/...` to one function, and the host
-may also serve that function under its own name, `/_render` (not tried on the real host). So
-a request to `/_image?x_astro_path=/api/report` reaches this endpoint, while the firewall
-sees `/_image`. **With this adapter no firewall rule that goes by the path `/api/report` is
-dependable.** What the code itself checks (shape, size, the private repository, repeats, the
-cap) still applies to such a request. The code cannot see the query form, so it does not
-try to close this.
-
-There are two ways to deal with it:
-
-- Move the site to a fixed adapter before the endpoint goes live. This one is fixed in
-  10.0.2, a later related one in 11.0.3. It changes the site's framework version and is the
-  owner's decision.
-- The firewall rules below. The one that limits reports does not go by the path at all.
-
 ## Firewall rules
+
+These were written for 8.2.11. Check them again against the adapter the site moves to.
 
 1. Deny every request that has the header `x-astro-path` or the query key `x_astro_path`. The
    site uses neither.
@@ -149,7 +184,7 @@ No rule may show a browser challenge to the app's `POST`: the app is not a brows
 
 ## Setting it up
 
-1. Decide about the adapter (above).
+1. Upgrade the adapter to a fixed version, then restore the route (both above).
 2. Make a private repository for reports only, with issues on. **If it is made public later,
    every report already in it is published.**
 3. Everyone who watches it sets its notifications to web only. A mailed notification carries
@@ -195,7 +230,7 @@ No rule may show a browser challenge to the app's `POST`: the app is not a brows
   also works at once. Removing one of the four settings and deploying again closes the site's
   public address only: an earlier deployment keeps the values it was built with and stays
   reachable at its own address, unless the host protects those addresses. A deny rule for the
-  path `/api/report` is not enough with the installed adapter.
+  path `/api/report` is not enough with adapter 8.2.11.
 - The key may have leaked: delete it in the App's settings, make a new one, set it in the
   host's environment, deploy again. It reaches only what the App is installed on.
 - A person asks for their report to be removed: find the issue by its reference, delete it.
