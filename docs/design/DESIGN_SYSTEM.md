@@ -1002,6 +1002,29 @@ either way (`motion-reduce:transition-none`). In forced colours the note keeps a
 rule on `.bg-toast`, shared by every surface on the token: its alpha would otherwise let the row
 behind it show through); the button's focus shows as the `Highlight` outline. Use: the memoir header's "together for N days" (`memoir-together-info`).
 
+### Tour spotlight
+
+`Spotlight` (`design/tour/`) shows one step of a guided tour: the window is dimmed with `bg-scrim`
+panels around a lit rectangle (the target plus 6 px, kept inside the window) with a neutral
+`ring-2 ring-surface`, and a level-2 card (`bg-card rounded-card shadow-card`, `w-80`) sits beside
+it. Without a target one panel covers the window and the card is centred. The caller passes the
+element and every string, translated; Next is the one `primary` button, Back `secondary`, Skip
+`ghost`.
+
+- **Layer.** Portaled to `<body>` at `Z_INDEX.TOUR`, in brand scope. It is the exception to "open
+  dialogs with `Modal`": it stays off the dialog stack and never makes `#root` inert, so the app,
+  or a dialog the tour opened, stays as it is behind it. Use it for tours only.
+- **Input.** Its layer takes every pointer event. While it shows, every key but Tab is kept from
+  the app, and so is Ctrl + wheel. Enter / → is next, ← back, Escape skip; with the focus on Skip or
+  Back, Enter presses that button instead, and Space presses whichever button has the focus; no other
+  key acts. A held key acts once (its repeats are swallowed; Escape's still skip). The card is a `role="dialog"`
+  with `aria-modal`; Next takes the focus on mount and on every step change, and Tab cycles inside
+  the card. The caller gives the focus back when the tour ends.
+- **Placement.** `placeCard` tries right, left, bottom, then top, 12 px from the lit area and from
+  the window's edge. Only when no side has room does the card cover part of the lit area.
+- **Motion.** The panels, ring and card glide between steps (`duration-base ease-standard`); with
+  reduced motion they change at once. In forced colours the ring is a 2 px system-colour outline.
+
 ### Cross-group markers
 
 In lists that mix groups (search results and their member filter chips), a 6–8 px dot shows
@@ -1783,7 +1806,8 @@ buttons are not drawn when a viewer holds a single item.
 
 `Z_INDEX` (`frontend/src/constants/zIndex.ts`) is the only source of layering for
 overlays: `DROPDOWN` 50 (menus anchored in the frame), `DIALOG` 100 plus `DIALOG_STEP` 10 per
-stacked dialog, `POPOVER` 1000 (portaled menus, above any dialog) and `TOAST` 1100 (above
+stacked dialog, `POPOVER` 1000 (portaled menus, above any dialog), `TOUR` 1050 (the tour
+spotlight, above menus and dialogs; see "Tour spotlight") and `TOAST` 1100 (above
 everything, e.g. the settings error toast, which waits for open dialogs to close). No
 `z-[…]`, `z-40` or `z-50` classes; `z-10` / `z-20` stay for stacking inside one frame (sticky
 headers, viewer chrome).
