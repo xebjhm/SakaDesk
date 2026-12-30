@@ -794,6 +794,19 @@ describe('AI tab', () => {
             expect(link && new URL(link.getAttribute('href')!).host).toBe(keyHost);
         });
 
+        it('Groq is marked as on trial, in the list and once chosen', async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(providerSelect()).toBeEnabled());
+            const names = [...providerSelect().querySelectorAll('option')].map(o => o.textContent);
+            expect(names).toEqual(['—', 'Google Gemini', 'Groq (trial)']);
+            const note = i18n.t('translation.dataPolicy.groqTrial');
+            expect(screen.queryByText(note)).not.toBeInTheDocument();
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            expect(await screen.findByText(note)).toBeInTheDocument();
+        });
+
         it("links to Google's own pages for the key, the limits and the prices", async () => {
             mockAi();
             renderModal();

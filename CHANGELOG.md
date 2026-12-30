@@ -8,8 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Groq can be used for transcription and translation**, as well as Gemini.
-  It also has a free plan and normally does not keep what you send. SakaDesk
+- **Groq can be used for transcription and translation, on trial**, as well as
+  Gemini. It also has a free plan and normally does not keep what you send, but
+  it has not been used much here yet, so please report anything odd. SakaDesk
   stores a key for each, so you can switch in Settings without typing it again.
 
 ### Changed

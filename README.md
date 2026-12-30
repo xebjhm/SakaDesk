@@ -72,7 +72,7 @@ app; it checks the release signature before it installs an update.
   with posters you can save.
 - **Transcription and translation** (optional): turn a voice message or video
   into text, or translate a message or a blog post, with your own Google Gemini
-  or Groq API key. Translations come in the language SakaDesk is shown in, unless you
+  or Groq (trial) API key. Translations come in the language SakaDesk is shown in, unless you
   choose another in Settings; with SakaDesk in Japanese, choose one there
   first.
 

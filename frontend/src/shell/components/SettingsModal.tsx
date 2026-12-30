@@ -1053,6 +1053,8 @@ interface AiProvider {
     label: string;
     /** Who receives the content, as the descriptions name it. */
     company: string;
+    /** Shown as on trial: nobody has used it with a real key yet. */
+    trial?: boolean;
     keyExample: string;
     /** What the provider does with the content, and its limits. */
     notes: readonly string[];
@@ -1076,8 +1078,9 @@ const AI_PROVIDERS: Record<string, AiProvider> = {
     groq: {
         label: 'Groq',
         company: 'Groq',
+        trial: true,
         keyExample: 'gsk_...',
-        notes: ['translation.dataPolicy.groqData', 'translation.dataPolicy.groqLimits'],
+        notes: ['translation.dataPolicy.groqTrial', 'translation.dataPolicy.groqData', 'translation.dataPolicy.groqLimits'],
         links: [
             { href: 'https://console.groq.com/keys', label: 'translation.settings.linkGetKey' },
             { href: 'https://console.groq.com/docs/rate-limits', label: 'translation.settings.linkLimits' },
@@ -1415,7 +1418,7 @@ function AiTab() {
                             >
                                 <option value="">—</option>
                                 {Object.entries(AI_PROVIDERS).map(([id, p]) => (
-                                    <option key={id} value={id}>{p.label}</option>
+                                    <option key={id} value={id}>{p.trial ? t('translation.settings.providerTrial', { name: p.label }) : p.label}</option>
                                 ))}
                             </Select>
                             {chosen && (

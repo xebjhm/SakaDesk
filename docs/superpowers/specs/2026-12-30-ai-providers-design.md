@@ -1,6 +1,7 @@
 # AI providers: automatic Gemini models, and Groq
 
-Date: 2026-12-30. Status: written for the owner's review; nothing is built.
+Date: 2026-12-30. Status: built. Gemini is in dev (#71). Groq follows, marked as
+on trial, without the quality comparison, which the owner dropped on 2026-12-31.
 
 ## Why
 
@@ -12,7 +13,8 @@ free plan are offered.
 ## Decided by the owner
 
 - Gemini gets an automatic model list, and Groq is added in the same round of work.
-- Groq ships only after the owner has compared its quality on real messages.
+- Groq was to ship only after the owner had compared its quality on real messages. On 2026-12-31
+  the owner dropped that: Groq ships marked as on trial, and what users report gets fixed.
 - OpenAI stays hidden: its code is kept and it is not offered in Settings.
 
 Everything else below is a proposal.
@@ -73,7 +75,7 @@ Sources: Google's `pricing`, `deprecations`, `models`, `whats-new-gemini-3.6` pa
   with the member's and group's names. Segments that Whisper marks as probably not speech are
   dropped, so silence does not become invented text.
 - Groq's model names carry no common version, so `auto` is a short ordered list, checked against
-  the models Groq reports as active. The comparison below sets the order. This part can still need
+  the models Groq reports as active. The order was not tested on real messages. This part can still need
   a release when Groq retires everything on it.
 - The menu lists active text models, without speech, safety and voice models.
 - A long blog can exceed 8K tokens in one request, and a video can exceed 25 MB. Both get their own
@@ -121,10 +123,9 @@ These are pinned by existing tests, so approving this document approves changing
 ## Order of work
 
 1. **Pull request 1: Gemini.** Automatic models, parameters, wrong-key fix, wording. Useful alone.
-2. **Pull request 2: Groq.** Separate keys, translation, transcription. Not merged until the
-   comparison is accepted.
+2. **Pull request 2: Groq.** Separate keys, translation, transcription, the trial mark.
 
-## Quality comparison
+## Quality comparison (dropped 2026-12-31, not run)
 
 - The owner makes a Groq key and enters it in the test build's Settings, never in chat.
 - About 20 messages, 2 blogs and 8 recordings (one silent) that the owner agrees to send to both

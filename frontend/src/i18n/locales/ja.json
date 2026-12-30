@@ -815,6 +815,7 @@
       "provider": "プロバイダー",
       "model": "モデル",
       "modelAuto": "自動（おすすめ）：{{model}}",
+      "providerTrial": "{{name}}（お試し）",
       "chosenProvider": "選択した AI サービス",
       "linkGetKey": "APIキーを取得",
       "linkLimits": "利用上限を確認",
@@ -850,6 +851,7 @@
     "dataPolicy": {
       "geminiFree": "無料プランでは Flash と Flash-Lite が使えます。利用回数の上限は Google が決めています。送った内容は、Google の製品改善に使われることがあります。",
       "geminiPaid": "有料プランでは、送った内容が製品改善に使われることはありません。",
+      "groqTrial": "Groq は SakaDesk に加わったばかりで、まだお試し段階です。うまくいかないことがあるかもしれません。気になるときは Gemini に戻せます。様子を知らせていただけると助かります。",
       "groqData": "送った内容は、通常 Groq に保存されません。不具合や不正利用の調査のため、最長30日間記録されることがあります。",
       "groqLimits": "無料プランは1日に使える回数が少なめです。長いブログや大きな動画は、処理できないことがあります。",
       "openai": "APIデータはトレーニングに使用されません"

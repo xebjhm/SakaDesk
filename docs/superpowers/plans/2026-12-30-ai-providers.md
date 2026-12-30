@@ -62,7 +62,7 @@ providers accept `fallback_model` and `on_refused`; `GET /api/translation/models
   key; data-use sentence and links replace the counts and price.
 - [ ] Full backend and frontend suites, ruff, mypy, tsc, eslint.
 
-## Pull request 2: Groq (not merged before the owner accepts the comparison)
+## Pull request 2: Groq (on trial)
 
 ### Task 4: One key per provider
 
@@ -74,6 +74,6 @@ providers accept `fallback_model` and `on_refused`; `GET /api/translation/models
 - [ ] Shared OpenAI-compatible translator; `whisper-large-v3` with segments; codes `too_long` and
   `file_too_large`; per-day refusals map to `daily_limit`; wording names the chosen provider.
 
-### Task 6: Comparison tool
+### Task 6: Comparison tool (dropped 2026-12-31, not run)
 
 - [ ] A script that runs chosen samples through both providers and writes a local page.

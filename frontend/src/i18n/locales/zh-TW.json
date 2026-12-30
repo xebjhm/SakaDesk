@@ -815,6 +815,7 @@
       "provider": "服務提供者",
       "model": "模型",
       "modelAuto": "自動（建議）：{{model}}",
+      "providerTrial": "{{name}}（試用）",
       "chosenProvider": "你選擇的 AI 服務",
       "linkGetKey": "申請 API 金鑰",
       "linkLimits": "查看用量上限",
@@ -850,6 +851,7 @@
     "dataPolicy": {
       "geminiFree": "免費方案可以使用 Flash 和 Flash-Lite，次數上限由 Google 決定。送出的內容可能會被 Google 用來改善產品。",
       "geminiPaid": "付費方案送出的內容不會用來改善產品。",
+      "groqTrial": "Groq 剛加入 SakaDesk，還在試用階段，結果可能不太穩定。覺得不對勁的話，可以先換回 Gemini，也歡迎回報給我們。",
       "groqData": "Groq 一般不會保留送出的內容。為了調查故障或濫用，可能會記錄最多 30 天。",
       "groqLimits": "免費方案每天能用的次數較少，太長的 Blog 或太大的影片可能無法處理。",
       "openai": "API 資料不會用於訓練"
