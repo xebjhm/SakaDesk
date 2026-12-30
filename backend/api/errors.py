@@ -68,11 +68,15 @@ def _is_daily_limit(response: httpx.Response) -> bool:
     """True when a 429 answer names a per-day quota.
 
     Gemini lists the exhausted quotas as ``error.details[].violations[].quotaId``
-    (e.g. ``GenerateRequestsPerDayPerProjectPerModel-FreeTier``). Any other body
+    (e.g. ``GenerateRequestsPerDayPerProjectPerModel-FreeTier``); Groq says
+    "tokens per day" or "requests per day" in ``error.message``. Any other body
     reads as the short-term limit.
     """
     try:
-        details = response.json()["error"]["details"]
+        error = response.json()["error"]
+        if " per day" in str(error.get("message", "")):
+            return True
+        details = error["details"]
         return any(
             "PerDay" in str(violation.get("quotaId", ""))
             for detail in details
@@ -90,9 +94,10 @@ def ai_provider_error(exc: Exception) -> CodedHTTPException:
     """
     # Semantic provider failures (safety block, truncation, empty/bad response).
     if isinstance(exc, ProviderError):
-        # safety_blocked isn't retryable → 422; the rest are 502 (upstream gave
-        # us something unusable). Either way the code selects the user message.
-        status = 422 if exc.code == "safety_blocked" else 502
+        # Not retryable → 422; the rest are 502 (upstream gave us something
+        # unusable). Either way the code selects the user message.
+        final = ("safety_blocked", "too_long", "file_too_large")
+        status = 422 if exc.code in final else 502
         return CodedHTTPException(status, exc.code, str(exc) or exc.code)
 
     if isinstance(exc, httpx.HTTPStatusError):

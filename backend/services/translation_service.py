@@ -2,7 +2,7 @@
 Translation service for SakaDesk.
 
 Provides AI-powered Japanese-to-target-language translation using cloud LLM APIs,
-with a provider abstraction for multiple backends (Gemini, OpenAI).
+with a provider abstraction for multiple backends (Gemini, Groq, OpenAI).
 
 Translations are cached client-side in localStorage — no server-side storage.
 """
@@ -19,10 +19,11 @@ from backend.services.ai_errors import (
     EmptyOutputError,
     IncompleteOutputError,
     SafetyBlockedError,
+    TooLongError,
     is_key_rejection,
     raise_no_candidates,
 )
-from backend.services.ai_models import BUILT_IN_MODEL, GeminiCatalog
+from backend.services.ai_models import BUILT_IN_MODEL, ModelCatalog
 from backend.services.background_tasks import track_background_task
 
 # Result of a provider connectivity probe: reachable+authorized, key rejected,
@@ -93,7 +94,7 @@ LANGUAGE_NAMES: dict[str, str] = {
 # System instruction for idol group translation
 # ---------------------------------------------------------------------------
 # Gemini uses this via `system_instruction` (higher priority than user message).
-# OpenAI uses it as the `system` message. Organized by category.
+# Groq and OpenAI use it as the `system` message. Organized by category.
 
 _SYSTEM_INSTRUCTION = """You are a specialist translator for Japanese idol group content (坂道シリーズ: 日向坂46, 櫻坂46, 乃木坂46).
 
@@ -215,7 +216,7 @@ class GeminiProvider(TranslationProvider):
     """Google Gemini translation provider.
 
     ``auto`` is the model catalog when the app chose ``model`` itself; a model
-    that Google refuses is then replaced once (:meth:`GeminiCatalog.call`). A
+    that Google refuses is then replaced once (:meth:`ModelCatalog.call`). A
     model the user picked is never replaced.
     """
 
@@ -223,7 +224,7 @@ class GeminiProvider(TranslationProvider):
         self,
         api_key: str,
         model: str = BUILT_IN_MODEL,
-        auto: Optional[GeminiCatalog] = None,
+        auto: Optional[ModelCatalog] = None,
     ):
         self._api_key = api_key
         self._model = model
@@ -307,50 +308,82 @@ class GeminiProvider(TranslationProvider):
         return "unreachable"
 
 
-class OpenAIProvider(TranslationProvider):
-    """OpenAI translation provider."""
+class _ChatCompletionsProvider(TranslationProvider):
+    """A provider with OpenAI's chat completions API.
 
-    def __init__(self, api_key: str, model: str = "gpt-4o-mini"):
+    ``auto`` is the model catalog when the app chose ``model`` itself
+    (:meth:`ModelCatalog.call`).
+    """
+
+    _name: str
+    _base_url: str
+
+    def __init__(self, api_key: str, model: str, auto: Optional[ModelCatalog] = None):
         self._api_key = api_key
         self._model = model
+        self._auto = auto
+
+    def _options(self, model: str) -> dict[str, Any]:
+        """Request fields that depend on the provider and the model."""
+        return {"temperature": 0.3}
 
     async def translate(
         self, prompt: str, system_instruction: Optional[str] = None
     ) -> str:
-        url = "https://api.openai.com/v1/chat/completions"
+        if self._auto is None:
+            return await self._translate(self._model, prompt, system_instruction)
+        text, self._model = await self._auto.call(
+            self._model,
+            lambda model: self._translate(model, prompt, system_instruction),
+        )
+        return text
+
+    async def _translate(
+        self, model: str, prompt: str, system_instruction: Optional[str]
+    ) -> str:
         system_msg = system_instruction or (
             "You are a precise Japanese translator. "
             "Output only the translation, no explanations."
         )
         payload = {
-            "model": self._model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": prompt},
             ],
-            "temperature": 0.3,
+            **self._options(model),
         }
-        logger.debug("translation.openai_request", model=self._model)
+        logger.debug(f"translation.{self._name}_request", model=model)
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
-                url, headers={"Authorization": f"Bearer {self._api_key}"}, json=payload
+                f"{self._base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json=payload,
             )
-            if resp.status_code != 200:
-                logger.error(
-                    "translation.openai_http_error",
-                    model=self._model,
-                    status=resp.status_code,
-                )
-            resp.raise_for_status()
-            data = resp.json()
-            return cast(str, data["choices"][0]["message"]["content"])
+        if resp.status_code != 200:
+            logger.error(
+                f"translation.{self._name}_http_error",
+                model=model,
+                status=resp.status_code,
+            )
+        if resp.status_code == 413:
+            raise TooLongError("The text is too long for one request.")
+        resp.raise_for_status()
+        choice = resp.json()["choices"][0]
+        # The same rule as for Gemini: cut-off text is never shown as complete.
+        if choice.get("finish_reason") == "length":
+            raise IncompleteOutputError("Translation incomplete (length)")
+        text = choice["message"].get("content")
+        if not text:
+            raise EmptyOutputError("The provider returned no text")
+        return cast(str, text)
 
     async def check_connection(self) -> ConnectionStatus:
-        url = "https://api.openai.com/v1/models"
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(
-                    url, headers={"Authorization": f"Bearer {self._api_key}"}
+                    f"{self._base_url}/models",
+                    headers={"Authorization": f"Bearer {self._api_key}"},
                 )
         except httpx.HTTPError:
             return "unreachable"
@@ -359,6 +392,37 @@ class OpenAIProvider(TranslationProvider):
         if resp.status_code in (401, 403):
             return "auth"
         return "unreachable"
+
+
+class OpenAIProvider(_ChatCompletionsProvider):
+    """OpenAI translation provider. Not offered in Settings: it has no free plan.
+
+    ``gpt-4o-mini`` shuts down on 2027-01-14; choose a current model before
+    offering this provider.
+    """
+
+    _name = "openai"
+    _base_url = "https://api.openai.com/v1"
+
+    def __init__(self, api_key: str, model: str = "gpt-4o-mini"):
+        super().__init__(api_key, model)
+
+
+class GroqProvider(_ChatCompletionsProvider):
+    """Groq translation provider."""
+
+    _name = "groq"
+    _base_url = "https://api.groq.com/openai/v1"
+
+    def _options(self, model: str) -> dict[str, Any]:
+        # Reasoning counts against the free plan's 8K tokens a minute. The
+        # accepted values differ by model; one that is not known gets none.
+        options = super()._options(model)
+        if model.startswith("openai/gpt-oss"):
+            options.update(reasoning_effort="low", include_reasoning=False)
+        elif model.startswith("qwen/qwen3"):
+            options["reasoning_effort"] = "none"
+        return options
 
 
 # ---------------------------------------------------------------------------

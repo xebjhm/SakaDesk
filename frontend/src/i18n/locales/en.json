@@ -4,7 +4,7 @@
     "no_api_key": "No API key set. Add your API key in Settings → AI.",
     "no_model": "No model selected. Pick one in Settings → AI.",
     "invalid_key": "Your API key was rejected. Check or re-enter it in Settings → AI.",
-    "wrong_provider": "Transcription needs Gemini. Switch the provider to Gemini in Settings → AI.",
+    "wrong_provider": "Transcription needs Gemini or Groq. Choose one of them in Settings → AI.",
     "rate_limit": "The AI service's limit has been reached. Wait a moment and try again. If it still doesn't work, the day's limit may be used up.",
     "daily_limit": "The day's limit for the AI service has been reached. It can be used again once the limit resets.",
     "unavailable": "The AI service is temporarily unavailable. Try again shortly.",
@@ -15,6 +15,8 @@
     "safety_blocked": "Blocked by the safety filter — this content can't be processed.",
     "incomplete": "The result came back incomplete. Please try again.",
     "bad_response": "The provider returned an unexpected response. Please try again.",
+    "too_long": "This text is too long for the AI service. Gemini takes longer texts; you can switch in Settings → AI.",
+    "file_too_large": "This file is too large for the AI service. Gemini takes larger files; you can switch in Settings → AI.",
     "unknown_provider": "Unknown provider selected. Pick a supported one in Settings → AI.",
     "unknown": "Something went wrong. Please try again."
   },
@@ -159,7 +161,7 @@
     "upToDate": "You're up to date",
     "updateCheckFailed": "Check failed",
     "transcriptionDevice": "Transcription",
-    "transcriptionDeviceDesc": "Turns speech into text. When you ask for it, that voice message or video is sent to Google, together with the member's and group's names. A video is sent as the whole file, picture included.",
+    "transcriptionDeviceDesc": "Turns speech into text. When you ask for it, that voice message or video is sent to {{company}}, together with the member's and group's names. A video is sent as the whole file, picture included.",
     "aiProvider": "AI Provider",
     "resetDefaults": "Reset to defaults",
     "resetConfirm": "Reset settings to defaults? Your data folder, display language, AI provider, model and saved API key are kept.",
@@ -811,10 +813,12 @@
     "translatedPartial": "✓ translated (partial)",
     "settings": {
       "title": "Translation",
-      "titleDesc": "Translates messages and blog posts. When you ask for it, that text is sent to Google, together with the member's and group's names.",
+      "titleDesc": "Translates messages and blog posts. When you ask for it, that text is sent to {{company}}, together with the member's and group's names.",
       "provider": "Provider",
       "model": "Model",
       "modelAuto": "Automatic (recommended): {{model}}",
+      "providerTrial": "{{name}} (trial)",
+      "chosenProvider": "the AI provider you choose",
       "linkGetKey": "Get an API key",
       "linkLimits": "Your limits",
       "linkPricing": "Prices",
@@ -849,6 +853,9 @@
     "dataPolicy": {
       "geminiFree": "Free plan: Flash and Flash-Lite can be used, within limits that Google sets. Google may use what you send to improve its products.",
       "geminiPaid": "Paid plan: what you send isn't used to improve Google's products.",
+      "groqTrial": "Groq is new in SakaDesk and still on trial, so results may vary. If something looks off, you can switch back to Gemini, and a report from you would help.",
+      "groqData": "Groq normally doesn't keep what you send. It may be logged for up to 30 days to look into faults or misuse.",
+      "groqLimits": "The free plan has a small daily limit, and long blog posts or large videos may not go through.",
       "openai": "API data not used for training"
     }
   },

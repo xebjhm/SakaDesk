@@ -2,9 +2,9 @@
 Transcription API for SakaDesk.
 Handles on-demand transcription requests and cached transcript retrieval.
 
-Gemini-only pipeline: Gemini returns the Japanese text and timestamped segments
-in one call. An API key is required — requests return 400 when none is
-configured (there is no local Whisper fallback).
+Gemini or Groq (Whisper) returns the Japanese text and timestamped segments in one
+call; the provider chosen in Settings is used. An API key is required — requests
+return 400 when none is configured (there is no local Whisper fallback).
 """
 
 import asyncio
@@ -20,6 +20,7 @@ from backend.services.transcription_service import (
     TranscriptionStorage,
     TranscriptionResult,
     GeminiTranscriptionProvider,
+    GroqTranscriptionProvider,
 )
 from backend.services.ai_models import AUTO_MODEL, gemini_catalog
 from backend.services.translation_service import join_in_flight
@@ -75,6 +76,13 @@ def _get_gemini_api_key(saved_provider: str | None) -> str | None:
     from backend.api.translation import _load_api_key_for
 
     return _load_api_key_for("gemini", saved_provider)
+
+
+def _get_groq_api_key(saved_provider: str | None) -> str | None:
+    """Load the Groq API key (shared with translation)."""
+    from backend.api.translation import _load_api_key_for
+
+    return _load_api_key_for("groq", saved_provider)
 
 
 class TranscribeRequest(BaseModel):
@@ -187,17 +195,18 @@ async def transcribe(request: TranscribeRequest):
         provider = config.get("translation_provider")
         # Both checked before the key load. The key outlives the choice of
         # provider (see configure in translation.py), so with none chosen it must
-        # not be used; for a non-Gemini one the load would only answer None.
+        # not be used; for one that cannot transcribe it would only answer None.
         if not provider:
             logger.info("transcription_refused", reason="no_provider")
             raise CodedHTTPException(
                 400, "no_provider", "No transcription provider configured."
             )
-        if provider != "gemini":
+        if provider not in ("gemini", "groq"):
             raise CodedHTTPException(
-                400, "wrong_provider", "Transcription requires the Gemini provider."
+                400, "wrong_provider", "Transcription requires Gemini or Groq."
             )
-        api_key = await asyncio.to_thread(_get_gemini_api_key, provider)
+        load_key = _get_groq_api_key if provider == "groq" else _get_gemini_api_key
+        api_key = await asyncio.to_thread(load_key, provider)
 
         # Extract member/group context from member_path
         # e.g., "日向坂46/messages/85 朝霧 里穂/137 朝霧 里穂"
@@ -218,17 +227,21 @@ async def transcribe(request: TranscribeRequest):
                 400, "no_api_key", "No API key configured for transcription."
             )
 
-        # Provider and model come from settings (shared with translation)
-        catalog = await gemini_catalog()
-        catalog.refresh_in_background(api_key)
-        setting = catalog.clean_setting(config.get("translation_model"))
-        model = catalog.resolve(setting)
-
-        gemini_provider = GeminiTranscriptionProvider(
-            api_key=api_key,
-            model=model,
-            auto=catalog if setting == AUTO_MODEL else None,
-        )
+        # Provider and model come from settings (shared with translation). On
+        # Groq the saved model is for text; speech has a model of its own.
+        ai_provider: GeminiTranscriptionProvider | GroqTranscriptionProvider
+        if provider == "groq":
+            ai_provider = GroqTranscriptionProvider(api_key)
+        else:
+            catalog = await gemini_catalog()
+            catalog.refresh_in_background(api_key)
+            setting = catalog.clean_setting(config.get("translation_model"))
+            ai_provider = GeminiTranscriptionProvider(
+                api_key=api_key,
+                model=catalog.resolve(setting),
+                auto=catalog if setting == AUTO_MODEL else None,
+            )
+        model = ai_provider.model
 
         async def _transcribe_and_save() -> tuple[TranscriptionResult, bool]:
             """The transcript, and whether it is an earlier one (nothing was paid)."""
@@ -247,7 +260,7 @@ async def transcribe(request: TranscribeRequest):
                     return earlier, True
 
             try:
-                gemini_text, segments = await gemini_provider.transcribe(
+                full_text, segments = await ai_provider.transcribe(
                     media_path, member_name=member_name, group_name=group_display
                 )
             except FileNotFoundError:
@@ -265,20 +278,20 @@ async def transcribe(request: TranscribeRequest):
 
             duration = segments[-1].end if segments else 0.0
 
-            # SD-BE-API-03: a present-but-silent audio track makes Gemini honour the
+            # SD-BE-API-03: a present-but-silent audio track makes the provider honour the
             # "return an empty segments array" rule (transcription_service.py:44-46).
             # Flag that empty result as no_speech so the UI shows the localized "no
             # audible speech" note instead of caching a blank, broken-looking panel
             # forever (TranscriptPanel only shows the note when no_speech is true).
-            no_speech = not segments and not gemini_text.strip()
+            no_speech = not segments and not full_text.strip()
 
             result = TranscriptionResult(
                 message_id=request.message_id,
                 media_type=media_type,
                 language="ja",
-                model=gemini_provider.model,
+                model=ai_provider.model,
                 duration_seconds=round(duration, 2),
-                full_text=gemini_text,
+                full_text=full_text,
                 segments=segments,
                 no_speech=no_speech,
             )

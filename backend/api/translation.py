@@ -1,6 +1,6 @@
 """
 Translation API for SakaDesk.
-Handles on-demand translation requests using cloud LLM providers (Gemini, OpenAI).
+Handles on-demand translation requests using cloud LLM providers (Gemini, Groq, OpenAI).
 """
 
 import asyncio
@@ -23,12 +23,16 @@ from backend.services.session_store import credential_lock
 from backend.services.ai_models import (
     AUTO_MODEL,
     BUILT_IN_MODEL,
-    GeminiCatalog,
+    GroqCatalog,
+    ModelCatalog,
+    catalog_for,
     gemini_catalog,
+    groq_catalog,
     is_gemini_model_id,
 )
 from backend.services.translation_service import (
     GeminiProvider,
+    GroqProvider,
     OpenAIProvider,
     TranslationProvider,
     build_blog_translation_prompt,
@@ -79,7 +83,17 @@ class TranslateRequest(BaseModel):
 # --- Provider helpers ---
 
 
+# Gemini's key (and OpenAI's, which Settings does not offer): one entry that
+# records the provider it belongs to. Groq has an entry of its own, so changing
+# between the two keeps both keys. The uninstaller lists both (setup.iss).
 _API_KEY_CREDENTIAL_GROUP = "llm_provider_api_key"
+_GROQ_KEY_CREDENTIAL_GROUP = "llm_provider_api_key_groq"
+
+
+def _credential_group(provider: Optional[str]) -> str:
+    if provider == "groq":
+        return _GROQ_KEY_CREDENTIAL_GROUP
+    return _API_KEY_CREDENTIAL_GROUP
 
 
 def _trim_api_key(api_key: Optional[str]) -> Optional[str]:
@@ -97,27 +111,31 @@ def _save_api_key(api_key: str, provider: Optional[str]) -> None:
     tm = get_token_manager()
     with credential_lock():
         tm.store.save(
-            _API_KEY_CREDENTIAL_GROUP, {"api_key": api_key, "provider": provider}
+            _credential_group(provider), {"api_key": api_key, "provider": provider}
         )
     _invalidate_key_status_cache()
 
 
-def _load_api_key() -> Optional[str]:
-    """Load translation API key from the OS credential manager (under the store lock).
+def _load_api_key(provider: Optional[str] = None) -> Optional[str]:
+    """Load the API key in ``provider``'s entry (under the store lock).
+
+    Callers use :func:`_load_api_key_for`, which checks whose key it is.
 
     Surrounding whitespace is dropped, so a key saved with a stray space or line
     break works; a key with nothing else in it reads as ``None``.
     """
     tm = get_token_manager()
     with credential_lock():
-        data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
+        data = tm.store.load(_credential_group(provider))
     if data:
         return _trim_api_key(cast(Optional[str], data.get("api_key")))
     return None
 
 
 def _stored_key_provider(saved_provider: Optional[str]) -> Optional[str]:
-    """Provider the stored key belongs to, or ``None`` if no key is stored.
+    """Provider the key in the shared entry belongs to, or ``None`` if it is empty.
+
+    Groq's key is not in that entry; ``saved_provider`` is never ``"groq"``.
 
     A key stored before the provider was recorded belongs to ``saved_provider``
     (the provider currently saved in settings); that is recorded on this first
@@ -152,16 +170,23 @@ def _load_api_key_for(
     A key saved for another provider is never returned, so it can never be sent
     to the wrong host.
     """
+    if provider == "groq":
+        return _load_api_key(provider)
+    if saved_provider == "groq":
+        saved_provider = None  # says nothing about the shared entry
     if not provider or _stored_key_provider(saved_provider) != provider:
         return None
     return _load_api_key()
 
 
-def _delete_api_key() -> None:
-    """Delete translation API key from the OS credential manager (under the store lock)."""
+def _delete_api_key(provider: Optional[str] = None) -> None:
+    """Delete the key in ``provider``'s entry of the OS credential manager.
+
+    Holds the store lock.
+    """
     tm = get_token_manager()
     with credential_lock():
-        tm.store.delete(_API_KEY_CREDENTIAL_GROUP)
+        tm.store.delete(_credential_group(provider))
     _invalidate_key_status_cache()
 
 
@@ -172,6 +197,8 @@ def _delete_api_key() -> None:
 # yet". A key whose provider is not recorded yet is never cached (see
 # :func:`_load_key_status`).
 _key_status_cache: Optional[tuple[bool, Optional[str], Optional[str]]] = None
+# The same for Groq's entry, which needs no bound provider.
+_groq_key_status_cache: Optional[tuple[bool, Optional[str]]] = None
 
 
 def _mask_api_key(api_key: Optional[str]) -> Optional[str]:
@@ -193,7 +220,16 @@ def _load_key_status(
     adopted once a saved provider is known, as the startup warm-up does).
     Safe to run in a worker thread.
     """
-    global _key_status_cache
+    global _key_status_cache, _groq_key_status_cache
+    if saved_provider == "groq":
+        groq = _groq_key_status_cache
+        if groq is None:
+            api_key = _load_api_key("groq")
+            groq = _groq_key_status_cache = (
+                api_key is not None,
+                _mask_api_key(api_key),
+            )
+        return groq
     cached = _key_status_cache
     if cached is None:
         api_key = _load_api_key()
@@ -208,8 +244,9 @@ def _load_key_status(
 
 
 def _invalidate_key_status_cache() -> None:
-    global _key_status_cache
+    global _key_status_cache, _groq_key_status_cache
     _key_status_cache = None
+    _groq_key_status_cache = None
 
 
 async def warm_key_status_cache() -> None:
@@ -254,17 +291,21 @@ def _instantiate_provider(
     provider_name: str,
     model: Optional[str],
     api_key: str,
-    auto: Optional[GeminiCatalog] = None,
+    auto: Optional[ModelCatalog] = None,
 ) -> TranslationProvider:
     """Instantiate the correct provider from name/model/api_key.
 
-    ``auto`` is Gemini's model catalog when the app chose ``model`` itself.
+    ``auto`` is the provider's model catalog when the app chose ``model`` itself.
 
     A falsy ``model`` falls back to each provider class's own default rather than
     being forced to a foreign provider's id (SD-BE-API-08).
     """
     if provider_name == "gemini":
         return GeminiProvider(api_key=api_key, model=model or BUILT_IN_MODEL, auto=auto)
+    elif provider_name == "groq":
+        return GroqProvider(
+            api_key=api_key, model=model or GroqCatalog.built_in_model, auto=auto
+        )
     elif provider_name == "openai":
         # OpenAIProvider() supplies its own default model when omitted.
         if model:
@@ -315,26 +356,29 @@ async def _get_provider_from_config() -> TranslationProvider:
             400, "no_api_key", "No translation API key configured."
         )
 
-    if provider_name != "gemini":
-        # SD-BE-API-08: only Gemini's models are known here. Another provider
-        # keeps its configured model (its class default covers a missing one).
+    catalog = await catalog_for(provider_name)
+    if catalog is None:
+        # SD-BE-API-08: a provider without a model list keeps its configured
+        # model (its class default covers a missing one).
         return _instantiate_provider(provider_name, model, api_key)
-    catalog = await gemini_catalog()
     catalog.refresh_in_background(api_key)
-    return _gemini_provider(catalog, model, api_key)
+    return _provider_for_setting(provider_name, catalog, model, api_key)
 
 
-def _gemini_provider(
-    catalog: GeminiCatalog, saved_model: Optional[str], api_key: str
+def _provider_for_setting(
+    provider_name: str,
+    catalog: ModelCatalog,
+    saved_model: Optional[str],
+    api_key: str,
 ) -> TranslationProvider:
-    """The Gemini provider for a saved model setting.
+    """The provider for a saved model setting.
 
     A missing or outdated setting never stops a translation
-    (:meth:`GeminiCatalog.clean_setting`).
+    (:meth:`ModelCatalog.clean_setting`).
     """
     setting = catalog.clean_setting(saved_model)
     return _instantiate_provider(
-        "gemini",
+        provider_name,
         catalog.resolve(setting),
         api_key,
         auto=catalog if setting == AUTO_MODEL else None,
@@ -402,16 +446,17 @@ async def get_config():
 
     API key is returned as a masked string (e.g., 'AIza...xQ') so the frontend
     knows one is set without exposing the raw value.
-    A missing or outdated Gemini model is brought up to date and saved
-    (``GeminiCatalog.clean_setting``); ``model`` can be ``"auto"``.
+    A missing or outdated model is brought up to date and saved
+    (``ModelCatalog.clean_setting``); ``model`` can be ``"auto"``.
     """
     config = await load_config()
 
-    # SD-BE-API-08: this repair is persisted, so it is for Gemini only; another
-    # provider's stored model is not judged by Gemini's list.
+    # SD-BE-API-08: this repair is persisted, so a model is only judged by the
+    # list of its own provider, and left alone where there is none.
     stored_model = config.get("translation_model")
-    if config.get("translation_provider") == "gemini":
-        current = (await gemini_catalog()).clean_setting(stored_model)
+    catalog = await catalog_for(config.get("translation_provider"))
+    if catalog is not None:
+        current = catalog.clean_setting(stored_model)
         if current != stored_model:
             logger.info(
                 "translation.config_model_updated", old=stored_model, new=current
@@ -442,19 +487,22 @@ async def get_config():
 async def get_models(refresh: bool = False):
     """The models offered per provider, as ``{id, label}``, for the settings menu.
 
-    Gemini's first entry is ``auto``, labelled with the model it stands for now.
-    The last known list is answered at once. With ``refresh`` an old list is
-    first read again from Google, when Gemini is the saved provider and its key
-    is stored; a failed read answers the last known list.
+    Each first entry is ``auto``, labelled with the model it stands for now.
+    The last known lists are answered at once. With ``refresh`` an old list of
+    the saved provider is first read again, when its key is stored; a failed
+    read answers the last known list.
     """
-    catalog = await gemini_catalog()
-    if refresh and catalog.is_stale():
-        config = await load_config()
-        if config.get("translation_provider") == "gemini":
-            api_key = await asyncio.to_thread(_load_api_key_for, "gemini", "gemini")
+    if refresh:
+        saved = (await load_config()).get("translation_provider")
+        catalog = await catalog_for(saved)
+        if catalog is not None and catalog.is_stale():
+            api_key = await asyncio.to_thread(_load_api_key_for, saved, saved)
             if api_key:
                 await catalog.refresh(api_key)
-    return {"gemini": catalog.options()}
+    return {
+        "gemini": (await gemini_catalog()).options(),
+        "groq": (await groq_catalog()).options(),
+    }
 
 
 @router.post("/configure")
@@ -474,7 +522,9 @@ async def configure(request: ConfigureRequest):
     ``/clear-api-key``); it stays bound to the provider it was saved for, so it is
     not used until that provider is chosen again. A key that was never bound to
     a provider is bound to Gemini when that is chosen (the only provider the app
-    offers). Changing to another provider without a new key deletes the key.
+    offers for that entry). Groq's key is kept apart, so changing between
+    Gemini and Groq keeps both. Changing to a provider that shares Gemini's
+    entry without a new key deletes the key there.
     """
     provided = request.model_fields_set
 
@@ -501,16 +551,21 @@ async def configure(request: ConfigureRequest):
         logger.info("llm_key_ignored", reason="blank")
     if api_key:
         await asyncio.to_thread(_save_api_key, api_key, seen.get("after"))
-        if seen.get("after") == "gemini":
+        catalog = await catalog_for(seen.get("after"))
+        if catalog is not None:
             # Another key can have other models.
-            (await gemini_catalog()).expire()
+            catalog.expire()
     elif "provider" in provided:
         # A key is only valid for the provider it was saved for. This read also
         # binds a key stored before its provider was recorded, before the
         # provider is forgotten.
-        bound = await asyncio.to_thread(_stored_key_provider, seen.get("before"))
-        if request.provider is None:
-            logger.info("llm_key_kept", reason="provider_cleared")
+        before = seen.get("before")
+        bound = await asyncio.to_thread(
+            _stored_key_provider, before if before != "groq" else None
+        )
+        if request.provider is None or request.provider == "groq":
+            reason = "provider_changed" if request.provider else "provider_cleared"
+            logger.info("llm_key_kept", reason=reason)
         elif bound == "" and request.provider == "gemini":
             # Only for Gemini: a key of unknown origin must not reach another host.
             await asyncio.to_thread(_stored_key_provider, request.provider)
@@ -524,13 +579,15 @@ async def configure(request: ConfigureRequest):
 
 @router.post("/clear-api-key")
 async def clear_api_key():
-    """Delete the stored LLM API key from the OS credential manager.
+    """Delete the saved provider's API key from the OS credential manager.
 
-    Provider/model settings are left intact; only the secret is removed. Used by
-    the settings "Clear API key" action for users who want to wipe the key.
+    Another provider's key is kept. Provider/model settings are left intact;
+    only the secret is removed. Used by the settings "Clear API key" action for
+    users who want to wipe the key.
     """
-    await asyncio.to_thread(_delete_api_key)
-    logger.info("Cleared stored LLM API key")
+    provider = (await load_config()).get("translation_provider")
+    await asyncio.to_thread(_delete_api_key, provider)
+    logger.info("Cleared stored LLM API key", provider=provider)
     return {"ok": True}
 
 
@@ -567,8 +624,9 @@ async def test_connection(request: TestConnectionRequest):
             "code": "no_key",
             "detail": "No API key provided or stored.",
         }
-    if request.provider == "gemini" and request.model == AUTO_MODEL:
-        provider = _gemini_provider(await gemini_catalog(), AUTO_MODEL, api_key)
+    catalog = await catalog_for(request.provider)
+    if catalog is not None and request.model == AUTO_MODEL:
+        provider = _provider_for_setting(request.provider, catalog, AUTO_MODEL, api_key)
     else:
         provider = _instantiate_provider(request.provider, request.model, api_key)
     status = await provider.check_connection()

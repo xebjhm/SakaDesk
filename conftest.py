@@ -119,10 +119,10 @@ def _isolate_keyring(monkeypatch, tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def gemini_models(monkeypatch, tmp_path_factory):
-    """A fresh Gemini model catalog per test that does not ask Google.
+    """Fresh model catalogs per test that ask nobody; Gemini's is returned.
 
-    It counts as read a moment ago, so no AI request starts a background read
-    over the real network. Call ``expire()`` on it to test reading.
+    Each counts as read a moment ago, so no AI request starts a background read
+    over the real network. Call ``expire()`` to test reading.
     """
     import time
 
@@ -134,6 +134,12 @@ def gemini_models(monkeypatch, tmp_path_factory):
     catalog._loaded = True
     catalog._fetched_at = time.time()
     monkeypatch.setattr(ai_models, "_catalog", catalog)
+    groq = ai_models.GroqCatalog(
+        tmp_path_factory.mktemp("ai_models") / "ai_models_groq.json"
+    )
+    groq._loaded = True
+    groq._fetched_at = time.time()
+    monkeypatch.setattr(ai_models, "_groq_catalog", groq)
     return catalog
 
 
