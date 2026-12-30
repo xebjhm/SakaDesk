@@ -32,6 +32,7 @@ from backend.services.upgrade_service import (
     record_handover,
 )
 from backend.services.shutdown_state import is_shutting_down
+from backend.services.usage_notes import flags as usage_flags
 
 from backend.version import APP_VERSION
 
@@ -220,6 +221,7 @@ def settle_previous_upgrade() -> None:
             _upgrade_notice = UpgradeNotice(
                 code=INSTALL_UNFINISHED, version=handover.to_version
             )
+            usage_flags.problem("update_unfinished")
         else:
             logger.info(
                 "upgrade_handover_finished",

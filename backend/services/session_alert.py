@@ -35,6 +35,7 @@ from backend.services.notification_service import send_login_alert
 from backend.services.service_utils import get_service_display_name
 from backend.services.settings_store import load_config
 from backend.services.tray_tooltip import schedule_refresh
+from backend.services.usage_notes import flags as usage_flags
 
 logger = structlog.get_logger(__name__)
 
@@ -163,6 +164,7 @@ async def report(service: str, kind: AlertKind, now: float | None = None) -> boo
     _strikes.pop(service, None)
     _last_strike_at.pop(service, None)
     logger.info("session_alert", action="marked", service=service, kind=kind)
+    usage_flags.problem("sign_in_lost")
     desktop_bridge.set_tray_alert(True)
     schedule_refresh()
     await _toast(service)

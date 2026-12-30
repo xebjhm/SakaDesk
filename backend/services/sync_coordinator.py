@@ -47,6 +47,7 @@ from pysaka import ApiError, RateLimitedError
 from backend.api.progress import ProgressManager, progress_manager
 from backend.services.background_tasks import track_background_task
 from backend.services.shutdown_state import is_shutting_down
+from backend.services.usage_notes import flags as usage_flags
 
 logger = structlog.get_logger(__name__)
 
@@ -664,6 +665,10 @@ class SyncCoordinator:
             sequence_id=job.sequence_id,
         )
         self._record_sequence_outcome(job, outcome)
+        if job.kind == KIND_SYNC and outcome == "complete":
+            usage_flags.sync_completed()
+        elif job.kind == KIND_SYNC and outcome == "error":
+            usage_flags.problem("sync_failed")
 
     async def _run(self) -> None:
         while not self._stopping:

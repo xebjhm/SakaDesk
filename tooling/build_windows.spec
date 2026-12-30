@@ -13,6 +13,8 @@ datas = [
     (str(project_root / 'pyproject.toml'), '.'),
     # Tray icon, loaded by tray.py from sys._MEIPASS/assets when frozen.
     (str(project_root / 'tooling' / 'windows' / 'SakaDesk.ico'), 'assets'),
+    # The values a usage note may hold (backend/services/usage_notes/schema.py).
+    (str(project_root / 'data' / 'usage' / 'schema.json'), 'data/usage'),
 ]
 
 import importlib.util as _ilu

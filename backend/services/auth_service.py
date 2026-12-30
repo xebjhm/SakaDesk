@@ -42,6 +42,7 @@ from backend.services.service_utils import (
     get_service_enum,
     validate_service,
 )
+from backend.services.usage_notes import flags as usage_flags
 
 logger = structlog.get_logger(__name__)
 
@@ -1118,12 +1119,15 @@ class AuthService:
             else:
                 # Not shown back by the store, or gone again: not known to be stored.
                 logger.warning("login_not_stored", service=service, reason=reason)
+                if reason == "not_written":
+                    usage_flags.problem("sign_in_not_kept")
         except Exception as e:
             logger.error(
                 "Failed to save credentials",
                 service=service,
                 error_type=type(e).__name__,
             )
+            usage_flags.problem("sign_in_not_kept")
             raise
 
     def _delete_session(self, service: str, group: Group) -> None:
