@@ -9,6 +9,7 @@ fallback.
 Storage: JSON sidecar files (transcriptions.json) alongside messages.json.
 """
 
+import asyncio
 import json
 import re
 import threading
@@ -23,12 +24,13 @@ import httpx
 
 from backend.services.ai_errors import (
     EmptyOutputError,
+    FileTooLargeError,
     IncompleteOutputError,
     ProviderError,
     SafetyBlockedError,
     raise_no_candidates,
 )
-from backend.services.ai_models import BUILT_IN_MODEL, GeminiCatalog
+from backend.services.ai_models import BUILT_IN_MODEL, ModelCatalog
 from backend.services.quarantine import set_aside
 from backend.services.service_utils import atomic_write_json
 
@@ -133,7 +135,7 @@ class GeminiTranscriptionProvider:
 
     Returns timestamped segments directly — no Whisper alignment needed.
     ``auto`` is the model catalog when the app chose ``model`` itself; a model
-    that Google refuses is then replaced once (:meth:`GeminiCatalog.call`).
+    that Google refuses is then replaced once (:meth:`ModelCatalog.call`).
     ``model`` is the one that made the transcript.
     """
 
@@ -141,7 +143,7 @@ class GeminiTranscriptionProvider:
         self,
         api_key: str,
         model: str = BUILT_IN_MODEL,
-        auto: Optional[GeminiCatalog] = None,
+        auto: Optional[ModelCatalog] = None,
     ):
         self._api_key = api_key
         self._model = model
@@ -465,6 +467,104 @@ def _parse_start_time(value: object) -> Optional[float]:
         return None
     hours, minutes, seconds = match.groups()
     return int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+class GroqTranscriptionProvider:
+    """Transcription with Whisper on Groq, with the timestamps of its segments."""
+
+    MODEL = "whisper-large-v3"
+    _URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+    # Groq's limit for one file on the free plan.
+    _SIZE_LIMIT = 25 * 1024 * 1024
+
+    def __init__(self, api_key: str):
+        self._api_key = api_key
+
+    @property
+    def model(self) -> str:
+        return self.MODEL
+
+    async def transcribe(
+        self,
+        audio_path: Path,
+        member_name: Optional[str] = None,
+        group_name: Optional[str] = None,
+    ) -> tuple[str, list[TranscriptionSegment]]:
+        """Send the recording to Groq and return (full_text, segments).
+
+        A file over the limit raises :class:`FileTooLargeError` before anything
+        is sent.
+        """
+        audio = await asyncio.to_thread(self._read, audio_path)
+        # Whisper takes spelling hints, not instructions.
+        names = "の".join(n for n in (group_name, member_name) if n)
+        form = {
+            "model": self.MODEL,
+            "language": "ja",
+            "response_format": "verbose_json",
+            "timestamp_granularities[]": "segment",
+            "temperature": "0",
+            **({"prompt": f"{names}のトークです。"} if names else {}),
+        }
+        logger.debug(
+            "transcription.groq_request", model=self.MODEL, audio_bytes=len(audio)
+        )
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            resp = await client.post(
+                self._URL,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                data=form,
+                # A neutral name: the file's own name says whose room it is from.
+                files={"file": (f"audio{audio_path.suffix.lower()}", audio)},
+            )
+        if resp.status_code != 200:
+            logger.error(
+                "transcription.groq_http_error",
+                model=self.MODEL,
+                status=resp.status_code,
+            )
+        if resp.status_code == 413:
+            raise FileTooLargeError("The recording is too large.")
+        resp.raise_for_status()
+        return _whisper_result(resp)
+
+    def _read(self, path: Path) -> bytes:
+        if path.stat().st_size > self._SIZE_LIMIT:
+            logger.info("transcription_refused", reason="file_too_large")
+            raise FileTooLargeError("The recording is too large.")
+        return path.read_bytes()
+
+
+def _whisper_result(resp: httpx.Response) -> tuple[str, list[TranscriptionSegment]]:
+    """The segments in a ``verbose_json`` answer, without those that are not speech.
+
+    Whisper can write a phrase over silence. It marks such a segment itself:
+    likely no speech, and little confidence in the words (its own rule and
+    limits). An answer without a segment list is malformed.
+    """
+    segments: list[TranscriptionSegment] = []
+    dropped = 0
+    malformed = False
+    try:
+        for raw in resp.json()["segments"]:
+            text = _clean_cjk_spaces(raw["text"].strip())
+            if not text:
+                continue
+            if raw.get("no_speech_prob", 0) > 0.6 and raw.get("avg_logprob", 0) < -1:
+                dropped += 1
+                continue
+            segments.append(
+                TranscriptionSegment(
+                    start=float(raw["start"]), end=float(raw["end"]), text=text
+                )
+            )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        malformed = True  # raised below: this error can hold the transcript's text
+    if malformed:
+        raise EmptyOutputError("Provider returned invalid JSON for transcription")
+    if dropped:
+        logger.info("transcription_silence_dropped", segments=dropped)
+    return "".join(s.text for s in segments), segments
 
 
 def _clean_cjk_spaces(text: str) -> str:

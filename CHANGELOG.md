@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Groq can be used for transcription and translation**, as well as Gemini.
+  It also has a free plan and normally does not keep what you send. SakaDesk
+  stores a key for each, so you can switch in Settings without typing it again.
+
 ### Changed
 - **The Gemini model keeps itself up to date.** Settings → AI now offers
   "Automatic", which uses Google's newest Flash-Lite model and names it. You

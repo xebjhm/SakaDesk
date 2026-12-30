@@ -1049,12 +1049,42 @@ interface AiConfigChange {
     target_language?: string | null;
 }
 
-/** Google's own pages: the figures on them change without notice, so the app does not repeat them. */
-const GEMINI_LINKS = [
-    { href: 'https://aistudio.google.com/apikey', label: 'translation.settings.linkGetKey' },
-    { href: 'https://aistudio.google.com/rate-limit', label: 'translation.settings.linkLimits' },
-    { href: 'https://ai.google.dev/gemini-api/docs/pricing', label: 'translation.settings.linkPricing' },
-] as const;
+interface AiProvider {
+    label: string;
+    /** Who receives the content, as the descriptions name it. */
+    company: string;
+    keyExample: string;
+    /** What the provider does with the content, and its limits. */
+    notes: readonly string[];
+    /** The provider's own pages: the figures on them change without notice, so the app does not repeat them. */
+    links: readonly { href: string; label: string }[];
+}
+
+/** The providers offered. The backend also has OpenAI, which has no free plan and is not offered. */
+const AI_PROVIDERS: Record<string, AiProvider> = {
+    gemini: {
+        label: 'Google Gemini',
+        company: 'Google',
+        keyExample: 'AIza...',
+        notes: ['translation.dataPolicy.geminiFree', 'translation.dataPolicy.geminiPaid'],
+        links: [
+            { href: 'https://aistudio.google.com/apikey', label: 'translation.settings.linkGetKey' },
+            { href: 'https://aistudio.google.com/rate-limit', label: 'translation.settings.linkLimits' },
+            { href: 'https://ai.google.dev/gemini-api/docs/pricing', label: 'translation.settings.linkPricing' },
+        ],
+    },
+    groq: {
+        label: 'Groq',
+        company: 'Groq',
+        keyExample: 'gsk_...',
+        notes: ['translation.dataPolicy.groqData', 'translation.dataPolicy.groqLimits'],
+        links: [
+            { href: 'https://console.groq.com/keys', label: 'translation.settings.linkGetKey' },
+            { href: 'https://console.groq.com/docs/rate-limits', label: 'translation.settings.linkLimits' },
+            { href: 'https://groq.com/pricing', label: 'translation.settings.linkPricing' },
+        ],
+    },
+};
 
 function AiTab() {
     const { t, i18n } = useTranslation();
@@ -1119,11 +1149,8 @@ function AiTab() {
         setConfigReads(n => n + 1);
     };
 
-    // Providers available in the UI. Backend supports OpenAI too (OpenAIProvider)
-    // but it's hidden for now — add back when needed.
-    const PROVIDERS = [
-        { value: 'gemini', label: 'Google Gemini' },
-    ];
+    const chosen = provider ? AI_PROVIDERS[provider] : undefined;
+    const company = chosen?.company ?? t('translation.settings.chosenProvider');
 
     const [modelOptions, setModelOptions] = useState<AiModels>({});
 
@@ -1306,13 +1333,13 @@ function AiTab() {
         <>
             <SettingRow
                 label={t('settings.transcriptionDevice')}
-                description={t('settings.transcriptionDeviceDesc')}
+                description={t('settings.transcriptionDeviceDesc', { company })}
                 control={<Switch checked={transcriptionEnabled} onCheckedChange={setTranscriptionEnabled} aria-label={t('settings.transcriptionDevice')} />}
             />
 
             <SettingRow
                 label={t('translation.settings.title')}
-                description={t('translation.settings.titleDesc')}
+                description={t('translation.settings.titleDesc', { company })}
                 control={<Switch checked={translationEnabled} onCheckedChange={setTranslationEnabled} aria-label={t('translation.settings.title')} />}
             >
                 {translationEnabled && (
@@ -1366,16 +1393,15 @@ function AiTab() {
                                 disabled={configUnread}
                             >
                                 <option value="">—</option>
-                                {PROVIDERS.map(p => (
-                                    <option key={p.value} value={p.value}>{p.label}</option>
+                                {Object.entries(AI_PROVIDERS).map(([id, p]) => (
+                                    <option key={id} value={id}>{p.label}</option>
                                 ))}
                             </Select>
-                            {provider === 'gemini' && (
+                            {chosen && (
                                 <div className="mt-2 flex flex-col gap-1 text-caption text-muted">
-                                    <p>{t('translation.dataPolicy.geminiFree')}</p>
-                                    <p>{t('translation.dataPolicy.geminiPaid')}</p>
+                                    {chosen.notes.map(note => <p key={note}>{t(note)}</p>)}
                                     <p className="flex flex-wrap gap-x-4 gap-y-1">
-                                        {GEMINI_LINKS.map(link => (
+                                        {chosen.links.map(link => (
                                             <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className="rounded-md text-accent-strong underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                                                 {t(link.label)}
                                             </a>
@@ -1415,7 +1441,7 @@ function AiTab() {
                                         onBlur={() => { if (apiKeyInput) saveConfig({ api_key: apiKeyInput }); }}
                                         disabled={configUnread}
                                         className="flex-1"
-                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : 'AIza...'}
+                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : chosen?.keyExample}
                                     />
                                     <Button
                                         variant="secondary"

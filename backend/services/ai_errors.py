@@ -90,6 +90,18 @@ class IncompleteOutputError(ProviderError):
     code = "incomplete"
 
 
+class TooLongError(ProviderError):
+    """The text is more than the provider takes in one request."""
+
+    code = "too_long"
+
+
+class FileTooLargeError(ProviderError):
+    """The recording is larger than the provider takes."""
+
+    code = "file_too_large"
+
+
 class EmptyOutputError(ProviderError):
     """The provider returned no usable candidates/content, or malformed data."""
 

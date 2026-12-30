@@ -525,12 +525,13 @@ begin
       // 1. Delete ALL credentials from Windows Credential Manager
       //
       // Current pysaka SDK credentials (pysaka/credentials.py, SERVICE_NAME="pysaka"):
-      //   login sessions (per group) + the stored LLM/translation API key.
+      //   login sessions (per group) + the stored AI provider API keys.
       DeletePysakaCredential('hinatazaka46');
       DeletePysakaCredential('sakurazaka46');
       DeletePysakaCredential('nogizaka46');
       DeletePysakaCredential('yodel');
       DeletePysakaCredential('llm_provider_api_key');
+      DeletePysakaCredential('llm_provider_api_key_groq');
       //   Pre-0.4.2 shared-service bare target (username stored internally).
       DeleteCredential('pysaka');
       //

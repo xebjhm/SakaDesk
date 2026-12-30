@@ -4,7 +4,7 @@
     "no_api_key": "尚未设置 API 密钥。请到“设置 → AI”输入密钥。",
     "no_model": "尚未选择模型。请到“设置 → AI”选择。",
     "invalid_key": "API 密钥被拒绝。请到“设置 → AI”确认或重新输入。",
-    "wrong_provider": "识别需要使用 Gemini。请到“设置 → AI”切换为 Gemini。",
+    "wrong_provider": "识别需要使用 Gemini 或 Groq。请到“设置 → AI”选择其中一个。",
     "rate_limit": "已达 AI 服务的使用上限。请稍候再试；如果还是不行，可能是今天的额度用完了。",
     "daily_limit": "已达 AI 服务的每日上限。上限重置后就能再用。",
     "unavailable": "AI 服务暂时不可用。请稍后再试。",
@@ -15,6 +15,8 @@
     "safety_blocked": "已被安全过滤器拦截，此内容无法处理。",
     "incomplete": "结果不完整。请再试一次。",
     "bad_response": "服务提供商返回了非预期的内容。请再试一次。",
+    "too_long": "这段文字对目前的 AI 服务来说太长了。Gemini 可以处理更长的文字，可到“设置 → AI”切换。",
+    "file_too_large": "这个文件对目前的 AI 服务来说太大了。Gemini 可以处理更大的文件，可到“设置 → AI”切换。",
     "unknown_provider": "未知的提供商。请到“设置 → AI”选择受支持的提供商。",
     "unknown": "发生问题。请再试一次。"
   },
@@ -159,7 +161,7 @@
     "upToDate": "已是最新版本",
     "updateCheckFailed": "检查失败",
     "transcriptionDevice": "语音转文字",
-    "transcriptionDeviceDesc": "把语音转成文字。使用时，那条语音或视频会连同成员和团体的名字一起发到 Google；视频是整个文件一起发，包含画面。",
+    "transcriptionDeviceDesc": "把语音转成文字。使用时，那条语音或视频会连同成员和团体的名字一起发到 {{company}}；视频是整个文件一起发，包含画面。",
     "aiProvider": "AI 服务商",
     "resetDefaults": "重置为默认值",
     "resetConfirm": "要将设置重置为默认值吗？数据文件夹、界面语言，以及 AI 的服务提供商、模型和已保存的 API 密钥会保留。",
@@ -809,10 +811,11 @@
     "translatedPartial": "✓ 已翻译 (部分)",
     "settings": {
       "title": "翻译",
-      "titleDesc": "翻译消息和 Blog 文章。使用时，那段文字会连同成员和团体的名字一起发到 Google。",
+      "titleDesc": "翻译消息和 Blog 文章。使用时，那段文字会连同成员和团体的名字一起发到 {{company}}。",
       "provider": "服务提供商",
       "model": "模型",
       "modelAuto": "自动（推荐）：{{model}}",
+      "chosenProvider": "你选择的 AI 服务",
       "linkGetKey": "申请 API 密钥",
       "linkLimits": "查看用量上限",
       "linkPricing": "查看价格",
@@ -847,6 +850,8 @@
     "dataPolicy": {
       "geminiFree": "免费方案可以使用 Flash 和 Flash-Lite，次数上限由 Google 决定。发送的内容可能会被 Google 用于改善产品。",
       "geminiPaid": "付费方案发送的内容不会用于改善产品。",
+      "groqData": "Groq 一般不会保留发送的内容。为了调查故障或滥用，可能会记录最多 30 天。",
+      "groqLimits": "免费方案每天能用的次数较少，太长的 Blog 或太大的视频可能无法处理。",
       "openai": "API 数据不会用于训练"
     }
   },

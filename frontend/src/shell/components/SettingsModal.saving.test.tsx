@@ -720,6 +720,21 @@ describe('AI tab', () => {
             await waitFor(() => expect(reads()).toBe(2));
         });
 
+        it.each([
+            ['gemini', 'Google', 'aistudio.google.com'],
+            ['groq', 'Groq', 'console.groq.com'],
+            [null, 'the AI provider you choose', null],
+        ])('with %s chosen, the tab says that content goes to %s', async (provider, company, keyHost) => {
+            mockAi({ provider });
+            renderModal();
+            await openAi();
+            for (const name of ['Transcription', 'Translation']) {
+                await waitFor(() => expect(screen.getByRole('switch', { name })).toHaveAccessibleDescription(expect.stringContaining(`sent to ${company}`)));
+            }
+            const link = screen.queryByRole('link', { name: 'Get an API key' });
+            expect(link && new URL(link.getAttribute('href')!).host).toBe(keyHost);
+        });
+
         it("links to Google's own pages for the key, the limits and the prices", async () => {
             mockAi();
             renderModal();
@@ -882,8 +897,8 @@ describe('AI tab', () => {
         mockAi();
         renderModal();
         await openAi();
-        expect(screen.getByRole('switch', { name: 'Transcription' })).toHaveAccessibleDescription(i18n.t('settings.transcriptionDeviceDesc'));
-        expect(screen.getByRole('switch', { name: 'Translation' })).toHaveAccessibleDescription(i18n.t('translation.settings.titleDesc'));
+        expect(screen.getByRole('switch', { name: 'Transcription' })).toHaveAccessibleDescription(i18n.t('settings.transcriptionDeviceDesc', { company: 'Google' }));
+        expect(screen.getByRole('switch', { name: 'Translation' })).toHaveAccessibleDescription(i18n.t('translation.settings.titleDesc', { company: 'Google' }));
     });
 
     it.each([['refused'], ['reject']] as const)('a %s key save shows an error, logs it, and never claims the key is saved', async (outcome) => {

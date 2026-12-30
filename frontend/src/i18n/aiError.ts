@@ -16,6 +16,8 @@ const KNOWN_AI_ERROR_CODES = new Set([
     'safety_blocked',
     'incomplete',
     'bad_response',
+    'too_long',
+    'file_too_large',
     'unknown_provider',
 ]);
 
