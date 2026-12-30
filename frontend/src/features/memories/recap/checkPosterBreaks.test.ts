@@ -1,6 +1,6 @@
 /** The line-break check's pure helpers (`scripts/check-poster-breaks.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { BREAK_MARK, compareBreaks, joinTexts, markBreaks, parseArgs } from '../../../../scripts/check-poster-breaks.mjs';
+import { BREAK_MARK, compareBreaks, joinTexts, markBreaks, parseArgs, SCALES } from '../../../../scripts/check-poster-breaks.mjs';
 
 describe('check-poster-breaks', () => {
     it('checks every language by default, or the one --lang names, narrowed by --only', () => {
@@ -10,6 +10,14 @@ describe('check-poster-breaks', () => {
         });
         expect(() => parseArgs(['--lang', 'ko'])).toThrow('--lang is one of zh-TW, en, ja, zh-CN, yue');
         expect(() => parseArgs(['--poster', 'full'])).toThrow('unknown option --poster');
+    });
+
+    it('checks at 100 % and 150 % display scaling by default, or at the one --scale names', () => {
+        expect(SCALES).toEqual([1, 1.5]);
+        expect(parseArgs([]).scale).toBeUndefined();
+        expect(parseArgs(['--scale', '1.75']).scale).toBe(1.75);
+        expect(() => parseArgs(['--scale', 'big'])).toThrow('--scale is a number from 1 to 4');
+        expect(() => parseArgs(['--scale', '0.5'])).toThrow('--scale is a number from 1 to 4');
     });
 
     it('joins the texts, moving each line start to its offset in the joined text', () => {

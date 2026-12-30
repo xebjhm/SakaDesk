@@ -15,6 +15,8 @@ describe('PosterFoot', () => {
         expect(foot).toHaveTextContent('ゆき');
         expect(foot).toHaveTextContent('空野 ひかり');
         expect(screen.getByTestId('poster-date')).toHaveTextContent('5月24日');
+        // The saved image keeps the width measured on screen, which display scaling may make too narrow.
+        expect(screen.getByTestId('poster-date')).toHaveClass('whitespace-nowrap');
         expect(screen.getAllByTestId('poster-bar')).toHaveLength(53);
         expect(foot).toHaveTextContent('SakaDesk');
     });

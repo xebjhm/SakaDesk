@@ -1603,7 +1603,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled copy of the style shown in a portal on
   `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`); Save
   draws it at each element's exact font size, so the PNG breaks its lines where the preview does
-  (`npm run check:poster-breaks` checks every gallery poster in every locale).
+  (`npm run check:poster-breaks` checks every gallery poster in every locale, at 100 % and 150 % display scaling).
+  A line that must not wrap says so (`whitespace-nowrap`): the image keeps the width measured on screen,
+  which display scaling can make narrower than the text.
 - **Poster styles.** The page draws the style shown: Sentence (`PosterView`) or one of the Title page,
   Year map and Twelve months views in `poster/styles/`. Each style root is 448 × 560 with
   `[forced-color-adjust:none]` (the poster is artwork) and every style ends in `PosterFoot`
@@ -1725,8 +1727,9 @@ The personal year poster (`features/memories/recap/personal/`) is drawn on `bg-r
 1080 × 1350. Its geometry is written in export units (`slope.ts`) and scaled by 448 / 1080 when drawn;
 an inline `style` carries positions, sizes, the line's rotation and line heights only. Type sizes
 follow the poster rule: the variable `--ds-recap-poster-fit-size` with `text-recap-poster-fit`, never
-an inline font size. The rising line and its dotted stretch are `bg-recap-heat-2`; a dot is
-`bg-accent-strong` in a `bg-memories-paper` ring; the eyebrow, the year and the signature are
+an inline font size. The rising line and its dotted stretch are `fill-recap-heat-2`; a dot is
+`fill-accent-strong` in a `fill-memories-paper` ring, each colour an SVG over the poster with its fill on the
+root (the export drops classes inside an SVG, and snaps a CSS box this small to whole px, which turns a dot oval); the eyebrow, the year and the signature are
 `text-accent-strong` (identity); each date is `text-secondary` (metadata, not identity); notes and
 the footnote are `text-muted`. A pure fit (`fitPersonal.ts`) steps the type down for the whole
 poster, then lets a line wrap to two rows and drops its note (a wrapped line is balanced and broken

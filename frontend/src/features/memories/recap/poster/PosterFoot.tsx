@@ -58,7 +58,7 @@ export const PosterFoot: React.FC<PosterFootProps> = ({
             <div data-testid="poster-name-row" className="mt-1 flex items-baseline justify-between">
                 <p lang="ja" className="font-display text-stage-25 font-semibold leading-tight">{memberName}</p>
                 {detail !== null && (
-                    <p data-testid="poster-date" className={cn('font-display text-stage-12', !dark && 'text-secondary')}>
+                    <p data-testid="poster-date" className={cn('whitespace-nowrap font-display text-stage-12', !dark && 'text-secondary')}>
                         {detail}
                     </p>
                 )}
