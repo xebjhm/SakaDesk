@@ -16,6 +16,7 @@ from pysaka import (
     ApiError,
     Client,
     Group,
+    MediaRun,
     RateLimitedError,
     RefreshFailedError,
     SessionExpiredError,
@@ -2255,6 +2256,10 @@ class SyncService:
                     await self._given_up_media(self.manager) if media_queue else None
                 )
 
+                # What this sync's downloads saw, for all calls below. New for each
+                # sync; one that stops early drops it, so it counts nothing.
+                media_run = MediaRun()
+
                 async def on_item(ok: bool) -> None:
                     if ok:
                         downloaded[0] += 1
@@ -2282,7 +2287,10 @@ class SyncService:
                             if not any(i is v for v in voice_items)
                         ]
                         voice_dims = await self.manager.process_media_queue(
-                            session, voice_items, item_callback=on_item
+                            session,
+                            voice_items,
+                            item_callback=on_item,
+                            run=media_run,
                         )
                         await self._save_media_metadata(voice_dims)
                         voice_downloaded = downloaded[0]
@@ -2306,10 +2314,25 @@ class SyncService:
                     for i in range(0, len(media_queue), chunk_size):
                         chunk = media_queue[i : i + chunk_size]
                         chunk_dimensions = await self.manager.process_media_queue(
-                            session, chunk, item_callback=on_item
+                            session, chunk, item_callback=on_item, run=media_run
                         )
                         # Now, not after the last chunk: a stop must not lose it.
                         await self._save_media_metadata(chunk_dimensions)
+
+                    # Files answered with 403 count as a failed try only when this
+                    # sync fetched another file. Before the given-up list is read
+                    # below, and on the loop: it changes the sync state. pysaka
+                    # logs the counts ("Media run settled").
+                    try:
+                        self.manager.settle_media_run(media_run)
+                    except Exception as e:
+                        # Not counted now: the next sync asks for the files again.
+                        logger.warning(
+                            "media_run_settle_failed",
+                            service=self._service,
+                            error_type=type(e).__name__,
+                            origin=error_origin(e),
+                        )
 
                 else:
                     logger.info("No new media to download.")

@@ -44,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the names SakaDesk had saved, so an oshi missing from that list is still
   recognised. SakaDesk asks the site again a few minutes later, not an hour
   later.
+- **A photo, video or voice message that is no longer available stops holding
+  up the backup.** When the service keeps refusing a file while others arrive
+  normally, SakaDesk stops asking for it after five tries spread over several
+  days and counts it as not available from the service. Before, it was asked
+  for at every sync, without end.
+- **A closed chat room no longer sets off a sign-in renewal.** When a room
+  could not be found on the service, SakaDesk used to renew your sign-in and
+  ask once more, which could end in a message that you had to sign in again.
 
 ## [0.5.2] - 2026-12-29
 

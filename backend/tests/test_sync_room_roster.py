@@ -474,7 +474,7 @@ async def test_scan_marked_only_after_media_phase(tmp_path):
     order: list[str] = []
     m = _scan_with_media(_manager(scanned=False), tmp_path)
 
-    async def _media(session, chunk, item_callback=None):
+    async def _media(session, chunk, item_callback=None, run=None):
         order.append("media")
         return {}
 
@@ -525,7 +525,7 @@ async def test_scan_marked_despite_failed_downloads(tmp_path):
     Verify & Fix covers the missing file."""
     m = _scan_with_media(_manager(scanned=False), tmp_path)
 
-    async def _media(session, chunk, item_callback=None):
+    async def _media(session, chunk, item_callback=None, run=None):
         if item_callback:
             for _ in chunk:
                 await item_callback(False)  # nothing downloaded
@@ -1202,7 +1202,7 @@ async def test_backfill_and_letter_media_join_phase_3_then_finalize(tmp_path):
     order: list[str] = []
     downloaded: list[list] = []
 
-    async def _media(session, chunk, item_callback=None):
+    async def _media(session, chunk, item_callback=None, run=None):
         order.append("download")
         downloaded.append(list(chunk))
         for _ in chunk:
@@ -1235,7 +1235,7 @@ async def test_backfill_and_letter_media_join_phase_3_then_finalize(tmp_path):
 async def test_failed_downloads_count_as_processed(tmp_path):
     m = _deferring_manager(tmp_path)
 
-    async def _media(session, chunk, item_callback=None):
+    async def _media(session, chunk, item_callback=None, run=None):
         await item_callback(True)
         await item_callback(False)
         return {}
