@@ -31,6 +31,10 @@ describe('PosterText and the measurer draw the same markup', () => {
 });
 
 describe('rows never run past their box', () => {
+    it('rows are laid out at exact glyph widths, so they wrap alike at every display scaling and in the image', () => {
+        for (const dark of [true, false]) expect(posterTextClass('horizontal', dark)).toContain('[text-rendering:geometricPrecision]');
+    });
+
     it('the rows\' block breaks inside a run that has no break point; columns never wrap', () => {
         for (const dark of [true, false]) {
             expect(posterTextClass('horizontal', dark).split(' ')).toContain('break-words');

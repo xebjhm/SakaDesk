@@ -5,6 +5,8 @@ export interface BreakOptions {
     langs: string[];
     /** Only the posters whose name starts with this (`--only`; empty: all). */
     only: string;
+    /** The one display scaling checked (`--scale`; absent: every one of `SCALES`). */
+    scale?: number;
 }
 
 /** One text node: its text and the code-unit offsets where a line starts. */
@@ -21,6 +23,7 @@ export interface BreakDiff {
 }
 
 export const BREAK_MARK: string;
+export const SCALES: readonly number[];
 export function parseArgs(argv: string[]): BreakOptions;
 export function readLineBreaks(root: Element): TextBreaks[];
 export function joinTexts(list: TextBreaks[]): TextBreaks;

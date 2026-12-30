@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A kaomoji stays in one piece in the year recap.** On the sentence page and
   the year poster, a face such as ( ¨̮ ) is no longer split between two
   columns.
+- **"My year" saves the way it looks.** On a screen scaled above 100 %, the
+  heading of the saved image broke in two and ran into the year. Its dots are
+  now round as well. The date on a year poster could break the same way.
 - **Transcripts no longer jump ahead after the first minute.** A sentence
   spoken at 1:09 could be marked 1:49, so its subtitle came late and tapping it
   led to the wrong place. For a transcript you already have, press the redo

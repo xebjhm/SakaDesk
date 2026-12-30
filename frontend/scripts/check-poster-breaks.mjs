@@ -12,6 +12,11 @@
  *   `posterImage.ts`, the very options `renderToCanvas` uses), opened as a document of its own in
  *   a second page, its embedded fonts loaded.
  *
+ * The live poster is read at 100 % and at 150 % display scaling (`SCALES`; a browser started with
+ * that scale factor, since a page's emulated `deviceScaleFactor` does not change its layout): the
+ * scaling changes the widths measured on screen by a px or two, and the saved image keeps them. The
+ * saved document is always read at 100 %, as an image is laid out.
+ *
  * In each, every text node is read character by character with `Range.getClientRects()`; a line
  * starts where a character sits on another line than the visible character before it. The run
  * prints one line per poster (`ok` or `DIFF`) and, for a difference, each text whose breaks differ,
@@ -21,11 +26,12 @@
  *
  * It starts nothing itself: run the dev server first (`npm run dev -- --port 5173 --strictPort`).
  *
- *   npm run check:poster-breaks -- [--base http://localhost:5173] [--lang <code>] [--only <prefix>]
+ *   npm run check:poster-breaks -- [--base http://localhost:5173] [--lang <code>] [--only <prefix>] [--scale <n>]
  *
  * --lang narrows the run to one language (all five by default); --only to the posters whose name
  * (`poster-full-<variant>`, `style-year_map-<variant>`, `personal-<variant>`, ...) starts with the
- * prefix. Each saved SVG is written to `frontend/.recap-shots/breaks/<name>.<lang>.svg` (the only
+ * prefix; --scale to one display scaling (1.75 for 175 %). Each saved SVG is written to
+ * `frontend/.recap-shots/breaks/<name>.<lang>[@<scale>].svg` (the only
  * place it writes), so a difference can be opened and looked at.
  *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
@@ -42,6 +48,8 @@ const DEFAULT_BASE = 'http://localhost:5173';
 const TIMEOUT_MS = 60_000;
 /** The module the app saves posters with, as the dev server serves it. */
 const POSTER_IMAGE_MODULE = '/src/features/memories/recap/posterImage.ts';
+/** The display scalings the live poster is read at, unless `--scale` names one. */
+export const SCALES = [1, 1.5];
 /** Where a line starts, in the printed text. */
 export const BREAK_MARK = '⏎';
 
@@ -62,6 +70,11 @@ export function parseArgs(argv) {
             if (!LANGS.includes(v)) throw new Error(`--lang is one of ${LANGS.join(', ')}`);
             opts.langs = [v];
         } else if (arg === '--only') opts.only = value();
+        else if (arg === '--scale') {
+            const n = Number(value());
+            if (!(n >= 1 && n <= 4)) throw new Error('--scale is a number from 1 to 4');
+            opts.scale = n;
+        }
         else throw new Error(`unknown option ${arg}`);
     }
     return opts;
@@ -208,27 +221,22 @@ async function savedBreaks(svgPage, file) {
     return svgPage.locator('foreignObject > *').first().evaluate(readLineBreaks);
 }
 
-async function main() {
-    const opts = parseArgs(process.argv.slice(2));
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const outDir = path.resolve(here, '..', '.recap-shots', 'breaks');
-    await mkdir(outDir, { recursive: true });
-    const browser = await chromium.launch({ headless: true });
+/** Checks every poster with the live page at one display scaling; the counts of posters checked and failed. */
+async function checkAtScale(opts, scale, svgPage, outDir) {
+    const browser = await chromium.launch({ headless: true, args: [`--force-device-scale-factor=${scale}`] });
     let checked = 0;
     let failed = 0;
     try {
-        const pageOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 };
-        const page = await browser.newPage(pageOptions);
-        const svgPage = await browser.newPage(pageOptions);
+        // No viewport: an emulated one would put its own scale factor in place of the browser's.
+        const page = await (await browser.newContext({ viewport: null })).newPage();
         page.setDefaultTimeout(TIMEOUT_MS);
-        svgPage.setDefaultTimeout(TIMEOUT_MS);
         for (const lang of opts.langs) {
             for (const poster of await listPosters(page, opts, lang)) {
-                const label = `${lang} ${poster.name}`;
+                const label = `${lang} ${poster.name} at ${scale * 100} %`;
                 checked += 1;
                 try {
                     const { live, svg } = await liveAndSvg(page, poster);
-                    const file = path.join(outDir, `${poster.name}.${lang}.svg`);
+                    const file = path.join(outDir, `${poster.name}.${lang}${scale === 1 ? '' : `@${scale}`}.svg`);
                     await writeFile(file, svg, { encoding: 'utf-8' });
                     const diffs = compareBreaks(live, await savedBreaks(svgPage, file));
                     if (diffs.length === 0) {
@@ -243,6 +251,28 @@ async function main() {
                     console.error(`FAIL ${label}: ${err instanceof Error ? err.message : err}`);
                 }
             }
+        }
+    } finally {
+        await browser.close();
+    }
+    return { checked, failed };
+}
+
+async function main() {
+    const opts = parseArgs(process.argv.slice(2));
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const outDir = path.resolve(here, '..', '.recap-shots', 'breaks');
+    await mkdir(outDir, { recursive: true });
+    const browser = await chromium.launch({ headless: true });
+    let checked = 0;
+    let failed = 0;
+    try {
+        const svgPage = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+        svgPage.setDefaultTimeout(TIMEOUT_MS);
+        for (const scale of opts.scale ? [opts.scale] : SCALES) {
+            const result = await checkAtScale(opts, scale, svgPage, outDir);
+            checked += result.checked;
+            failed += result.failed;
         }
     } finally {
         await browser.close();

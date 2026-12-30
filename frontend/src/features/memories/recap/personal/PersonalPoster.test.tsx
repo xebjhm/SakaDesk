@@ -4,6 +4,7 @@ import i18n from '../../../../i18n';
 import { PersonalPoster } from './PersonalPoster';
 import { fitInput, fitPersonal } from './fitPersonal';
 import { personalCopy } from './personalCopy';
+import { entryPoint } from './slope';
 import { PERSONAL_VARIANTS, PERSONAL_VARIANT_SERVICE } from './personalVariants';
 
 beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
@@ -22,6 +23,8 @@ describe('PersonalPoster', () => {
         expect(root.style.width).toBe('448px');
         expect(root.style.height).toBe('560px');
         expect(root).toHaveAttribute('data-step');
+        // Exact glyph widths: lines wrap alike at every display scaling and in the saved image.
+        expect(root).toHaveClass('[text-rendering:geometricPrecision]');
         expect(root).toHaveAttribute('data-fits', 'true');
         expect(screen.getByTestId('personal-title').tagName).toBe('H2');
     });
@@ -54,6 +57,36 @@ describe('PersonalPoster', () => {
         unmount();
         render(<PersonalPoster {...props('two-four')} />);
         expect(screen.queryAllByTestId('personal-tail-dot')).toHaveLength(0);
+    });
+
+    it('keeps the heading on one line, whatever width the display scaling measured for it', () => {
+        render(<PersonalPoster {...props('nine')} />);
+        expect(screen.getByText('日向坂46 ・ MEMORIES').closest('p')).toHaveClass('whitespace-nowrap');
+    });
+
+    it('draws the line and dots as vectors over the whole poster, so the saved image keeps them round', () => {
+        // A box a few px wide is snapped to whole px in the image before it is enlarged.
+        const { container } = render(<PersonalPoster {...props('nine')} />);
+        const colours = { 'personal-slope': 'fill-recap-heat-2', 'personal-rings': 'fill-memories-paper', 'personal-dots': 'fill-accent-strong' };
+        for (const [id, fill] of Object.entries(colours)) {
+            const svg = screen.getByTestId(id);
+            expect(svg.tagName.toLowerCase()).toBe('svg');
+            expect(svg).toHaveAttribute('width', '448');
+            expect(svg).toHaveAttribute('height', '560');
+            expect(svg).toHaveAttribute('viewBox', '0 0 1080 1350');
+            // The export copies the style of an SVG's root only: a class on a shape inside is lost.
+            expect(svg).toHaveClass(fill);
+            expect(svg.querySelectorAll('[class]')).toHaveLength(0);
+        }
+        const dots = [...screen.getByTestId('personal-dots').querySelectorAll('circle')];
+        expect(dots).toHaveLength(9);
+        dots.forEach((dot, i) => {
+            const at = entryPoint(i, 9);
+            expect(Number(dot.getAttribute('cx'))).toBeCloseTo(at.x);
+            expect(Number(dot.getAttribute('cy'))).toBeCloseTo(at.y);
+            expect(dot).toHaveAttribute('r', '7');
+        });
+        expect(container.querySelectorAll('.rounded-full')).toHaveLength(0);
     });
 
     it('draws dates in secondary text; only the identity marks are group-coloured', () => {

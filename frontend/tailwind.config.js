@@ -302,6 +302,10 @@ export default {
             },
             fill: {
                 'semantic-oshi': 'var(--ds-semantic-oshi-solid)',
+                // The personal year poster's rising line, its dots and their paper ring.
+                'accent-strong': 'var(--ds-accent-strong)',
+                'memories-paper': 'var(--ds-mem-paper)',
+                'recap-heat-2': 'var(--ds-recap-heat-2)',
             },
             ringOffsetColor: {
                 surface: 'var(--ds-surface-sheet)',
