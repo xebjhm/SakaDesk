@@ -140,6 +140,7 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
             <div className="relative">
                 <IconButton
                     ref={triggerRef}
+                    data-tour="chat_menu"
                     className={cn(
                         'h-9 w-9 text-current hover:text-current focus-visible:ring-expressive-header-focus focus-visible:ring-offset-0',
                         light ? 'hover:bg-sunken aria-expanded:bg-sunken' : 'hover:bg-header-glass aria-expanded:bg-header-glass',

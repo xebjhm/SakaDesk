@@ -36,6 +36,11 @@ describe('FeatureRail', () => {
         expect(useAppStore.getState().getActiveFeature('hinatazaka46')).toBe('blogs');
     });
 
+    it('marks its nav for the tour', () => {
+        render(<FeatureRail service="hinatazaka46" />);
+        expect(screen.getByRole('navigation', { name: 'Features' })).toHaveAttribute('data-tour', 'features');
+    });
+
     it('is icon-only and does not clip its tooltips', () => {
         const { container } = render(<FeatureRail service="hinatazaka46" />);
         const nav = screen.getByRole('navigation', { name: 'Features' });

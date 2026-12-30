@@ -25,6 +25,10 @@ describe('ConversationMenu trigger', () => {
         expect(trigger.className).not.toContain('focus-visible:ring-accent');
     });
 
+    it('marks the trigger for the tour', () => {
+        expect(renderMenu()).toHaveAttribute('data-tour', 'chat_menu');
+    });
+
     const renderMenu = (light?: boolean) => {
         render(
             <ConversationMenu

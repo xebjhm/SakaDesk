@@ -33,7 +33,7 @@ async function isIndexWaiting(response: Response): Promise<boolean> {
 }
 
 export interface SearchModalHandle {
-  open: () => void;
+  open: (opts?: { filtersExpanded?: boolean }) => void;
   close: () => void;
   isOpen: boolean;
 }
@@ -111,10 +111,12 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     setContentType('all');
   }, []);
 
-  const open = useCallback(() => {
+  const open = useCallback((opts?: { filtersExpanded?: boolean }) => {
     setIsOpen(true);
     noteUse('search');
     resetState();
+    // After the reset, which closes the filters.
+    if (opts?.filtersExpanded) setFiltersExpanded(true);
     // Default content type based on blog backup setting
     setContentType(blogBackupEnabled ? 'all' : 'messages');
   }, [resetState, blogBackupEnabled]);

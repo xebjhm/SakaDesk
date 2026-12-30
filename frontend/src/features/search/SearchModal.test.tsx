@@ -53,6 +53,20 @@ describe('SearchModal message result', () => {
     vi.unstubAllGlobals();
   });
 
+  it('open() keeps the filters closed; open({ filtersExpanded: true }) shows them at once', () => {
+    const ref = createRef<SearchModalHandle>();
+    render(<SearchModal ref={ref} />);
+    act(() => ref.current!.open());
+    expect(document.querySelector('[data-tour="search_filters"]')).toBeNull();
+    act(() => ref.current!.close());
+    act(() => ref.current!.open({ filtersExpanded: true }));
+    expect(document.querySelectorAll('[data-tour="search_filters"]')).toHaveLength(1);
+    // The option is not remembered: the next plain open starts closed again.
+    act(() => ref.current!.close());
+    act(() => ref.current!.open());
+    expect(document.querySelector('[data-tour="search_filters"]')).toBeNull();
+  });
+
   it('opens the conversation scrolled to the matched message', async () => {
     const ref = createRef<SearchModalHandle>();
     render(<SearchModal ref={ref} />);

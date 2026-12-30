@@ -93,6 +93,10 @@ describe('IconButton', () => {
 });
 
 describe('RailItem', () => {
+    it('passes data-tour to its button', () => {
+        render(<RailItem icon={<MessageCircle />} label="トーク" data-tour="features" />);
+        expect(screen.getByRole('button', { name: 'トーク' })).toHaveAttribute('data-tour', 'features');
+    });
     it('is icon-only: the label is the accessible name and an aria-hidden tooltip, not visible text', () => {
         render(<RailItem icon={<MessageCircle />} label="トーク" />);
         const b = screen.getByRole('button', { name: 'トーク' });

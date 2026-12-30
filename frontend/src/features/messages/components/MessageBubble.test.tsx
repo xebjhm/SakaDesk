@@ -44,6 +44,14 @@ describe('MessageBubble component', () => {
     service: '日向坂46',  // Required for media URL construction
   }
 
+  it('marks its outer element for the tour, but not as a read-only keepsake', () => {
+    const { container, rerender } = render(<MessageBubble {...defaultProps} />)
+    expect(container.firstElementChild).toHaveAttribute('data-tour', 'favorite')
+    expect(container.querySelectorAll('[data-tour="favorite"]')).toHaveLength(1)
+    rerender(<MessageBubble {...defaultProps} readOnly />)
+    expect(container.querySelector('[data-tour="favorite"]')).toBeNull()
+  })
+
   it('should render text message content', () => {
     render(<MessageBubble {...defaultProps} />)
     expect(screen.getByText('Hello world')).toBeInTheDocument()

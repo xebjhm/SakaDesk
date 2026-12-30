@@ -95,7 +95,7 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
 
     return (
         <>
-            <nav aria-label={t('featureRail.label')} className="flex w-12 shrink-0 flex-col items-center gap-1 py-3">
+            <nav data-tour="features" aria-label={t('featureRail.label')} className="flex w-12 shrink-0 flex-col items-center gap-1 py-3">
                 {sortedFeatures.map(feature => {
                     const Icon = feature.icon;
                     return (

@@ -25,6 +25,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
         <div className="relative">
             <IconButton
                 ref={triggerRef}
+                data-tour="settings"
                 variant="soft"
                 shape="circle"
                 className="h-11 w-11"

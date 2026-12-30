@@ -176,7 +176,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
   }, [selectedFilters, onFiltersChange]);
 
   return (
-    <div className="flex flex-col gap-2 bg-sunken px-4 py-3">
+    <div data-tour="search_filters" className="flex flex-col gap-2 bg-sunken px-4 py-3">
       <div className="flex flex-wrap items-center gap-2" ref={dropdownRef}>
         {selectedFilters.map((chip) => (
           <span key={`${chip.type}-${chip.id}`} className="inline-flex items-center gap-1 rounded-pill bg-pill px-2 py-1 text-caption font-semibold text-primary shadow-pill">

@@ -451,6 +451,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
     return (
         <div
+            // Feature-tour anchor: chat rows only, not the read-only keepsakes.
+            data-tour={readOnly ? undefined : 'favorite'}
             className={cn('group/row relative flex gap-3', runStart ? 'pt-3' : 'pt-1')}
             onContextMenu={readOnly ? undefined : handleContextMenu}
             onTouchStart={readOnly ? undefined : handleTouchStartFavorite}

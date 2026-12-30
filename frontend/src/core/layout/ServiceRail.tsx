@@ -189,7 +189,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
             onClick={() => setContextMenu(null)}
         >
             {/* Service buttons */}
-            <div className="flex flex-col items-center gap-3 flex-1">
+            <div data-tour="groups" className="flex flex-col items-center gap-3 flex-1">
                 {services.map((service, index) => {
                     const isActive = activeService === service;
                     const showDropBefore = dropIndex === index && dragIndex !== null && dragIndex > index;
@@ -314,6 +314,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                     title={`${t('search.placeholder')} (${navigator.platform.includes('Mac') ? '\u2318' : 'Ctrl+'}K)`}
                     icon={<Search className="h-5 w-5" />}
                     onClick={onOpenSearch}
+                    data-tour="search"
                 />
 
                 {/* Settings Menu */}

@@ -25,7 +25,15 @@ vi.mock('../../shell/components/LoginModal', () => ({
         <button data-testid="login" onClick={onSuccess}>{serviceId}</button>
     ),
 }));
-vi.mock('../common/SettingsMenu', () => ({ SettingsMenu: () => null }));
+// Left out by default; the tour-anchor test renders the real one.
+const settingsMenu = vi.hoisted(() => ({ real: false }));
+vi.mock('../common/SettingsMenu', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../common/SettingsMenu')>();
+    return {
+        SettingsMenu: (props: React.ComponentProps<typeof actual.SettingsMenu>) =>
+            settingsMenu.real ? <actual.SettingsMenu {...props} /> : null,
+    };
+});
 vi.mock('./UpgradeIcon', () => ({ UpgradeIcon: () => null }));
 vi.mock('./AddServiceModal', () => ({ AddServiceModal: () => null }));
 
@@ -65,6 +73,18 @@ describe('ServiceRail', () => {
             expect(scope).toContainElement(b);
             expect(b).toHaveClass('bg-accent-subtle', 'text-accent', 'rounded-full');
         }
+    });
+
+    it('marks one anchor each for the tour: groups, search and settings', () => {
+        settingsMenu.real = true;
+        const { container } = renderRail();
+        settingsMenu.real = false;
+        for (const id of ['groups', 'search', 'settings']) {
+            expect(container.querySelectorAll(`[data-tour="${id}"]`)).toHaveLength(1);
+        }
+        expect(container.querySelector('[data-tour="groups"]')!.querySelectorAll('[data-service]')).toHaveLength(2);
+        expect(container.querySelector('[data-tour="search"]')).toBe(screen.getByRole('button', { name: /^Search/ }));
+        expect(container.querySelector('[data-tour="settings"]')).toBe(screen.getByRole('button', { name: 'Settings' }));
     });
 
     it('has no group-coloured hovers and no divider line', () => {
