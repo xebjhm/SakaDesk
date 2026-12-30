@@ -20,6 +20,13 @@ from backend.services.settings_store import load_config, update_config
 from backend.services.service_utils import validate_service, get_service_display_name
 from pysaka.credentials import get_token_manager
 from backend.services.session_store import credential_lock
+from backend.services.ai_models import (
+    AUTO_MODEL,
+    BUILT_IN_MODEL,
+    GeminiCatalog,
+    gemini_catalog,
+    is_gemini_model_id,
+)
 from backend.services.translation_service import (
     GeminiProvider,
     OpenAIProvider,
@@ -37,22 +44,6 @@ def _read_json_file(path: Path) -> dict:
     """Blocking read+parse of a JSON file (offload via asyncio.to_thread on the async path)."""
     with open(path, "r", encoding="utf-8") as f:
         return cast(dict, json.load(f))
-
-
-# Canonical model list — the single source of truth for available models.
-# Frontend reads this via /api/translation/models endpoint.
-GEMINI_MODELS = [
-    {
-        "id": "gemini-3.1-flash-lite",
-        "label": "Gemini 3.1 Flash Lite",
-    },
-    {
-        "id": "gemini-3.5-flash",
-        "label": "Gemini 3.5 Flash",
-    },
-]
-
-DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0]["id"]
 
 
 # --- Request models ---
@@ -260,15 +251,20 @@ def _provider_http_error(exc: Exception) -> CodedHTTPException:
 
 
 def _instantiate_provider(
-    provider_name: str, model: Optional[str], api_key: str
+    provider_name: str,
+    model: Optional[str],
+    api_key: str,
+    auto: Optional[GeminiCatalog] = None,
 ) -> TranslationProvider:
     """Instantiate the correct provider from name/model/api_key.
+
+    ``auto`` is Gemini's model catalog when the app chose ``model`` itself.
 
     A falsy ``model`` falls back to each provider class's own default rather than
     being forced to a foreign provider's id (SD-BE-API-08).
     """
     if provider_name == "gemini":
-        return GeminiProvider(api_key=api_key, model=model or DEFAULT_GEMINI_MODEL)
+        return GeminiProvider(api_key=api_key, model=model or BUILT_IN_MODEL, auto=auto)
     elif provider_name == "openai":
         # OpenAIProvider() supplies its own default model when omitted.
         if model:
@@ -302,19 +298,6 @@ async def _get_provider_from_config() -> TranslationProvider:
     config = await load_config()
     provider_name = config.get("translation_provider")
     model = config.get("translation_model")
-    # Default a missing model and repair a stale/invalid one to the current
-    # default. A partial /configure full-replaces settings and can leave
-    # translation_model=None (or a preview-suffix rename can make it stale);
-    # without this, translate would hard-fail with `no_model` even though the
-    # provider and API key are configured.
-    #
-    # SD-BE-API-08: `_valid_model_ids()` only lists Gemini ids, so this repair
-    # must be scoped to the Gemini provider — forcing DEFAULT_GEMINI_MODEL onto
-    # OpenAIProvider would guarantee a 404 at api.openai.com. Non-Gemini
-    # providers keep their configured model (their own class default covers a
-    # missing one).
-    if provider_name == "gemini" and (not model or model not in _valid_model_ids()):
-        model = DEFAULT_GEMINI_MODEL
     api_key = await asyncio.to_thread(_load_api_key_for, provider_name, provider_name)
 
     if not provider_name:
@@ -332,7 +315,30 @@ async def _get_provider_from_config() -> TranslationProvider:
             400, "no_api_key", "No translation API key configured."
         )
 
-    return _instantiate_provider(provider_name, model, api_key)
+    if provider_name != "gemini":
+        # SD-BE-API-08: only Gemini's models are known here. Another provider
+        # keeps its configured model (its class default covers a missing one).
+        return _instantiate_provider(provider_name, model, api_key)
+    catalog = await gemini_catalog()
+    catalog.refresh_in_background(api_key)
+    return _gemini_provider(catalog, model, api_key)
+
+
+def _gemini_provider(
+    catalog: GeminiCatalog, saved_model: Optional[str], api_key: str
+) -> TranslationProvider:
+    """The Gemini provider for a saved model setting.
+
+    A missing or outdated setting never stops a translation
+    (:meth:`GeminiCatalog.clean_setting`).
+    """
+    setting = catalog.clean_setting(saved_model)
+    return _instantiate_provider(
+        "gemini",
+        catalog.resolve(setting),
+        api_key,
+        auto=catalog if setting == AUTO_MODEL else None,
+    )
 
 
 def _extract_member_name(member_path: str) -> Optional[str]:
@@ -390,49 +396,32 @@ def _parse_translation_map(raw: str) -> dict:
 # --- Endpoints ---
 
 
-def _valid_model_ids() -> set[str]:
-    """Return the set of currently valid model IDs across all providers."""
-    ids: set[str] = set()
-    for models in (GEMINI_MODELS,):
-        for m in models:
-            ids.add(m["id"])
-    return ids
-
-
 @router.get("/config")
 async def get_config():
     """Get current translation provider configuration.
 
     API key is returned as a masked string (e.g., 'AIza...xQ') so the frontend
     knows one is set without exposing the raw value.
-    If the stored model is not in the current valid list, reset to default.
+    A missing or outdated Gemini model is brought up to date and saved
+    (``GeminiCatalog.clean_setting``); ``model`` can be ``"auto"``.
     """
     config = await load_config()
 
-    # Backfill a missing model and auto-fix stale names (e.g. preview suffix
-    # changes). A partial /configure can leave translation_model=None; healing it
-    # here means the settings UI shows a real model and stops re-persisting null.
-    #
-    # SD-BE-API-08: `_valid_model_ids()` only lists Gemini ids, so this repair —
-    # which is *persisted* — must be scoped to the Gemini provider. Applying it
-    # to an OpenAI config would permanently overwrite the user's stored OpenAI
-    # model with a Gemini id.
+    # SD-BE-API-08: this repair is persisted, so it is for Gemini only; another
+    # provider's stored model is not judged by Gemini's list.
     stored_model = config.get("translation_model")
-    provider_name = config.get("translation_provider")
-    if provider_name == "gemini" and (
-        not stored_model or stored_model not in _valid_model_ids()
-    ):
-        logger.info(
-            "translation.config_model_defaulted",
-            old=stored_model,
-            new=DEFAULT_GEMINI_MODEL,
-        )
-        stored_model = DEFAULT_GEMINI_MODEL
+    if config.get("translation_provider") == "gemini":
+        current = (await gemini_catalog()).clean_setting(stored_model)
+        if current != stored_model:
+            logger.info(
+                "translation.config_model_updated", old=stored_model, new=current
+            )
+            stored_model = current
 
-        def _fix(c: dict) -> None:
-            c["translation_model"] = DEFAULT_GEMINI_MODEL
+            def _fix(c: dict) -> None:
+                c["translation_model"] = current
 
-        await update_config(_fix)
+            await update_config(_fix)
 
     # Key status comes from a read-through cache over the OS keyring read, which
     # can take hundreds of ms on Windows (WCM). Offloaded to a thread so the cold
@@ -450,11 +439,22 @@ async def get_config():
 
 
 @router.get("/models")
-async def get_models():
-    """Return available models per provider. Frontend uses this as the source of truth."""
-    return {
-        "gemini": GEMINI_MODELS,
-    }
+async def get_models(refresh: bool = False):
+    """The models offered per provider, as ``{id, label}``, for the settings menu.
+
+    Gemini's first entry is ``auto``, labelled with the model it stands for now.
+    The last known list is answered at once. With ``refresh`` an old list is
+    first read again from Google, when Gemini is the saved provider and its key
+    is stored; a failed read answers the last known list.
+    """
+    catalog = await gemini_catalog()
+    if refresh and catalog.is_stale():
+        config = await load_config()
+        if config.get("translation_provider") == "gemini":
+            api_key = await asyncio.to_thread(_load_api_key_for, "gemini", "gemini")
+            if api_key:
+                await catalog.refresh(api_key)
+    return {"gemini": catalog.options()}
 
 
 @router.post("/configure")
@@ -501,6 +501,9 @@ async def configure(request: ConfigureRequest):
         logger.info("llm_key_ignored", reason="blank")
     if api_key:
         await asyncio.to_thread(_save_api_key, api_key, seen.get("after"))
+        if seen.get("after") == "gemini":
+            # Another key can have other models.
+            (await gemini_catalog()).expire()
     elif "provider" in provided:
         # A key is only valid for the provider it was saved for. This read also
         # binds a key stored before its provider was recorded, before the
@@ -535,14 +538,18 @@ async def clear_api_key():
 async def test_connection(request: TestConnectionRequest):
     """Test if the API key is valid by pinging the provider.
 
-    A Gemini ``model`` must be one of ``GEMINI_MODELS`` (400 ``invalid_model``):
-    it becomes part of the Google URL path. Without an ``api_key`` in the
-    request the stored key is used only when ``provider`` is the saved
-    provider, the one the key was saved for; otherwise the answer is
+    A Gemini ``model`` must be ``auto`` or have the form of a stable Flash id
+    (400 ``invalid_model``): it becomes part of the Google URL path. Without an
+    ``api_key`` in the request the stored key is used only when ``provider`` is
+    the saved provider, the one the key was saved for; otherwise the answer is
     ``no_key`` and nothing is sent (security audit 2026-11-13). Refusals log
     ``translation_test_refused`` (``reason`` ``model`` or ``provider_mismatch``).
     """
-    if request.provider == "gemini" and request.model not in _valid_model_ids():
+    if (
+        request.provider == "gemini"
+        and request.model != AUTO_MODEL
+        and not is_gemini_model_id(request.model)
+    ):
         logger.info("translation_test_refused", reason="model")
         raise CodedHTTPException(400, "invalid_model", "Unknown model.")
     api_key = _trim_api_key(request.api_key)
@@ -560,7 +567,10 @@ async def test_connection(request: TestConnectionRequest):
             "code": "no_key",
             "detail": "No API key provided or stored.",
         }
-    provider = _instantiate_provider(request.provider, request.model, api_key)
+    if request.provider == "gemini" and request.model == AUTO_MODEL:
+        provider = _gemini_provider(await gemini_catalog(), AUTO_MODEL, api_key)
+    else:
+        provider = _instantiate_provider(request.provider, request.model, api_key)
     status = await provider.check_connection()
     if status == "ok":
         return {"ok": True}

@@ -19,8 +19,10 @@ from backend.services.ai_errors import (
     EmptyOutputError,
     IncompleteOutputError,
     SafetyBlockedError,
+    is_key_rejection,
     raise_no_candidates,
 )
+from backend.services.ai_models import BUILT_IN_MODEL, GeminiCatalog
 from backend.services.background_tasks import track_background_task
 
 # Result of a provider connectivity probe: reachable+authorized, key rejected,
@@ -210,23 +212,44 @@ class TranslationProvider(ABC):
 
 
 class GeminiProvider(TranslationProvider):
-    """Google Gemini translation provider."""
+    """Google Gemini translation provider.
 
-    def __init__(self, api_key: str, model: str = "gemini-3.1-flash-lite"):
+    ``auto`` is the model catalog when the app chose ``model`` itself; a model
+    that Google refuses is then replaced once (:meth:`GeminiCatalog.call`). A
+    model the user picked is never replaced.
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = BUILT_IN_MODEL,
+        auto: Optional[GeminiCatalog] = None,
+    ):
         self._api_key = api_key
         self._model = model
+        self._auto = auto
 
     async def translate(
         self, prompt: str, system_instruction: Optional[str] = None
     ) -> str:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent"
-        payload: dict = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 1.0},
-        }
+        if self._auto is None:
+            return await self._translate(self._model, prompt, system_instruction)
+        text, self._model = await self._auto.call(
+            self._model,
+            lambda model: self._translate(model, prompt, system_instruction),
+        )
+        return text
+
+    async def _translate(
+        self, model: str, prompt: str, system_instruction: Optional[str]
+    ) -> str:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        # No sampling parameters: deprecated since Gemini 3.5, and later models
+        # may refuse them.
+        payload: dict = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
         if system_instruction:
             payload["system_instruction"] = {"parts": [{"text": system_instruction}]}
-        logger.debug("translation.gemini_request", model=self._model)
+        logger.debug("translation.gemini_request", model=model)
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 url,
@@ -239,7 +262,7 @@ class GeminiProvider(TranslationProvider):
             if resp.status_code != 200:
                 logger.error(
                     "translation.gemini_http_error",
-                    model=self._model,
+                    model=model,
                     status=resp.status_code,
                 )
             resp.raise_for_status()
@@ -276,8 +299,11 @@ class GeminiProvider(TranslationProvider):
             return "unreachable"
         if resp.status_code == 200:
             return "ok"
-        if resp.status_code in (401, 403):
+        if is_key_rejection(resp):
             return "auth"
+        if resp.status_code == 404 and self._auto is not None:
+            # The key was accepted; a translation falls back to the built-in model.
+            return "ok"
         return "unreachable"
 
 

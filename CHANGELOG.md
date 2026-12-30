@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The Gemini model keeps itself up to date.** Settings → AI now offers
+  "Automatic", which uses Google's newest Flash-Lite model and names it. You
+  can still pick a model yourself from the list, which now comes from Google.
+  If you used Gemini 3.1 Flash-Lite, you are moved to Automatic.
+- **Settings → AI links to Google's own pages for limits and prices.** The
+  figures shown before could be out of date without notice.
+
 ### Fixed
 - **Kaomoji and new emoji no longer turn into boxes.** Faces such as
   ( ･᷅-･᷄ ), letters borrowed from rare scripts, and emoji newer than your
@@ -19,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spoken at 1:09 could be marked 1:49, so its subtitle came late and tapping it
   led to the wrong place. For a transcript you already have, press the redo
   button beside its title to get correct times.
+- **A mistyped Gemini API key is now reported as a wrong key.** Test connection
+  used to say that the provider could not be reached.
 
 ## [0.6.0] - 2026-12-30
 

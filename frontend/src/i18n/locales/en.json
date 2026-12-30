@@ -814,6 +814,10 @@
       "titleDesc": "Translates messages and blog posts. When you ask for it, that text is sent to Google, together with the member's and group's names.",
       "provider": "Provider",
       "model": "Model",
+      "modelAuto": "Automatic (recommended): {{model}}",
+      "linkGetKey": "Get an API key",
+      "linkLimits": "Your limits",
+      "linkPricing": "Prices",
       "apiKey": "API Key",
       "testConnection": "Test Connection",
       "testSuccess": "Connection successful",
@@ -843,8 +847,8 @@
       "rateLimited": "Rate limit reached, try again later"
     },
     "dataPolicy": {
-      "geminiFree": "Free tier — Flash Lite (recommended): ~500 requests/day; Flash: ~20/day. Your data may be used by Google to improve its products.",
-      "geminiPaid": "Paid tier — about US$0.01 per 100 translations. Your data isn't used for training.",
+      "geminiFree": "Free plan: Flash and Flash-Lite can be used, within limits that Google sets. Google may use what you send to improve its products.",
+      "geminiPaid": "Paid plan: what you send isn't used to improve Google's products.",
       "openai": "API data not used for training"
     }
   },

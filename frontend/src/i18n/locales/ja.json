@@ -812,6 +812,10 @@
       "titleDesc": "メッセージやブログを翻訳します。翻訳するときは、その文章が、メンバー名とグループ名とあわせて Google に送られます。",
       "provider": "プロバイダー",
       "model": "モデル",
+      "modelAuto": "自動（おすすめ）：{{model}}",
+      "linkGetKey": "APIキーを取得",
+      "linkLimits": "利用上限を確認",
+      "linkPricing": "料金を見る",
       "apiKey": "APIキー",
       "testConnection": "接続テスト",
       "testSuccess": "接続成功",
@@ -841,8 +845,8 @@
       "rateLimited": "レート制限に達しました。後でもう一度お試しください"
     },
     "dataPolicy": {
-      "geminiFree": "無料枠 — Flash Lite（推奨）：1日約500リクエスト、Flash：1日約20リクエスト。データがGoogleの製品改善に使用される場合があります。",
-      "geminiPaid": "有料枠 — 翻訳100件あたり約US$0.01。データはトレーニングに使用されません。",
+      "geminiFree": "無料プランでは Flash と Flash-Lite が使えます。利用回数の上限は Google が決めています。送った内容は、Google の製品改善に使われることがあります。",
+      "geminiPaid": "有料プランでは、送った内容が製品改善に使われることはありません。",
       "openai": "APIデータはトレーニングに使用されません"
     }
   },

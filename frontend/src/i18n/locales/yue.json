@@ -812,6 +812,10 @@
       "titleDesc": "翻譯訊息同 Blog 文章。用嘅時候，嗰段文字會連同成員同團體嘅名一齊送去 Google。",
       "provider": "服務提供者",
       "model": "模型",
+      "modelAuto": "自動（建議）：{{model}}",
+      "linkGetKey": "申請 API key",
+      "linkLimits": "睇用量上限",
+      "linkPricing": "睇價錢",
       "apiKey": "API 密鑰",
       "testConnection": "測試連接",
       "testSuccess": "連接成功",
@@ -841,8 +845,8 @@
       "rateLimited": "已達速率限制，請遲啲再試"
     },
     "dataPolicy": {
-      "geminiFree": "免費方案 — Flash Lite（建議）：每日約 500 次；Flash：每日約 20 次。數據可能俾 Google 用嚟改善產品。",
-      "geminiPaid": "付費方案 — 每 100 次翻譯約 US$0.01。數據唔會用嚟訓練。",
+      "geminiFree": "免費方案用得 Flash 同 Flash-Lite，次數上限由 Google 決定。送出嘅內容可能會俾 Google 用嚟改善產品。",
+      "geminiPaid": "付費方案送出嘅內容唔會用嚟改善產品。",
       "openai": "API 數據唔會用嚟訓練"
     }
   },

@@ -18,7 +18,11 @@ from pysaka import (
     SessionExpiredError,
 )
 
-from backend.services.ai_errors import ProviderError
+from backend.services.ai_errors import (
+    ProviderError,
+    is_key_rejection,
+    is_outside_plan,
+)
 
 
 class CodedHTTPException(HTTPException):
@@ -93,11 +97,14 @@ def ai_provider_error(exc: Exception) -> CodedHTTPException:
 
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
+        if is_outside_plan(exc.response):
+            # Waiting does not help: the key's plan does not include the model.
+            return CodedHTTPException(502, "model_not_found", "Model not in plan.")
         if status == 429 and _is_daily_limit(exc.response):
             return CodedHTTPException(429, "daily_limit", "Daily limit reached.")
         if status == 429:
             return CodedHTTPException(429, "rate_limit", "Rate limit reached.")
-        if status in (401, 403):
+        if is_key_rejection(exc.response):
             return CodedHTTPException(401, "invalid_key", "API key rejected.")
         if status == 404:
             return CodedHTTPException(502, "model_not_found", "Model not found.")

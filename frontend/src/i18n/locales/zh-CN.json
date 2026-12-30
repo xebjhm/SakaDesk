@@ -812,6 +812,10 @@
       "titleDesc": "翻译消息和 Blog 文章。使用时，那段文字会连同成员和团体的名字一起发到 Google。",
       "provider": "服务提供商",
       "model": "模型",
+      "modelAuto": "自动（推荐）：{{model}}",
+      "linkGetKey": "申请 API 密钥",
+      "linkLimits": "查看用量上限",
+      "linkPricing": "查看价格",
       "apiKey": "API 密钥",
       "testConnection": "测试连接",
       "testSuccess": "连接成功",
@@ -841,8 +845,8 @@
       "rateLimited": "已达速率限制，请稍后再试"
     },
     "dataPolicy": {
-      "geminiFree": "免费方案 — Flash Lite（推荐）：每日约 500 次；Flash：每日约 20 次。数据可能被 Google 用于改善产品。",
-      "geminiPaid": "付费方案 — 每 100 次翻译约 US$0.01。数据不会用于训练。",
+      "geminiFree": "免费方案可以使用 Flash 和 Flash-Lite，次数上限由 Google 决定。发送的内容可能会被 Google 用于改善产品。",
+      "geminiPaid": "付费方案发送的内容不会用于改善产品。",
       "openai": "API 数据不会用于训练"
     }
   },
