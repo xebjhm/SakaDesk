@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 
+import pysaka
 import pytest
 import structlog
 import time_machine
@@ -20,6 +23,59 @@ from backend.services.service_utils import get_all_services
 LOGGER = "backend.tests.trail_probe"
 T0 = datetime(2026, 12, 30, 3, 0, tzinfo=timezone.utc)
 NICK = "そらまめ🌻"
+
+
+def _sdk_logging() -> ModuleType:
+    """``pysaka/logging.py`` from its own file, under another name.
+
+    ``tests/conftest.py`` leaves a mock at ``sys.modules["pysaka.logging"]``. In a run
+    that has loaded it, an import would give that mock, and ``backend.main`` has set up
+    no logging.
+    """
+    path = Path(str(pysaka.__file__)).with_name("logging.py")
+    spec = importlib.util.spec_from_file_location("trail_test_sdk_logging", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SDK_LOGGING = _sdk_logging()
+
+
+def _named_loggers() -> dict[str, logging.Logger]:
+    known = logging.Logger.manager.loggerDict.items()
+    return {name: found for name, found in known if isinstance(found, logging.Logger)}
+
+
+@pytest.fixture(autouse=True)
+def real_logging():
+    """The SDK's real logging set-up, at the app's root level, for one test.
+
+    Only its structlog configuration and the root level are used. The root handlers
+    (the app's and pytest's) and the levels of other loggers are put back at once,
+    the rest after the test. Loggers are not cached on first use: one that was would
+    keep this configuration in later tests.
+    """
+    root = logging.getLogger()
+    structlog_before = structlog.get_config()
+    logger_class = logging.getLoggerClass()
+    root_level = root.level
+    handlers = root.handlers[:]
+    levels = {name: found.level for name, found in _named_loggers().items()}
+    try:
+        try:
+            SDK_LOGGING.configure_logging(log_level=logging.DEBUG)
+        finally:
+            root.handlers[:] = handlers
+            for name, found in _named_loggers().items():
+                found.setLevel(levels.get(name, logging.NOTSET))
+        structlog.configure(cache_logger_on_first_use=False)
+        yield
+    finally:
+        structlog.configure(**structlog_before)
+        logging.setLoggerClass(logger_class)
+        root.setLevel(root_level)
 
 
 @pytest.fixture
@@ -44,7 +100,7 @@ def trail(tmp_path, attach) -> TrailHandler:
     return attach(TrailHandler(tmp_path / "report_trail.log"))
 
 
-# Through the app's own structlog set-up, like every module's logger.
+# Through the app's own structlog set-up (``real_logging``), like every module's logger.
 log = structlog.get_logger(LOGGER)
 
 
