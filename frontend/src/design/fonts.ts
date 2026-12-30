@@ -11,9 +11,13 @@
  * Japanese faces load with every entry point, since Japanese content is everywhere; another
  * language's faces are their own stylesheet chunk, requested when that language is applied or a
  * translation in it is shown (loadLanguageFaces).
+ *
+ * The "SakaDesk ..." faces at the end of every stack (glyphFallback/) are our own: they draw the
+ * marks, scripts and new emoji that no other font on the PC has. A file loads only when used.
  */
 import '@fontsource-variable/noto-sans-jp';
 import '@fontsource-variable/noto-serif-jp';
+import './glyphFallback/glyphFallback.css';
 import i18n from '../i18n';
 import type { SupportedLanguage } from '../i18n';
 import { fontFamily } from './tokens/type';

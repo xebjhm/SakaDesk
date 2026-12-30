@@ -58,6 +58,15 @@ describe('pickFontFaces', () => {
         expect(picked).toEqual([expect.stringContaining('a.woff2')]);
     });
 
+    it('takes the next family too when a face only names an installed font', () => {
+        const css = `
+@font-face { font-family: 'Sys'; src: local("Segoe UI Emoji"); unicode-range: U+1FAEA; }
+@font-face { font-family: 'Own'; src: url(/emoji.woff2); unicode-range: U+1FAEA; }
+`;
+        const [picked] = pickFontFaces([css], [run(['sys', 'own'], '\u{1FAEA}')]);
+        expect(picked).toEqual([expect.stringContaining('Segoe UI Emoji'), expect.stringContaining('emoji.woff2')]);
+    });
+
     it('lets a face without unicode-range cover every code point of its family', () => {
         const [picked] = pickFontFaces([CSS], [run(['noto sans', 'noto serif jp'], 'あA')]);
         expect(picked).toEqual([expect.stringContaining('c.woff2')]);

@@ -91,6 +91,7 @@ describe('accent and expressive utilities', () => {
         ['borderRadius', 'pill', '--ds-radius-pill'],
         ['fontFamily', 'sans', '--ds-font-family-sans'],
         ['fontFamily', 'display', '--ds-font-family-serif'],
+        ['fontFamily', 'mono', '--ds-font-family-mono'],
         // Blog feed tile (e4e4118 look).
         ['fontSize', "'tile-date'", '--ds-blog-font-tile-date'],
         ['fontSize', "'tile-date-lg'", '--ds-blog-font-tile-date-lg'],

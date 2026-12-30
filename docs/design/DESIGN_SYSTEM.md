@@ -407,6 +407,10 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
   | `en` | Noto Sans Variable | Noto Serif Variable |
 
   Every stack falls back to the Japanese stack.
+  Every stack, `font-mono` included, ends with `glyphFallback` (`tokens/type.ts`): our own faces in
+  `design/glyphFallback/`, built by `scripts/build_glyph_fallback.py`, for member text no other font
+  draws (a mark on a Japanese dot, borrowed scripts, emoji newer than Windows). A new font stack
+  must end with it too, or that text shows boxes.
 - **Japanese content rule:** `[lang="ja"]:not(html)` in `@layer base`
   (`frontend/src/index.css`) switches the font variables to the Japanese
   families for any element marked `lang="ja"`, whatever the UI language. It is

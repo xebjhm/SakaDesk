@@ -6,7 +6,7 @@ export {
 export { groupRoles, FALLBACK_ACTION_COLOR, type GroupRoles } from './roles';
 export { radius, type RadiusStep } from './radius';
 export { shadow, type ShadowStep } from './shadow';
-export { typeScale, fontFamily, type TypeStep } from './type';
+export { typeScale, fontFamily, glyphFallback, type TypeStep } from './type';
 export { SPACE_UNIT_PX } from './space';
 export { motion, easingCss, bezierEasing, type DurationStep } from './motion';
 export { ambientLayout, type AmbientLayout, type OrbLayout } from './ambient';
