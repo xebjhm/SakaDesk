@@ -104,6 +104,31 @@ describe('useLoadingStages', () => {
         date.mockRestore();
     });
 
+    it('reaches every stage when a boundary passes just after its timer fired early', () => {
+        const { result } = renderHook(() => useLoadingStages(true));
+        // Each timer fires 0.02 ms early, and the clock moves on 0.03 ms with every read, so a second
+        // read in the same callback is already past the boundary.
+        const realPerf = performance.now.bind(performance);
+        let firedAt = -1;
+        let reads = 0;
+        const perf = vi.spyOn(performance, 'now').mockImplementation(() => {
+            const now = realPerf();
+            reads = now === firedAt ? reads + 1 : 0;
+            firedAt = now;
+            return now - 0.02 + reads * 0.03;
+        });
+        try {
+            advance(202);
+            expect(result.current.stage).toBe('shown');
+            advance(2800);
+            expect(result.current.stage).toBe('slow');
+            advance(7000);
+            expect(result.current.stage).toBe('verySlow');
+        } finally {
+            perf.mockRestore();
+        }
+    });
+
     it('logs once under StrictMode when the wait is already slow at mount', () => {
         const startedAt = Date.now() - 3500;
         renderHook(() => useLoadingStages(true, { surface: 'chat_room', startedAt }), { wrapper: StrictMode });
