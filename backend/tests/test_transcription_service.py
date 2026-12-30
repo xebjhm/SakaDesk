@@ -491,7 +491,7 @@ class TestCutOffOutput:
     @staticmethod
     def _answer(**candidate) -> httpx.Response:
         text = json.dumps(
-            {"segments": [{"start_seconds": 0, "text": "おはよう🌸"}]},
+            {"segments": [{"start_time": "0:00", "text": "おはよう🌸"}]},
             ensure_ascii=False,
         )
         return httpx.Response(
@@ -556,7 +556,7 @@ class TestGeminiAnswer:
 
     @classmethod
     def _segments_body(cls, *segments: tuple[float, str]) -> dict:
-        items = [{"start_seconds": s, "text": t} for s, t in segments]
+        items = [{"start_time": f"0:{s:04.1f}", "text": t} for s, t in segments]
         return cls._body(json.dumps({"segments": items}, ensure_ascii=False))
 
     @pytest.mark.asyncio
@@ -577,6 +577,35 @@ class TestGeminiAnswer:
             # The last one gets the average length: (9.5 - 0.5) / 2.
             (9.5, 14.0, "またね"),
         ]
+
+    @pytest.mark.asyncio
+    async def test_times_past_the_first_minute(self, tmp_path):
+        """Asked for seconds, Gemini wrote 1:09 as 109, shown as 1:49."""
+        times = ["0:57", "1:09", " 01:15.5 ", "2:16", "1:00:05"]
+        items = [{"start_time": t, "text": "春"} for t in times]
+        _, segments = await self._transcribe(
+            tmp_path, self._body(json.dumps({"segments": items}))
+        )
+        assert [s.start for s in segments] == [57.0, 69.0, 75.5, 136.0, 3605.0]
+
+    @pytest.mark.asyncio
+    async def test_a_time_that_cannot_be_read_keeps_its_text(self, tmp_path):
+        """A bare number is not guessed at: it could be either notation."""
+        from structlog.testing import capture_logs
+
+        times = ["0:05", "109", 109, "1:75", None, "1:20"]
+        items = [{"start_time": t, "text": "春"} for t in times]
+        with capture_logs() as logs:
+            full_text, segments = await self._transcribe(
+                tmp_path, self._body(json.dumps({"segments": items}))
+            )
+        assert full_text == "春" * 6
+        assert [s.start for s in segments] == [5.0, 5.0, 5.0, 5.0, 5.0, 80.0]
+        assert {
+            "event": "transcription_times_unread",
+            "segments": 4,
+            "log_level": "warning",
+        } in logs
 
     @pytest.mark.asyncio
     async def test_a_single_segment_gets_ten_seconds(self, tmp_path):
@@ -635,9 +664,9 @@ class TestGeminiAnswer:
             "null",
             '{"segments": null}',
             # A segment without its text, alone or among good ones.
-            '{"segments": [{"start_seconds": 0}]}',
-            '{"segments": [{"start_seconds": 0, "text": "おはよう"}, {"start_seconds": 4}]}',
-            '{"segments": [{"start_seconds": 0, "text": null}]}',
+            '{"segments": [{"start_time": "0:00"}]}',
+            '{"segments": [{"start_time": "0:00", "text": "おはよう"}, {"start_time": "0:04"}]}',
+            '{"segments": [{"start_time": "0:00", "text": null}]}',
             '{"segments": ["おはよう"]}',
         ],
     )

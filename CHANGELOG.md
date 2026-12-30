@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A kaomoji stays in one piece in the year recap.** On the sentence page and
   the year poster, a face such as ( ¨̮ ) is no longer split between two
   columns.
+- **Transcripts no longer jump ahead after the first minute.** A sentence
+  spoken at 1:09 could be marked 1:49, so its subtitle came late and tapping it
+  led to the wrong place. For a transcript you already have, press the redo
+  button beside its title to get correct times.
 
 ## [0.6.0] - 2026-12-30
 

@@ -10,6 +10,7 @@ Storage: JSON sidecar files (transcriptions.json) alongside messages.json.
 """
 
 import json
+import re
 import threading
 import structlog
 from dataclasses import dataclass, field, asdict
@@ -242,7 +243,8 @@ class GeminiTranscriptionProvider:
             "- If a speaker talks for 20+ seconds, split into multiple segments.\n"
             "- Cut at natural pauses, sentence boundaries, or clause breaks (て/けど/から/し).\n"
             "- Prefer too many segments over too few. Short segments are better for subtitles.\n"
-            "- start_seconds is the time in seconds when the segment begins."
+            "- start_time is when the segment begins, as minutes:seconds from the "
+            "start of the recording (0:07, 0:58, 1:09, 2:16)."
         )
 
         # Structured output schema — Gemini returns validated JSON directly
@@ -254,16 +256,19 @@ class GeminiTranscriptionProvider:
                     "items": {
                         "type": "object",
                         "properties": {
-                            "start_seconds": {
-                                "type": "number",
-                                "description": "Start time in seconds",
+                            # Not a number of seconds: Gemini counts in
+                            # minutes and seconds, and past the first minute
+                            # it wrote 1:09 as 109.
+                            "start_time": {
+                                "type": "string",
+                                "description": "Start time as minutes:seconds, e.g. 1:09",
                             },
                             "text": {
                                 "type": "string",
                                 "description": "Transcribed text for this segment",
                             },
                         },
-                        "required": ["start_seconds", "text"],
+                        "required": ["start_time", "text"],
                     },
                 },
             },
@@ -377,6 +382,7 @@ class GeminiTranscriptionProvider:
 
         segments: list[TranscriptionSegment] = []
         full_text_parts: list[str] = []
+        unread_times = 0
 
         for seg in raw_segments:
             text = seg["text"].strip()
@@ -386,7 +392,11 @@ class GeminiTranscriptionProvider:
             # Clean tokenized spaces between CJK characters
             text = _clean_cjk_spaces(text)
 
-            start_time = float(seg.get("start_seconds", 0))
+            start_time = _parse_start_time(seg.get("start_time"))
+            if start_time is None:
+                # The text is still good: keep it with the segment before it.
+                unread_times += 1
+                start_time = segments[-1].start if segments else 0.0
             full_text_parts.append(text)
             segments.append(
                 TranscriptionSegment(
@@ -396,6 +406,9 @@ class GeminiTranscriptionProvider:
                     confidence=1.0,
                 )
             )
+
+        if unread_times:
+            logger.warning("transcription_times_unread", segments=unread_times)
 
         # Fill end times: each segment ends when the next one starts
         for i in range(len(segments) - 1):
@@ -412,14 +425,24 @@ class GeminiTranscriptionProvider:
         return full_text, segments
 
 
+_START_TIME = re.compile(r"(?:(\d+):)?(\d+):([0-5]?\d(?:\.\d+)?)", re.ASCII)
+
+
+def _parse_start_time(value: object) -> Optional[float]:
+    """Seconds for ``minutes:seconds`` (or ``hours:minutes:seconds``), else None."""
+    match = _START_TIME.fullmatch(value.strip()) if isinstance(value, str) else None
+    if match is None:
+        return None
+    hours, minutes, seconds = match.groups()
+    return int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+
+
 def _clean_cjk_spaces(text: str) -> str:
     """Remove spaces between CJK characters inserted by Gemini's tokenizer.
 
     Keeps spaces between CJK and ASCII (e.g., "日向坂 46" stays),
     only removes spaces where both neighbors are CJK.
     """
-    import re
-
     # Remove space between two CJK characters
     # CJK ranges: \u3000-\u9fff, \uf900-\ufaff, \ufe30-\ufe4f
     text = re.sub(
