@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   figures shown before could be out of date without notice.
 
 ### Fixed
+- **A loading sign no longer shows up late now and then.** It should appear
+  after a moment, but could stay blank for about three seconds. In the same way,
+  a very long wait could go without its explanation or Cancel button.
 - **Kaomoji and new emoji no longer turn into boxes.** Faces such as
   ( ･᷅-･᷄ ), letters borrowed from rare scripts, and emoji newer than your
   Windows now show as the member wrote them, in messages, notes, blogs and

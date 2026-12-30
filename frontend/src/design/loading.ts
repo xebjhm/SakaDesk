@@ -65,6 +65,8 @@ const BOUNDARIES = [reveal, slow, verySlow] as const;
  *
  * Elapsed time is measured on the monotonic `performance.now()` clock, and a boundary timer that
  * fires before its boundary is re-armed for the remainder, so a wait can never stick at a stage.
+ * The stage and the next boundary come from one reading of the clock: with two, a boundary passing
+ * between them would be skipped, and the wait would keep its old stage until the boundary after it.
  */
 export function useLoadingStages(
     active: boolean,
@@ -91,24 +93,21 @@ export function useLoadingStages(
             if (deferred) pendingLogs.push(setTimeout(() => logWait(surface, phase, elapsed), 0));
             else logWait(surface, phase, elapsed);
         };
-        const update = (deferred: boolean) => {
-            const elapsed = elapsedNow();
+        const update = (elapsed: number, deferred: boolean) => {
             const stage = stageFor(elapsed);
             setState((prev) => (prev.stage === stage ? prev : { stage, waitMs: Math.round(elapsed) }));
             if (elapsed >= slow) log('slow', elapsed, deferred);
             if (elapsed >= verySlow) log('very_slow', elapsed, deferred);
         };
-        const arm = () => {
+        const step = (deferred: boolean) => {
             const elapsed = elapsedNow();
+            update(elapsed, deferred);
             const next = BOUNDARIES.find((boundary) => boundary > elapsed);
             if (next === undefined) return;
-            timer = setTimeout(() => {
-                update(false);
-                arm(); // fired early (or the clock lagged): the same boundary is re-armed for the rest
-            }, Math.max(1, Math.ceil(next - elapsed)));
+            // Fired early (or the clock lagged): the step re-arms the same boundary for the rest.
+            timer = setTimeout(() => step(false), Math.max(1, Math.ceil(next - elapsed)));
         };
-        update(true);
-        arm();
+        step(true);
         return () => {
             clearTimeout(timer);
             pendingLogs.forEach(clearTimeout);
