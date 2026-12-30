@@ -410,7 +410,8 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
   Every stack, `font-mono` included, ends with `glyphFallback` (`tokens/type.ts`): our own faces in
   `design/glyphFallback/`, built by `scripts/build_glyph_fallback.py`, for member text no other font
   draws (a mark on a Japanese dot, borrowed scripts, emoji newer than Windows). A new font stack
-  must end with it too, or that text shows boxes.
+  must end with it too, or that text shows boxes. A saved poster embeds the face that holds a
+  character and its marks together (`pickFontFaces`).
 - **Japanese content rule:** `[lang="ja"]:not(html)` in `@layer base`
   (`frontend/src/index.css`) switches the font variables to the Japanese
   families for any element marked `lang="ja"`, whatever the UI language. It is
@@ -1686,7 +1687,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   the slide says 46 / 38 / 34 / 30 / 25), `SlideSub` (serif 18, `text-secondary`) and `Stamp`
   (sans, `tracking-stage-meta`, `text-muted`); `HerText` (her words: `MemoryText` in
   `font-reading`, the nickname underlined) and `HerVertical` (her sentence in `vertical-rl`
-  columns from `vsplit`, 1–2 digit numbers upright, the nickname marked by a line beside it,
+  columns from `vsplit`, a kaomoji never cut (`kaomoji.ts`), 1–2 digit numbers upright, the nickname marked by a line beside it,
   `leading-stage-vertical` and `tracking-stage-vertical`); `StagePhoto` (`object-cover` at the focus of `objectPosition`;
   `ImageOff` on a paper card, or on the frame's own ground on a dark frame, when the photo is
   missing or fails). Fitted text picks a ladder

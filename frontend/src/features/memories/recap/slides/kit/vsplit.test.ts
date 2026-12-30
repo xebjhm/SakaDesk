@@ -522,3 +522,39 @@ describe('vsplit: a two-kana particle is one particle (Ref §B.11.2, follow-up 3
         for (const w of widths) expect(at(text, w as Width), `width ${w}`).toEqual({ size, lines: [...lines] });
     });
 });
+
+describe('vsplit keeps a kaomoji whole', () => {
+    const SAKAI = 'いち早く%%%さんだけにグラビアチャンピオンさんVOL.10のオフショット送っちゃいます\uA4B0 \u00A8\u032E \uA4B1\u2E1D';
+    it.each([
+        // Two real closing sentences whose face was cut after its opening bracket.
+        ['a face with spaces inside', 'そんな時は私が味方だってことを思い出してくれたら嬉しいな( \u00A8\u032E ) 頑張る%%%のことを、ずっとみているからね~！🫶🏻', '( \u00A8\u032E )'],
+        ['Yi brackets and the arm after them', SAKAI, '\uA4B0 \u00A8\u032E \uA4B1\u2E1D'],
+        ['full-width brackets', 'きょうもいちにちがんばったね（　´ω｀　）あしたもがんばろうね', '（ ´ω｀ ）'],
+        ['a face with no brackets', 'あしたもはやいからもうねるね\u02D8\u0348\u1D55\u02D8\u0348みんなもゆっくりやすんでね', '\u02D8\u0348\u1D55\u02D8\u0348'],
+        ['ASCII and letters of other scripts', 'きょうもいちにちがんばったね(\u02F6\'\u1D55\'\u02F6)あしたもがんばろうね', '(\u02F6\'\u1D55\'\u02F6)'],
+        ['only ASCII, with a space', 'きょうもいちにちがんばったね( ^_^ )あしたもがんばろうね', '( ^_^ )'],
+    ])('%s', (_name, text, face) => {
+        for (const nickname of ['', 'ゆき', '浩(ハオ)', 'ひかりちゃん']) {
+            const { lines } = vsplit(text, nickname);
+            expect(lines.length).toBeGreaterThan(1);
+            expect(lines.filter((line) => line.includes(face)), lines.join(' / ')).toHaveLength(1);
+        }
+    });
+
+    it('never cuts a mark from its base, wherever the pair stands', () => {
+        for (let n = 1; n < 24; n += 1) {
+            const text = `${'あ'.repeat(n)}に\u0741${'い'.repeat(24 - n)}`;
+            for (const line of vsplit(text, '').lines) expect(line).not.toMatch(/^\p{M}/u);
+        }
+    });
+
+    it('still cuts inside brackets that hold her words', () => {
+        const { lines } = vsplit('あした(ほんとうは今日もなんだけどね、みんなとゆっくりお話ししたいな！)まってるね', '');
+        expect(lines.length).toBeGreaterThan(1);
+        expect(lines.some((line) => line.includes('(') && !line.includes(')'))).toBe(true);
+    });
+
+    it('leaves a sentence with no face as it was', () => {
+        expect(vsplit('きょうはありがとう(笑) またあしたね', '').lines).toEqual(['きょうはありがとう(笑)', 'またあしたね']);
+    });
+});

@@ -14,7 +14,8 @@
  * CJK family, a few for the Latin ones), and only
  * the slices the browser itself draws the node's text with are inlined (at most
  * {@link MAX_FONT_FACES}): for each text node, each code point takes the first family of its
- * element's stack that has a face covering it ({@link pickFontFaces}), so a zh-TW line takes
+ * element's stack that has a face covering it, and a character with combining marks also the first
+ * single face that covers all of it ({@link pickFontFaces}), so a zh-TW line takes
  * the TC slices and a `lang="ja"` name the JP ones, never both for the same character. Each
  * slice is fetched again from the app (`/assets`; a slice Vite inlined is already a data URL),
  * and the browser may or may not answer it from its HTTP cache. Each request has a
@@ -98,13 +99,26 @@ function styleValue(token: string | undefined): 'italic' | 'normal' {
 
 /**
  * One text node as the browser draws it: the family stack of its element (normalised, in
- * order), the code points it shows, and the element's computed weight and style.
+ * order), the code points it shows, its characters with combining marks ({@link markedClusters}),
+ * and the element's computed weight and style.
  */
 export interface TextRun {
     families: string[];
     codePoints: Set<number>;
+    clusters: Set<string>;
     weight: number;
     style: string;
+}
+
+/**
+ * The characters of `text` that carry combining marks, each with its marks and without variation
+ * selectors (they need no glyph). A browser draws such a cluster with one font: the first of the
+ * stack that holds all of it.
+ */
+export function markedClusters(text: string): string[] {
+    return (text.match(/\P{M}\p{M}+/gu) ?? [])
+        .map((cluster) => cluster.replace(/[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/gu, ''))
+        .filter((cluster) => Array.from(cluster).length > 1);
 }
 
 /** One `@font-face` block, parsed. */
@@ -172,7 +186,9 @@ function covers(face: ParsedFace, cp: number): boolean {
  * needs none. Among faces of the same family covering the same code point, those whose weight
  * range holds the run's weight and whose style matches are kept; when none matches, all are
  * kept. A family whose covering faces only name an installed font (`local()`, no file) is taken
- * and the walk goes on, since the PC may not have that font or that character. A face present in several sheets (the same family, weight, style, `unicode-range` and
+ * and the walk goes on, since the PC may not have that font or that character. A character with
+ * combining marks also takes the first single face of the stack that covers all of it: the base's face
+ * may lack the mark and the mark's face the base, and the browser then draws a box. A face present in several sheets (the same family, weight, style, `unicode-range` and
  * source, each `url()` resolved against its sheet's entry of `bases` when given) is taken from
  * the first of them only.
  *
@@ -193,15 +209,18 @@ export function pickFontFaces(cssTexts: string[], runs: TextRun[], bases?: strin
         else byFamily.set(face.family, [face]);
     }
     const chosen = new Set<ParsedFace>();
+    const take = (covering: ParsedFace[], run: TextRun, style: string) => {
+        const matching = covering.filter((f) => f.weight[0] <= run.weight && run.weight <= f.weight[1] && f.style === style);
+        for (const f of matching.length ? matching : covering) chosen.add(f);
+        return covering.some((f) => /url\(/i.test(f.src));
+    };
     for (const run of runs) {
         const style = styleValue(run.style);
-        for (const cp of run.codePoints) {
+        const wanted = [...Array.from(run.codePoints, (cp) => [cp]), ...Array.from(run.clusters, (c) => Array.from(c, (ch) => ch.codePointAt(0) as number))];
+        for (const cps of wanted) {
             for (const family of run.families) {
-                const covering = (byFamily.get(family) ?? []).filter((f) => covers(f, cp));
-                if (!covering.length) continue;
-                const matching = covering.filter((f) => f.weight[0] <= run.weight && run.weight <= f.weight[1] && f.style === style);
-                for (const f of matching.length ? matching : covering) chosen.add(f);
-                if (covering.some((f) => /url\(/i.test(f.src))) break;
+                const covering = (byFamily.get(family) ?? []).filter((f) => cps.every((cp) => covers(f, cp)));
+                if (covering.length && take(covering, run, style)) break;
             }
         }
     }
@@ -312,7 +331,7 @@ export async function embedFontFaces(
 }
 
 /** The ellipsis a cut line draws (not in its text). */
-const ELLIPSIS = 0x2026;
+const ELLIPSIS = '\u2026';
 
 /**
  * The element that may cut `el`'s text with an ellipsis, or `null`: the nearest of `el` and its
@@ -329,11 +348,12 @@ function ellipsisOwner(el: Element, root: HTMLElement): Element | null {
     return null;
 }
 
-/** A run of an element's computed family stack, weight and style (`style`) for `codePoints`. */
-function runOf(style: CSSStyleDeclaration, codePoints: Set<number>): TextRun {
+/** A run of an element's computed family stack, weight and style (`style`) for the text `shown`. */
+function runOf(style: CSSStyleDeclaration, shown: string): TextRun {
     return {
         families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),
-        codePoints,
+        codePoints: new Set(Array.from(shown, (ch) => ch.codePointAt(0) as number)),
+        clusters: new Set(markedClusters(shown)),
         weight: weightValue(style.fontWeight || 'normal'),
         style: style.fontStyle || 'normal',
     };
@@ -358,13 +378,11 @@ function textRuns(node: HTMLElement): TextRun[] {
         const style = getComputedStyle(el);
         const transform = style.textTransform;
         const shown = transform && transform !== 'none' ? `${value}${value.toUpperCase()}${value.toLowerCase()}` : value;
-        const codePoints = new Set<number>();
-        for (const ch of shown) codePoints.add(ch.codePointAt(0) as number);
-        runs.push(runOf(style, codePoints));
+        runs.push(runOf(style, shown));
         const owner = ellipsisOwner(el, node);
         if (owner) owners.add(owner);
     }
-    for (const owner of owners) runs.push(runOf(getComputedStyle(owner), new Set([ELLIPSIS])));
+    for (const owner of owners) runs.push(runOf(getComputedStyle(owner), ELLIPSIS));
     return runs;
 }
 

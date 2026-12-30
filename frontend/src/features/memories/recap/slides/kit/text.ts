@@ -14,12 +14,14 @@ export function isRegionalIndicator(cp: number): boolean {
 
 /**
  * Code points that draw nothing of their own: they modify the one before them. U+FE0F (emoji
- * presentation), U+200D (joiner), the skin tones, U+20E3 (keycap) and the tag characters of a
- * subdivision flag (U+E0020–U+E007F).
+ * presentation), U+200D (joiner), the skin tones, U+20E3 (keycap), the tag characters of a
+ * subdivision flag (U+E0020–U+E007F) and every other combining mark (Mn, Me: the parts of a kaomoji
+ * such as ¨̮, a combining dakuten).
  */
 export function isModifier(cp: number): boolean {
     return cp === 0xfe0f || cp === 0x200d || cp === 0x20e3
-        || (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f);
+        || (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f)
+        || (cp >= 0x300 && /^[\p{Mn}\p{Me}]$/u.test(String.fromCodePoint(cp)));
 }
 
 /** The width of one code point in ems: ASCII .55, a modifier 0, a regional indicator .5 (a flag 1), else 1. */
