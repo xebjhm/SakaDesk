@@ -112,6 +112,9 @@
     "languageDesc": "選擇介面語言",
     "uiZoom": "介面縮放",
     "uiZoomDesc": "放大或縮小文字、圖片和按鈕。也可以用 Ctrl + 滑鼠滾輪調整。",
+    "tour": "功能導覽",
+    "tourDesc": "帶你看一遍東西都放在哪裡。",
+    "tourAction": "再看一次",
     "syncMode": "同步模式",
     "syncOff": "關閉",
     "syncOffDesc": "僅手動同步",
@@ -1861,6 +1864,13 @@
     "skip": "略過",
     "start": "開始使用",
     "progress": "{{n}} / {{total}}",
+    "menu": "功能導覽",
+    "invite": {
+      "title": "多了一個小導覽",
+      "body": "大約一分鐘，帶你看看東西放在哪裡。現在不方便的話，設定裡隨時都有。",
+      "accept": "看一下",
+      "decline": "之後再說"
+    },
     "welcome": {
       "title": "帶你看一圈",
       "body": "大約一分鐘，看看東西都放在哪裡。之後想再看，設定裡隨時都有。"

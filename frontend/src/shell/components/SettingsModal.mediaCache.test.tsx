@@ -55,7 +55,7 @@ function renderModal() {
     render(
         <SettingsModal appSettings={base} outputDirInput="/out" onSelectFolder={() => {}}
             onSaveSettings={vi.fn().mockResolvedValue(true)} onClose={() => {}} activeService="hinatazaka46"
-            onVerifyAndFix={() => {}} onDeepResync={() => {}} />,
+            onVerifyAndFix={() => {}} onDeepResync={() => {}} onReplayTour={() => {}} />,
     );
 }
 

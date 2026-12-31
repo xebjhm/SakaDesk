@@ -46,7 +46,7 @@ function renderModal(appSettings: AppSettings = base, props: Partial<React.Compo
     render(
         <SettingsModal appSettings={appSettings} outputDirInput="/out" onSelectFolder={onSelectFolder}
             onSaveSettings={onSaveSettings} onClose={onClose} activeService="hinatazaka46"
-            onVerifyAndFix={onVerifyAndFix} onDeepResync={onDeepResync} {...props} />,
+            onVerifyAndFix={onVerifyAndFix} onDeepResync={onDeepResync} onReplayTour={vi.fn()} {...props} />,
     );
     return { onSaveSettings, onClose, onDeepResync, onVerifyAndFix, onSelectFolder };
 }
@@ -279,7 +279,7 @@ describe('sync tab saving', () => {
             const statusReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/blogs/backup/status').length;
             const { unmount } = render(
                 <SettingsModal appSettings={{ ...base, blogs_full_backup: true }} outputDirInput="/out" onSelectFolder={vi.fn()}
-                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} />,
+                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} onReplayTour={vi.fn()} />,
             );
             await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_backup', outcome: 'ok' }));
             const before = statusReads();
@@ -308,7 +308,7 @@ describe('sync tab saving', () => {
             const statusReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/blogs/backup/status').length;
             const { unmount } = render(
                 <SettingsModal appSettings={{ ...base, blogs_full_backup: true }} outputDirInput="/out" onSelectFolder={vi.fn()}
-                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} />,
+                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} onReplayTour={vi.fn()} />,
             );
             await waitFor(() => expect(signals).toHaveLength(1));
             await act(async () => { await vi.advanceTimersByTimeAsync(6000); });

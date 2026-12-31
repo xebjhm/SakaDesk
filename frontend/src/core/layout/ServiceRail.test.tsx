@@ -45,6 +45,7 @@ const renderRail = (services = ['hinatazaka46', 'sakurazaka46']) => render(
         onOpenSettings={vi.fn()}
         onReportIssue={vi.fn()}
         onOpenAbout={vi.fn()}
+        onStartTour={vi.fn()}
         onOpenSearch={cb.search}
     />,
 );
@@ -341,7 +342,7 @@ describe('ServiceRail reorder from the menu (UI health A-K6)', () => {
         const Harness = () => {
             const serviceOrder = useAppStore((st) => st.serviceOrder);
             const services = ['hinatazaka46', 'sakurazaka46'].sort((x, y) => serviceOrder.indexOf(x) - serviceOrder.indexOf(y));
-            return <ServiceRail services={services} onAddService={vi.fn()} onOpenSettings={vi.fn()} onReportIssue={vi.fn()} onOpenAbout={vi.fn()} onOpenSearch={vi.fn()} />;
+            return <ServiceRail services={services} onAddService={vi.fn()} onOpenSettings={vi.fn()} onReportIssue={vi.fn()} onOpenAbout={vi.fn()} onStartTour={vi.fn()} onOpenSearch={vi.fn()} />;
         };
         render(<Harness />);
         const moved = screen.getAllByRole('button', { name: /46/ })[0];

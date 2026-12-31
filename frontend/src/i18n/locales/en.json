@@ -112,6 +112,9 @@
     "languageDesc": "Select your preferred language",
     "uiZoom": "Interface size",
     "uiZoomDesc": "Makes text, pictures and controls larger or smaller. Ctrl + mouse wheel changes it too.",
+    "tour": "Feature tour",
+    "tourDesc": "A short walk through where things are.",
+    "tourAction": "Watch again",
     "syncMode": "Sync Mode",
     "syncOff": "Off",
     "syncOffDesc": "Manual sync only",
@@ -1953,6 +1956,13 @@
     "skip": "Skip",
     "start": "Start",
     "progress": "{{n}} / {{total}}",
+    "menu": "Feature tour",
+    "invite": {
+      "title": "There is a short tour now",
+      "body": "About a minute, to show where things are. It stays in Settings if now is not a good time.",
+      "accept": "Take a look",
+      "decline": "Later"
+    },
     "welcome": {
       "title": "A quick look around",
       "body": "About a minute, to show where things are. You can watch it again from Settings whenever you like."

@@ -112,6 +112,9 @@
     "languageDesc": "选择首选语言",
     "uiZoom": "界面缩放",
     "uiZoomDesc": "放大或缩小文字、图片和按钮。也可以用 Ctrl + 鼠标滚轮调整。",
+    "tour": "功能导览",
+    "tourDesc": "带你看一遍东西都放在哪里。",
+    "tourAction": "再看一次",
     "syncMode": "同步模式",
     "syncOff": "关闭",
     "syncOffDesc": "仅手动同步",
@@ -1861,6 +1864,13 @@
     "skip": "跳过",
     "start": "开始使用",
     "progress": "{{n}} / {{total}}",
+    "menu": "功能导览",
+    "invite": {
+      "title": "多了一个小导览",
+      "body": "大约一分钟，带你看看东西放在哪里。现在不方便的话，设置里随时都有。",
+      "accept": "看一下",
+      "decline": "之后再说"
+    },
     "welcome": {
       "title": "带你看一圈",
       "body": "大约一分钟，看看东西都放在哪里。之后想再看，设置里随时都有。"

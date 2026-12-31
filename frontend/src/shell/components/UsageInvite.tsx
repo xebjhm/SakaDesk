@@ -5,19 +5,19 @@ import { useAnyDialogOpen } from '../../design/dialog/useAnyDialogOpen';
 import { useTranslation } from '../../i18n';
 import { Z_INDEX } from '../../constants/zIndex';
 import { useCallShowing } from '../../features/incomingCall/callShowing';
-import { answerInvite, useUsageStore } from '../../core/usage/usageStore';
+import { answerInvite, usageInviteDue, useUsageStore } from '../../core/usage/usageStore';
 
 /**
  * The one invitation to app usage notes: a quiet card beside the rails, above the row of floating
  * controls at the bottom, while the backend says it is due. It lives in #root and is hidden, still
- * mounted, while a dialog (the terms too), a call or another message (`held`) is on screen, so that
+ * mounted, while a dialog (the terms too), a call, the feature tour or another message (`held`) is on screen, so that
  * focus can return to it; menus lie above it. Either button moves focus to the page's main content
  * (where a dialog opened from here returns it) and answers it for good: "See what would be sent" opens the
  * Privacy tab, where the choice stays open, and does not leave a reminder behind.
  */
 export function UsageInvite({ onSee, held = false }: { onSee: () => void; held?: boolean }) {
     const { t } = useTranslation();
-    const due = useUsageStore((s) => !!s.status && s.status.available && s.status.invite && !s.status.on && !s.inviteAnswered);
+    const due = useUsageStore(usageInviteDue);
     const dialogOpen = useAnyDialogOpen();
     const callShowing = useCallShowing();
     const titleId = useId();

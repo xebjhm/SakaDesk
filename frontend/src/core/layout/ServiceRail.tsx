@@ -22,6 +22,7 @@ export interface ServiceRailProps {
     onOpenSettings: () => void;
     onReportIssue: () => void;
     onOpenAbout: () => void;
+    onStartTour: () => void;
     onOpenSearch: () => void;
 }
 
@@ -30,6 +31,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
     onOpenSettings,
     onReportIssue,
     onOpenAbout,
+    onStartTour,
     onOpenSearch,
 }) => {
     const { t } = useTranslation();
@@ -324,6 +326,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                     onOpenSettings={onOpenSettings}
                     onReportIssue={onReportIssue}
                     onOpenAbout={onOpenAbout}
+                    onStartTour={onStartTour}
                 />
             </BrandScope>
 

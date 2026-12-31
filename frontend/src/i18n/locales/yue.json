@@ -112,6 +112,9 @@
     "languageDesc": "選擇介面語言",
     "uiZoom": "介面縮放",
     "uiZoomDesc": "放大或者縮細文字、圖片同按鈕。用 Ctrl + 滑鼠轆都改到。",
+    "tour": "功能導覽",
+    "tourDesc": "帶你睇一次啲嘢放喺邊。",
+    "tourAction": "再睇一次",
     "syncMode": "同步模式",
     "syncOff": "關閉",
     "syncOffDesc": "淨手動同步",
@@ -1861,6 +1864,13 @@
     "skip": "略過",
     "start": "開始用",
     "progress": "{{n}} / {{total}}",
+    "menu": "功能導覽",
+    "invite": {
+      "title": "多咗個小導覽",
+      "body": "大約一分鐘，帶你睇下啲嘢放喺邊。而家唔方便嘅話，設定入面隨時都有。",
+      "accept": "睇下",
+      "decline": "遲啲先"
+    },
     "welcome": {
       "title": "帶你睇一圈",
       "body": "大約一分鐘，睇下啲嘢放喺邊。之後想再睇，設定入面隨時都有。"
