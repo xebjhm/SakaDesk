@@ -369,6 +369,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const targetMessageId = useAppStore(s => s.targetMessageId);
     const setTargetMessageId = useAppStore(s => s.setTargetMessageId);
     const targetLetterId = useAppStore(s => s.targetLetterId);
+    const quietChatPath = useAppStore(s => s.quietChatPath);
+    const setQuietChatPath = useAppStore(s => s.setQuietChatPath);
     const setTargetLetterId = useAppStore(s => s.setTargetLetterId);
 
     // Restores the saved room of `service`, or clears the selection. Used by the group-switch effect
@@ -986,6 +988,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         return ctx ? isCallPopupActive(ctx, messageId) : Promise.resolve(false);
     }, [selectedGroupDir]);
 
+    const clearQuietChat = useCallback(() => setQuietChatPath(null), [setQuietChatPath]);
     const callMember = isGroupChat ? undefined : Object.values(membersMap)[0];
     const incomingCall = useIncomingCall({
         service: messagesService,
@@ -1003,6 +1006,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         scrollToMessage,
         logContext: selectedGroupDir ? parseReadStatePath(selectedGroupDir) : null,
         isCallElsewhere,
+        // A Memories jump opened this room to show an older message: the voice waiting here stays silent.
+        quiet: selectedGroupDir !== undefined && quietChatPath === selectedGroupDir,
+        onQuietSeen: clearQuietChat,
     });
     // The tour is over and the user stays in the room: the call it held back may ring now. A room
     // still loading evaluates by itself, and one being left (openChat) does not count.

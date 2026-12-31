@@ -57,7 +57,7 @@ describe('direct "View in chat" on Memories surfaces', () => {
             expect(jump.parentElement).toBe(article);
             await userEvent.click(jump);
             expect(openChat).toHaveBeenLastCalledWith({
-                service: item.service, path: item.member_path, name: item.name, is_group_chat: false, message_id: item.id,
+                service: item.service, path: item.member_path, name: item.name, is_group_chat: false, quiet: true, message_id: item.id,
             });
         }
         expect(onOpen).not.toHaveBeenCalled();
@@ -70,7 +70,7 @@ describe('direct "View in chat" on Memories surfaces', () => {
         const { unmount } = render(withNickname(<GachaCard pull={pull} {...props} />));
         await userEvent.click(screen.getByRole('button', JUMP));
         expect(openChat).toHaveBeenCalledWith({
-            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, message_id: pull.message.id,
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, quiet: true, message_id: pull.message.id,
         });
         expect(jumpLogs()).toEqual([{ target: 'gacha', has_target: true }]);
         expect(props.onContext).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe('direct "View in chat" on Memories surfaces', () => {
         const { rerender } = render(<NowPlaying track={track} name="空野 ひかり" analyser={null} playing={false} />);
         await userEvent.click(screen.getByRole('button', JUMP));
         expect(openChat).toHaveBeenLastCalledWith({
-            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, message_id: 31,
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, quiet: true, message_id: 31,
         });
         // 全員: no name is given, so the room's own is used.
         rerender(<NowPlaying track={track} name={null} analyser={null} playing={false} />);
@@ -109,7 +109,7 @@ describe('direct "View in chat" on Memories surfaces', () => {
         expect(row).not.toContainElement(jump);
         await userEvent.click(jump);
         expect(openChat).toHaveBeenCalledWith({
-            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, message_id: 4,
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, quiet: true, message_id: 4,
         });
         expect(jumpLogs()).toEqual([{ target: 'names', has_target: true }]);
         expect(screen.queryByRole('dialog')).toBeNull();
@@ -144,7 +144,7 @@ describe('direct "View in chat" on Memories surfaces', () => {
         render(<SentLetter service="hinatazaka46" name="空野 ひかり" letter={{ member_path: MEMBER_PATH, id: 1 }} onClose={onClose} />);
         await screen.findByText('はじめての手紙です🌸');
         await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /chat/i }));
-        expect(openChat).toHaveBeenCalledWith({ service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, letter_id: 1 });
+        expect(openChat).toHaveBeenCalledWith({ service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, quiet: true, letter_id: 1 });
         expect(jumpLogs()).toEqual([{ target: 'letters', has_target: true }]);
         expect(onClose).toHaveBeenCalled();
     });

@@ -76,7 +76,7 @@ describe('SentLetter', () => {
         await screen.findByText('ふたつめの手紙💌');
         await userEvent.click(screen.getByTitle(i18n.t('letterViewer.jumpToLetter')));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith({
-            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, letter_id: 2,
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, quiet: true, letter_id: 2,
         });
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'letters', has_target: true });
         expect(onClose).toHaveBeenCalled();

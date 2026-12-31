@@ -30,6 +30,12 @@ export interface OpenChatTarget {
    * timeline). Used only when it is a positive integer, like `message_id`.
    */
   letter_id?: number
+  /**
+   * The chat is opened to read an older message (Memories' jumps): the voice
+   * waiting unread in the room does not ring as an incoming call on arrival.
+   * A voice that comes in afterwards rings as usual.
+   */
+  quiet?: boolean
 }
 
 function isMessageId(value: unknown): value is number {
@@ -53,7 +59,8 @@ function isOpenChatTarget(value: unknown): value is OpenChatTarget {
  * service (or re-trigger navigation when already on it). The target message
  * is set first so the destination view sees it on mount. Without a
  * `message_id` the current target is left alone. A valid `letter_id` sets the
- * sent letter to scroll to the same way. Shared by the search modal,
+ * sent letter to scroll to the same way. `quiet` marks the room so the incoming
+ * call does not ring for the voice already waiting there. Shared by the search modal,
  * Memories' jumps (`jumpToChat`) and the desktop toast click
  * (window.__sakadeskOpenChat).
  */
@@ -68,6 +75,7 @@ export function openChat(target: OpenChatTarget): void {
     setSelectedConversation,
     setTargetMessageId,
     setTargetLetterId,
+    setQuietChatPath,
     triggerConversationNavigation,
     activeService,
   } = useAppStore.getState()
@@ -83,6 +91,8 @@ export function openChat(target: OpenChatTarget): void {
     console.debug('[openChat] ignored malformed letter_id')
   }
 
+  // Every open says whether it is quiet, so an earlier jump never mutes a later toast click.
+  setQuietChatPath(target.quiet === true ? target.path : null)
   setSelectedConversation(target.service, {
     path: target.path,
     name: formatName(target.name),

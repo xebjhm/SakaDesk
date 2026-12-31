@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   you straight to that message in the chat. A month's cover in the album has
   it too, and so does the year recap: on a page with several of her messages
   the button lists them so you can pick one. A letter you sent now opens the
-  chat at the letter itself.
+  chat at the letter itself. Arriving this way stays quiet: a voice message
+  still waiting unread in that chat does not ring as a call.
 - **Copying and saving work the same everywhere.** Where SakaDesk offers them,
   a voice message can now be copied like a photo or video, the D key saves a
   photo or voice message as it does a video. Photos and videos on a gacha card or in a month of the memoir open

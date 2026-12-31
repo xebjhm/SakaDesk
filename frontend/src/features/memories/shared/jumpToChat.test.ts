@@ -16,6 +16,7 @@ describe('jumpToChat', () => {
             path: msg.member_path,
             name: '空野 ひかり',
             is_group_chat: false,
+            quiet: true,
             message_id: 4242,
         });
         expect(clientLog).toHaveBeenCalledWith('memories_jump', { target: 'album', has_target: true });
@@ -29,7 +30,7 @@ describe('jumpToChat', () => {
         vi.mocked(openChat).mockClear();
         jumpToChat({ service, member_path, letter_id: 7 }, '空野 ひかり', 'letters');
         expect(openChat).toHaveBeenCalledWith({
-            service, path: member_path, name: '空野 ひかり', is_group_chat: false, letter_id: 7,
+            service, path: member_path, name: '空野 ひかり', is_group_chat: false, quiet: true, letter_id: 7,
         });
         expect(clientLog).toHaveBeenCalledWith('memories_jump', { target: 'letters', has_target: true });
     });
@@ -38,7 +39,7 @@ describe('jumpToChat', () => {
         const { service, member_path } = memoryMessage({ id: 1 });
         vi.mocked(openChat).mockClear();
         jumpToChat({ service, member_path }, '空野 ひかり', 'letters');
-        expect(openChat).toHaveBeenCalledWith({ service, path: member_path, name: '空野 ひかり', is_group_chat: false });
+        expect(openChat).toHaveBeenCalledWith({ service, path: member_path, name: '空野 ひかり', is_group_chat: false, quiet: true });
         expect(clientLog).toHaveBeenCalledWith('memories_jump', { target: 'letters', has_target: false });
     });
 });

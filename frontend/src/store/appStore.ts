@@ -158,6 +158,13 @@ interface AppState {
     /** Trigger programmatic navigation to a conversation (e.g., from search results). */
     triggerConversationNavigation: () => void;
 
+    /**
+     * The room (chat path) a jump opened to show an older message, until the chat has seen it
+     * (non-persisted): the incoming call does not ring for the voice waiting there.
+     */
+    quietChatPath: string | null;
+    setQuietChatPath: (path: string | null) => void;
+
     /** Target message ID to scroll to after navigation (non-persisted). */
     targetMessageId: number | null;
     /** Set the target message to scroll to. */
@@ -391,6 +398,9 @@ export const useAppStore = create<AppState>()(
             conversationNavCounter: 0,
             triggerConversationNavigation: () =>
                 set((state) => ({ conversationNavCounter: state.conversationNavCounter + 1 })),
+
+            quietChatPath: null,
+            setQuietChatPath: (path) => set({ quietChatPath: path }),
 
             targetMessageId: null,
             setTargetMessageId: (id) => set({ targetMessageId: id }),

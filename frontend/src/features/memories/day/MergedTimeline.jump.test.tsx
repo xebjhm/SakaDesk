@@ -43,10 +43,10 @@ describe('MergedTimeline row jump', () => {
 
         // The picture row (her room, her name).
         await userEvent.click(within(rows[1]).getByRole('button', { name: 'View in chat' }));
-        expect(openChat).toHaveBeenLastCalledWith({ service: 'hinatazaka46', path: UMIBE_PATH, name: '海辺 しずく', is_group_chat: false, message_id: 2 });
+        expect(openChat).toHaveBeenLastCalledWith({ service: 'hinatazaka46', path: UMIBE_PATH, name: '海辺 しずく', is_group_chat: false, quiet: true, message_id: 2 });
         // The voice row.
         await userEvent.click(within(rows[3]).getByRole('button', { name: 'View in chat' }));
-        expect(openChat).toHaveBeenLastCalledWith({ service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, message_id: 4 });
+        expect(openChat).toHaveBeenLastCalledWith({ service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, quiet: true, message_id: 4 });
         expect(jumps()).toEqual([
             ['memories_jump', { target: 'day', has_target: true }],
             ['memories_jump', { target: 'day', has_target: true }],

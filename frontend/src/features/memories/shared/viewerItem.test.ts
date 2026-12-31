@@ -31,7 +31,7 @@ describe('memoryViewerItem', () => {
         });
         item.onSourceJump!();
         expect(order).toEqual(['before', 'jump', 'after']);
-        expect(openChat).toHaveBeenCalledWith({ service: photo.service, path: photo.member_path, name: '空野 ひかり', is_group_chat: false, message_id: 21 });
+        expect(openChat).toHaveBeenCalledWith({ service: photo.service, path: photo.member_path, name: '空野 ひかり', is_group_chat: false, quiet: true, message_id: 21 });
         expect(clientLog).toHaveBeenCalledWith('memories_jump', { target: 'timeline', has_target: true });
     });
 
@@ -45,7 +45,7 @@ describe('memoryViewerItem', () => {
 describe('jumpToChat without a message', () => {
     it('opens the chat where it was and says so in the log', () => {
         jumpToChat({ service: 'hinatazaka46', member_path: photo.member_path }, '空野 ひかり', 'letters');
-        expect(openChat).toHaveBeenCalledWith({ service: 'hinatazaka46', path: photo.member_path, name: '空野 ひかり', is_group_chat: false });
+        expect(openChat).toHaveBeenCalledWith({ service: 'hinatazaka46', path: photo.member_path, name: '空野 ひかり', is_group_chat: false, quiet: true });
         expect(clientLog).toHaveBeenCalledWith('memories_jump', { target: 'letters', has_target: false });
     });
 });
