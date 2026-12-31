@@ -82,6 +82,7 @@ const locales = Object.keys(languages) as Lang[];
     <script>
       import { track } from '@vercel/analytics';
       import { wireInstallerLinks } from '../installer';
+      import { rememberLanguageChoice } from '../language';
 
       const downloads = document.querySelectorAll<HTMLAnchorElement>('[data-track-download]');
       downloads.forEach((el) => {
@@ -91,6 +92,8 @@ const locales = Object.keys(languages) as Lang[];
       });
       // On a Windows PC a click downloads the installer itself (see installer.ts).
       wireInstallerLinks(downloads);
+      // A language picked by hand wins over the browser's language (see language.ts).
+      rememberLanguageChoice(document.querySelectorAll<HTMLAnchorElement>('[data-lang-choice]'));
     </script>
   </body>
 </html>
