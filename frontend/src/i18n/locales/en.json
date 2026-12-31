@@ -1986,11 +1986,11 @@
     },
     "chat_menu": {
       "title": "More for this chat",
-      "body": "Jump to a day, browse photos, videos and voice, see your favourites, or change the background."
+      "body": "Jump to a day, browse photos, videos and voice, see your favorites, or change the background."
     },
     "favorite": {
       "title": "Keep a message",
-      "body": "Right-click a message to add it to your favourites."
+      "body": "Right-click a message to add it to your favorites."
     },
     "sync": {
       "title": "Backup",
