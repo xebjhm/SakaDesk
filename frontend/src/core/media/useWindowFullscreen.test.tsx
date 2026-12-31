@@ -99,7 +99,7 @@ describe('useWindowFullscreen', () => {
         expect(asked).toEqual([true, false]);
     });
 
-    it('uses the browser full screen where it is granted, without asking the window', async () => {
+    it('where the browser full screen is granted, the window follows it in and out', async () => {
         const asked = hostAnswers(true);
         const request = vi.fn(async () => undefined);
         HTMLElement.prototype.requestFullscreen = request;
@@ -113,12 +113,13 @@ describe('useWindowFullscreen', () => {
         expect(screen.getByText('exit')).toBeTruthy();
         expect(box.hasAttribute('popover')).toBe(false);
         expect(box.className).not.toContain('inset-0');
+        expect(asked).toEqual([true]);
 
         Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null });
         act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
         expect(screen.getByText('enter')).toBeTruthy();
         expect(onExit).toHaveBeenCalledTimes(1);
-        expect(asked).toEqual([]);
+        expect(asked).toEqual([true, false]);
     });
 
     it('stays out of full screen, without an unhandled rejection, when both refuse', async () => {

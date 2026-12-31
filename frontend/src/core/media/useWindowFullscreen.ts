@@ -4,11 +4,13 @@ import { clientLog } from '../../utils/clientLog';
 /**
  * Full screen for a player container.
  *
- * The browser's own full screen is tried first. The desktop window (WebView2) refuses it
- * ("not granted"), and the player then asks the host to put the window in full screen
- * (`POST /api/window/fullscreen`) and fills the window itself: the container becomes a manual
- * popover, which lifts it into the top layer in place (the video keeps playing, and no scrolling or
- * transformed ancestor can clip it).
+ * The browser's own full screen is tried first. In the desktop window (WebView2) it only fills the
+ * window, when it is granted at all (often it is refused, "not granted"), so either way the host is
+ * asked to put the window itself in full screen (`POST /api/window/fullscreen`). When the browser
+ * refused, the player also fills the window itself: the container becomes a manual popover, which
+ * lifts it into the top layer in place (the video keeps playing, and no scrolling or transformed
+ * ancestor can clip it). In a plain browser (development) no window takes the request and the
+ * browser's own full screen is all there is.
  *
  * Escape leaves window full screen before anything else sees the key, as it does in a browser.
  * Breadcrumbs: `media_playback` with `phase: 'fullscreen'` and `outcome` (`window` / `browser` /
@@ -108,6 +110,8 @@ export function useWindowFullscreen(containerRef: RefObject<HTMLElement | null>,
             const now = document.fullscreenElement ? 'browser' : 'none';
             if (now === modeRef.current) return;
             change(now);
+            // The desktop window only lets the element fill the window: the window follows it.
+            void askWindow(now === 'browser');
             log(now === 'browser' ? 'browser' : 'exit');
             if (now === 'none') onExitRef.current?.();
         };
@@ -146,7 +150,7 @@ export function useWindowFullscreen(containerRef: RefObject<HTMLElement | null>,
     }, [mode, exit]);
 
     useEffect(() => () => {
-        if (modeRef.current === 'window') void askWindow(false);
+        if (modeRef.current !== 'none') void askWindow(false);
     }, []);
 
     return { isFullscreen: mode !== 'none', fillsWindow: mode === 'window', toggle };
