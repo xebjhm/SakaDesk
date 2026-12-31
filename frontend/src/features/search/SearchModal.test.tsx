@@ -204,6 +204,25 @@ describe('SearchModal breadcrumbs and keys', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Load more results' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Load more results' }));
     await waitFor(() => expect(loads()).toContainEqual({ surface: 'search_more', outcome: 'error' }));
+    expect(await screen.findByText(/Couldn't load more just now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more results' })).toBeEnabled();
+  });
+
+  it('drops the load-more message when a new search starts', async () => {
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (!url.startsWith('/api/search?')) return jsonResponse({});
+      if (url.includes('offset=0')) return jsonResponse({ ...RESPONSE, total_count: 3, has_more: true });
+      return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
+    }));
+    const ref = createRef<SearchModalHandle>();
+    render(<SearchModal ref={ref} />);
+    act(() => ref.current!.open());
+    const input = await screen.findByRole('combobox');
+    fireEvent.change(input, { target: { value: 'おはよう' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more results' }));
+    await screen.findByText(/Couldn't load more just now/);
+    fireEvent.change(input, { target: { value: 'おはようございます' } });
+    expect(screen.queryByText(/Couldn't load more just now/)).toBeNull();
   });
 
   it('ignores Enter and Escape while an IME is composing', async () => {

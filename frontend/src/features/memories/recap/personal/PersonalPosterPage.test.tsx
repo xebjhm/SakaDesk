@@ -66,6 +66,7 @@ describe('PersonalPosterPage', () => {
         expect(vi.mocked(savePng).mock.calls[0][1]).toBe('SakaDesk 2026 日向坂46.png');
         expect(vi.mocked(renderToCanvas).mock.calls[0][1]).toEqual({ width: 1080 });
         await waitFor(() => expect(phase('save')).toEqual([{ phase: 'save', outcome: 'handed_off', nickname_shown: true }]));
+        expect(await screen.findByText(i18n.t('recap.poster.saveOpened'))).toBeInTheDocument();
     });
 
     it('holds Save while it runs and says why', async () => {
@@ -82,6 +83,7 @@ describe('PersonalPosterPage', () => {
         page();
         await userEvent.click(screen.getByRole('button', { name: '儲存圖片' }));
         expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('recap.poster.saveFailedWrite'));
+        expect(screen.queryByText(i18n.t('recap.poster.saveOpened'))).toBeNull();
         expect(phase('save_failed')).toEqual([{ phase: 'save_failed', reason: 'write_failed', error_code: 'export_rejected', nickname_shown: true }]);
     });
 

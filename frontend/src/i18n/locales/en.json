@@ -72,6 +72,8 @@
     "sections": "Settings sections",
     "outputFolder": "Output Folder",
     "outputFolderDesc": "Your messages and photos are saved here. Click Browse to choose another folder, then click Save.",
+    "outputFolderUnsaved": "Not saved yet. Click Save to start using this folder.",
+    "outputFolderSaved": "The folder is saved",
     "autoSync": "Auto-Sync",
     "syncEvery": "Sync every",
     "smartTimingDesc": "Randomize intervals based on posting patterns",
@@ -85,6 +87,7 @@
     "blogBackupWorking": "Backing up blogs…",
     "blogBackupCalculating": "Calculating backup size…",
     "cleanBlogCache": "Delete backup",
+    "cleanBlogFailed": "Couldn't delete the backup just now. Try again in a moment.",
     "mediaCache": "Thumbnail cache",
     "mediaCacheSize": "{{size}} used",
     "mediaCachePreparing": "Preparing thumbnails… {{done}} / {{total}}",
@@ -565,9 +568,12 @@
   "favorites": {
     "title": "Favorites",
     "noFavorites": "No favorites yet",
-    "addHint": "Long press or right-click on a message to add to favorites",
+    "addHint": "Point at a message and click the star, or right-click the message, to add it to your favorites",
     "addToFavorites": "Add to favorites",
     "removeFromFavorites": "Remove from favorites",
+    "added": "Added to favorites",
+    "removed": "Removed from favorites",
+    "saveFailed": "Couldn't save that. Please try again a little later.",
     "count": "{{count}} favorite",
     "count_other": "{{count}} favorites"
   },
@@ -580,6 +586,7 @@
     "opacity": "Opacity: {{value}}%",
     "resetToDefault": "Reset to Default",
     "imageTooLarge": "Image too large. Please choose an image under 2MB.",
+    "uploadFailed": "This image couldn't be used just now. Try again, or choose another one.",
     "selectImageFile": "Please select an image file."
   },
   "contentArea": {
@@ -630,6 +637,7 @@
     "resultCount": "{{count}} results",
     "resultCountPartial": "{{shown}} of {{total}} results",
     "loadMore": "Load more results",
+    "loadMoreFailed": "Couldn't load more just now. Try again in a moment.",
     "pressEnterToSelect": "Press Enter to select",
     "searchFailed": "Search failed. Try again.",
     "title": "Search",
@@ -656,6 +664,7 @@
     "buildingHint": "Search index is still being generated. Results may be incomplete.",
     "resultsLabel": "Search results",
     "indexWaiting": "The search index could not be finished. It will be tried again in a little while.",
+    "rebuildFailed": "Couldn't start the rebuild just now. Try again in a moment.",
     "rebuildIndex": "Rebuild index"
   },
   "media": {
@@ -761,6 +770,8 @@
     "speed": "Speed",
     "skipBack": "Back 5 seconds (←)",
     "skipForward": "Forward 5 seconds (→)",
+    "skipBackOnly": "Back 5 seconds",
+    "skipForwardOnly": "Forward 5 seconds",
     "mute": "Mute (M)",
     "unmute": "Unmute (M)",
     "playbackError": "This voice message couldn't be played."
@@ -870,6 +881,8 @@
     "phoneImage": "Call screen",
     "phoneImageHint": "Photo shown when the member calls",
     "viewImages": "View images",
+    "viewFailed": "Couldn't open the images just now. Try again in a moment.",
+    "none": "No images here yet",
     "current": "Now",
     "versions": "{{count}} versions",
     "kinds": "Image type"
@@ -1122,6 +1135,7 @@
       "play": "Play voice"
     },
     "filmStrip": {
+      "openVideo": "Open video",
       "older": "Previous message",
       "newer": "Next message",
       "title": "The rest of this day"
@@ -1807,6 +1821,7 @@
       "preparingPhoto": "Preparing this photo…",
       "preparingSoft": "Softening the photo…",
       "softUnavailable": "This photo cannot be softened; it is shown as it is",
+      "saveOpened": "The image is ready. Choose where to keep it in the window that opens",
       "saveFailedRender": "The image could not be made. Try again",
       "saveFailedChanged": "The poster changed while the image was being made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
@@ -1991,7 +2006,7 @@
     },
     "favorite": {
       "title": "Keep a message",
-      "body": "Right-click a message to add it to your favorites."
+      "body": "Point at a message and click the star to add it to your favorites. Right-clicking the message works too."
     },
     "sync": {
       "title": "Backup",

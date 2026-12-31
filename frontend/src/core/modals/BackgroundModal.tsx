@@ -35,10 +35,14 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
     const [uploadError, setUploadError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    // The upload whose failed write may still be told: a later choice, another room or closing ends it.
+    const uploadIdRef = useRef(0);
+
     // A rejected upload's message belongs to that visit: clear it when the dialog closes.
     useEffect(() => {
         if (!isOpen) setUploadError(null);
-    }, [isOpen]);
+        return () => { uploadIdRef.current += 1; };
+    }, [isOpen, conversationPath]);
 
     // Load settings from localStorage on open
     useEffect(() => {
@@ -60,7 +64,7 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
     const flushPendingSave = useCallback(() => {
         const pending = pendingSaveRef.current;
         dropPendingSave();
-        if (pending) saveBackgroundSettings(pending.path, pending.settings);
+        if (pending) void saveBackgroundSettings(pending.path, pending.settings);
     }, [dropPendingSave]);
     // Closing, a room change and unmounting save at once (cleanups run before the load effect reads).
     useEffect(() => flushPendingSave, [isOpen, conversationPath, flushPendingSave]);
@@ -75,7 +79,7 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
             if (size > KEEPALIVE_MAX_BYTES) {
                 // The settings hold a large picture: only a plain request is left, and closing may cut it off.
                 clientLog('conv_write_failed', { kind: 'background', phase: 'hide', reason: 'too_large', size });
-                saveBackgroundSettings(pending.path, pending.settings);
+                void saveBackgroundSettings(pending.path, pending.settings);
                 return;
             }
             persisted.setConvBeacon(`bg_settings_${pending.path}`, patch);
@@ -84,17 +88,21 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
         return () => window.removeEventListener('pagehide', onPageHide);
     }, [dropPendingSave]);
 
-    const persistSettings = (newSettings: BackgroundSettings) => {
+    /** Shows and saves `newSettings`; resolves to whether they were stored. */
+    const persistSettings = (newSettings: BackgroundSettings): Promise<boolean> => {
         // This save replaces the waiting one of the same room.
         if (pendingSaveRef.current?.path === conversationPath) dropPendingSave();
         setSettings(newSettings);
-        saveBackgroundSettings(conversationPath, newSettings);
+        const stored = saveBackgroundSettings(conversationPath, newSettings);
         onSettingsChange(newSettings);
+        return stored;
     };
 
     const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         setUploadError(null);
         const file = e.target.files?.[0];
+        // Picking the same file again must fire a change too (trying again after a failure).
+        e.target.value = '';
         if (!file) {
             logDialogLoad('background_upload', 'cancelled'); // the picker was dismissed
             return;
@@ -114,23 +122,33 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
             return;
         }
 
+        const uploadId = ++uploadIdRef.current;
         const reader = new FileReader();
-        reader.onerror = () => logDialogLoad('background_upload', 'error');
-        reader.onload = () => {
-            logDialogLoad('background_upload', 'ok');
+        reader.onerror = () => {
+            setUploadError(t('background.uploadFailed'));
+            logDialogLoad('background_upload', 'error');
+        };
+        reader.onload = async () => {
             const base64 = reader.result as string;
             setPreview(base64);
-            persistSettings({
+            const stored = await persistSettings({
                 ...settings,
                 type: 'image',
                 imageData: base64,
             });
+            if (stored === false) {
+                logDialogLoad('background_upload', 'error', undefined, 'not_stored');
+                if (uploadId === uploadIdRef.current) setUploadError(t('background.uploadFailed'));
+            } else {
+                logDialogLoad('background_upload', 'ok');
+            }
         };
         reader.readAsDataURL(file);
     };
 
     const handleColorSelect = (color: string) => {
-        persistSettings({
+        uploadIdRef.current += 1;
+        void persistSettings({
             ...settings,
             type: 'color',
             color,
@@ -150,6 +168,7 @@ export const BackgroundModal: React.FC<BackgroundModalProps> = ({
     };
 
     const handleReset = () => {
+        uploadIdRef.current += 1;
         dropPendingSave();
         setSettings(DEFAULT_BACKGROUND);
         setPreview(null);

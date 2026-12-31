@@ -6,6 +6,8 @@ import { Modal, Button, Switch, Input, Select, Spinner, StatusBlock, announce } 
 import { useDelayedLoading } from '../../design/loading';
 import { logDialogLoad, type DialogLoadSurface, type DialogLoadReason } from '../../design/dialog/dialogLog';
 import { cn } from '../../utils/classnames';
+import { InlineToast } from '../../core/common/InlineToast';
+import { useInlineToast } from '../../core/common/useInlineToast';
 import { joinIds } from '../../design/primitives/joinIds';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PrivacyTab } from './PrivacyTab';
@@ -210,6 +212,8 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     const [blogCacheSize, setBlogCacheSize] = useState<string | null>(null);
     const [blogSizeLoading, setBlogSizeLoading] = useState(false);
     const [isClearing, setIsClearing] = useState(false);
+    // The last backup deletion failed, for one group or more (shown on the row).
+    const [blogCleanFailed, setBlogCleanFailed] = useState(false);
     const [blogBackupRunning, setBlogBackupRunning] = useState(false);
     const [blogBackupStats, setBlogBackupStats] = useState<{cached: number, total: number} | null>(null);
     const [mediaStatus, setMediaStatus] = useState<MediaCacheStatus | null>(null);
@@ -268,13 +272,22 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     // save), else the generic message of a failed save. A new pick drops the old generic one.
     const outputFolderDescId = useId();
     const outputFolderErrorId = useId();
+    const outputFolderUnsavedId = useId();
+    // A folder picked with Browse that Save has not stored: the row says so, since the field already shows it.
+    const outputFolderUnsaved = outputDirInput !== appSettings.output_dir;
+    const { message: folderSaved, show: showFolderSaved, hide: hideFolderSaved } = useInlineToast();
     const outputFolderError = folderErrorKey ? t(folderErrorKey) : rowError('outputDir');
     const browseOutputFolder = () => {
         if (failedRowRef.current === 'outputDir') {
             failedRowRef.current = null;
             setFailedRow(null);
         }
+        hideFolderSaved();
         onSelectFolder();
+    };
+    const saveOutputFolder = async () => {
+        hideFolderSaved();
+        if (await save('outputDir', { output_dir: outputDirInput })) showFolderSaved(t('settings.outputFolderSaved'));
     };
 
     const formatBytes = (bytes: number): string => {
@@ -461,6 +474,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     // Runs after both in-app confirmations (see the ConfirmDialog below).
     const handleCleanBlogCache = async () => {
         setIsClearing(true);
+        setBlogCleanFailed(false);
         try {
             let failed = 0;
             for (const service of selectedServices) {
@@ -468,9 +482,11 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                 if (!res.ok) failed += 1;
             }
             logBatch('settings_blog_clean', failed, selectedServices.length);
+            setBlogCleanFailed(failed > 0);
             await loadBlogCacheSize();
         } catch {
             logDialogLoad('settings_blog_clean', 'error');
+            setBlogCleanFailed(true);
         } finally {
             setIsClearing(false);
         }
@@ -621,16 +637,18 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                                 value={outputDirInput}
                                 readOnly
                                 aria-invalid={outputFolderError ? true : undefined}
-                                aria-describedby={outputFolderError ? `${outputFolderDescId} ${outputFolderErrorId}` : outputFolderDescId}
+                                aria-describedby={joinIds(outputFolderDescId, outputFolderUnsaved && outputFolderUnsavedId, outputFolderError && outputFolderErrorId)}
                                 className="flex-1"
                             />
                             <Button variant="secondary" onClick={browseOutputFolder}>
                                 {t('common.browse')}
                             </Button>
-                            <Button variant="primary" onClick={() => save('outputDir', { output_dir: outputDirInput })}>
+                            <Button variant="primary" onClick={() => { void saveOutputFolder(); }}>
                                 {t('common.save')}
                             </Button>
                         </div>
+                        {outputFolderUnsaved && <p id={outputFolderUnsavedId} className="text-small text-secondary">{t('settings.outputFolderUnsaved')}</p>}
+                        <InlineToast message={folderSaved} className="self-start" />
                     </SettingRow>
 
                     <SettingRow
@@ -843,7 +861,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                                 </span>
                             )}
                         </>}
-                        error={rowError('blogFullBackup')}
+                        error={rowError('blogFullBackup') ?? (blogBackupEnabled && blogCleanFailed ? t('settings.cleanBlogFailed') : undefined)}
                         description={blogBackupEnabled ? t('settings.blogFullBackupOnDesc') : t('settings.blogFullBackupOffDesc')}
                         control={
                             <Switch

@@ -72,6 +72,8 @@
     "sections": "设置分类",
     "outputFolder": "输出文件夹",
     "outputFolderDesc": "消息和照片会保存在这里。如需改用其他文件夹，请点击“浏览”选择，再点击“保存”。",
+    "outputFolderUnsaved": "还没保存，点击“保存”后才会改用这个文件夹。",
+    "outputFolderSaved": "文件夹已保存",
     "autoSync": "自动同步",
     "syncEvery": "同步间隔",
     "smartTimingDesc": "根据成员发信规律随机调整间隔",
@@ -85,6 +87,7 @@
     "blogBackupWorking": "正在备份博客…",
     "blogBackupCalculating": "正在计算备份大小…",
     "cleanBlogCache": "删除备份",
+    "cleanBlogFailed": "刚刚没能删掉备份，稍后再试试。",
     "mediaCache": "缩略图缓存",
     "mediaCacheSize": "已使用 {{size}}",
     "mediaCachePreparing": "正在准备缩略图… {{done}} / {{total}}",
@@ -564,9 +567,12 @@
   "favorites": {
     "title": "收藏",
     "noFavorites": "暂无收藏",
-    "addHint": "长按或右键点击消息可添加到收藏",
+    "addHint": "把鼠标移到消息上点星标，或点右键，就能加入收藏",
     "addToFavorites": "添加到收藏",
     "removeFromFavorites": "从收藏中移除",
+    "added": "已添加到收藏",
+    "removed": "已从收藏中移除",
+    "saveFailed": "没能存下来，稍后再试试",
     "count": "{{count}} 个收藏",
     "count_other": "{{count}} 个收藏"
   },
@@ -579,6 +585,7 @@
     "opacity": "不透明度：{{value}}%",
     "resetToDefault": "恢复默认",
     "imageTooLarge": "图片过大。请选择 2MB 以下的图片。",
+    "uploadFailed": "刚刚没能用上这张图片，再试一次，或换一张试试看。",
     "selectImageFile": "请选择图片文件。"
   },
   "contentArea": {
@@ -628,6 +635,7 @@
     "resultCount": "{{count}} 条结果",
     "resultCountPartial": "显示 {{shown}} / {{total}} 条结果",
     "loadMore": "加载更多结果",
+    "loadMoreFailed": "刚刚没能加载更多，稍后再试试。",
     "pressEnterToSelect": "按 Enter 选择",
     "searchFailed": "搜索失败，请重试。",
     "title": "搜索",
@@ -654,6 +662,7 @@
     "buildingHint": "搜索索引仍在生成中，结果可能不完整。",
     "resultsLabel": "搜索结果",
     "indexWaiting": "搜索索引没有建完，过一会儿会再试一次。",
+    "rebuildFailed": "刚刚没能开始重建，稍后再试试。",
     "rebuildIndex": "重建索引"
   },
   "media": {
@@ -759,6 +768,8 @@
     "speed": "播放速度",
     "skipBack": "后退 5 秒 (←)",
     "skipForward": "快进 5 秒 (→)",
+    "skipBackOnly": "后退 5 秒",
+    "skipForwardOnly": "快进 5 秒",
     "mute": "静音 (M)",
     "unmute": "取消静音 (M)",
     "playbackError": "无法播放这条语音。"
@@ -868,6 +879,8 @@
     "phoneImage": "来电画面",
     "phoneImageHint": "来电时显示的照片",
     "viewImages": "查看图片",
+    "viewFailed": "刚刚没能打开图片，稍后再试试。",
+    "none": "这里还没有图片",
     "current": "目前",
     "versions": "{{count}} 个版本",
     "kinds": "图片类型"
@@ -1103,6 +1116,7 @@
       "play": "播放语音"
     },
     "filmStrip": {
+      "openVideo": "打开视频",
       "older": "上一条消息",
       "newer": "下一条消息",
       "title": "这一天的前前后后"
@@ -1718,6 +1732,7 @@
       "preparingPhoto": "正在准备这张照片…",
       "preparingSoft": "正在柔化照片…",
       "softUnavailable": "这张照片无法柔焦，以原图显示",
+      "saveOpened": "图片准备好了，在打开的窗口中选择存放的位置吧",
       "saveFailedRender": "图片没能生成，请再试一次",
       "saveFailedChanged": "生成图片时海报有了变化，请再试一次",
       "saveFailedWrite": "图片没能保存，请再试一次",
@@ -1899,7 +1914,7 @@
     },
     "favorite": {
       "title": "留下喜欢的消息",
-      "body": "在消息上点右键，就能加入收藏。"
+      "body": "把鼠标移到消息上点星标，或点右键，就能加入收藏。"
     },
     "sync": {
       "title": "备份",

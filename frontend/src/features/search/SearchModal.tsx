@@ -19,6 +19,8 @@ import { SearchInput } from './components/SearchInput';
 import { SearchFilterBar } from './components/SearchFilterBar';
 import { SearchResultList } from './components/SearchResultList';
 import { snippetMarks } from './snippetHtml';
+import { InlineToast } from '../../core/common/InlineToast';
+import { useInlineToast } from '../../core/common/useInlineToast';
 import { noteUse } from '../../core/usage/usageStore';
 import { isTourShowing } from '../../shell/tour/tourShowing';
 import { INDEX_WAITING, type SearchResult, type SearchResponse, type SearchStatus, type FilterChip, type DateRangePreset, type ContentTypeFilter } from './types';
@@ -70,6 +72,9 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   // The last index build failed and the next one waits (from the status check or a search).
   const [indexWaiting, setIndexWaiting] = useState(false);
   const [rebuildStarting, setRebuildStarting] = useState(false);
+  // A load-more or a rebuild that did not work, said beside its button.
+  const { message: moreFailed, show: showMoreFailed, hide: hideMoreFailed } = useInlineToast();
+  const { message: rebuildFailed, show: showRebuildFailed, hide: hideRebuildFailed } = useInlineToast();
   const [blogSyncInProgress, setBlogSyncInProgress] = useState(false);
   // Bumped when index build completes — triggers search re-execution
   const [searchGeneration, setSearchGeneration] = useState(0);
@@ -94,6 +99,13 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   const searchAbortRef = useRef<AbortController | null>(null);
 
   // ─── Open / Close ──────────────────────────────────────────────────────────
+  // Read by a request that may be answered after search was closed.
+  const isOpenRef = useRef(false);
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+    return () => { isOpenRef.current = false; };
+  }, [isOpen]);
+
   const resetState = useCallback(() => {
     setQuery('');
     setResults([]);
@@ -110,7 +122,9 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     setIncludeUnread(false);
     setDateRange('all');
     setContentType('all');
-  }, []);
+    hideMoreFailed();
+    hideRebuildFailed();
+  }, [hideMoreFailed, hideRebuildFailed]);
 
   const open = useCallback((opts?: { filtersExpanded?: boolean }) => {
     setIsOpen(true);
@@ -248,6 +262,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
 
   // ─── API call with debounce ────────────────────────────────────────────────
   useEffect(() => {
+    hideMoreFailed(); // it was about the list this search replaces
     if (!query.trim() || isComposing) {
       setResults([]);
       setError(null);
@@ -320,7 +335,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, isComposing, buildFilterParams, searchGeneration]);
+  }, [query, isComposing, buildFilterParams, searchGeneration, hideMoreFailed]);
 
   // ─── Load more handler ──────────────────────────────────────────────────────
   const handleLoadMore = useCallback(async () => {
@@ -330,6 +345,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     }
     const controller = searchAbortRef.current;
     setIsLoadingMore(true);
+    hideMoreFailed();
     try {
       const filterParams = buildFilterParams();
       const url = `/api/search?q=${encodeURIComponent(query.trim())}&limit=${PAGE_SIZE}&offset=${results.length}${filterParams ? '&' + filterParams : ''}`;
@@ -348,10 +364,11 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
       }
       // The button stays, so the user can try again.
       logDialogLoad('search_more', 'error');
+      showMoreFailed(t('search.loadMoreFailed'));
     } finally {
       setIsLoadingMore(false);
     }
-  }, [isLoadingMore, hasMore, query, results.length, buildFilterParams]);
+  }, [isLoadingMore, hasMore, query, results.length, buildFilterParams, hideMoreFailed, showMoreFailed, t]);
 
   // Messages are searched, but not the unread ones. Says nothing about whether any would match.
   const unreadLeftOut = !includeUnread && contentType !== 'blogs';
@@ -359,6 +376,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
   // ─── Rebuild the index now, without the wait after a failed build ──────────
   const handleRebuild = useCallback(async () => {
     setRebuildStarting(true);
+    hideRebuildFailed();
     try {
       const response = await fetch('/api/search/rebuild', { method: 'POST' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -375,10 +393,11 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     } catch (_err) {
       // The line and its button stay, so the user can try again.
       logDialogLoad('search_status', 'error', undefined, 'failed');
+      if (isOpenRef.current) showRebuildFailed(t('search.rebuildFailed'));
     } finally {
       setRebuildStarting(false);
     }
-  }, []);
+  }, [hideRebuildFailed, showRebuildFailed, t]);
 
   // selectedIndex is managed by search effect (reset on new search)
   // and preserved across load-more operations.
@@ -554,6 +573,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
             </Button>
           </div>
         )}
+        <InlineToast message={rebuildFailed} className="mx-auto mt-2 shrink-0" />
         {isLoading && results.length === 0 && <StatusBlock kind="loading" surface="dialog_search" className="py-8" />}
         {/* Retry bumps searchGeneration, which also feeds the filter bar's refetchKey (a harmless extra refetch). */}
         {error === 'failed' && <StatusBlock kind="error" surface="dialog_search" title={t('search.searchFailed')} onRetry={() => setSearchGeneration((g) => g + 1)} className="py-8" />}
@@ -571,6 +591,7 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
             userNicknames={userNicknames}
           />
         )}
+        {results.length > 0 && <InlineToast message={moreFailed} className="mx-auto mt-1 shrink-0" />}
         {hasMore && results.length > 0 && (
           <Button variant="ghost" size="sm" className="mx-auto my-1" onClick={handleLoadMore} loading={isLoadingMore}>
             {t('search.loadMore')}

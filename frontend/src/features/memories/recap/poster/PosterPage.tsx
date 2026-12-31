@@ -97,6 +97,8 @@ import { keyIsOurs } from '../recapKeys';
 import { safeMemberId } from '../safeMemberId';
 import { POSTER, fitReason } from './fitPoster';
 import { posterFits, posterNickname, shownLayout, type PosterLayout } from './posterFits';
+import { InlineToast } from '../../../../core/common/InlineToast';
+import { useInlineToast } from '../../../../core/common/useInlineToast';
 import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence } from './posterSelect';
 import { PosterPicker } from './PosterPicker';
 import { PosterView } from './PosterView';
@@ -439,10 +441,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
 
     // Font fallbacks are logged once per code for the visit.
     const fontLogged = useRef(new Set<string>());
+    // Said once the image is handed to the save window (whether the fan keeps it there is not known).
+    const { message: savedNote, show: showSavedNote, hide: hideSavedNote } = useInlineToast();
     async function save() {
         // Save clears only its own lines: a standing choice failure stays until a press or Reset,
         // and a failed save does not replace it (the screen is still reverted; that line says why).
         setError((e) => (isChoiceError(e) ? e : null));
+        hideSavedNote();
         const failed = (why: PageError) => setError((e) => (isChoiceError(e) ? e : why));
         // The variant saved: the style's code and booleans (never the nickname itself). `soft` is true
         // only when the PNG really holds a softened photo (Twelve months: at least one tile).
@@ -524,6 +529,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             try {
                 const { outcome } = await savePng(blob, `SakaDesk ${recap.year} ${recap.member.name}.png`, undefined, run.controller.signal);
                 log('save', { outcome, ...variant });
+                showSavedNote(t('recap.poster.saveOpened'));
             } catch (e) {
                 if (ended()) return;
                 const code = e instanceof SaveError ? e.code : 'export_network';
@@ -754,6 +760,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
                                 announced when it happens: a polite live region, always mounted, empty while Save is free. */}
                             <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeldLine}</p>
+                            <InlineToast message={savedNote} />
                             {choice.hasChoice && canChoose && (style === 'sentence' || style === 'title_page') && (
                                 <Button variant="ghost" data-poster-reset="" disabledReason={held} logTarget="poster_reset" onClick={reset}>{t('recap.poster.reset')}</Button>
                             )}

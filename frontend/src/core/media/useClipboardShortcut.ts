@@ -3,6 +3,7 @@ import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { useFeatureActive } from '../../design/featureActive';
 import { copyImageToClipboard, copyVideoToClipboard } from '../../utils/clipboard';
+import { isShortcutLetter } from '../../utils/shortcutKey';
 
 /**
  * Hook that registers a window-level Ctrl+C listener to copy the current
@@ -44,7 +45,7 @@ export function useClipboardShortcut(
         if (!featureActive || !goldenFingerActive || !mediaSrc || !mediaType) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.ctrlKey && e.key === 'c') {
+            if (e.ctrlKey && !e.shiftKey && !e.altKey && isShortcutLetter(e, 'c')) {
                 if (mediaType === 'picture') {
                     e.preventDefault();
                     copyImageToClipboard(mediaSrc)

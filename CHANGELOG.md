@@ -25,6 +25,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   figures shown before could be out of date without notice.
 
 ### Fixed
+- **Video shortcuts keep working after you use the progress or volume bar.**
+  Space, M and the arrow keys used to stop until the picture was clicked again.
+  In the voice list, the left and right arrows now skip five seconds as the
+  buttons say.
+- **Photos and videos open everywhere in Memories.** In "By member", "Same day
+  over the years" and the strip around a favorite, they looked clickable but
+  did nothing.
+- **A star appears beside a message when you point at it**, so adding a
+  favorite no longer needs a right-click, and a short note confirms it. In the
+  favorites list you can now go back to the message in the chat or remove it.
+- **Esc in search closes only the open list**, not the whole search, and
+  Ctrl+K works with Caps Lock on.
+- **A Traditional Chinese system starts in Traditional Chinese.** It could
+  start in Simplified when the installer had not set a language.
+- **You are told when something could not be done.** Opening a member's
+  images, removing a blog backup, setting a chat background and loading more
+  search results used to fail without a word.
 - **A loading sign no longer shows up late now and then.** It should appear
   after a moment, but could stay blank for about three seconds. In the same way,
   a very long wait could go without its explanation or Cancel button.

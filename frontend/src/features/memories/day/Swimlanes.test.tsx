@@ -105,6 +105,26 @@ describe('Swimlanes', () => {
     });
 });
 
+describe('Swimlanes media', () => {
+    const photo = (id: number, member = UMIBE) => dayMessage(member, {
+        id, ts: `2024-09-14T0${id}:00:00Z`, type: 'picture', text: null,
+        media_file: `messages/x/picture/${id}.jpg`,
+        media_url: `/api/content/media/hinatazaka46/messages/x/picture/${id}.jpg`,
+    });
+    const viewerImages = () => Array.from(screen.getByRole('dialog').querySelectorAll('img')).map((i) => i.getAttribute('src'));
+
+    it("opens an expanded photo in the viewer on the full file, over the day's media", async () => {
+        render(<Swimlanes members={[UMIBE, SORANO]} messages={[photo(1), photo(2, SORANO)]} />);
+        await userEvent.click(within(screen.getAllByTestId('day-lane-card')[0]).getByRole('button', { expanded: false }));
+        await userEvent.click(screen.getByAltText('Attachment'));
+        expect(await screen.findByRole('dialog')).toBeInTheDocument();
+        expect(viewerImages()).toContain('/api/content/media/hinatazaka46/messages/x/picture/1.jpg');
+        // The other lane's photo is the next (newer) one, as in the by-time view.
+        await userEvent.keyboard('{ArrowRight}');
+        expect(viewerImages()).toContain('/api/content/media/hinatazaka46/messages/x/picture/2.jpg');
+    });
+});
+
 describe('Swimlanes voices', () => {
     it('an expanded voice joins the Memories voice coordinator', async () => {
         const voice = dayMessage(SORANO, {

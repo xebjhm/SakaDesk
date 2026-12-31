@@ -16,6 +16,7 @@ import { MemoryThumb } from '../shared/MemoryThumb';
 import { contextCaption, shownTexts } from '../shared/captions';
 import { jumpToChat } from '../shared/jumpToChat';
 import { messageName } from '../shared/nameFromRoom';
+import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import type { DayMessage, DayPayload } from '../types';
 
@@ -43,22 +44,38 @@ export interface FilmStripProps {
  * (`formatJstClock`), then the still (`MemoryThumb`), the voice (the one-at-a-time `LazyVoice` on
  * the focused frame, a label with the duration on the others) and her words (`MemoryText`). A
  * paired caption whose own message is one of the visible frames (`shown`) is left to that frame.
+ * With `onOpen` (the focused frame, a picture or video that has a file) the still is a button.
  */
-const FrameBody: React.FC<{ m: DayMessage; focused: boolean; shown: ReadonlySet<string> }> = ({ m, focused, shown }) => {
+const FrameBody: React.FC<{ m: DayMessage; focused: boolean; shown: ReadonlySet<string>; onOpen?: () => void }> = ({ m, focused, shown, onOpen }) => {
     const { t } = useTranslation();
     const words = m.type === 'text' ? m.text : (contextCaption(m, shown) ?? m.text);
     const src = memoryMediaSrc(m);
+    const stillClass = 'relative mt-1 block aspect-square w-full overflow-hidden rounded-sm bg-sunken';
+    const still = (
+        <>
+            <MemoryThumb message={m} px={focused ? FOCUS_PX : SIDE_PX} large className="h-full w-full" />
+            {m.type === 'video' && (
+                <Play aria-hidden="true" className="absolute left-2 top-2 h-4 w-4 fill-current text-inverse drop-shadow-sm" />
+            )}
+        </>
+    );
     return (
         <>
             <span className="block text-caption tabular-nums text-muted">{formatJstClock(m.ts)}</span>
-            {(m.type === 'picture' || m.type === 'video') && (
-                <span className="relative mt-1 block aspect-square w-full overflow-hidden rounded-sm bg-sunken">
-                    <MemoryThumb message={m} px={focused ? FOCUS_PX : SIDE_PX} large className="h-full w-full" />
-                    {m.type === 'video' && (
-                        <Play aria-hidden="true" className="absolute left-2 top-2 h-4 w-4 fill-current text-inverse drop-shadow-sm" />
+            {(m.type === 'picture' || m.type === 'video') && (onOpen ? (
+                <button
+                    type="button"
+                    aria-label={t(m.type === 'video' ? 'memories.filmStrip.openVideo' : 'messageList.openPhoto')}
+                    onClick={onOpen}
+                    className={cn(
+                        stillClass,
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                        m.type === 'picture' && 'cursor-zoom-in',
                     )}
-                </span>
-            )}
+                >
+                    {still}
+                </button>
+            ) : <span className={stillClass}>{still}</span>)}
             {m.type === 'voice' && (focused && src
                 ? <LazyVoice playKey={`strip|${frameKey(m)}`} src={src} durationS={m.duration_s} ts={m.ts} className="mt-1" />
                 : (
@@ -125,8 +142,10 @@ const Strip: React.FC<StripProps> = ({ day, index, setIndex, from, onClose }) =>
         return () => observer.disconnect();
     }, []);
 
-    if (!focus) return null;
     const nameOf = (m: DayMessage) => messageName(m, day.members.find((p) => p.person_key === m.person_key)?.name);
+    const { opener, viewer } = useDayMediaViewer(messages, { nameOf, from, onJump: onClose });
+
+    if (!focus) return null;
     const start = Math.max(0, index - SIDE);
     const shown = messages.slice(start, index + SIDE + 1);
     // Only the visible frames count: a caption whose text is further away stays on its photo.
@@ -152,7 +171,7 @@ const Strip: React.FC<StripProps> = ({ day, index, setIndex, from, onClose }) =>
                                             className="absolute right-2 top-2 h-4 w-4 fill-current text-semantic-star drop-shadow-sm"
                                         />
                                     )}
-                                    <FrameBody m={m} focused shown={shownWords} />
+                                    <FrameBody m={m} focused shown={shownWords} onOpen={opener(m)} />
                                 </div>
                             ) : (
                                 <button
@@ -190,6 +209,7 @@ const Strip: React.FC<StripProps> = ({ day, index, setIndex, from, onClose }) =>
                     {t('memories.common.jumpToChat')}
                 </Button>
             </div>
+            {viewer}
         </div>
     );
 };
@@ -200,8 +220,9 @@ const Strip: React.FC<StripProps> = ({ day, index, setIndex, from, onClose }) =>
  * for a favourite, up to two earlier and later ones either side as frames with their JST times
  * (click one to focus it). ‹ / › and ← / → (anywhere in the dialog, except in a field, a slider
  * or a focused voice player, which keep their own keys) move the focus older / newer and stop at
- * the day's edges; the footer jumps to her chat at the focused message (`memories_jump` with
- * `from`). A focus id missing from the day opens on its first message and logs `memories_skip`
+ * the day's edges. The focused photo or video opens in the media viewer over that day's media
+ * (`useDayMediaViewer`), whose own link also jumps and closes the strip. The footer jumps to her
+ * chat at the focused message (`memories_jump` with `from`). A focus id missing from the day opens on its first message and logs `memories_skip`
  * `focus_missing` once per load. A new `date` / `focusId` starts again on the new focus.
  */
 export const FilmStrip: React.FC<FilmStripProps> = ({ service, memberPath, date, focusId, onClose, from = 'favorites' }) => {

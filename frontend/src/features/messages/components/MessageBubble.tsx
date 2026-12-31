@@ -419,17 +419,18 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     const favoriteStar = starred && (
         <Star className="h-3.5 w-3.5 shrink-0 fill-current text-semantic-star drop-shadow-sm" />
     );
-    // Keyboard path to the star (UI health A-K4): a toggle in the trailing column, shown and clickable
-    // only while keyboard focus is in this row (mouse users keep the context menu, see nothing new and
-    // cannot hit it by accident). It calls the same handler as the context menu. Not on a sheltered
-    // (inert) or keepsake bubble.
+    // The favourite button in the trailing column: shown, and only then clickable, while the pointer
+    // is over the row or keyboard focus is in it (UI health A-K4). It calls the same handler as the
+    // context menu. Not on a sheltered (inert) or keepsake bubble. Its name stays the same and
+    // `aria-pressed` carries the state; the tooltip says what a press does.
     const starToggle = !readOnly && !isUnread && onToggleFavorite && (
         <button
             type="button"
             aria-pressed={starred}
             aria-label={t('messageList.favorite')}
+            title={starred ? t('favorites.removeFromFavorites') : t('favorites.addToFavorites')}
             onClick={handleToggleFavorite}
-            className="pointer-events-none flex h-6 w-6 items-center justify-center rounded-sm text-secondary opacity-0 transition-opacity duration-fast ease-standard focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100"
+            className="pointer-events-none flex h-6 w-6 items-center justify-center rounded-sm text-secondary opacity-0 transition-opacity duration-fast ease-standard hover:text-primary group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100"
         >
             <Star aria-hidden="true" className={cn('h-3.5 w-3.5', starred && 'fill-current text-semantic-star')} />
         </button>
@@ -500,7 +501,12 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     <div className="mb-1 flex items-center gap-2">
                         <span lang="ja" className="text-small font-semibold text-accent-strong">{member_name}</span>
                         <time className="text-caption tabular-nums text-muted" dateTime={message.timestamp}>{time}</time>
-                        {favoriteStar}
+                        {/* The button shows the star while it is up, so the header's fades. */}
+                        {favoriteStar && (
+                            <span className={cn('flex', starToggle && 'transition-opacity duration-fast ease-standard group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0')}>
+                                {favoriteStar}
+                            </span>
+                        )}
                     </div>
                 )}
 
@@ -641,13 +647,28 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 )}
                 {/* Trailing column at the bubble's bottom-right, for every message, absolutely positioned
                     so it reserves no flow width (the bubble never reflows when the translate button unmounts): the one translate
-                    icon; later bubbles of a run also get the star and the time (on hover). A run
+                    icon; the favourite button (on hover) sits beside it, so on a one-line message it does not reach up
+                    to the message above; later bubbles of a run also get the star and the time (on hover). A run
                     start keeps star and time in its header. */}
                 {(translateButton || !runStart || starToggle) && (
                     <div data-testid="message-trailing" className="absolute bottom-0 left-full ml-3 flex flex-col items-start justify-end gap-1 whitespace-nowrap pb-1">
-                        {starToggle}
-                        {!runStart && favoriteStar}
-                        {translateButton}
+                        <div className="flex items-center gap-1">
+                            {starToggle ? (
+                                <span className="relative flex">
+                                    {starToggle}
+                                    {/* A later bubble's star shares the button's place and gives way to it. */}
+                                    {!runStart && starred && (
+                                        <span
+                                            data-testid="favorite-mark"
+                                            className="pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-fast ease-standard group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0"
+                                        >
+                                            {favoriteStar}
+                                        </span>
+                                    )}
+                                </span>
+                            ) : !runStart && favoriteStar}
+                            {translateButton}
+                        </div>
                         {!runStart && (
                             <time
                                 className="text-caption tabular-nums text-muted opacity-0 transition-opacity duration-fast ease-standard group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100"

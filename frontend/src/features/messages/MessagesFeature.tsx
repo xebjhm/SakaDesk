@@ -63,6 +63,7 @@ import { setFavorite } from '../../utils/favoriteApi';
 import { clientLog } from '../../utils/clientLog';
 import { EMPTY_FAVORITES, applyFavoriteOverrides, pruneFavoriteOverrides, setFavoriteIn, withFavorite } from './favoriteOverrides';
 import { storeRoom } from './roomCache';
+import { FavoriteToast, type FavoriteNotice } from './components/FavoriteToast';
 import { ChatSkeleton } from './components/ChatSkeleton';
 import { CHAT_LOAD_TIMEOUT_MS, deriveChatLoad, type ChatLoadFailure } from './chatLoadState';
 
@@ -294,6 +295,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const overridesRoomRef = useRef<string | undefined>(undefined);
     // `service|message id` of the ★ saves still waiting for their answer: one at a time per message.
     const favoritePendingRef = useRef(new Set<string>());
+    // What the toast says about the last ★ change: saved (added / removed) or not saved.
+    const [favoriteNotice, setFavoriteNotice] = useState<FavoriteNotice | null>(null);
+    const clearFavoriteNotice = useCallback(() => setFavoriteNotice(null), []);
     // Bumped after each successful fetch; the incoming-call hook evaluates on it
     // (never on the cached render, which may be stale).
     const [freshFetch, setFreshFetch] = useState<{ seq: number; dir: string } | null>(null);
@@ -1055,7 +1059,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         if (idx !== -1) setMediaViewerIndex(idx);
     }, [mediaItems]);
 
-    // Toggle favorite status: optimistic in `favoriteOverrides` (no timeline rebuild), then the API.
+    // Toggle favorite status: optimistic in `favoriteOverrides` (no timeline rebuild), then the API;
+    // the toast tells the outcome once it is known.
     const handleToggleFavorite = useCallback(async (messageId: number, currentState: boolean) => {
         if (!activeService) {
             // Defensive: the list only renders with a service, so no UI path reaches this (untestable).
@@ -1087,10 +1092,13 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             // Breadcrumb: ids and a code only.
             clientLog('chat_load', { outcome: 'favorite_save_failed', message_id: messageId });
             console.error('Failed to toggle favorite');
+            setFavoriteNotice({ outcome: 'failed' });
             return;
         }
         if (room) patchCachedFavorite(room, messageId, !currentState);
+        setFavoriteNotice({ outcome: currentState ? 'removed' : 'added' });
     }, [activeService, patchCachedFavorite]);
+    const removeFavorite = useCallback((messageId: number) => { void handleToggleFavorite(messageId, true); }, [handleToggleFavorite]);
 
     return (
         <div className="flex h-full w-full overflow-hidden">
@@ -1179,6 +1187,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             activeService={activeService || undefined}
                             onOpenCalendar={openCalendar}
                             onBackgroundChange={setBackgroundSettings}
+                            onRemoveFavorite={removeFavorite}
                             light={isLightHeader}
                             unreadCount={displayUnreadCount}
                             onRevealAll={openRevealConfirm}
@@ -1382,6 +1391,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     onNavigate={setMediaViewerIndex}
                 />
             )}
+            <FavoriteToast notice={favoriteNotice} onDone={clearFavoriteNotice} />
             {/* Letter viewer (image and full text), opened from a letter in the timeline */}
             <LetterViewerModal
                 letters={timeline.letters}

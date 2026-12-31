@@ -72,6 +72,8 @@
     "sections": "設定分類",
     "outputFolder": "輸出資料夾",
     "outputFolderDesc": "訊息同相片會儲存喺呢度。想用第二個資料夾，就撳「瀏覽」揀，再撳「儲存」。",
+    "outputFolderUnsaved": "仲未儲存，撳咗「儲存」先會改用呢個資料夾。",
+    "outputFolderSaved": "資料夾儲存好喇",
     "autoSync": "自動同步",
     "syncEvery": "同步間隔",
     "smartTimingDesc": "根據成員發信規律隨機調整間隔",
@@ -85,6 +87,7 @@
     "blogBackupWorking": "備份緊 Blog…",
     "blogBackupCalculating": "計緊備份大小…",
     "cleanBlogCache": "刪除備份",
+    "cleanBlogFailed": "啱啱刪除唔到備份，遲啲再試下。",
     "mediaCache": "縮圖快取",
     "mediaCacheSize": "用咗 {{size}}",
     "mediaCachePreparing": "準備緊縮圖… {{done}} / {{total}}",
@@ -564,9 +567,12 @@
   "favorites": {
     "title": "收藏",
     "noFavorites": "暫時冇收藏",
-    "addHint": "長撳或者右鍵撳訊息可以加落收藏",
+    "addHint": "將滑鼠移到訊息上面撳粒星，或者撳右鍵，就可以加入收藏",
     "addToFavorites": "加入收藏",
     "removeFromFavorites": "從收藏移除",
+    "added": "已加入收藏",
+    "removed": "已從收藏移除",
+    "saveFailed": "儲存唔到，遲啲再試下啦",
     "count": "{{count}} 個收藏",
     "count_other": "{{count}} 個收藏"
   },
@@ -579,6 +585,7 @@
     "opacity": "不透明度：{{value}}%",
     "resetToDefault": "還原預設",
     "imageTooLarge": "張相太大啦。請揀張 2MB 以下嘅。",
+    "uploadFailed": "啱啱用唔到呢張圖片，再試一次，或者換過另一張試下。",
     "selectImageFile": "請揀圖片檔案。"
   },
   "contentArea": {
@@ -628,6 +635,7 @@
     "resultCount": "{{count}} 個結果",
     "resultCountPartial": "顯示緊 {{shown}} / {{total}} 個結果",
     "loadMore": "載入更多結果",
+    "loadMoreFailed": "啱啱載入唔到更多，遲啲再試下。",
     "pressEnterToSelect": "撳 Enter 揀選",
     "searchFailed": "搜尋唔到，請再試一次。",
     "title": "搜尋",
@@ -654,6 +662,7 @@
     "buildingHint": "搜尋索引仲喺度建緊，結果可能唔完整。",
     "resultsLabel": "搜尋結果",
     "indexWaiting": "搜尋索引未整好，遲啲會再試一次。",
+    "rebuildFailed": "啱啱開始唔到重建，遲啲再試下。",
     "rebuildIndex": "重建索引"
   },
   "media": {
@@ -759,6 +768,8 @@
     "speed": "播放速度",
     "skipBack": "倒帶 5 秒 (←)",
     "skipForward": "快進 5 秒 (→)",
+    "skipBackOnly": "倒帶 5 秒",
+    "skipForwardOnly": "快進 5 秒",
     "mute": "靜音 (M)",
     "unmute": "取消靜音 (M)",
     "playbackError": "播唔到呢個錄音。"
@@ -868,6 +879,8 @@
     "phoneImage": "來電畫面",
     "phoneImageHint": "來電時顯示嘅相",
     "viewImages": "睇圖片",
+    "viewFailed": "啱啱開唔到圖片，遲啲再試下。",
+    "none": "呢度仲未有圖片",
     "current": "而家",
     "versions": "{{count}} 個版本",
     "kinds": "圖片類型"
@@ -1103,6 +1116,7 @@
       "play": "播語音"
     },
     "filmStrip": {
+      "openVideo": "打開條片",
       "older": "上一則訊息",
       "newer": "下一則訊息",
       "title": "嗰日嘅前前後後"
@@ -1718,6 +1732,7 @@
       "preparingPhoto": "準備緊呢張相…",
       "preparingSoft": "柔化緊張相…",
       "softUnavailable": "呢張相柔化唔到，照原樣顯示",
+      "saveOpened": "張圖整好喇，喺開咗嘅視窗入面揀返放喺邊度",
       "saveFailedRender": "整唔到張圖，請再試一次",
       "saveFailedChanged": "整圖嗰陣張海報變咗，請再試一次",
       "saveFailedWrite": "儲存唔到張圖，請再試一次",
@@ -1899,7 +1914,7 @@
     },
     "favorite": {
       "title": "留低鍾意嘅訊息",
-      "body": "喺訊息度㩒右鍵，就可以加入收藏。"
+      "body": "將滑鼠移到訊息上面㩒粒星，或者㩒右鍵，就可以加入收藏。"
     },
     "sync": {
       "title": "備份",

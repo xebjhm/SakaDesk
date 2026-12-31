@@ -79,6 +79,29 @@ describe('sidebar "View images" breadcrumbs', () => {
         expect(screen.queryByRole('tablist')).toBeNull();
     });
 
+    it('says softly that there are none when the member has no images', async () => {
+        sidebar(() => HttpResponse.json({ kinds: {} }));
+        await viewImages();
+        expect(await screen.findByText('No images here yet')).toBeInTheDocument();
+    });
+
+    it('says so for a few seconds when the images cannot be opened', async () => {
+        sidebar(() => new HttpResponse(null, { status: 500 }));
+        await viewImages();
+        expect(await screen.findByText(/Couldn't open the images just now/)).toBeInTheDocument();
+    });
+
+    it('drops the message when the next try works', async () => {
+        let fail = true;
+        sidebar(() => (fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(IMAGES)));
+        await viewImages();
+        await screen.findByText(/Couldn't open the images just now/);
+        fail = false;
+        await viewImages();
+        await screen.findByRole('tablist');
+        expect(screen.queryByText(/Couldn't open the images just now/)).toBeNull();
+    });
+
     it('logs a failed load as an error and opens nothing', async () => {
         const error = vi.spyOn(console, 'error');
         sidebar(() => new HttpResponse(null, { status: 500 }));
