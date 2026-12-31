@@ -457,14 +457,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // (inline chat bubble → user pressed F to go fullscreen).
             // When not fullscreen, don't intercept Ctrl+C (user might be copying text).
             if (!e.ctrlKey || e.shiftKey || e.altKey || !isShortcutLetter(e, 'c')) return;
-            if (document.fullscreenElement !== containerRef.current) return;
+            if (!fillsWindow && document.fullscreenElement !== containerRef.current) return;
             e.preventDefault();
             handleClipboardCopy();
         };
 
         window.addEventListener('keydown', handleCtrlC);
         return () => window.removeEventListener('keydown', handleCtrlC);
-    }, [effectiveViewerMode, goldenFingerActive, handleClipboardCopy]);
+    }, [effectiveViewerMode, goldenFingerActive, handleClipboardCopy, fillsWindow]);
 
     const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
