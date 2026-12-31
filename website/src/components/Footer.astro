@@ -31,6 +31,7 @@ const locales = Object.keys(languages) as Lang[];
               <li>
                 <a
                   href={getLocalizedPath(code)}
+                  data-lang-choice={code}
                   lang={htmlLang[code]}
                   hreflang={htmlLang[code]}
                   aria-current={code === lang ? 'page' : undefined}
