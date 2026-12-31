@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Memories (day pages, favourites, cards, the radio, today's pull and more)
   and every photo or video opened from a chat or from Favourites can now take
   you straight to that message in the chat. A month's cover in the album and
-  the year recap's cover, voice and closing words have it too, and a letter
+  the year recap's cover photo, voice and closing words have it too, and a letter
   you sent now opens the chat at the letter itself.
 - **Copying and saving work the same everywhere.** Where SakaDesk offers them,
   a voice message can now be copied like a photo or video, the D key saves a

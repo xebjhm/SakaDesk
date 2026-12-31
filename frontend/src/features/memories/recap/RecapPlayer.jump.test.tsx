@@ -38,8 +38,15 @@ describe('slideJump: the one message a slide is about', () => {
         expect(slideJump({ key: 'sentence', data: sentence }, SLIDE_REGISTRY)).toMatchObject({
             message_id: line.message_id, member_path: line.member_path,
         });
-        const cover = dataOf('cover');
+        const cover = { ...dataOf('cover'), video: null };
         expect(slideJump({ key: 'cover', data: cover }, SLIDE_REGISTRY)?.message_id ?? null).toBe(cover.photo?.message_id ?? null);
+    });
+
+    it('a cover that plays the ★ clip over its photo has no jump (the clip names no message)', () => {
+        const cover = dataOf('cover');
+        const video = { media_url: '/x.mp4', start: 0, end: 5, focus: { x: 0.5, y: 0.5 } };
+        expect(cover.photo).not.toBeNull();
+        expect(slideJump({ key: 'cover', data: { ...cover, video } }, SLIDE_REGISTRY)).toBeNull();
     });
 
     it('the phrase closing (no single message) names the picture behind it', () => {

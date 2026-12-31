@@ -47,7 +47,7 @@ export interface SlideEntry<D> {
      */
     gate?: boolean;
     /**
-     * The one message the slide is about (her closing line, the voice pick, the cover photo), or
+     * The one message the slide is about (her closing line, the voice pick, the cover photo when no clip plays over it), or
      * `null` when its data names none: the player then offers "View in chat" for it. A slide that
      * shows several messages, or text the payload gives no id for, has no `jump`.
      */
@@ -139,7 +139,8 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
  * It holds every slide key of the payload, with its component, its duration, whether it is dark (`dark`, `darkSpan`), whether it is the gate and the one message it is about (`jump`).
  */
 export const SLIDE_REGISTRY: SlideRegistry = {
-    cover: { component: Cover, gate: true, jump: (d) => d.photo },
+    // The cover's photo; with a ★ clip playing over it (the payload gives the clip no message) there is no jump.
+    cover: { component: Cover, gate: true, jump: (d) => (d.video ? null : d.photo) },
     first_words: { component: FirstWords },
     // The day sky turns to night from DAY_NIGHT_FROM: the chrome over that side takes its light form.
     her_day: { component: HerDay, darkSpan: [DAY_NIGHT_FROM, 1] },
