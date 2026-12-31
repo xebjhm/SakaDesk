@@ -44,6 +44,8 @@ interface SettingsModalProps {
     activeService: string;
     onVerifyAndFix: (service: string) => void;
     onDeepResync: (service: string) => void;
+    /** Watch the feature tour again; called after `onClose`. */
+    onReplayTour: () => void;
     /** The tab the dialog opens on (default General). A tab that is not there shows General. */
     initialTab?: SettingsTab;
 }
@@ -192,6 +194,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     activeService,
     onVerifyAndFix,
     onDeepResync,
+    onReplayTour,
     initialTab = 'general',
 }) => {
     const { t, i18n } = useTranslation();
@@ -594,6 +597,16 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                             ))}
                         </Select>
                     </SettingRow>
+
+                    <SettingRow
+                        label={t('settings.tour')}
+                        description={t('settings.tourDesc')}
+                        control={
+                            <Button variant="ghost" size="sm" onClick={() => { onClose(); onReplayTour(); }}>
+                                {t('settings.tourAction')}
+                            </Button>
+                        }
+                    />
 
                     <SettingRow
                         label={t('settings.outputFolder')}

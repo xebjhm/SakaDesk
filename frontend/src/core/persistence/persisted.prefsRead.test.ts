@@ -68,6 +68,7 @@ describe('a failed prefs read never unlocks writing', () => {
   ])('%s: resolves false, and no write is sent by the debounce or on hide', async (_name, answer) => {
     const { persisted, patches, log } = await setup([answer]);
     expect(await persisted.hydratePrefs()).toBe(false);
+    expect(persisted.prefsReady()).toBe(false);
     persisted.setPref(BUNDLE, 'defaults');
     await vi.advanceTimersByTimeAsync(60_000);
     persisted.flushNow();
@@ -79,7 +80,9 @@ describe('a failed prefs read never unlocks writing', () => {
 
   it('an empty answer is a successful read: writes are sent', async () => {
     const { persisted, patches } = await setup([{ status: 200, body: {} }]);
+    expect(persisted.prefsReady()).toBe(false);
     expect(await persisted.hydratePrefs()).toBe(true);
+    expect(persisted.prefsReady()).toBe(true);
     persisted.setPref('language', 'ja');
     await vi.advanceTimersByTimeAsync(300);
     expect(patches.map((p) => p.body)).toEqual([{ language: 'ja' }]);

@@ -20,6 +20,7 @@ import { SearchFilterBar } from './components/SearchFilterBar';
 import { SearchResultList } from './components/SearchResultList';
 import { snippetMarks } from './snippetHtml';
 import { noteUse } from '../../core/usage/usageStore';
+import { isTourShowing } from '../../shell/tour/tourShowing';
 import { INDEX_WAITING, type SearchResult, type SearchResponse, type SearchStatus, type FilterChip, type DateRangePreset, type ContentTypeFilter } from './types';
 
 /** Whether a refused search says that the index waits for its next build, by the code in its body. */
@@ -33,7 +34,7 @@ async function isIndexWaiting(response: Response): Promise<boolean> {
 }
 
 export interface SearchModalHandle {
-  open: () => void;
+  open: (opts?: { filtersExpanded?: boolean }) => void;
   close: () => void;
   isOpen: boolean;
 }
@@ -111,10 +112,13 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
     setContentType('all');
   }, []);
 
-  const open = useCallback(() => {
+  const open = useCallback((opts?: { filtersExpanded?: boolean }) => {
     setIsOpen(true);
-    noteUse('search');
+    // Opened by the feature tour, not by the user.
+    if (!isTourShowing()) noteUse('search');
     resetState();
+    // After the reset, which closes the filters.
+    if (opts?.filtersExpanded) setFiltersExpanded(true);
     // Default content type based on blog backup setting
     setContentType(blogBackupEnabled ? 'all' : 'messages');
   }, [resetState, blogBackupEnabled]);

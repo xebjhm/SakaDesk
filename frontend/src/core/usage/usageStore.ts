@@ -27,6 +27,10 @@ interface UsageState {
 
 export const useUsageStore = create<UsageState>()(() => ({ status: null, inviteAnswered: false, revision: 0 }));
 
+/** Whether the invitation to app usage notes is due: the backend asks for it and it was not answered in this run. */
+export const usageInviteDue = (s: UsageState): boolean =>
+    !!s.status && s.status.available && s.status.invite && !s.status.on && !s.inviteAnswered;
+
 /** The wait before each new try to store "Not now". */
 export const INVITE_RETRY_MS: readonly number[] = [5_000, 60_000, 600_000];
 

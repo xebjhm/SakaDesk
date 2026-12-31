@@ -3,6 +3,7 @@
 exports[`MessageBubble component > Snapshots > should match snapshot for picture message 1`] = `
 <div
   class="group/row relative flex gap-3 pt-3"
+  data-tour="favorite"
 >
   <div
     class="w-10 shrink-0"
@@ -84,6 +85,7 @@ exports[`MessageBubble component > Snapshots > should match snapshot for picture
 exports[`MessageBubble component > Snapshots > should match snapshot for text message 1`] = `
 <div
   class="group/row relative flex gap-3 pt-3"
+  data-tour="favorite"
 >
   <div
     class="w-10 shrink-0"
@@ -146,6 +148,7 @@ exports[`MessageBubble component > Snapshots > should match snapshot for text me
 exports[`MessageBubble component > Snapshots > should match snapshot for unread message with overlay 1`] = `
 <div
   class="group/row relative flex gap-3 pt-3"
+  data-tour="favorite"
 >
   <div
     class="w-10 shrink-0"

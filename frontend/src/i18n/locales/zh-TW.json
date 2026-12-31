@@ -112,6 +112,9 @@
     "languageDesc": "選擇介面語言",
     "uiZoom": "介面縮放",
     "uiZoomDesc": "放大或縮小文字、圖片和按鈕。也可以用 Ctrl + 滑鼠滾輪調整。",
+    "tour": "功能導覽",
+    "tourDesc": "帶你看一遍東西都放在哪裡。",
+    "tourAction": "再看一次",
     "syncMode": "同步模式",
     "syncOff": "關閉",
     "syncOffDesc": "僅手動同步",
@@ -1854,5 +1857,75 @@
       "file_recovered": "修復了損壞的檔案",
       "update_unfinished": "更新沒有完成"
     }
+  },
+  "tour": {
+    "next": "下一步",
+    "back": "上一步",
+    "skip": "略過",
+    "start": "開始使用",
+    "progress": "{{n}} / {{total}}",
+    "listJoin": "、",
+    "menu": "功能導覽",
+    "invite": {
+      "title": "多了一個小導覽",
+      "body": "大約一分鐘，帶你看看東西放在哪裡。現在不方便的話，設定裡隨時都有。",
+      "accept": "看一下",
+      "decline": "之後再說"
+    },
+    "welcome": {
+      "title": "帶你看一圈",
+      "body": "大約一分鐘，看看東西都放在哪裡。之後想再看，設定裡隨時都有。"
+    },
+    "groups": {
+      "title": "團體",
+      "body": "在這裡切換團體。在圖示上按右鍵，可以調整順序或移除。"
+    },
+    "features": {
+      "body": "每個團體的內容都分在這幾個地方。回憶會把你留下的東西整理起來。",
+      "bodyPlain": "每個團體的內容都分在這幾個地方。"
+    },
+    "search": {
+      "title": "搜尋",
+      "body": "訊息和 Blog 都能在這裡找。隨時按 Ctrl+K 也可以打開。",
+      "bodyMac": "訊息和 Blog 都能在這裡找。隨時按 ⌘K 也可以打開。"
+    },
+    "search_filters": {
+      "title": "縮小範圍",
+      "body": "可以指定成員、只找完全相符的字、把未讀也算進來，或選類型和時間。"
+    },
+    "chat_menu": {
+      "title": "這個聊天的更多功能",
+      "body": "跳到某一天、瀏覽照片影片和語音、看我的最愛，或換個背景。"
+    },
+    "favorite": {
+      "title": "留下喜歡的訊息",
+      "body": "在訊息上按右鍵，就能加入我的最愛。"
+    },
+    "sync": {
+      "title": "備份",
+      "body": "新訊息會自動存下來。想馬上同步的時候，點這裡就好。"
+    },
+    "settings": {
+      "title": "設定",
+      "body": "語言、同步、AI 和更新都在這裡。這個導覽也放在這裡。"
+    }
+  },
+  "keyCard": {
+    "title": "鍵盤也可以操作",
+    "gotIt": "知道了",
+    "show": "快捷鍵",
+    "otherPhoto": "上一張／下一張",
+    "zoom": "放大縮小",
+    "wheel": "滾輪",
+    "doubleClick": "按兩下",
+    "zoomToggle": "放大或還原",
+    "drag": "拖曳",
+    "move": "放大後移動畫面",
+    "close": "關閉",
+    "playPause": "播放／暫停",
+    "volume": "音量",
+    "mute": "靜音",
+    "fullscreen": "全螢幕",
+    "otherItem": "上一個／下一個"
   }
 }

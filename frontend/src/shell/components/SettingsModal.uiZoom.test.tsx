@@ -18,6 +18,7 @@ function renderModal(appSettings: AppSettings = base, onSaveSettings = vi.fn().m
             activeService="hinatazaka46"
             onVerifyAndFix={() => {}}
             onDeepResync={() => {}}
+            onReplayTour={() => {}}
         />,
     );
     return onSaveSettings;

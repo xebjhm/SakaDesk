@@ -48,7 +48,7 @@ function SettingsHarness() {
         <SettingsModal appSettings={s.appSettings} outputDirInput={s.outputDirInput}
             onSelectFolder={s.handleSelectFolder} folderErrorKey={s.folderErrorKey}
             onSaveSettings={s.saveSettings} onClose={() => {}} activeService="hinatazaka46"
-            onVerifyAndFix={() => {}} onDeepResync={() => {}} />
+            onVerifyAndFix={() => {}} onDeepResync={() => {}} onReplayTour={() => {}} />
     );
 }
 

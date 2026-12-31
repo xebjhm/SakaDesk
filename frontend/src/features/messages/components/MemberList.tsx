@@ -515,7 +515,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
 
             {/* Floating sync pill */}
             <div data-testid="sync-pill" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-pill bg-pill py-1 pl-3 pr-1 text-caption text-secondary shadow-pill">
+                <div data-tour="sync" className="pointer-events-auto inline-flex items-center gap-1 rounded-pill bg-pill py-1 pl-3 pr-1 text-caption text-secondary shadow-pill">
                     {isSyncing ? (
                         <span className="flex items-center gap-1 py-1 pr-2 font-semibold text-accent">
                             <Spinner size="sm" tone="current" decorative />

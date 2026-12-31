@@ -19,6 +19,7 @@ function renderModal(onSaveSettings = vi.fn().mockResolvedValue(true), appSettin
             activeService="hinatazaka46"
             onVerifyAndFix={() => {}}
             onDeepResync={() => {}}
+            onReplayTour={() => {}}
         />,
     );
     return onSaveSettings;

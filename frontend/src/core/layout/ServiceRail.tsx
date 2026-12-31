@@ -22,6 +22,7 @@ export interface ServiceRailProps {
     onOpenSettings: () => void;
     onReportIssue: () => void;
     onOpenAbout: () => void;
+    onStartTour: () => void;
     onOpenSearch: () => void;
 }
 
@@ -30,6 +31,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
     onOpenSettings,
     onReportIssue,
     onOpenAbout,
+    onStartTour,
     onOpenSearch,
 }) => {
     const { t } = useTranslation();
@@ -188,87 +190,89 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
             className="flex h-full w-16 shrink-0 flex-col items-center bg-elevated py-3"
             onClick={() => setContextMenu(null)}
         >
-            {/* Service buttons */}
-            <div className="flex flex-col items-center gap-3 flex-1">
-                {services.map((service, index) => {
-                    const isActive = activeService === service;
-                    const showDropBefore = dropIndex === index && dragIndex !== null && dragIndex > index;
-                    const showDropAfter = dropIndex === index && dragIndex !== null && dragIndex < index;
+            {/* Service buttons: the outer box takes the free height, the inner one (lit by the tour) is as tall as its buttons */}
+            <div className="flex flex-1 flex-col items-center">
+                <div data-tour="groups" className="flex flex-col items-center gap-3">
+                    {services.map((service, index) => {
+                        const isActive = activeService === service;
+                        const showDropBefore = dropIndex === index && dragIndex !== null && dragIndex > index;
+                        const showDropAfter = dropIndex === index && dragIndex !== null && dragIndex < index;
 
-                    return (
-                        <div
-                            key={service}
-                            className="relative"
-                            draggable
-                            onDragStart={(e) => handleDragStart(e, index)}
-                            onDragOver={(e) => handleDragOver(e, index)}
-                            onDrop={(e) => handleDrop(e, index)}
-                            onDragEnd={handleDragEnd}
-                        >
-                            {/* Drop indicator — before */}
-                            {showDropBefore && (
-                                <div className="absolute -top-2 left-1/2 w-8 -translate-x-1/2 border-t-2 border-strong" />
-                            )}
-
-                            <button
-                                data-service={service}
-                                onClick={() => handleSelect(service)}
-                                onContextMenu={(e) => handleContextMenu(e, service)}
-                                className="group relative flex items-center justify-center rounded-pill focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                                title={getServiceDisplayName(service)}
-                                aria-label={isServiceDisconnected(service)
-                                    ? t('serviceRail.serviceDisconnected', { name: getServiceDisplayName(service) })
-                                    : getServiceDisplayName(service)}
-                                aria-current={isActive ? 'page' : undefined}
+                        return (
+                            <div
+                                key={service}
+                                className="relative"
+                                draggable
+                                onDragStart={(e) => handleDragStart(e, index)}
+                                onDragOver={(e) => handleDragOver(e, index)}
+                                onDrop={(e) => handleDrop(e, index)}
+                                onDragEnd={handleDragEnd}
                             >
-                                {/* Service Icon Container */}
-                                <div
-                                    className={cn(
-                                        'flex h-11 w-11 items-center justify-center overflow-hidden rounded-pill bg-card',
-                                        'transition duration-fast ease-standard hover:scale-105',
-                                        isActive ? 'ring-2 ring-group-logo ring-offset-2 shadow-accent-halo' : 'shadow-pill hover:shadow-card',
-                                    )}
-                                >
-                                    {getServiceLogoUrl(service) ? (
-                                        <img
-                                            src={getServiceLogoUrl(service)}
-                                            alt={getServiceDisplayName(service)}
-                                            className="w-8 h-8 object-contain"
-                                            draggable={false}
-                                            onError={(e) => {
-                                                // Fallback to short code on error
-                                                e.currentTarget.style.display = 'none';
-                                                e.currentTarget.nextElementSibling?.classList.remove('hidden');
-                                            }}
-                                        />
-                                    ) : null}
-                                    <span className={cn(
-                                        'text-small font-semibold text-secondary',
-                                        getServiceLogoUrl(service) ? "hidden" : ""
-                                    )}>
-                                        {getServiceShortCode(service)}
-                                    </span>
-                                </div>
-
-                                {/* Disconnected Warning Badge */}
-                                {isServiceDisconnected(service) && (
-                                    <div
-                                        aria-hidden="true"
-                                        className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-pill border-2 border-surface bg-status-attention"
-                                        title={t('serviceRail.sessionExpiredRelogin')}
-                                    >
-                                        <Unplug className="h-2.5 w-2.5 text-inverse" />
-                                    </div>
+                                {/* Drop indicator — before */}
+                                {showDropBefore && (
+                                    <div className="absolute -top-2 left-1/2 w-8 -translate-x-1/2 border-t-2 border-strong" />
                                 )}
-                            </button>
 
-                            {/* Drop indicator — after */}
-                            {showDropAfter && (
-                                <div className="absolute -bottom-2 left-1/2 w-8 -translate-x-1/2 border-t-2 border-strong" />
-                            )}
-                        </div>
-                    );
-                })}
+                                <button
+                                    data-service={service}
+                                    onClick={() => handleSelect(service)}
+                                    onContextMenu={(e) => handleContextMenu(e, service)}
+                                    className="group relative flex items-center justify-center rounded-pill focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                    title={getServiceDisplayName(service)}
+                                    aria-label={isServiceDisconnected(service)
+                                        ? t('serviceRail.serviceDisconnected', { name: getServiceDisplayName(service) })
+                                        : getServiceDisplayName(service)}
+                                    aria-current={isActive ? 'page' : undefined}
+                                >
+                                    {/* Service Icon Container */}
+                                    <div
+                                        className={cn(
+                                            'flex h-11 w-11 items-center justify-center overflow-hidden rounded-pill bg-card',
+                                            'transition duration-fast ease-standard hover:scale-105',
+                                            isActive ? 'ring-2 ring-group-logo ring-offset-2 shadow-accent-halo' : 'shadow-pill hover:shadow-card',
+                                        )}
+                                    >
+                                        {getServiceLogoUrl(service) ? (
+                                            <img
+                                                src={getServiceLogoUrl(service)}
+                                                alt={getServiceDisplayName(service)}
+                                                className="w-8 h-8 object-contain"
+                                                draggable={false}
+                                                onError={(e) => {
+                                                    // Fallback to short code on error
+                                                    e.currentTarget.style.display = 'none';
+                                                    e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                                                }}
+                                            />
+                                        ) : null}
+                                        <span className={cn(
+                                            'text-small font-semibold text-secondary',
+                                            getServiceLogoUrl(service) ? "hidden" : ""
+                                        )}>
+                                            {getServiceShortCode(service)}
+                                        </span>
+                                    </div>
+
+                                    {/* Disconnected Warning Badge */}
+                                    {isServiceDisconnected(service) && (
+                                        <div
+                                            aria-hidden="true"
+                                            className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-pill border-2 border-surface bg-status-attention"
+                                            title={t('serviceRail.sessionExpiredRelogin')}
+                                        >
+                                            <Unplug className="h-2.5 w-2.5 text-inverse" />
+                                        </div>
+                                    )}
+                                </button>
+
+                                {/* Drop indicator — after */}
+                                {showDropAfter && (
+                                    <div className="absolute -bottom-2 left-1/2 w-8 -translate-x-1/2 border-t-2 border-strong" />
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
             </div>
 
             {/* Context menu: sign in, reorder (also the keyboard path, UI health A-K6) and remove */}
@@ -314,6 +318,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                     title={`${t('search.placeholder')} (${navigator.platform.includes('Mac') ? '\u2318' : 'Ctrl+'}K)`}
                     icon={<Search className="h-5 w-5" />}
                     onClick={onOpenSearch}
+                    data-tour="search"
                 />
 
                 {/* Settings Menu */}
@@ -321,6 +326,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                     onOpenSettings={onOpenSettings}
                     onReportIssue={onReportIssue}
                     onOpenAbout={onOpenAbout}
+                    onStartTour={onStartTour}
                 />
             </BrandScope>
 

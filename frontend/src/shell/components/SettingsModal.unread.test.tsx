@@ -20,7 +20,7 @@ function dialogWith(appSettings: AppSettings | null, readFailed: boolean, onRead
     return (
         <SettingsModal appSettings={appSettings} readFailed={readFailed} onReadAgain={onReadAgain} outputDirInput=""
             onSelectFolder={() => {}} onSaveSettings={vi.fn().mockResolvedValue(true)} onClose={() => {}}
-            activeService="hinatazaka46" onVerifyAndFix={() => {}} onDeepResync={() => {}} />
+            activeService="hinatazaka46" onVerifyAndFix={() => {}} onDeepResync={() => {}} onReplayTour={() => {}} />
     );
 }
 

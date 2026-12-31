@@ -14,6 +14,7 @@ interface LayoutProps {
     onOpenSettings: () => void;
     onReportIssue: () => void;
     onOpenAbout: () => void;
+    onStartTour: () => void;
     onOpenSearch: () => void;
     initialSyncServices?: Record<string, true>;
     blogBackupEnabled?: boolean;
@@ -32,6 +33,7 @@ export const Layout: React.FC<LayoutProps> = ({
     onOpenSettings,
     onReportIssue,
     onOpenAbout,
+    onStartTour,
     onOpenSearch,
     initialSyncServices,
     blogBackupEnabled,
@@ -64,6 +66,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 onOpenSettings={onOpenSettings}
                 onReportIssue={onReportIssue}
                 onOpenAbout={onOpenAbout}
+                onStartTour={onStartTour}
                 onOpenSearch={onOpenSearch}
             />
 

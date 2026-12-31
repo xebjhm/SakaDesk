@@ -89,13 +89,13 @@ export function openChat(target: OpenChatTarget): void {
  * Entry point for the desktop toast click (`window.__sakadeskOpenChat`): opens
  * the chat at the toast's message, then leaves a `notify_open_chat` breadcrumb
  * (service code and `has_target`; `reason=bad_message_id` when a malformed id
- * was ignored). Kept apart from `openChat` so search navigation does not log
+ * was ignored). Returns whether the target was usable. Kept apart from `openChat` so search navigation does not log
  * as a toast click.
  */
-export function openChatFromToast(target: OpenChatTarget): void {
+export function openChatFromToast(target: OpenChatTarget): boolean {
   if (!isOpenChatTarget(target)) {
     console.debug('[openChat] ignored malformed target')
-    return
+    return false
   }
   openChat(target)
   const hasTarget = isMessageId(target.message_id)
@@ -104,4 +104,5 @@ export function openChatFromToast(target: OpenChatTarget): void {
     has_target: hasTarget,
     ...(!hasTarget && target.message_id !== undefined ? { reason: 'bad_message_id' } : {}),
   })
+  return true
 }

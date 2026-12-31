@@ -14,7 +14,7 @@ describe('landmarks and names (UI health A-S5, A-S2)', () => {
 
     it('puts the content area in the one main landmark', () => {
         useAppStore.setState({ activeService: 'hinatazaka46', selectedServices: ['hinatazaka46'] });
-        render(<Layout messagesContent={null} onAddService={vi.fn()} onOpenSettings={vi.fn()} onReportIssue={vi.fn()} onOpenAbout={vi.fn()} onOpenSearch={vi.fn()} />);
+        render(<Layout messagesContent={null} onAddService={vi.fn()} onOpenSettings={vi.fn()} onReportIssue={vi.fn()} onOpenAbout={vi.fn()} onStartTour={vi.fn()} onOpenSearch={vi.fn()} />);
         expect(screen.getByRole('main')).toHaveAttribute('id', 'sd-main');
         expect(screen.getByRole('main')).toHaveTextContent('content');
     });

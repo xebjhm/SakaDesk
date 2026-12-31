@@ -6,6 +6,7 @@ import { cn, formatDownloadFilename } from '../../utils/classnames';
 import { downloadMedia } from '../../utils/download';
 import { timeNeighbours, type ListOrder } from '../../utils/timeOrder';
 import { Modal, IconButton, Button, LiveRegion } from '../../design/primitives';
+import type { KeyCardKind } from '../../shell/tour/tourMarks';
 import { useClipboardShortcut } from './useClipboardShortcut';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
@@ -14,6 +15,10 @@ import { leavesKeysToControl } from './keyGuard';
 import { StepButtons } from './StepButtons';
 import { useZoomPan, MIN_ZOOM, MAX_ZOOM } from './useZoomPan';
 import { VIEWER_VIDEO_FIT_BOX } from './fitToBox';
+import { KeyCardControls } from './KeyCardControls';
+
+/** The key card for each type of item. */
+const KEY_CARD_KIND: Record<MediaViewerItem['type'], KeyCardKind> = { picture: 'photo', video: 'video', voice: 'voice' };
 
 /** A single media item in the viewer. */
 export interface MediaViewerItem {
@@ -69,6 +74,9 @@ interface MediaViewerModalProps {
  * viewer (and never scrolls the page behind); the top-left − / fit / + buttons step out, back to
  * fit and in; when zoomed, dragging pans (clamped so the photo stays on screen); a double-click
  * toggles fit ↔ 2× at the click point. Zoom and pan reset when the item changes.
+ *
+ * The first photo, video and voice message ever shown each bring up a `KeyCard` with that kind's
+ * shortcuts, without those that do nothing for it (a single item, a video without sound); the keyboard button (top right) shows or hides it at any time.
  */
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     mediaItems,
@@ -150,6 +158,11 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             logId="media_viewer"
             onKeyDown={handleKeyDown}
         >
+            <KeyCardControls
+                kind={KEY_CARD_KIND[item.type]}
+                single={mediaItems.length <= 1}
+                silent={item.type === 'video' && item.isMuted === true}
+            />
             <IconButton variant="overlay" className="absolute right-4 top-4 z-10" aria-label={t('common.close')} icon={<X />} onClick={onClose} />
             {/* A single item has nothing to step to (the gallery hides them too). */}
             {mediaItems.length > 1 && (

@@ -43,7 +43,7 @@ async function open(status: object = OFF, tab: 'privacy' | undefined = 'privacy'
     await act(() => readUsageStatus());
     return render(
         <SettingsModal appSettings={settings} outputDirInput="/out" onSelectFolder={vi.fn()} onSaveSettings={vi.fn()} onClose={vi.fn()}
-            activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} initialTab={tab} />,
+            activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} onReplayTour={vi.fn()} initialTab={tab} />,
     );
 }
 /** Opens the tab and waits for the note. */

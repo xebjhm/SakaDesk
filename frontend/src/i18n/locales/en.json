@@ -112,6 +112,9 @@
     "languageDesc": "Select your preferred language",
     "uiZoom": "Interface size",
     "uiZoomDesc": "Makes text, pictures and controls larger or smaller. Ctrl + mouse wheel changes it too.",
+    "tour": "Feature tour",
+    "tourDesc": "A short walk through where things are.",
+    "tourAction": "Watch again",
     "syncMode": "Sync Mode",
     "syncOff": "Off",
     "syncOffDesc": "Manual sync only",
@@ -1946,5 +1949,75 @@
       "file_recovered": "A damaged file was recovered",
       "update_unfinished": "An update did not finish"
     }
+  },
+  "tour": {
+    "next": "Next",
+    "back": "Back",
+    "skip": "Skip",
+    "start": "Start",
+    "progress": "{{n}} / {{total}}",
+    "listJoin": ", ",
+    "menu": "Feature tour",
+    "invite": {
+      "title": "There is a short tour now",
+      "body": "About a minute, to show where things are. It stays in Settings if now is not a good time.",
+      "accept": "Take a look",
+      "decline": "Later"
+    },
+    "welcome": {
+      "title": "A quick look around",
+      "body": "About a minute, to show where things are. You can watch it again from Settings whenever you like."
+    },
+    "groups": {
+      "title": "Your groups",
+      "body": "Switch between groups here. Right-click one to move it or take it off the list."
+    },
+    "features": {
+      "body": "Each group keeps its things in these places. Memories gathers what you have kept so far.",
+      "bodyPlain": "Each group keeps its things in these places."
+    },
+    "search": {
+      "title": "Search",
+      "body": "Messages and blogs can both be found here. Ctrl+K opens it from anywhere.",
+      "bodyMac": "Messages and blogs can both be found here. ⌘K opens it from anywhere."
+    },
+    "search_filters": {
+      "title": "Narrow it down",
+      "body": "Pick a member, match the exact words, include unread messages, or choose a type and a period."
+    },
+    "chat_menu": {
+      "title": "More for this chat",
+      "body": "Jump to a day, browse photos, videos and voice, see your favorites, or change the background."
+    },
+    "favorite": {
+      "title": "Keep a message",
+      "body": "Right-click a message to add it to your favorites."
+    },
+    "sync": {
+      "title": "Backup",
+      "body": "New messages are saved by themselves. Click here if you want to sync right now."
+    },
+    "settings": {
+      "title": "Settings",
+      "body": "Language, sync, AI and updates are here. This tour is here too."
+    }
+  },
+  "keyCard": {
+    "title": "The keyboard works here too",
+    "gotIt": "Got it",
+    "show": "Keyboard shortcuts",
+    "otherPhoto": "Previous / next photo",
+    "zoom": "Zoom in or out",
+    "wheel": "Wheel",
+    "doubleClick": "Double-click",
+    "zoomToggle": "Zoom in, or back to fit",
+    "drag": "Drag",
+    "move": "Move around when zoomed in",
+    "close": "Close",
+    "playPause": "Play / pause",
+    "volume": "Volume",
+    "mute": "Mute",
+    "fullscreen": "Full screen",
+    "otherItem": "Previous / next item"
   }
 }

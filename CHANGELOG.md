@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A short tour shows new users where things are**, lighting up each control in
+  turn. It can be watched again from Settings or the gear menu, and each media
+  viewer shows its keyboard shortcuts the first time it opens.
 - **Groq can be used for transcription and translation, on trial**, as well as
   Gemini. It also has a free plan and normally does not keep what you send, but
   it has not been used much here yet, so please report anything odd. SakaDesk

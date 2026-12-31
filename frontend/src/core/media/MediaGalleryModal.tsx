@@ -21,6 +21,7 @@ import { useTranslation } from '../../i18n';
 import { useFeatureActive } from '../../design/featureActive';
 import { leavesKeysToControl } from './keyGuard';
 import { StepButtons } from './StepButtons';
+import { KeyCardControls } from './KeyCardControls';
 import { useClipboardShortcut } from './useClipboardShortcut';
 import { useZoomPan, MIN_ZOOM, MAX_ZOOM } from './useZoomPan';
 import { useTranscription } from '../../hooks/useTranscription';
@@ -435,6 +436,12 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
 
         return (
             <Modal isOpen onClose={() => setSelectedMedia(null)} tone="viewer" layout="bare" aria-label={t('common.mediaViewer')} logId="media_viewer">
+                <KeyCardControls
+                    kind={selectedMedia.type === 'video' ? 'video' : 'photo'}
+                    single={currentTabItems.length <= 1}
+                    silent={selectedMedia.type === 'video' && selectedMedia.is_muted === true}
+                    captioned
+                />
                 <IconButton variant="overlay" className="absolute right-4 top-4 z-10" aria-label={t('common.close')} icon={<X />} onClick={() => setSelectedMedia(null)} />
                 {currentTabItems.length > 1 && (
                     <StepButtons

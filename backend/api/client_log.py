@@ -130,6 +130,10 @@ ClientEvent = Literal[
     # show, or goes because no such sign-in is left on the page's record
     # (shell/hooks/useStartupNotices.ts): `kind` and `phase` codes
     "startup_notice",
+    # the feature tour and the viewers' key cards: `phase`, `target`, `reason`,
+    # `kind`, `index` and `outcome` codes
+    "tour",
+    "key_card",
 ]
 
 ALLOWED_FIELDS = frozenset(
