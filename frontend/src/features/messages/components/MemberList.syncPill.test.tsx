@@ -18,7 +18,10 @@ describe('MemberList sync pill', () => {
         const syncNow = await screen.findByRole('button', { name: /sync now/i });
         const pill = syncNow.closest('[data-testid="sync-pill"]') as HTMLElement;
         expect(pill).not.toBeNull();
-        expect(pill).toHaveAttribute('data-tour', 'sync');
+        // The tour lights the pill itself, not the full-width row that places it.
+        expect(pill).not.toHaveAttribute('data-tour');
+        expect(pill.firstElementChild).toHaveAttribute('data-tour', 'sync');
+        expect(pill.firstElementChild).toHaveClass('inline-flex', 'rounded-pill');
         expect(pill).toHaveClass('absolute', 'bottom-3', 'pointer-events-none');
         const scroller = pill.previousElementSibling as HTMLElement;
         expect(scroller).toHaveClass('overflow-y-auto', 'pb-16');

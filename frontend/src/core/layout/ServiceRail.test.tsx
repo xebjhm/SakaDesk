@@ -82,7 +82,11 @@ describe('ServiceRail', () => {
         for (const id of ['groups', 'search', 'settings']) {
             expect(container.querySelectorAll(`[data-tour="${id}"]`)).toHaveLength(1);
         }
-        expect(container.querySelector('[data-tour="groups"]')!.querySelectorAll('[data-service]')).toHaveLength(2);
+        const groups = container.querySelector('[data-tour="groups"]')!;
+        expect(groups.querySelectorAll('[data-service]')).toHaveLength(2);
+        // As tall as its buttons: the box around it takes the rail's free height.
+        expect(groups).not.toHaveClass('flex-1');
+        expect(groups.parentElement).toHaveClass('flex-1');
         expect(container.querySelector('[data-tour="search"]')).toBe(screen.getByRole('button', { name: /^Search/ }));
         expect(container.querySelector('[data-tour="settings"]')).toBe(screen.getByRole('button', { name: 'Settings' }));
     });

@@ -1946,5 +1946,49 @@
       "file_recovered": "A damaged file was recovered",
       "update_unfinished": "An update did not finish"
     }
+  },
+  "tour": {
+    "next": "Next",
+    "back": "Back",
+    "skip": "Skip",
+    "start": "Start",
+    "progress": "{{n}} / {{total}}",
+    "welcome": {
+      "title": "A quick look around",
+      "body": "About a minute, to show where things are. You can watch it again from Settings whenever you like."
+    },
+    "groups": {
+      "title": "Your groups",
+      "body": "Switch between groups here. Right-click one to move it or take it off the list."
+    },
+    "features": {
+      "title": "Messages, Blog, Memories",
+      "body": "Three places for each group. Memories gathers what you have kept so far."
+    },
+    "search": {
+      "title": "Search",
+      "body": "Messages and blogs can both be found here. Ctrl+K opens it from anywhere.",
+      "bodyMac": "Messages and blogs can both be found here. ⌘K opens it from anywhere."
+    },
+    "search_filters": {
+      "title": "Narrow it down",
+      "body": "Pick a member, match the exact words, include unread messages, or choose a type and a period."
+    },
+    "chat_menu": {
+      "title": "More for this chat",
+      "body": "Jump to a day, browse photos, videos and voice, see your favourites, or change the background."
+    },
+    "favorite": {
+      "title": "Keep a message",
+      "body": "Right-click a message to add it to your favourites."
+    },
+    "sync": {
+      "title": "Backup",
+      "body": "New messages are saved by themselves. Click here if you want to sync right now."
+    },
+    "settings": {
+      "title": "Settings",
+      "body": "Language, sync, AI and updates are here. This tour is here too."
+    }
   }
 }
