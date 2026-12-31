@@ -64,6 +64,12 @@ interface ChatListProps {
     onTargetMessageConsumed?: () => void;
     /** Jump to a message through the shared timeline jump (same-room and fresh-mount targets) */
     onJumpToMessage?: (id: number) => void;
+    /** Sent letter to jump to (a jump from Memories' sent letter), consumed like `targetMessageId` */
+    targetLetterId?: number | null;
+    /** Callback to clear targetLetterId after it's consumed */
+    onTargetLetterConsumed?: () => void;
+    /** Jump to a sent letter through the shared timeline jump */
+    onJumpToLetter?: (id: number) => void;
     /** Row to flash after a jump landed on it */
     highlightedRowKey?: RowKey | null;
     /** Callback when a media item is clicked (for media viewer modal) */
@@ -127,6 +133,9 @@ const MessageListComponent: React.FC<ChatListProps> = ({
     targetMessageId,
     onTargetMessageConsumed,
     onJumpToMessage,
+    targetLetterId,
+    onTargetLetterConsumed,
+    onJumpToLetter,
     highlightedRowKey,
     onMediaClick,
     getMemberPath,
@@ -162,6 +171,12 @@ const MessageListComponent: React.FC<ChatListProps> = ({
         const idx = timeline.indexOfMessage(targetMessageId);
         return idx !== -1 ? idx : undefined;
     }, [targetMessageId, timeline]);
+    // A sent letter's row, the same way (a message target wins the fresh mount's start).
+    const targetLetterIndex = useMemo(() => {
+        if (targetLetterId == null) return undefined;
+        const idx = timeline.indexOfLetter(targetLetterId);
+        return idx !== -1 ? idx : undefined;
+    }, [targetLetterId, timeline]);
 
     // Fresh mounts already start at the target (initialTopMostItemIndex) and same-room
     // targets arrive on a mounted list; both call onJumpToMessage, the shared jump that
@@ -171,8 +186,14 @@ const MessageListComponent: React.FC<ChatListProps> = ({
         onJumpToMessage?.(targetMessageId);
         onTargetMessageConsumed?.();
     }, [targetIndex, targetMessageId, onJumpToMessage, onTargetMessageConsumed]);
+    // The letter waits until the room's letters are in the timeline (they load beside the messages).
+    useEffect(() => {
+        if (targetLetterIndex == null || targetLetterId == null) return;
+        onJumpToLetter?.(targetLetterId);
+        onTargetLetterConsumed?.();
+    }, [targetLetterIndex, targetLetterId, onJumpToLetter, onTargetLetterConsumed]);
 
-    const initialTopMostItemIndex = targetIndex ?? savedScrollIndex;
+    const initialTopMostItemIndex = targetIndex ?? targetLetterIndex ?? savedScrollIndex;
 
     // What the user sees: Virtuoso's range minus rows hidden behind the sticky date header. Like
     // the scroll save, it is resolved one frame after rangeChanged (so the DOM matches the range),
@@ -331,7 +352,7 @@ const MessageListComponent: React.FC<ChatListProps> = ({
         <VoiceKeeperContext.Provider value={voiceKeeper}>
         <TimelineFooterContext.Provider value={footer ?? null}>
             {/* A revisited room shows its last painted list while Virtuoso positions the new one. */}
-            <KeepListPainted roomKey={virtuosoKey} restore={targetMessageId == null}>
+            <KeepListPainted roomKey={virtuosoKey} restore={targetMessageId == null && targetLetterId == null}>
             <GroupedVirtuoso
                 key={virtuosoKey}
                 ref={virtuosoRef}

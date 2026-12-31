@@ -136,7 +136,7 @@ describe('direct "View in chat" on Memories surfaces', () => {
         expect(onClose).toHaveBeenCalledTimes(2);
     });
 
-    it('sent letter: the viewer\'s link opens her chat through the shared jump and logs it', async () => {
+    it('sent letter: the viewer\'s link opens her chat at the letter through the shared jump and logs it', async () => {
         vi.mocked(fetchLocalLetters).mockReset().mockResolvedValue([
             { id: 1, text: 'はじめての手紙です🌸', created_at: '2024-08-01T03:00:00Z', image_url: null, width: null, height: null },
         ]);
@@ -144,8 +144,8 @@ describe('direct "View in chat" on Memories surfaces', () => {
         render(<SentLetter service="hinatazaka46" name="空野 ひかり" letter={{ member_path: MEMBER_PATH, id: 1 }} onClose={onClose} />);
         await screen.findByText('はじめての手紙です🌸');
         await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /chat/i }));
-        expect(openChat).toHaveBeenCalledWith({ service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false });
-        expect(jumpLogs()).toEqual([{ target: 'letters', has_target: false }]);
+        expect(openChat).toHaveBeenCalledWith({ service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, letter_id: 1 });
+        expect(jumpLogs()).toEqual([{ target: 'letters', has_target: true }]);
         expect(onClose).toHaveBeenCalled();
     });
 });

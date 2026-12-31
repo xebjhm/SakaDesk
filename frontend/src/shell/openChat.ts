@@ -25,6 +25,11 @@ export interface OpenChatTarget {
    * the chat still opens.
    */
   message_id?: number
+  /**
+   * The fan's own sent letter to scroll to once the chat opens (its row in the
+   * timeline). Used only when it is a positive integer, like `message_id`.
+   */
+  letter_id?: number
 }
 
 function isMessageId(value: unknown): value is number {
@@ -47,7 +52,8 @@ function isOpenChatTarget(value: unknown): value is OpenChatTarget {
  * valid id), select the conversation, show the messages feature and switch
  * service (or re-trigger navigation when already on it). The target message
  * is set first so the destination view sees it on mount. Without a
- * `message_id` the current target is left alone. Shared by the search modal,
+ * `message_id` the current target is left alone. A valid `letter_id` sets the
+ * sent letter to scroll to the same way. Shared by the search modal,
  * Memories' jumps (`jumpToChat`) and the desktop toast click
  * (window.__sakadeskOpenChat).
  */
@@ -61,6 +67,7 @@ export function openChat(target: OpenChatTarget): void {
     setActiveFeature,
     setSelectedConversation,
     setTargetMessageId,
+    setTargetLetterId,
     triggerConversationNavigation,
     activeService,
   } = useAppStore.getState()
@@ -69,6 +76,11 @@ export function openChat(target: OpenChatTarget): void {
     setTargetMessageId(target.message_id)
   } else if (target.message_id !== undefined) {
     console.debug('[openChat] ignored malformed message_id')
+  }
+  if (isMessageId(target.letter_id)) {
+    setTargetLetterId(target.letter_id)
+  } else if (target.letter_id !== undefined) {
+    console.debug('[openChat] ignored malformed letter_id')
   }
 
   setSelectedConversation(target.service, {

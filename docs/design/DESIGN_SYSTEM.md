@@ -271,6 +271,10 @@ group accent says where you are; a meaning colour says what a thing is.
   lists, `secondary` in a dialog footer), `icon` (beside a card that is itself a button: cork board
   items, name moments, the radio's track on air) or `row` (a read-only bubble's trailing column,
   neutral, shown on row hover and keyboard focus like the favourite button). Never hand-write it.
+  The album's month cover has the `label` form under the polaroid; the recap player has the `icon`
+  form beside Pause on a slide whose registry entry names one message (`jump`: the cover photo, the
+  voice pick, the closing line), `overlay` where the controls are. A sent letter's jump carries
+  `letter_id` (`jumpToChat` → `openChat`), and the chat scrolls to the letter's row.
 - **Copy and download** (offered only with golden finger) come from one module everywhere media
   is shown: `useMediaActions` (`core/media/`: `active`, `download()`, `copy()`, the result toast,
   the optional D and Ctrl+C keys) with the controls of `MediaActionControls` (`MediaDownloadButton`

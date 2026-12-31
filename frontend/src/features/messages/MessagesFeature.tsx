@@ -368,6 +368,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     // Virtuoso's initialTopMostItemIndex on mount (no post-mount scroll races).
     const targetMessageId = useAppStore(s => s.targetMessageId);
     const setTargetMessageId = useAppStore(s => s.setTargetMessageId);
+    const targetLetterId = useAppStore(s => s.targetLetterId);
+    const setTargetLetterId = useAppStore(s => s.setTargetLetterId);
 
     // Restores the saved room of `service`, or clears the selection. Used by the group-switch effect
     // and by the hidden → shown edge (a group switch made from Blogs or Memories restores on show).
@@ -961,6 +963,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const openRevealConfirm = useCallback(() => setShowRevealConfirm(true), []);
     const openMemberProfile = useCallback(() => setShowMemberProfile(true), []);
     const clearTargetMessage = useCallback(() => setTargetMessageId(null), [setTargetMessageId]);
+    const clearTargetLetter = useCallback(() => setTargetLetterId(null), [setTargetLetterId]);
     const milestoneFooter = useMemo(() => (milestone ? <MilestoneFooter milestone={milestone} /> : undefined), [milestone]);
 
     // The letter viewer opened from a timeline letter (walks the timeline's letters chronologically);
@@ -1307,6 +1310,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             targetMessageId={targetMessageId}
                             onTargetMessageConsumed={clearTargetMessage}
                             onJumpToMessage={jumpToTargetMessage}
+                            targetLetterId={targetLetterId}
+                            onTargetLetterConsumed={clearTargetLetter}
+                            onJumpToLetter={jumpToLetter}
                             highlightedRowKey={highlightedRowKey}
                             getMemberPath={getMemberPath}
                             onOpenCalendar={openCalendar}

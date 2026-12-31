@@ -24,6 +24,7 @@ import { albumItemKey, albumViewerItems, formatMonth, monthParts, viewerIndexOf 
 import { gridEntries } from './gridEntries';
 import { peekPrefetchedMonth, takePrefetchedMonth } from './albumPrefetch';
 import { logMemoriesSkip } from '../memoriesLog';
+import { jumpToChat } from '../shared/jumpToChat';
 
 interface MonthSectionProps {
     service: string;
@@ -292,6 +293,8 @@ export const MonthSection = React.memo<MonthSectionProps>(({
         () => (onResetCover && summary.cover_rule === 'override' ? () => onResetCover(month) : undefined),
         [onResetCover, summary.cover_rule, month],
     );
+    const cover = summary.cover;
+    const jumpCover = useCallback(() => jumpToChat(cover, nameOf(cover), 'album'), [cover, nameOf]);
     const height = useRef<number | null>(null);
     // The skeleton's measured grid width: the real grid's first render starts from it.
     const gridWidth = useRef(0);
@@ -385,7 +388,7 @@ export const MonthSection = React.memo<MonthSectionProps>(({
                 <MonthHeading month={month} count={summary.count} size="md" id={headingId} />
             </div>
             <div data-testid="album-band-row" className="flex flex-wrap items-start gap-4">
-                <PolaroidCover cover={summary.cover} label={label} sepia={sepia} onResetCover={resetCover} />
+                <PolaroidCover cover={summary.cover} label={label} sepia={sepia} onResetCover={resetCover} onJump={jumpCover} describedBy={headingId} />
                 <div data-testid="album-band-body" className={cn('flex min-w-0 flex-1', MEDIA_GRID_MIN)}>{body}</div>
             </div>
         </section>

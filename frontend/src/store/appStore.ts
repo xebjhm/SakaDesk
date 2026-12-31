@@ -163,6 +163,11 @@ interface AppState {
     /** Set the target message to scroll to. */
     setTargetMessageId: (id: number | null) => void;
 
+    /** Target sent letter to scroll to after navigation (non-persisted); the letter's row, as `targetMessageId` is a message's. */
+    targetLetterId: number | null;
+    /** Set the sent letter to scroll to. */
+    setTargetLetterId: (id: number | null) => void;
+
     // ─── Memories Deep Link ──────────────────────────────────────────────────
 
     /**
@@ -389,6 +394,9 @@ export const useAppStore = create<AppState>()(
 
             targetMessageId: null,
             setTargetMessageId: (id) => set({ targetMessageId: id }),
+
+            targetLetterId: null,
+            setTargetLetterId: (id) => set({ targetLetterId: id }),
 
             memoriesDeepLink: null,
             openMemoriesAt: (service, route) => {

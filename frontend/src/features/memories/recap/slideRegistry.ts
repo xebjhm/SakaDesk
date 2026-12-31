@@ -46,6 +46,18 @@ export interface SlideEntry<D> {
      * ▶ (`onStart`), Space or →; ← does nothing there.
      */
     gate?: boolean;
+    /**
+     * The one message the slide is about (her closing line, the voice pick, the cover photo), or
+     * `null` when its data names none: the player then offers "View in chat" for it. A slide that
+     * shows several messages, or text the payload gives no id for, has no `jump`.
+     */
+    jump?: (data: D) => SlideJump | null;
+}
+
+/** A message a slide can open in her chat: its id in the room at `member_path` (the chat path). */
+export interface SlideJump {
+    message_id: number;
+    member_path: string;
 }
 
 /** The multi-member opening's slides (`Opening.tsx`): each renders the members overview. */
@@ -110,6 +122,12 @@ export function slideDarkSpan(slide: PlayerSlide, registry: SlideRegistry): read
     return entryOf(slide, registry)?.darkSpan ?? null;
 }
 
+/** The message the player's "View in chat" opens for `slide`, or `null` when the slide has none. */
+export function slideJump(slide: PlayerSlide, registry: SlideRegistry): SlideJump | null {
+    const target = entryOf(slide, registry)?.jump?.(slide.data) ?? null;
+    return target && target.message_id > 0 && target.member_path !== '' ? target : null;
+}
+
 /** Every recap 2.0 slide key, in the order the backend serves them (spec §7). */
 export const SLIDE_KEYS: RecapSlideKey[] = [
     'cover', 'first_words', 'her_day', 'year_map', 'months', 'you',
@@ -118,10 +136,10 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
 
 /**
  * The recap slides' renderers. A slide with no entry is skipped (and logged) by the player.
- * It holds every slide key of the payload, with its component, its duration, whether it is dark (`dark`, `darkSpan`) and whether it is the gate.
+ * It holds every slide key of the payload, with its component, its duration, whether it is dark (`dark`, `darkSpan`), whether it is the gate and the one message it is about (`jump`).
  */
 export const SLIDE_REGISTRY: SlideRegistry = {
-    cover: { component: Cover, gate: true },
+    cover: { component: Cover, gate: true, jump: (d) => d.photo },
     first_words: { component: FirstWords },
     // The day sky turns to night from DAY_NIGHT_FROM: the chrome over that side takes its light form.
     her_day: { component: HerDay, darkSpan: [DAY_NIGHT_FROM, 1] },
@@ -132,10 +150,11 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     reminders: { component: Reminders },
     for_you: { component: ForYou },
     // Eight seconds unless the reader answers the call; then it waits for the audio (onHoldForMedia).
-    voice: { component: Voice, dark: true },
+    voice: { component: Voice, dark: true, jump: (d) => d.pick },
     // Fourteen seconds to read a letter; the default eight for two or three short notes.
     letter: { component: Letter, durationMs: letterDurationMs },
     stars: { component: Stars },
     // The closing picture: white text on her photo, so the player's chrome takes its light form.
-    sentence: { component: Sentence, dark: true },
+    // Her line when the slide shows one; in phrase mode (no single message) the picture behind it.
+    sentence: { component: Sentence, dark: true, jump: (d) => (d.mode === 'sentence' ? d.sentence : d.photo) },
 };
