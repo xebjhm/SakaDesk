@@ -1511,12 +1511,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Input validation and sanitization
 
 [Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.2...HEAD
-[0.6.2]: https://github.com/xebjhm/SakaDesk/releases/tag/v0.6.2
-[0.6.1]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...v0.6.1
-[0.6.0]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...v0.6.0
-[0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
-[0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.5.0
+[0.6.2]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.6.2
+<!-- 0.5.0 to 0.6.1 have no tag in this repository; their changes are part of the 0.6.2 comparison. -->
+[0.6.1]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.6.2
+[0.6.0]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.6.2
+[0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.6.2
+[0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.6.2
+[0.5.0]: https://github.com/xebjhm/SakaDesk/compare/v0.4.2...v0.6.2
 [0.4.2]: https://github.com/xebjhm/SakaDesk/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/xebjhm/SakaDesk/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/xebjhm/SakaDesk/compare/v0.3.4...v0.4.0
