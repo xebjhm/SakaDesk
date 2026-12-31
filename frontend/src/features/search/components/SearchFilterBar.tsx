@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { X, ChevronDown, AlertTriangle } from 'lucide-react';
 import { Button, Menu, MenuItem } from '../../../design/primitives';
+import { isTopMenu, popMenu, pushMenu } from '../../../design/primitives/menuStack';
 import { Z_INDEX } from '../../../constants/zIndex';
 import { groupMarkerStyle } from '../groupMarker';
 import { logDialogLoad } from '../../../design/dialog/dialogLog';
@@ -64,6 +65,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
   const [membersData, setMembersData] = useState<MembersResponse | null>(null);
   const mentionInputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const contentTypeTriggerRef = useRef<HTMLButtonElement>(null);
   const dateTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -164,6 +166,28 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
     return items;
   }, [membersData, mentionQuery, selectedFilters, serviceOrder, t]);
 
+  // Escape closes the open member list only, not search with it: like `Menu`, in the capture phase
+  // (before the dialog sees the key), as the top-most open menu, and never while an IME composes.
+  const listOpen = showDropdown && filteredItems.length > 0;
+  useEffect(() => {
+    if (!listOpen) return;
+    const me = pushMenu();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (!isTopMenu(me)) return;
+      e.preventDefault();
+      // Focus on an item goes back to the field before the item is gone; the field opens the list
+      // on focus, so it is closed after that.
+      if (listRef.current?.contains(document.activeElement)) mentionInputRef.current?.focus();
+      setShowDropdown(false);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      popMenu(me);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [listOpen]);
+
   const handleSelectItem = useCallback((item: typeof filteredItems[number]) => {
     onFiltersChange([...selectedFilters, { type: item.type, id: item.id, label: item.label, color: item.color }]);
     setMentionQuery('');
@@ -198,13 +222,15 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
               setShowDropdown(true);
             }}
             onFocus={() => setShowDropdown(true)}
+            // Escape closes the list and leaves the focus here, so a click must open it again.
+            onClick={() => setShowDropdown(true)}
             placeholder={selectedFilters.length === 0 ? t('search.filterByMember') : ''}
             aria-label={t('search.filterByMember')}
             className="w-full rounded-sm bg-transparent py-1 text-small text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent placeholder:text-muted"
           />
 
-          {showDropdown && filteredItems.length > 0 && (
-            <div role="group" aria-label={t('search.filterByMember')} className="absolute left-0 top-full mt-1 flex max-h-72 w-64 flex-col overflow-y-auto rounded-card bg-card p-1 shadow-card" style={{ zIndex: Z_INDEX.POPOVER }}>
+          {listOpen && (
+            <div ref={listRef} role="group" aria-label={t('search.filterByMember')} className="absolute left-0 top-full mt-1 flex max-h-72 w-64 flex-col overflow-y-auto rounded-card bg-card p-1 shadow-card" style={{ zIndex: Z_INDEX.POPOVER }}>
               {filteredItems.map((item) => (
                 <button
                   key={`${item.type}-${item.id}`}

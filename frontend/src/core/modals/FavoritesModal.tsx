@@ -1,17 +1,16 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Star, Play, X, Film } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect, useId } from 'react';
+import { Star, StarOff, Play, X, Film } from 'lucide-react';
 import type { Message } from '../../types';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { VoicePlayer } from '../media/VoicePlayer';
+import { VideoPlayer } from '../media/VideoPlayer';
 import { useMediaSource } from '../media/mediaElement';
-import { useOnePlayer } from '../media/onePlayer';
 import type { GetMessageSender } from '../media/messageSender';
 import { useHeldLoading } from '../media/grid/galleryStatus';
 import { DETAIL_FIT_BOX, FIT_WIDTH_CLASS, useFitToBox } from '../media/fitToBox';
 import { SafeImage } from '../common';
 import type { BaseModalProps } from '../../types/modal';
-import { Modal, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
-import { useAppStore } from '../../store/appStore';
+import { Modal, Button, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
 import { useTranslation } from '../../i18n';
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
 import { thumbnailUrl, thumbWidthFor } from '../../features/messages/mediaUrl';
@@ -31,6 +30,12 @@ interface FavoritesModalProps extends BaseModalProps {
     /** Group rooms: each message's own sender; default `memberName` / `memberAvatar` for every message. */
     getSender?: GetMessageSender;
     serviceId?: string;  // Service ID for building correct media URLs
+    /** The sender's folder, for a video's subtitles; without it the player offers none. */
+    getMemberPath?: (message: Message) => string | undefined;
+    /** Closes the dialog and shows the message in the chat; without it the cards offer no "View in chat". */
+    onJumpToMessage?: (messageId: number) => void;
+    /** Takes the favourite away (`messages` then follows); without it the cards offer no remove button. */
+    onRemoveFavorite?: (messageId: number) => void;
 }
 
 /**
@@ -161,29 +166,6 @@ const FavoritePhotoDetail: React.FC<{ src: string; alt: string }> = ({ src, alt 
     return <SafeImage src={src} alt={alt} className={cn('max-h-[80vh] max-w-full object-contain', FIT_WIDTH_CLASS)} style={style} onLoad={measure} />;
 };
 
-/**
- * The viewer's native-controls video, fitted to the window (see `fitToBox`) and released (pause,
- * drop src, load) on unmount.
- */
-const FavoriteVideoDetail: React.FC<{ src: string; allowDownload: boolean }> = ({ src, allowDownload }) => {
-    const videoRef = useRef<HTMLVideoElement>(null);
-    useMediaSource(videoRef, src);
-    useOnePlayer(videoRef, 'video');
-    const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
-    return (
-        <video
-            ref={videoRef}
-            controls
-            controlsList={allowDownload ? undefined : 'nodownload'}
-            disablePictureInPicture
-            autoPlay
-            className={cn('max-h-[80vh] max-w-full', FIT_WIDTH_CLASS)}
-            style={style}
-            onLoadedMetadata={(e) => measure(e.currentTarget)}
-        />
-    );
-};
-
 export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     isOpen,
     onClose,
@@ -194,6 +176,9 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     memberAvatar,
     getSender,
     serviceId,
+    getMemberPath,
+    onJumpToMessage,
+    onRemoveFavorite,
 }) => {
     const { t } = useTranslation();
     const [selectedMedia, setSelectedMedia] = useState<Message | null>(null);
@@ -210,8 +195,7 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
         }
     }, [isOpen]);
 
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
-
+    const idBase = useId();
     // Closed (it stays mounted in ConversationMenu): nothing to list, so no filter and no sort on
     // every change of the room (UI health P-B3).
     const source = isOpen ? messages : NO_MESSAGES;
@@ -230,6 +214,16 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     };
 
     const senderOf = (message: Message) => getSender?.(message) ?? { name: memberName, avatar: memberAvatar };
+
+    // The card, and the focused button with it, goes at once: the focus moves to the remove button
+    // that takes its place, else the one before it, else the dialog.
+    const removeFavorite = (id: number, button: HTMLElement) => {
+        const buttons = Array.from(bodyEl?.querySelectorAll<HTMLElement>('[data-remove-favorite]') ?? []);
+        const at = buttons.indexOf(button);
+        const next = buttons[at + 1] ?? buttons[at - 1] ?? button.closest<HTMLElement>('[role="dialog"]');
+        next?.focus();
+        onRemoveFavorite?.(id);
+    };
 
     // Detail view for media (photos/videos): the dark viewer
     const renderDetailView = () => {
@@ -251,7 +245,20 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                             <FavoritePhotoDetail src={mediaUrl} alt={t('favorites.title')} />
                         )}
                         {selectedMedia.type === 'video' && mediaUrl && (
-                            <FavoriteVideoDetail key={mediaUrl} src={mediaUrl} allowDownload={goldenFingerActive} />
+                            // The app's own player, as in the media gallery's detail view.
+                            <VideoPlayer
+                                key={mediaUrl}
+                                src={mediaUrl}
+                                variant="gallery"
+                                autoPlay
+                                messageTimestamp={selectedMedia.timestamp}
+                                noAudio={selectedMedia.is_muted}
+                                videoClassName="max-w-full max-h-[80vh]"
+                                fitBox={DETAIL_FIT_BOX}
+                                messageId={selectedMedia.id}
+                                service={serviceId}
+                                memberPath={getMemberPath?.(selectedMedia)}
+                            />
                         )}
                     </div>
                     <p className="text-small text-viewer-muted">
@@ -267,6 +274,11 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     const renderMessageCard = (message: Message) => {
         const mediaUrl = message.media_file ? getMediaUrl(message.media_file) : null;
         const sender = senderOf(message);
+        const dateId = `${idBase}-${message.id}`;
+        // The text of a text message is a mouse shortcut for its "View in chat" button.
+        const jumpFromText = onJumpToMessage && !mediaUrl
+            ? () => { if (window.getSelection()?.isCollapsed !== false) onJumpToMessage(message.id); }
+            : undefined;
         return (
             <Card key={message.id} className="flex flex-col gap-3 p-4">
                 <div className="flex items-center gap-3">
@@ -274,8 +286,19 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                     <span lang="ja" className="min-w-0 flex-1 truncate text-body font-semibold text-primary">{sender.name}</span>
                     <span className="flex shrink-0 items-center gap-1 text-small text-muted">
                         <Star aria-hidden="true" className="h-4 w-4 fill-current text-semantic-star drop-shadow-sm" />
-                        {formatDateTime(message.timestamp)}
+                        <span id={dateId}>{formatDateTime(message.timestamp)}</span>
                     </span>
+                    {onRemoveFavorite && (
+                        <IconButton
+                            size="sm"
+                            data-remove-favorite
+                            aria-label={t('favorites.removeFromFavorites')}
+                            aria-describedby={dateId}
+                            title={t('favorites.removeFromFavorites')}
+                            icon={<StarOff className="h-4 w-4" />}
+                            onClick={(e) => removeFavorite(message.id, e.currentTarget)}
+                        />
+                    )}
                 </div>
                 <div className="pl-12">
                     {message.type === 'picture' && mediaUrl && (
@@ -308,9 +331,20 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                     )}
                     {/* The text of any kind of message: a photo, video or voice can carry some too, as in the chat. */}
                     {message.content && (
-                        <p lang="ja" className={cn('whitespace-pre-wrap break-words text-body text-primary', mediaUrl && 'mt-2')}>{message.content}</p>
+                        <p
+                            lang="ja"
+                            onClick={jumpFromText}
+                            className={cn('whitespace-pre-wrap break-words text-body text-primary', mediaUrl && 'mt-2', jumpFromText && 'cursor-pointer')}
+                        >
+                            {message.content}
+                        </p>
                     )}
                 </div>
+                {onJumpToMessage && (
+                    <Button variant="ghost" size="sm" className="self-end" aria-describedby={dateId} onClick={() => onJumpToMessage(message.id)}>
+                        {t('memories.common.jumpToChat')}
+                    </Button>
+                )}
             </Card>
         );
     };

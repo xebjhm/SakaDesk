@@ -72,6 +72,8 @@
     "sections": "設定の項目",
     "outputFolder": "保存先フォルダ",
     "outputFolderDesc": "メッセージや写真はここに保存されます。別のフォルダにするには「参照」をクリックして選び、「保存」をクリックしてください。",
+    "outputFolderUnsaved": "まだ保存されていません。「保存」をクリックすると、このフォルダに変わります。",
+    "outputFolderSaved": "フォルダの設定を保存しました",
     "autoSync": "自動同期",
     "syncEvery": "同期間隔",
     "smartTimingDesc": "メンバーの投稿パターンに基づいて同期間隔をランダム化",
@@ -85,6 +87,7 @@
     "blogBackupWorking": "ブログをバックアップ中…",
     "blogBackupCalculating": "バックアップ容量を計算中…",
     "cleanBlogCache": "バックアップを削除",
+    "cleanBlogFailed": "いまはバックアップを削除できなかったようです。少ししてから、もう一度お試しください。",
     "mediaCache": "サムネイルキャッシュ",
     "mediaCacheSize": "{{size}} 使用中",
     "mediaCachePreparing": "サムネイルを準備中… {{done}} / {{total}}",
@@ -564,9 +567,12 @@
   "favorites": {
     "title": "お気に入り",
     "noFavorites": "お気に入りはまだありません",
-    "addHint": "メッセージを長押しまたは右クリックでお気に入りに追加できます",
+    "addHint": "メッセージにマウスを重ねて星をクリックするか、右クリックすると、お気に入りに追加できます",
     "addToFavorites": "お気に入りに追加",
     "removeFromFavorites": "お気に入りから削除",
+    "added": "お気に入りに追加しました",
+    "removed": "お気に入りから外しました",
+    "saveFailed": "うまく保存できませんでした。少し待ってから、もう一度お試しください。",
     "count": "お気に入り {{count}}件",
     "count_other": "お気に入り {{count}}件"
   },
@@ -579,6 +585,7 @@
     "opacity": "不透明度: {{value}}%",
     "resetToDefault": "デフォルトに戻す",
     "imageTooLarge": "画像が大きすぎます。2MB以下の画像を選択してください。",
+    "uploadFailed": "いまはこの画像を使えなかったようです。もう一度試すか、ほかの画像を選んでみてください。",
     "selectImageFile": "画像ファイルを選択してください。"
   },
   "contentArea": {
@@ -653,7 +660,9 @@
     "official": "公式",
     "buildingHint": "検索インデックスを生成中です。結果が不完全な場合があります。",
     "resultsLabel": "検索結果",
+    "loadMoreFailed": "いまは続きを読み込めなかったようです。少ししてから、もう一度お試しください。",
     "indexWaiting": "検索インデックスの作成が最後まで進みませんでした。しばらくすると、もう一度試します。",
+    "rebuildFailed": "いまは作り直しを始められなかったようです。少ししてから、もう一度お試しください。",
     "rebuildIndex": "インデックスを作り直す"
   },
   "media": {
@@ -759,6 +768,8 @@
     "speed": "再生速度",
     "skipBack": "5秒戻る (←)",
     "skipForward": "5秒進む (→)",
+    "skipBackOnly": "5秒戻る",
+    "skipForwardOnly": "5秒進む",
     "mute": "ミュート (M)",
     "unmute": "ミュート解除 (M)",
     "playbackError": "このボイスを再生できませんでした。"
@@ -868,6 +879,8 @@
     "phoneImage": "着信画面",
     "phoneImageHint": "着信時に表示される写真",
     "viewImages": "画像を見る",
+    "viewFailed": "いまは画像を開けなかったようです。少ししてから、もう一度お試しください。",
+    "none": "ここにはまだ画像がないようです",
     "current": "現在",
     "versions": "{{count}} 件",
     "kinds": "画像の種類"
@@ -1103,6 +1116,7 @@
       "play": "ボイスを再生"
     },
     "filmStrip": {
+      "openVideo": "動画を開く",
       "older": "前のメッセージ",
       "newer": "次のメッセージ",
       "title": "この日のつづき"
@@ -1718,6 +1732,7 @@
       "preparingPhoto": "この写真を準備しています…",
       "preparingSoft": "写真をやわらかくしています…",
       "softUnavailable": "この写真はやわらかくできないため、そのまま表示しています",
+      "saveOpened": "画像ができました。開いた画面で、保存先を選んでください",
       "saveFailedRender": "画像を作れませんでした。もう一度お試しください",
       "saveFailedChanged": "画像を作るあいだにポスターが変わったようです。もう一度お試しください",
       "saveFailedWrite": "画像を保存できませんでした。もう一度お試しください",
@@ -1899,7 +1914,7 @@
     },
     "favorite": {
       "title": "メッセージを残しておく",
-      "body": "メッセージを右クリックすると、お気に入りに追加できます。"
+      "body": "メッセージにマウスを重ねて星をクリックするか、右クリックすると、お気に入りに追加できます。"
     },
     "sync": {
       "title": "バックアップ",

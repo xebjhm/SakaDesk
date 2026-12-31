@@ -13,6 +13,7 @@ import { useNickname } from '../shared/useNickname';
 import { toChatMessage } from '../shared/toMessage';
 import { jumpToChat } from '../shared/jumpToChat';
 import { useBubbleVoices } from '../shared/useBubbleVoices';
+import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { logMemoriesToggle } from '../memoriesLog';
 import { JST_TIME_ZONE, formatJstClock } from '../shared/jst';
 import { hourLabel, rulerSpan } from './ruler';
@@ -51,14 +52,16 @@ interface LaneCardProps {
     thumbClassName?: string;
     /** A lane holding several people's messages (歷年同一天 for everyone) shows her small avatar on each card. */
     showAvatar?: boolean;
+    /** Opens the expanded card's picture or video in the media viewer (`useDayMediaViewer`). */
+    onMediaClick?: () => void;
 }
 
 /**
  * One time-placed card of a lane (shared by the swimlanes and 歷年同一天): the JST clock and her
  * words, still or media icon; a click expands it with her full words, a read-only bubble for media
- * and the jump to her chat.
+ * (whose picture opens the media viewer through `onMediaClick`) and the jump to her chat.
  */
-export const LaneCard: React.FC<LaneCardProps> = ({ message: m, person, top, expanded, onToggle, shown, thumbClassName, showAvatar = false }) => {
+export const LaneCard: React.FC<LaneCardProps> = ({ message: m, person, top, expanded, onToggle, shown, thumbClassName, showAvatar = false, onMediaClick }) => {
     const { t } = useTranslation();
     const nickname = useNickname();
     const avatarWidth = useAvatarWidth(AVATAR_PX);
@@ -111,6 +114,7 @@ export const LaneCard: React.FC<LaneCardProps> = ({ message: m, person, top, exp
                             mediaLoading="lazy"
                             mediaThumbWidth={LANE_THUMB}
                             runStart={false}
+                            onMediaClick={onMediaClick}
                         />
                     )}
                     {words && <MemoryText text={words} className="text-small text-primary" />}
@@ -130,6 +134,7 @@ export const LaneCard: React.FC<LaneCardProps> = ({ message: m, person, top, exp
  * (`hourBands`), so a stacked card never drifts down past the next hour line; a click expands one with her full
  * words (a caption whose own message is a card of the day is not repeated), a read-only bubble for media and the jump to her chat (`memories_toggle` `lane_card`).
  * Columns keep a minimum width, so past five people the lanes scroll sideways inside the pane.
+ * An expanded picture opens the media viewer over the day's media, as in the merged timeline.
  * Bubble voices join the Memories voice coordinator (`useBubbleVoices`), so only one voice plays.
  */
 export const Swimlanes: React.FC<SwimlanesProps> = ({ members, messages }) => {
@@ -140,6 +145,8 @@ export const Swimlanes: React.FC<SwimlanesProps> = ({ members, messages }) => {
     const people = useMemo(() => dayPeople(members, messages), [members, messages]);
     const { start, hours } = useMemo(() => rulerSpan(messages), [messages]);
     const shown = useMemo(() => shownTexts(messages), [messages]);
+    const names = useMemo(() => new Map(people.map((p) => [p.key, p.name])), [people]);
+    const { opener, viewer } = useDayMediaViewer(messages, { nameOf: (m) => names.get(m.person_key) ?? '' });
 
     const toggle = (key: string) => {
         const next = expanded === key ? null : key;
@@ -190,11 +197,13 @@ export const Swimlanes: React.FC<SwimlanesProps> = ({ members, messages }) => {
                                 expanded={expanded === key}
                                 onToggle={() => toggle(key)}
                                 shown={shown}
+                                onMediaClick={opener(person.messages[i])}
                             />
                         ))}
                     </div>
                 </section>
             ))}
+            {viewer}
         </div>
     );
 };

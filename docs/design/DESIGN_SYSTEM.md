@@ -257,7 +257,14 @@ group accent says where you are; a meaning colour says what a thing is.
   `color.semantic.star` `#facc15` (`text-semantic-star`, with a small drop
   shadow for definition on white), the same in every group. Favourites shows the
   same yellow star on each bookmarked message, and so does the favourite icon in
-  the message context menu.
+  the message context menu. The favourite button beside a chat bubble (trailing column, outside the
+  bubble, never on a sheltered or read-only one) is neutral (`text-secondary hover:text-primary`)
+  and yellow only while the message is a favourite; it shows on row hover and keyboard focus, and the
+  message's resting star (header or trailing column) fades meanwhile. Every
+  change is told by one toast (`FavoriteToast`: `bg-toast`, below the chat header, on the toast
+  layer over the Favourites dialog too): added, removed, or not saved, with the star put back.
+- **Favourites cards** each carry a neutral remove button (`StarOff`) and a ghost "View in chat",
+  which closes the dialog and jumps to the message; clicking the text of a text message does the same.
 - Danger and success stay semantic as above.
 - Not oshi: About's "made with love" heart (`text-heart`, `decor.heart`) and
   anything else that is merely pink.
@@ -956,7 +963,9 @@ only by the top-most open menu (`menuStack.ts`), so a menu inside a dialog close
 menu stops its keys from bubbling to a dialog around its trigger (the viewer's arrows).
 
 A text field's suggestion list is not a `Menu` (focus must stay in the field): give it the
-same surface classes and `role="listbox"`.
+same surface classes and `role="listbox"`. While it shows it joins the same stack and takes Escape
+in the capture phase, so Escape closes the list and not the dialog around it (search's member list,
+whose items are Tab stops in a `role="group"`).
 
 Inside a feature kept mounted behind another one (`useFeatureActive()` false,
 `design/featureActive.ts`), `Modal` and `Menu` render nothing; their open state is kept, so they
@@ -1216,7 +1225,8 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   literal class list by its id (`tiltClass`, −2…2°; upright under reduced motion). The board
   carries no ★ on every item (they all are); the film strip (`FilmStrip`, a `Modal`) shows the
   focused message larger on paper with the yellow `text-semantic-star` when it is a favourite,
-  its neighbours of that day as dimmed frames, ‹ / › (and ← / →) for older / newer. Long boards
+  its neighbours of that day as dimmed frames, ‹ / › (and ← / →) for older / newer. The focused
+  photo or video is a button that opens the media viewer over that day's media. Long boards
   mount only the chunks near the viewport.
 - **The voice radio** (`features/memories/radio/`): a paper page whose header is the night band
   (`PageHeader tone="night"`: `bg-memories-night-top`, the colour the station's night begins with,
@@ -1354,7 +1364,9 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   opacity-60` across the 40 px gutter; an hour quiet in this year but not in another is a
   `border-dashed border-strong` outline with 「這個時段沒有訊息」 in `text-caption text-muted` when
   tall enough. An older year's stills wear `sepiaClass`; with several people each card shows her
-  small avatar. The columns keep their width and the day view's scroller scrolls sideways.
+  small avatar. The columns keep their width and the day view's scroller scrolls sideways. A picture
+  in an expanded card opens the media viewer, as in the day view's other two modes (one hook,
+  `shared/useDayMediaViewer.tsx`).
 - **彼女の24時間** (`features/memories/day24/`): the memoir's `day24` tab (reached from the link in
   the memoir hero's facts line, neither text tab pressed). A serif title with her name `lang="ja"`, a `text-secondary`
   subtitle, and a narrow `bg-memories-sky` day line (morning at the top, night at the bottom, no
@@ -1873,6 +1885,9 @@ changes; with none open it is in `<body>`. An identical message announces again 
 cleared, then set a moment later). A message stays announceable for 3 s: if the region moves in
 that window the text is set again in its new place, after it the message is stale and is not
 replayed. Errors that need a decision stay `role="alert"` (the settings error toast).
+A short result shown beside the control that was pressed (search's load more and rebuild, "View
+images", a saved output folder, a poster handed to the save window) uses `InlineToast` with
+`useInlineToast` (`core/common/`): 4 s, announced by the hook, gone when the action is tried again.
 `SettingRow` links its control to the row's description and error (`aria-describedby`;
 `aria-invalid` on an error, for fields and switches only, not a plain button). Real screen-reader
 behaviour (NVDA / Narrator on WebView2) has to be checked by hand on Windows.

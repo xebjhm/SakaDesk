@@ -26,12 +26,11 @@ export function loadBackgroundSettings(conversationPath: string): BackgroundSett
 }
 
 /**
- * Save background settings to persisted app-state
+ * Save background settings to persisted app-state. Resolves to whether the backend stored them
+ * (a refused write is logged by `persisted.setConv`); never rejects.
  */
-export function saveBackgroundSettings(conversationPath: string, settings: BackgroundSettings): void {
-  try {
-    persisted.setConv(`bg_settings_${conversationPath}`, { value: JSON.stringify(settings) });
-  } catch {
-    // Storage quota exceeded or unavailable - silently fail
-  }
+export function saveBackgroundSettings(conversationPath: string, settings: BackgroundSettings): Promise<boolean> {
+  return new Promise((resolve) => {
+    persisted.setConv(`bg_settings_${conversationPath}`, { value: JSON.stringify(settings) }, resolve);
+  });
 }

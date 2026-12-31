@@ -184,6 +184,58 @@ describe('FilmStrip', () => {
         expect(skips).toEqual([['memories_skip', { target: 'film_strip', reason: 'focus_missing', message_id: 999 }]]);
     });
 
+    describe('media in the viewer', () => {
+        const mediaDay = () => dayPayload({
+            members: [SORANO],
+            messages: [
+                dayMessage(SORANO, { id: 1, ts: '2024-09-14T01:00:00Z', type: 'picture', text: null, media_url: '/api/content/media/hinatazaka46/x/picture/1.jpg' }),
+                dayMessage(SORANO, { id: 2, ts: '2024-09-14T02:00:00Z', type: 'video', text: null, media_url: '/api/content/media/hinatazaka46/x/video/2.mp4', favorited: true }),
+            ],
+        });
+        beforeEach(() => { vi.mocked(fetchDay).mockResolvedValue(mediaDay()); });
+        /** The viewer is the last dialog opened, over the strip's own. */
+        const viewer = () => screen.getAllByRole('dialog', { hidden: true }).slice(-1)[0];
+
+        it('enlarges the focused photo from its full file', async () => {
+            renderStrip(1);
+            await screen.findByTestId('film-focus');
+            await userEvent.click(within(focused()).getByRole('button', { name: 'Open photo' }));
+            expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2);
+            expect(viewer().querySelector('img[src="/api/content/media/hinatazaka46/x/picture/1.jpg"]')).not.toBeNull();
+        });
+
+        it('opens the focused video in the player, and Escape returns to the strip', async () => {
+            const { onClose } = renderStrip(2);
+            await screen.findByTestId('film-focus');
+            await userEvent.click(within(focused()).getByRole('button', { name: 'Open video' }));
+            expect(viewer().querySelector('video')).toHaveAttribute('src', '/api/content/media/hinatazaka46/x/video/2.mp4');
+            await userEvent.keyboard('{Escape}');
+            expect(screen.getAllByRole('dialog')).toHaveLength(1);
+            expect(focused()).toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+        });
+
+        it("← / → in the viewer step its media, not the strip under it", async () => {
+            renderStrip(2);
+            await screen.findByTestId('film-focus');
+            await userEvent.click(within(focused()).getByRole('button', { name: 'Open video' }));
+            await userEvent.keyboard('{ArrowLeft}');
+            expect(viewer().querySelector('img[src="/api/content/media/hinatazaka46/x/picture/1.jpg"]')).not.toBeNull();
+            expect(within(focused()).getByRole('button', { name: 'Open video', hidden: true })).toBeInTheDocument();
+        });
+
+        it('the viewer\'s link jumps to the chat with the strip\'s target and closes both', async () => {
+            const { onClose } = renderStrip(2);
+            await screen.findByTestId('film-focus');
+            await userEvent.click(within(focused()).getByRole('button', { name: 'Open video' }));
+            await userEvent.click(within(viewer()).getByRole('button', { name: 'View in chat' }));
+            expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 2 }));
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'favorites', has_target: true });
+            expect(onClose).toHaveBeenCalled();
+            expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        });
+    });
+
     it('starts again on a new focus id', async () => {
         const { rerender } = renderStrip(3);
         await screen.findByTestId('film-focus');

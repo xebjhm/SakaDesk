@@ -2,8 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRef } from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import i18n from '../../i18n';
+import { INLINE_TOAST_MS } from '../../core/common/useInlineToast';
 import { useAppStore } from '../../store/appStore';
 import { SearchModal, type SearchModalHandle } from './SearchModal';
+
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+vi.mock('../../design/primitives', async (orig) => ({ ...(await orig<typeof import('../../design/primitives')>()), announce: vi.fn() }));
+import { clientLog } from '../../utils/clientLog';
+import { announce } from '../../design/primitives';
 
 const BANNER = /Search index is still being generated/;
 const answer = (extra: object = {}) => ({ query: 'おはよう', normalized_query: 'おはよう', total_count: 0, has_more: false, results: [], ...extra });
@@ -186,6 +192,26 @@ describe('SearchModal while a failed build waits for its next try', () => {
     expect(calls.rebuild).toBe(1);
     expect(notice()).toBeInTheDocument();
     expect(rebuildButton()).toBeEnabled();
+    expect(screen.getByText(i18n.t('search.rebuildFailed'))).toBeInTheDocument();
+    await pass(INLINE_TOAST_MS);
+    expect(screen.queryByText(i18n.t('search.rebuildFailed'))).toBeNull();
+  });
+
+  it('says nothing about a rebuild that fails after search was closed', async () => {
+    let fail!: () => void;
+    stubFetch(() => json(waitingStatus), refused, () => new Promise((_resolve, reject) => { fail = () => reject(new TypeError('offline')); }));
+    const input = await openDialog();
+    type(input);
+    await pass(300);
+    fireEvent.click(rebuildButton());
+    await pass(0);
+    vi.mocked(announce).mockClear();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fail();
+    await pass(0);
+    expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'search_status', outcome: 'error', reason: 'failed' });
+    expect(announce).not.toHaveBeenCalled();
   });
 });
 

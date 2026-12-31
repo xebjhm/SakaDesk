@@ -143,6 +143,7 @@ describe('VideoPlayer accessible controls (UI health #7)', () => {
             window.HTMLMediaElement.prototype.play = play as never;
             const { container } = render(<VideoPlayer src="/api/content/media/hinatazaka46/v.mp4" viewerMode />);
             const mute = screen.getByRole('button', { name: 'Mute' });
+            mockFocusVisible(true); // reached with Tab: after a click Space is the player's (playerKeys.test.tsx)
             act(() => mute.focus());
             const onButton = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
             mute.dispatchEvent(onButton);

@@ -28,11 +28,19 @@ const resources = {
     yue: { translation: yue },
 };
 
-function findBrowserLanguageMatch(): string | undefined {
-    const navLang = navigator.language;
-    return Object.keys(SUPPORTED_LANGUAGES).find(
-        code => navLang === code || navLang.startsWith(code.split('-')[0])
-    );
+/**
+ * The app language for a system language tag (BCP 47, any case); undefined when there is none.
+ * Chinese follows the script when the tag names one (Hant → zh-TW, Hans → zh-CN), else the region:
+ * Taiwan and Macau → zh-TW, Hong Kong → yue, anything else (and bare `zh`) → zh-CN.
+ */
+export function matchLanguage(tag: string): SupportedLanguage | undefined {
+    const [primary, ...subtags] = tag.toLowerCase().split('-');
+    if (primary === 'en' || primary === 'ja' || primary === 'yue') return primary;
+    if (primary !== 'zh') return undefined;
+    if (subtags.includes('hant')) return 'zh-TW';
+    if (subtags.includes('hans')) return 'zh-CN';
+    if (subtags.includes('tw') || subtags.includes('mo')) return 'zh-TW';
+    return subtags.includes('hk') ? 'yue' : 'zh-CN';
 }
 
 // Initial language is resolved synchronously from the browser locale (or the
@@ -42,7 +50,7 @@ function findBrowserLanguageMatch(): string | undefined {
 // backend app-state store; see App.tsx). This module MUST NOT also apply
 // /api/settings asynchronously: doing so raced App.tsx's apply and could flip
 // the language back and forth on startup (whichever fetch resolved last won).
-const initialLng = findBrowserLanguageMatch() ?? 'en';
+const initialLng = matchLanguage(navigator.language) ?? 'en';
 
 // Initialize i18next — no LanguageDetector (it caches fallback 'en' to localStorage
 // before we can check the installer setting, blocking the settings fetch entirely).

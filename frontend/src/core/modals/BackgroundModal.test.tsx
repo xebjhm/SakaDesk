@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import i18n from '../../i18n';
 import { BackgroundModal } from './BackgroundModal';
 import { UI_CONSTANTS } from '../../config/uiConstants';
@@ -66,6 +66,71 @@ describe('BackgroundModal', () => {
         upload(new File(['x'], 'ok.png', { type: 'image/png' }));
         await waitFor(() => expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ type: 'image' })));
         expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'background_upload', outcome: 'ok' });
+    });
+
+    it('says so when the picture cannot be read, and lets the same file be tried again', async () => {
+        vi.mocked(clientLog).mockClear();
+        const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+            this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+        });
+        const onSettingsChange = vi.fn();
+        render(<BackgroundModal isOpen onClose={vi.fn()} conversationPath="p" onSettingsChange={onSettingsChange} />);
+        upload(new File(['x'], 'ok.png', { type: 'image/png' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent("This image couldn't be used just now");
+        expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'background_upload', outcome: 'error' });
+        expect(onSettingsChange).not.toHaveBeenCalled();
+        read.mockRestore();
+        upload(new File(['x'], 'ok.png', { type: 'image/png' }));
+        await waitFor(() => expect(onSettingsChange).toHaveBeenCalled());
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    describe('when the picture is read but storing it', () => {
+        const uploads = () => vi.mocked(clientLog).mock.calls.filter(([, f]) => f?.surface === 'background_upload').map(([, f]) => f?.outcome);
+        const props = { onClose: vi.fn(), conversationPath: 'p', onSettingsChange: vi.fn() };
+        /** Uploads one picture; the returned function answers its write. */
+        async function start() {
+            vi.mocked(clientLog).mockClear();
+            let answer!: (stored: boolean) => void;
+            vi.mocked(saveBackgroundSettings).mockClear();
+            vi.mocked(saveBackgroundSettings).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+            const view = render(<BackgroundModal isOpen {...props} />);
+            upload(new File(['x'], 'ok.png', { type: 'image/png' }));
+            await waitFor(() => expect(saveBackgroundSettings).toHaveBeenCalled());
+            return { ...view, answer: (stored: boolean) => act(async () => answer(stored)) };
+        }
+
+        it('fails, says so and logs the error, not an ok', async () => {
+            const { answer } = await start();
+            expect(uploads()).toEqual([]);
+            await answer(false);
+            expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('background.uploadFailed'));
+            expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'background_upload', outcome: 'error', reason: 'not_stored' });
+            expect(uploads()).toEqual(['error']);
+        });
+
+        it('works, says nothing and logs ok once', async () => {
+            const { answer } = await start();
+            await answer(true);
+            expect(screen.queryByRole('alert')).toBeNull();
+            expect(uploads()).toEqual(['ok']);
+        });
+
+        it('fails after a colour was picked or the dialog closed, only logs it', async () => {
+            const first = await start();
+            fireEvent.click(screen.getByTitle('#FEE2E2'));
+            await first.answer(false);
+            expect(screen.queryByRole('alert')).toBeNull();
+            expect(uploads()).toEqual(['error']);
+            first.unmount();
+
+            const second = await start();
+            second.rerender(<BackgroundModal isOpen={false} {...props} />);
+            await second.answer(false);
+            second.rerender(<BackgroundModal isOpen {...props} />);
+            expect(screen.queryByRole('alert')).toBeNull();
+            expect(uploads()).toEqual(['error']);
+        });
     });
 
     it('clears the upload error when the dialog closes', () => {

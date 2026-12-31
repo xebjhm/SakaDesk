@@ -366,10 +366,14 @@ export const persisted = {
   getConv<T = Record<string, unknown>>(key: string, fallback: T): T {
     return (key in convCache ? (convCache[key] as unknown as T) : fallback);
   },
-  setConv(key: string, patch: Record<string, unknown>): void {
+  /** `onSettled` hears once, when the write is answered, whether the backend stored it. */
+  setConv(key: string, patch: Record<string, unknown>, onSettled?: (stored: boolean) => void): void {
     convCache[key] = { ...(convCache[key] || {}), ...patch };
     // The cache is already updated; a refused write is logged (no key: it holds a path).
-    api.patchConversation(key, patch).catch((err) => clientLog('conv_write_failed', failureFields(err)));
+    api.patchConversation(key, patch).then(() => true, (err) => {
+      clientLog('conv_write_failed', failureFields(err));
+      return false;
+    }).then(onSettled);
   },
   // SD-FE-STATE-03: keepalive conversation write for the close-flush path (scroll
   // position, read state). The plain setConv above uses a non-keepalive PATCH

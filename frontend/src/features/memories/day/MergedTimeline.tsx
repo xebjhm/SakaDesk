@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../utils/classnames';
@@ -7,14 +7,12 @@ import { MessageBubble } from '../../messages/components/MessageBubble';
 import { replaceNickname } from '../../messages/utils/nickname';
 import { resizedAvatarUrl } from '../../messages/mediaUrl';
 import { useAvatarWidth } from '../../messages/hooks/useAvatarWidth';
-import { MediaViewerModal, type MediaViewerItem } from '../../../core/media/PhotoDetailModal';
 import { getServiceDisplayName, getServicePrimaryColor } from '../../../data/services';
 import { groupMarkerStyle } from '../../search/groupMarker';
 import { MemoryText } from '../shared/MemoryText';
 import { useNickname } from '../shared/useNickname';
 import { toChatMessage } from '../shared/toMessage';
-import { jumpToChat } from '../shared/jumpToChat';
-import { isViewableMedia, viewerSrc } from '../shared/mediaSrc';
+import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { contextCaption, shownTexts } from '../shared/captions';
 import { JST_TIME_ZONE } from '../shared/jst';
 import { useBubbleVoices } from '../shared/useBubbleVoices';
@@ -83,27 +81,12 @@ export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people
     const ownNickname = useNickname();
     const nickname = ownNickname ?? maskedNickname(t);
     const avatarWidth = useAvatarWidth(AVATAR_PX);
-    const [viewerIndex, setViewerIndex] = useState<number | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     useBubbleVoices(rootRef, 'day');
 
     const nameOf = (m: DayMessage) => people.get(m.person_key)?.name ?? '';
-    const media = useMemo(() => messages.filter(isViewableMedia), [messages]);
     const shown = useMemo(() => shownTexts(messages), [messages]);
-    const mediaIndexOf = useMemo(() => new Map(media.map((m, i) => [m, i])), [media]);
-    const mediaItems: MediaViewerItem[] = media.map((m) => ({
-        src: viewerSrc(m),
-        type: m.type as 'picture' | 'video',
-        timestamp: m.ts,
-        memberName: nameOf(m),
-        sourceLabel: t('memories.common.jumpToChat'),
-        onSourceJump: () => {
-            setViewerIndex(null);
-            jumpToChat(m, nameOf(m), 'day');
-        },
-        messageId: m.id,
-        service: m.service,
-    }));
+    const { opener, viewer } = useDayMediaViewer(messages, { nameOf });
 
     const renderRow = (i: number, m: DayMessage) => {
         const prev = messages[i - 1];
@@ -113,7 +96,6 @@ export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people
         const person = people.get(m.person_key);
         const chat = toChatMessage(m);
         chat.content = m.text ? replaceNickname(m.text, nickname) : null;
-        const mediaIndex = mediaIndexOf.get(m) ?? -1;
         const caption = contextCaption(m, shown);
         const focused = Boolean(focus && focus.room === m.room && focus.id === m.id);
         return (
@@ -134,7 +116,7 @@ export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people
                     mediaLoading="lazy"
                     mediaThumbWidth={BUBBLE_THUMB}
                     runStart={runStart}
-                    onMediaClick={mediaIndex >= 0 ? () => setViewerIndex(mediaIndex) : undefined}
+                    onMediaClick={opener(m)}
                 />
                 {caption && (
                     <Indented>
@@ -206,14 +188,7 @@ export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people
             ) : (
                 messages.map((m, i) => <React.Fragment key={msgKey(m)}>{renderRow(i, m)}</React.Fragment>)
             )}
-            {viewerIndex !== null && mediaItems[viewerIndex] && (
-                <MediaViewerModal
-                    mediaItems={mediaItems}
-                    currentIndex={viewerIndex}
-                    onClose={() => setViewerIndex(null)}
-                    onNavigate={setViewerIndex}
-                />
-            )}
+            {viewer}
         </div>
     );
 };

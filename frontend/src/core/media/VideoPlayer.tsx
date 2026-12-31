@@ -8,8 +8,10 @@ import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
 import { useOnePlayer } from './onePlayer';
+import { isPointerFocused, leavesKeyToField, markPlayerSlider } from './playerKeys';
 import { FIT_WIDTH_CLASS, VIEWER_FIT_BOX, useFitToBox, type FitBox } from './fitToBox';
 import { clientLog } from '../../utils/clientLog';
+import { isShortcutLetter } from '../../utils/shortcutKey';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { useTranscription, type TranscriptionSegment } from '../../hooks/useTranscription';
@@ -388,13 +390,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (!effectiveViewerMode) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            // A menu, field or already-handled key is not a player shortcut.
+            // A menu, field or already-handled key is not a player shortcut; this player's sliders are.
             if (e.defaultPrevented) return;
             const el = e.target instanceof HTMLElement ? e.target : null;
-            if (el?.closest('[role="menu"], input, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+            if (leavesKeyToField(el, e.key, containerRef.current)) return;
             switch (e.key) {
                 case ' ':
-                    if (el?.closest('button')) { // the focused button's own action
+                    // The focused button's own action, except on a button of this player the mouse left focus
+                    // on (a chosen loop or speed returns it to "⋯"): that Space plays or pauses.
+                    if (el?.closest('button') && !(containerRef.current?.contains(el) && isPointerFocused(el))) {
                         if (!loggedSpaceRef.current) {
                             loggedSpaceRef.current = true;
                             clientLog('media_playback', { surface: 'video', phase: 'shortcut', outcome: 'space_left_to_button' });
@@ -468,7 +472,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // Only handle Ctrl+C when this video's container is in fullscreen
             // (inline chat bubble → user pressed F to go fullscreen).
             // When not fullscreen, don't intercept Ctrl+C (user might be copying text).
-            if (!e.ctrlKey || e.key !== 'c') return;
+            if (!e.ctrlKey || e.shiftKey || e.altKey || !isShortcutLetter(e, 'c')) return;
             if (document.fullscreenElement !== containerRef.current) return;
             e.preventDefault();
             handleClipboardCopy();
@@ -585,6 +589,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         step={0.1}
                         value={currentTime}
                         onChange={handleSeek}
+                        ref={markPlayerSlider}
                         aria-label={t('media.seek')}
                         aria-valuetext={t('media.timeOf', { current: formatTime(currentTime), total: formatTime(duration) })}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -623,6 +628,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 step={0.01}
                                 value={volume}
                                 onChange={handleVolumeChange}
+                                ref={markPlayerSlider}
                                 onPointerDown={startVolumeDrag}
                                 onPointerUp={endVolumeDrag}
                                 onPointerCancel={endVolumeDrag}

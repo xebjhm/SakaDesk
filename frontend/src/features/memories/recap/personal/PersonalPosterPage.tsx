@@ -15,6 +15,8 @@ import { recap as recapTokens } from '../../../../design/tokens/recap';
 import { serviceGroupId } from '../../../../config/serviceGroup';
 import { getServiceDisplayName } from '../../../../data/services';
 import { logRecapPersonal, type RecapPersonalSurface } from '../../memoriesLog';
+import { InlineToast } from '../../../../core/common/InlineToast';
+import { useInlineToast } from '../../../../core/common/useInlineToast';
 import { POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
 import { keyIsOurs } from '../recapKeys';
 import { usePosterScale } from '../poster/usePosterScale';
@@ -122,8 +124,11 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
     }, []);
 
     const fontLogged = useRef(new Set<string>());
+    // Said once the image is handed to the save window (whether the fan keeps it there is not known).
+    const { message: savedNote, show: showSavedNote, hide: hideSavedNote } = useInlineToast();
     async function save() {
         setError(null);
+        hideSavedNote();
         const node = exportRef.current;
         if (!node) {
             logRecapPersonal('save_failed', { reason: 'render_failed', error_code: 'no_node', nickname_shown: nicknameShown });
@@ -164,6 +169,7 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
             try {
                 const { outcome } = await savePng(blob, `SakaDesk ${data.year} ${getServiceDisplayName(service)}.png`, undefined, run.controller.signal);
                 logRecapPersonal('save', { outcome, nickname_shown: run.nickname_shown });
+                showSavedNote(t('recap.poster.saveOpened'));
             } catch (e) {
                 if (ended()) return;
                 const code = e instanceof SaveError ? e.code : 'export_network';
@@ -214,6 +220,7 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
                             <Button variant="ghost" onClick={goBack}>{t(surface === 'home' ? 'memories.common.back' : 'recap.poster.backToList')}</Button>
                         </div>
                         <p data-testid="personal-save-held" role="status" aria-live="polite" className="text-small text-secondary">{held ?? ''}</p>
+                        <InlineToast message={savedNote} />
                         {error && (
                             <p data-testid="personal-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(ERROR_KEY[error])}</p>
                         )}

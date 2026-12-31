@@ -350,6 +350,27 @@ describe('sync tab saving', () => {
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'error' }));
         expect(clientLog).not.toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'ok' });
         await waitFor(() => expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled());
+        expect(await screen.findByText(i18n.t('settings.cleanBlogFailed'))).toBeInTheDocument();
+    });
+
+    it('a failed DELETE says so on the row, and the next one that works drops it', async () => {
+        useAppStore.setState({ selectedServices: ['hinatazaka46'] });
+        let offline = true;
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (init?.method === 'DELETE' && offline) throw new Error('offline');
+            if (url.startsWith('/api/blogs/cache-size')) return { ok: true, json: async () => ({ size_bytes: 2048 }) };
+            if (url === '/api/blogs/backup/status') return { ok: true, json: async () => ({ running: {} }) };
+            return { ok: true, json: async () => ({}) };
+        });
+        renderModal({ ...base, blogs_full_backup: true });
+        await confirmDeleteBackup();
+        expect(await screen.findByText("Couldn't delete the backup just now. Try again in a moment.")).toBeInTheDocument();
+        expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'error' });
+        offline = false;
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled());
+        await confirmDeleteBackup();
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'ok' }));
+        expect(screen.queryByText(i18n.t('settings.cleanBlogFailed'))).toBeNull();
     });
 
     it('one refused DELETE out of two logs the clean as partial with the failure count', async () => {
@@ -364,6 +385,7 @@ describe('sync tab saving', () => {
         await confirmDeleteBackup();
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'partial', count: 1 }));
         await waitFor(() => expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled());
+        expect(await screen.findByText(i18n.t('settings.cleanBlogFailed'))).toBeInTheDocument();
     });
 
     it('a refused cache-size read and a refused backup status log partial / error, never ok', async () => {
