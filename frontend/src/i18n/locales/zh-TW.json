@@ -1908,5 +1908,23 @@
       "title": "設定",
       "body": "語言、同步、AI 和更新都在這裡。這個導覽也放在這裡。"
     }
+  },
+  "keyCard": {
+    "title": "鍵盤也可以操作",
+    "gotIt": "知道了",
+    "show": "快捷鍵",
+    "otherPhoto": "上一張／下一張",
+    "zoom": "放大縮小",
+    "wheel": "滾輪",
+    "doubleClick": "按兩下",
+    "zoomToggle": "放大或還原",
+    "drag": "拖曳",
+    "move": "放大後移動畫面",
+    "close": "關閉",
+    "playPause": "播放／暫停",
+    "volume": "音量",
+    "mute": "靜音",
+    "fullscreen": "全螢幕",
+    "otherItem": "上一個／下一個"
   }
 }

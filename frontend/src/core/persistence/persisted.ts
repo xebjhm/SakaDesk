@@ -311,6 +311,10 @@ export const persisted = {
     schedule();
     return stop;
   },
+  /** True once the saved prefs were read. Until then getPref answers fallbacks and writes are held. */
+  prefsReady(): boolean {
+    return prefsReady;
+  },
   /** True while the saved prefs cannot be read (two reads or more failed, none succeeded): writes are held. */
   prefsUnavailable(): boolean {
     return prefsHeld;

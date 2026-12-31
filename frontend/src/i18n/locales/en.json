@@ -2000,5 +2000,23 @@
       "title": "Settings",
       "body": "Language, sync, AI and updates are here. This tour is here too."
     }
+  },
+  "keyCard": {
+    "title": "The keyboard works here too",
+    "gotIt": "Got it",
+    "show": "Keyboard shortcuts",
+    "otherPhoto": "Previous / next photo",
+    "zoom": "Zoom in or out",
+    "wheel": "Wheel",
+    "doubleClick": "Double-click",
+    "zoomToggle": "Zoom in, or back to fit",
+    "drag": "Drag",
+    "move": "Move around when zoomed in",
+    "close": "Close",
+    "playPause": "Play / pause",
+    "volume": "Volume",
+    "mute": "Mute",
+    "fullscreen": "Full screen",
+    "otherItem": "Previous / next item"
   }
 }
