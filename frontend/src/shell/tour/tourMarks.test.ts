@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { DERIVED_PREF_KEYS, persisted } from '../../core/persistence/persisted';
+import { persisted } from '../../core/persistence/persisted';
 import {
-    KEY_CARD_PREFS,
     TOUR_INVITED_PREF,
     TOUR_PENDING_PREF,
     TOUR_SEEN_PREF,
@@ -74,11 +73,5 @@ describe('tour marks', () => {
         expect(keyCardSeen('photo')).toBe(false);
         expect(keyCardSeen('video')).toBe(false);
         expect(keyCardSeen('voice')).toBe(false);
-    });
-
-    it('lets the saved value win over a mark written before the prefs were read', () => {
-        for (const key of [TOUR_PENDING_PREF, TOUR_SEEN_PREF, TOUR_INVITED_PREF, ...Object.values(KEY_CARD_PREFS)]) {
-            expect(DERIVED_PREF_KEYS.has(key)).toBe(true);
-        }
     });
 });

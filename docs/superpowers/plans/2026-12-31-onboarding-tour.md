@@ -39,7 +39,7 @@
 
 **Files:**
 - Create: `shell/tour/tourMarks.ts`, `shell/tour/tourMarks.test.ts`
-- Modify: `core/persistence/persisted.ts` (`DERIVED_PREF_KEYS`), `utils/clientLog.ts` (`ClientLogEvent`), `backend/api/client_log.py` (event allow-list), `backend/tests/test_client_log_api.py`
+- Modify: `utils/clientLog.ts` (`ClientLogEvent`), `backend/api/client_log.py` (event allow-list), `backend/tests/test_client_log_api.py`
 
 **Interfaces — Produces:**
 
@@ -83,7 +83,7 @@ expect(decideTourStart({ ...base, idle: false })).toBe('none');
 Plus: `markTourPending()` twice keeps the first value; `rearmKeyCards()` makes `keyCardSeen('photo')` false after `markKeyCardSeen('photo')`. Mock `persisted` the way `shell/firstSyncCelebration` tests do.
 
 - [ ] **Step 2: Run** `npx vitest run src/shell/tour/tourMarks.test.ts` — FAIL (module missing).
-- [ ] **Step 3: Implement `tourMarks.ts`** with `persisted.getPref/setPref`, ISO timestamps, following `shell/firstSyncCelebration.ts`. Add the six pref keys to `DERIVED_PREF_KEYS` and extend its comment. Add `'tour' | 'key_card'` to `ClientLogEvent`.
+- [ ] **Step 3: Implement `tourMarks.ts`** with `persisted.getPref/setPref`, ISO timestamps, following `shell/firstSyncCelebration.ts`. The marks do not join `DERIVED_PREF_KEYS` (they are written only after the prefs were read; `shell/heldChoices.test.ts` pins that set). Add `'tour' | 'key_card'` to `ClientLogEvent`.
 - [ ] **Step 4: Backend allow-list.** Add a test in `backend/tests/test_client_log_api.py` that posting event `tour` and event `key_card` is accepted (copy the shape of the `startup_notice` case), run `uv run pytest backend/tests/test_client_log_api.py` — FAIL, add both names where `startup_notice` is listed in `backend/api/client_log.py`, run again — PASS.
 - [ ] **Step 5: Run** the vitest file — PASS.
 - [ ] **Step 6: Commit** `feat(tour): add tour marks and start decision`.

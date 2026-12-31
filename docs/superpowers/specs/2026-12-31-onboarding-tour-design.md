@@ -166,8 +166,8 @@ from a freshly opened viewer.
   rendered in a portal on `body` as a labelled dialog so it can hold focus while search is open.
 - "Seen" marks are prefs via `persisted.getPref/setPref` (pattern: `shell/firstSyncCelebration.ts`),
   read only after prefs are loaded. Keys: `tour_pending_at`, `tour_seen_at`, `tour_invited_at`,
-  `key_card_photo_at`, `key_card_video_at`, `key_card_voice_at` (ISO strings). They are marks
-  the app records itself, so they join `DERIVED_PREF_KEYS`.
+  `key_card_photo_at`, `key_card_video_at`, `key_card_voice_at` (ISO strings). They are written
+  only after the prefs were read, so they do not join `DERIVED_PREF_KEYS`.
 - Targets are found by a new `data-tour="<step id>"` attribute, never by translated label.
   `RailItem` and other primitives that take no extra attributes gain a pass-through for it.
   Hidden-but-mounted features mean a target only counts when it is visible
