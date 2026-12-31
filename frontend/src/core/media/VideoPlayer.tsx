@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useWindowFullscreen, WINDOW_FULLSCREEN_CLASS } from './useWindowFullscreen';
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Download, Repeat, MoreVertical, RotateCcw } from 'lucide-react';
-import { cn, formatDownloadFilename } from '../../utils/classnames';
-import { downloadMedia } from '../../utils/download';
-import { copyVideoToClipboard } from '../../utils/clipboard';
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Repeat, MoreVertical, RotateCcw } from 'lucide-react';
+import { cn } from '../../utils/classnames';
+import { useMediaActions } from './useMediaActions';
+import { MediaActionMenuItems, MediaActionToast } from './MediaActionControls';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
@@ -12,7 +12,6 @@ import { useOnePlayer } from './onePlayer';
 import { isPointerFocused, leavesKeyToField, markPlayerSlider } from './playerKeys';
 import { FIT_WIDTH_CLASS, VIEWER_FIT_BOX, useFitToBox, type FitBox } from './fitToBox';
 import { clientLog } from '../../utils/clientLog';
-import { isShortcutLetter } from '../../utils/shortcutKey';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { useTranscription, type TranscriptionSegment } from '../../hooks/useTranscription';
@@ -20,7 +19,7 @@ import { useJustBecame } from '../../hooks/useJustBecame';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import { TranscriptPanel } from './TranscriptPanel';
 import { TranscribeButton } from './TranscribeButton';
-import { Button, LiveRegion, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
+import { Button, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
 
 const VOLUME_STORAGE_KEY = 'sakadesk_video_amp';
 
@@ -148,7 +147,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setInternalSeek({ time, seq: seekSeqRef.current });
     }, []);
     const { t } = useTranslation();
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -326,10 +324,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setVolume(parseFloat(e.target.value));
     }, [setVolume]);
 
-    const handleDownload = useCallback(() => {
-        downloadMedia(src, formatDownloadFilename(src, messageTimestamp));
-    }, [src, messageTimestamp]);
-
     useEffect(() => { showMenuRef.current = showMenu; }, [showMenu]);
 
     const handleMenuToggle = useCallback((e: React.MouseEvent) => {
@@ -357,11 +351,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             return !prev;
         });
     }, [isFullscreen]);
-
-    const handleMenuDownload = useCallback(() => {
-        handleDownload();
-        setShowMenu(false);
-    }, [handleDownload]);
 
     const handleMenuPlaybackRate = useCallback((rate: number) => {
         setPlaybackRate(rate);
@@ -410,61 +399,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     e.preventDefault();
                     toggleFullscreen();
                     break;
-                case 'd':
-                case 'D':
-                    if (goldenFingerActive) {
-                        e.preventDefault();
-                        handleDownload();
-                    }
-                    break;
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [effectiveViewerMode, togglePlay, toggleMute, volume, setVolume, toggleFullscreen, goldenFingerActive, handleDownload]);
+    }, [effectiveViewerMode, togglePlay, toggleMute, volume, setVolume, toggleFullscreen]);
 
-    // Ctrl+C clipboard copy for inline (non-viewer) video players.
-    // In viewerMode, the parent modal's useClipboardShortcut handles this.
-    // For inline players, we listen on the container when it has focus.
-    const [clipboardToast, setClipboardToast] = useState<string | null>(null);
-    const clipboardToastTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        return () => { if (clipboardToastTimeout.current) clearTimeout(clipboardToastTimeout.current); };
-    }, []);
-
-    const handleClipboardCopy = useCallback(() => {
-        if (!goldenFingerActive || effectiveViewerMode) return;
-        copyVideoToClipboard(src)
-            .then(() => {
-                if (clipboardToastTimeout.current) clearTimeout(clipboardToastTimeout.current);
-                setClipboardToast(t('about.goldenFingerCopied'));
-                clipboardToastTimeout.current = setTimeout(() => setClipboardToast(null), 2000);
-            })
-            .catch(() => {
-                if (clipboardToastTimeout.current) clearTimeout(clipboardToastTimeout.current);
-                setClipboardToast(t('about.goldenFingerCopyFailed'));
-                clipboardToastTimeout.current = setTimeout(() => setClipboardToast(null), 2000);
-            });
-    }, [goldenFingerActive, effectiveViewerMode, src, t]);
-
-    useEffect(() => {
-        if (effectiveViewerMode || !goldenFingerActive) return;
-
-        const handleCtrlC = (e: KeyboardEvent) => {
-            // Only handle Ctrl+C when this video's container is in fullscreen
-            // (inline chat bubble → user pressed F to go fullscreen).
-            // When not fullscreen, don't intercept Ctrl+C (user might be copying text).
-            if (!e.ctrlKey || e.shiftKey || e.altKey || !isShortcutLetter(e, 'c')) return;
-            if (!fillsWindow && document.fullscreenElement !== containerRef.current) return;
-            e.preventDefault();
-            handleClipboardCopy();
-        };
-
-        window.addEventListener('keydown', handleCtrlC);
-        return () => window.removeEventListener('keydown', handleCtrlC);
-    }, [effectiveViewerMode, goldenFingerActive, handleClipboardCopy, fillsWindow]);
+    // Copy and download (golden finger), through the shared media actions. D downloads in viewer mode.
+    // Ctrl+C: in viewer mode the parent viewer's own shortcut copies; an inline chat video copies only
+    // while it fills the window or the screen (otherwise Ctrl+C stays free for copying text).
+    const copiesOnCtrlC = useCallback(
+        () => fillsWindow || document.fullscreenElement === containerRef.current,
+        [fillsWindow],
+    );
+    const actions = useMediaActions(
+        { src, type: 'video', timestamp: messageTimestamp },
+        { copyKey: effectiveViewerMode ? false : copiesOnCtrlC, downloadKey: effectiveViewerMode, box: containerRef },
+    );
 
     const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
@@ -661,13 +613,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </div>
 
             {/* Menu portal */}
-            {/* Clipboard toast (inline fullscreen only) */}
-            {clipboardToast && (
-                <div aria-hidden="true" className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 bg-black/80 text-white text-sm rounded-sm z-50">
-                    {clipboardToast}
-                </div>
-            )}
-            <LiveRegion message={clipboardToast ?? ''} />
+            {/* The copy result (the menu's Copy, or Ctrl+C on an inline video in full screen) */}
+            <MediaActionToast message={actions.toastMessage} />
 
             {showMenu && createPortal(
                 <Menu
@@ -690,10 +637,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             {rate}x
                         </MenuItem>
                     ))}
-                    {goldenFingerActive && (
+                    {actions.active && (
                         <>
                             <MenuSeparator />
-                            <MenuItem icon={<Download className="h-4 w-4" />} onClick={handleMenuDownload}>{t('common.download')}</MenuItem>
+                            <MediaActionMenuItems actions={actions} onDone={() => setShowMenu(false)} />
                         </>
                     )}
                 </Menu>,

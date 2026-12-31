@@ -4,7 +4,7 @@
   "core/media/SubtitleOverlay.tsx": 4,
   "core/media/TranscribeButton.tsx": 2,
   "core/media/TranscriptPanel.tsx": 2,
-  "core/media/VideoPlayer.tsx": 28,
+  "core/media/VideoPlayer.tsx": 24,
   "core/media/VoicePlayer.tsx": 4,
   "features/blogs/components/TimelineRail.tsx": 2,
   "features/incomingCall/callScreen.css": 57,

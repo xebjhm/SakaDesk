@@ -4,7 +4,7 @@ import { cn } from '../../utils/classnames';
 interface InlineToastProps {
     /** From `useInlineToast`; null draws nothing. */
     message: string | null;
-    /** Placement only (`self-start`, `mx-auto`, an absolute position). */
+    /** Placement (`self-start`, `mx-auto`, an absolute position); `MediaActionToast` also makes it a larger pill over a viewer. */
     className?: string;
 }
 

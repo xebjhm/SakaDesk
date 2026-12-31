@@ -3,7 +3,7 @@ import { useTranslation } from '../../../i18n';
 import { Modal } from '../../../design/primitives';
 import { LetterViewerModal } from '../../../core/modals/LetterViewerModal';
 import { fetchLocalLetters } from '../../messages/letters';
-import { openChat } from '../../../shell/openChat';
+import { jumpToChat } from '../shared/jumpToChat';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 
@@ -21,7 +21,9 @@ interface SentLetterProps {
  * `memories_load` target `letters`) and opens the shared `LetterViewerModal` at the card's letter
  * (← / → step through the other letters to her, oldest = 1; surface `memories`). While the
  * letters load, or when the read fails, a small dialog shows `MemoriesStatus` (the loading-UX
- * contract: delayed reveal, slow / timeout copy, retry). The viewer's date link opens her chat.
+ * contract: delayed reveal, slow / timeout copy, retry). The viewer's date link opens her chat at
+ * the letter shown (`jumpToChat` with its `letter_id`: `memories_jump` from `letters`,
+ * `has_target` true; the chat scrolls to the letter's row).
  * Only the fan's letter is shown, never her words (spec 1.5).
  */
 export const SentLetter: React.FC<SentLetterProps> = ({ service, name, letter, onClose }) => {
@@ -51,8 +53,8 @@ export const SentLetter: React.FC<SentLetterProps> = ({ service, name, letter, o
             source="memories"
             onNavigate={setOpenId}
             onClose={onClose}
-            onJump={() => {
-                openChat({ service, path: letter.member_path, name, is_group_chat: false });
+            onJump={(id) => {
+                jumpToChat({ service, member_path: letter.member_path, letter_id: id }, name, 'letters');
                 onClose();
             }}
         />

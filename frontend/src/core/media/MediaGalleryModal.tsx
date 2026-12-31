@@ -1,15 +1,14 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, useId, memo } from 'react';
-import { Image as ImageIcon, Film, Volume2, Calendar, VolumeX, Download, X, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
-import { cn, formatDateTime, formatDuration, formatDownloadFilename } from '../../utils/classnames';
+import { Image as ImageIcon, Film, Volume2, Calendar, VolumeX, X, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
+import { cn, formatDateTime, formatDuration } from '../../utils/classnames';
 import { timeNeighbours, sortNewestFirst } from '../../utils/timeOrder';
-import { downloadMedia } from '../../utils/download';
 import type { Message } from '../../types';
 import type { GetMessageSender } from './messageSender';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
 import { PhotoPlayer } from './PhotoPlayer';
 import { DETAIL_FIT_BOX } from './fitToBox';
-import { Modal, LiveRegion, Button, IconButton, Avatar, StatusBlock } from '../../design/primitives';
+import { Modal, Button, IconButton, Avatar, StatusBlock } from '../../design/primitives';
 import {
     MediaTileButton, PregenProgressBar, VirtualMediaGrid, useHeldLoading, usePregenProgress,
     type MediaGridGroup, type VirtualMediaGridHandle,
@@ -22,7 +21,9 @@ import { useFeatureActive } from '../../design/featureActive';
 import { leavesKeysToControl } from './keyGuard';
 import { StepButtons } from './StepButtons';
 import { KeyCardControls } from './KeyCardControls';
-import { useClipboardShortcut } from './useClipboardShortcut';
+import { useMediaActions } from './useMediaActions';
+import { MediaActionToast, MediaDownloadButton } from './MediaActionControls';
+import { buildRoomMediaUrl } from '../../features/messages/mediaUrl';
 import { useZoomPan, MIN_ZOOM, MAX_ZOOM } from './useZoomPan';
 import { useTranscription } from '../../hooks/useTranscription';
 
@@ -198,7 +199,6 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
     listStatus = 'ready',
     onRetryList,
 }) => {
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
     const { t } = useTranslation();
 
     const [activeTab, setActiveTab] = useState<MediaTab>('photos');
@@ -252,21 +252,19 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
     const monthRefs = useRef<Map<string, HTMLDivElement>>(new Map());
     const itemRefs = useRef<Map<string, HTMLElement>>(new Map());  // Keyed by date string YYYY-MM-DD
 
-    // Clipboard shortcut for detail view — active when a photo/video is selected
-    const selectedMediaUrl = selectedMedia?.media_file
-        ? (serviceId
-            ? `/api/content/media/${encodeURIComponent(serviceId)}/${selectedMedia.media_file.split('/').map(encodeURIComponent).join('/')}`
-            : `/api/content/media/${selectedMedia.media_file.split('/').map(encodeURIComponent).join('/')}`)
-        : undefined;
-    const { toastMessage: clipboardToast } = useClipboardShortcut(
-        selectedMediaUrl,
-        selectedMedia?.type as 'picture' | 'video' | 'voice' | undefined,
-    );
-
     // Photo zoom/pan for the detail view (same hook and controls as the dark viewer); resets per item.
     const zoomStageRef = useRef<HTMLDivElement>(null);
     const detailIsPhoto = selectedMedia?.type === 'picture' && !!selectedMedia.media_file;
     const { view, dragging, step, reset, stageHandlers } = useZoomPan(zoomStageRef, detailIsPhoto, selectedMedia?.id);
+
+    // Copy and download of the detail view's item (the shared media actions): Ctrl+C for a photo or
+    // video, D and the Download button for a photo (the video player owns its D key and menu items).
+    const detailActions = useMediaActions(
+        selectedMedia?.media_file && (selectedMedia.type === 'picture' || selectedMedia.type === 'video')
+            ? { src: buildRoomMediaUrl(serviceId, selectedMedia.media_file), type: selectedMedia.type, timestamp: selectedMedia.timestamp }
+            : null,
+        { copyKey: true, downloadKey: detailIsPhoto, box: zoomStageRef },
+    );
 
     // Filter messages by media type
     // Closed (it stays mounted in ConversationMenu): nothing to list, so no filter and no sort on
@@ -314,14 +312,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
         return result;
     }, [activeTab, mediaItems]);
 
-    const getMediaUrl = useCallback((mediaFile: string) => {
-        // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../picture/123.jpg")
-        // API expects full path from output dir with service prefix
-        const encodedPath = mediaFile.split('/').map(encodeURIComponent).join('/');
-        return serviceId
-            ? `/api/content/media/${encodeURIComponent(serviceId)}/${encodedPath}`
-            : `/api/content/media/${encodedPath}`;
-    }, [serviceId]);
+    const getMediaUrl = useCallback((mediaFile: string) => buildRoomMediaUrl(serviceId, mediaFile), [serviceId]);
     const gridMediaUrl = useCallback((item: Message) => (item.media_file ? getMediaUrl(item.media_file) : null), [getMediaUrl]);
 
     // The grid's groups: the month groups above (items always have a media file, see `mediaItems`).
@@ -521,20 +512,12 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                 </>
                             )}
                         </div>
-                        {selectedMedia.type === 'picture' && mediaUrl && goldenFingerActive && (
-                            <Button variant="overlay" size="sm" onClick={() => downloadMedia(mediaUrl, formatDownloadFilename(mediaUrl, selectedMedia.timestamp))}>
-                                <Download className="h-4 w-4" />
-                                {t('common.download')}
-                            </Button>
+                        {selectedMedia.type === 'picture' && mediaUrl && detailActions.active && (
+                            <MediaDownloadButton onDownload={detailActions.download} />
                         )}
                     </div>
                 </div>
-                <LiveRegion message={clipboardToast ?? ''} />
-                {clipboardToast && (
-                    <div aria-hidden="true" className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-pill bg-toast px-4 py-2 text-small text-viewer">
-                        {clipboardToast}
-                    </div>
-                )}
+                <MediaActionToast message={detailActions.toastMessage} />
             </Modal>
         );
     };

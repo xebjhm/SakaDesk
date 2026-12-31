@@ -99,7 +99,7 @@ describe('hourLabel', () => {
 const PERIOD: RecapPeriod = {
     start: '2026-01-01', end: '2026-12-08', ended: true, open_to: '2026-12-31', days_subscribed: 342, days_with_messages: 195, messages: 224,
 };
-const FIRST: FirstWordsData = { text: 'あけましておめでとう🎍', date: '2026-01-01', time: '00:00', new_year: true, count_from: 224 };
+const FIRST: FirstWordsData = { text: 'あけましておめでとう🎍', date: '2026-01-01', time: '00:00', new_year: true, count_from: 224, message_id: 1, member_path: 'svc/messages/1 room' };
 
 describe('cover copy', () => {
     it('counts a span with both ends', () => {
@@ -317,11 +317,11 @@ describe('year_map copy', () => {
 
     it('merges the pins of one date into one card: labels in order, the first quote that is served', () => {
         const pins: YearMapPin[] = [
-            { date: '2026-01-01', kind: 'first', quote: null },
-            { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
-            { date: '2026-05-05', kind: 'birthday', quote: 'おめでとう%%%🎂' },
-            { date: '2026-05-05', kind: 'thousandth', quote: 'ありがとう' },
-            { date: '2026-07-28', kind: 'quiet', quote: null },
+            { date: '2026-01-01', kind: 'first', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: '2026-05-05', kind: 'top_day', quote: null, n: 3, message_id: null, member_path: null },
+            { date: '2026-05-05', kind: 'birthday', quote: 'おめでとう%%%🎂', message_id: null, member_path: null },
+            { date: '2026-05-05', kind: 'thousandth', quote: 'ありがとう', message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: '2026-07-28', kind: 'quiet', quote: null, message_id: null, member_path: null },
         ];
         expect(yearMapPinCards(pins)).toEqual([
             { date: '2026-01-01', number: 1, labels: [{ key: 'recap.yearMap.pin.first' }], quote: null, quiet: false },
@@ -473,7 +473,7 @@ describe('you copy', () => {
 
     it('the bubbles: served order; the name-only example by its date while fewer than six', () => {
         const five = slideOf(recapCase('full_final'), 'you').bubbles.slice(0, 5);
-        const only = (date: string | null, text: string | null = '%%%ー！') => youOf('full_final', { bubbles: five, only_name: { n: 3, text, date } });
+        const only = (date: string | null, text: string | null = '%%%ー！') => youOf('full_final', { bubbles: five, only_name: { n: 3, text, date, message_id: null, member_path: null } });
         expect(youBubbles(only('2026-05-01')).items.map((b) => b.kind)).toEqual(['form', 'form', 'only', 'form', 'form', 'form']);
         expect(youBubbles(only('2026-01-01')).items[0]).toEqual({ text: '%%%ー！', date: '2026-01-01', kind: 'only' });
         expect(youBubbles(only('2026-12-31')).items[5].kind).toBe('only');
@@ -506,7 +506,7 @@ describe('you copy', () => {
 });
 
 describe('reminders copy', () => {
-    const card = (topic: string): RemindersData['cards'][number] => ({ topic: topic as never, n: 3, text: 'あ', date: '2026-03-13' });
+    const card = (topic: string): RemindersData['cards'][number] => ({ topic: topic as never, n: 3, text: 'あ', date: '2026-03-13', message_id: 1, member_path: 'svc/messages/1 room' });
 
     it('draws the named topics in served order, at most four, reporting what it leaves out', () => {
         expect(reminderCards({ cards: ['umbrella', 'water', 'warm'].map(card) })).toEqual({ cards: ['umbrella', 'water', 'warm'].map(card), fallbacks: [] });
@@ -860,7 +860,7 @@ describe('letter copy', () => {
     });
 
     it('draws the notes in date order, earliest first (served in score order; nothing ranks them)', () => {
-        const n = (text: string, date: string) => ({ text, date });
+        const n = (text: string, date: string) => ({ text, date, message_id: 1, member_path: 'svc/messages/1 room' });
         const served = [n('c', '2026-11-02'), n('a', '2026-03-08'), n('b', '2026-06-21')];
         expect(letterNotes({ mode: 'notes', notes: served }).notes.map((x) => x.text)).toEqual(['a', 'b', 'c']);
         // Stable: same-day notes keep their served order.

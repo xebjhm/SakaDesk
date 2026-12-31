@@ -264,6 +264,18 @@ def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
     }
 
 
+def ref_json(inp: SlideInputs, key: Key | None) -> dict[str, Any]:
+    """Where a shown piece sits in her chat: ``message_id`` and ``member_path``.
+
+    The pair the frontend's "View in chat" opens (the same two fields a
+    ``Photo`` and a ``Sentence`` carry). Both are ``None`` for a piece that
+    belongs to no single message (``key`` is ``None``).
+    """
+    if key is None:
+        return {"message_id": None, "member_path": None}
+    return {"message_id": key[1], "member_path": inp.paths[key[0]]}
+
+
 def line_json(inp: SlideInputs, line: Line) -> dict[str, Any]:
     """The ``Sentence`` object of spec §9."""
     return sentence_json(inp.paths, line)

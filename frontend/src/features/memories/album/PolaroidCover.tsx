@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Menu, MenuItem } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { MemoryText } from '../shared/MemoryText';
 import { MemoryThumb } from '../shared/MemoryThumb';
 import type { MemoryMessage } from '../types';
@@ -19,6 +20,10 @@ interface PolaroidCoverProps {
     sepia: string;
     /** The cover is the fan's own choice (rule `override`): its context menu offers 「表紙を自動にもどす」. */
     onResetCover?: () => void;
+    /** Opens her chat at the cover's message: the shared "View in chat" control under the polaroid. */
+    onJump?: () => void;
+    /** The id of the band's heading: tells the months' jump controls apart. */
+    describedBy?: string;
 }
 
 /**
@@ -29,8 +34,10 @@ interface PolaroidCoverProps {
  * With `onResetCover` the polaroid sits in a menu button (`role="button"`, `aria-haspopup="menu"`,
  * named by the month): a click, Enter / Space, a right-click, the context-menu key or Shift+F10
  * opens the menu with 「表紙を自動にもどす」. The `figure` itself never carries ARIA it cannot have.
+ * With `onJump` the shared `ViewInChatButton` sits under the polaroid (a sibling: the menu button
+ * cannot hold another button).
  */
-export const PolaroidCover: React.FC<PolaroidCoverProps> = ({ cover, label, sepia, onResetCover }) => {
+export const PolaroidCover: React.FC<PolaroidCoverProps> = ({ cover, label, sepia, onResetCover, onJump, describedBy }) => {
     const { t } = useTranslation();
     const ref = useRef<HTMLDivElement>(null);
     const resettable = onResetCover !== undefined;
@@ -51,7 +58,15 @@ export const PolaroidCover: React.FC<PolaroidCoverProps> = ({ cover, label, sepi
             )}
         </figure>
     );
-    if (!resettable) return figure;
+    const withJump = (polaroid: React.ReactNode) => (onJump
+        ? (
+            <div className="flex shrink-0 flex-col items-start gap-2">
+                {polaroid}
+                <ViewInChatButton onJump={onJump} aria-describedby={describedBy} data-testid="album-cover-jump" />
+            </div>
+        )
+        : polaroid);
+    if (!resettable) return withJump(figure);
 
     // A div with role="button" around the figure: Enter / Space open the menu here, the menu keys
     // (Shift+F10, the context-menu key) go to the menu's own handler.
@@ -63,7 +78,7 @@ export const PolaroidCover: React.FC<PolaroidCoverProps> = ({ cover, label, sepi
         }
         menu.onKeyDown(e);
     };
-    return (
+    return withJump(
         <>
             <div
                 ref={ref}
@@ -86,6 +101,6 @@ export const PolaroidCover: React.FC<PolaroidCoverProps> = ({ cover, label, sepi
                     </MenuItem>
                 </Menu>
             )}
-        </>
+        </>,
     );
 };

@@ -609,7 +609,13 @@ async def test_collective_quiet_day_is_pinned(svc):
     with capture_logs() as logs:
         p = await build(svc, "空野ひかり", PARTIAL)
     pins = slides_of(p)["year_map"]["pins"]
-    assert {"date": QUIET_DAY.isoformat(), "kind": "quiet", "quote": None} in pins
+    assert {
+        "date": QUIET_DAY.isoformat(),
+        "kind": "quiet",
+        "quote": None,
+        "message_id": None,
+        "member_path": None,
+    } in pins
     [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
     assert (crumb["members"], crumb["eligible"], crumb["days"]) == (4, 3, 1)
     assert isinstance(crumb["ms"], int)
@@ -3226,7 +3232,13 @@ async def test_an_incomplete_quiet_scan_is_not_stored_and_heals(svc, monkeypatch
         again = await build(svc, "空野ひかり", PARTIAL)
     assert cache_outcomes(logs) == ["miss"]
     assert quiet_pins(again) == [
-        {"date": QUIET_DAY.isoformat(), "kind": "quiet", "quote": None}
+        {
+            "date": QUIET_DAY.isoformat(),
+            "kind": "quiet",
+            "quote": None,
+            "message_id": None,
+            "member_path": None,
+        }
     ]
     with capture_logs() as logs:
         assert await build(svc, "空野ひかり", PARTIAL) == again

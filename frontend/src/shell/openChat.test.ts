@@ -12,6 +12,7 @@ describe('openChat', () => {
       selectedConversations: {},
       conversationNavCounter: 0,
       targetMessageId: null,
+      targetLetterId: null,
     })
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 204 })))
   })
@@ -113,6 +114,30 @@ describe('openChat', () => {
       })
     },
   )
+
+  it('marks the room quiet only for an open that asks for it, and the next open clears the mark', () => {
+    openChat({ service: 'hinatazaka46', path: PATH, name: 'Member', is_group_chat: false, message_id: 5, quiet: true })
+    expect(useAppStore.getState().quietChatPath).toBe(PATH)
+    openChat({ service: 'hinatazaka46', path: PATH, name: 'Member', is_group_chat: false, message_id: 5 })
+    expect(useAppStore.getState().quietChatPath).toBeNull()
+  })
+
+  it('sets the sent letter to scroll to and leaves the message target alone', () => {
+    useAppStore.getState().setTargetMessageId(99)
+    openChat({ service: 'hinatazaka46', path: PATH, name: 'Member', is_group_chat: false, letter_id: 12 })
+    const s = useAppStore.getState()
+    expect(s.targetLetterId).toBe(12)
+    expect(s.targetMessageId).toBe(99)
+    expect(s.conversationNavCounter).toBe(1)
+  })
+
+  it.each([0, -3, 1.5, '12', null])('ignores malformed letter_id %s but still opens the chat', (bad) => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {})
+    openChat({ service: 'hinatazaka46', path: PATH, name: 'Member', is_group_chat: false, letter_id: bad as never })
+    const s = useAppStore.getState()
+    expect(s.targetLetterId).toBeNull()
+    expect(s.conversationNavCounter).toBe(1)
+  })
 
   it('leaves a target set by the caller alone when no message_id is given (search)', () => {
     useAppStore.getState().setTargetMessageId(99)

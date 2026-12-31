@@ -16,6 +16,18 @@ export const MAX_CORRECTIONS = 2;
 export const MAX_WAIT_FRAMES = 60;
 /** Frames to let heights settle after the row renders, before measuring. */
 export const SETTLE_FRAMES = 2;
+/**
+ * Frames a landed jump keeps watching its row (~2 s at 60 fps). Pictures above the row that load
+ * after the landing change their height and can push the row away, most of all in a room opened
+ * for the jump, whose rows are not measured yet.
+ */
+export const HOLD_FRAMES = 120;
+/** The hold starts this long after the landing: late layout arrives later than that anyway. */
+export const HOLD_DELAY_MS = 120;
+/** Scrolls back to the row during the hold, at most. */
+export const MAX_HOLD_CORRECTIONS = 4;
+/** Input on the list that means the user took over; the hold then ends. */
+const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 /** A far jump first lands this fraction of the viewport height short of the target, then glides in. */
 export const GLIDE_LEAD = 0.8;
 /**
@@ -73,6 +85,8 @@ export interface JumpDeps {
     measure: (rowKey: RowKey, align: JumpAlign) => number | null;
     now: () => number;
     reducedMotion: () => boolean;
+    /** Resolves when a landed jump's hold may start (HOLD_DELAY_MS by default). */
+    holdDelay: () => Promise<void>;
 }
 
 const defaultDeps: JumpDeps = {
@@ -80,6 +94,7 @@ const defaultDeps: JumpDeps = {
     measure: measureLanding,
     now: () => performance.now(),
     reducedMotion: () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+    holdDelay: () => new Promise(resolve => setTimeout(resolve, HOLD_DELAY_MS)),
 };
 
 const glideEase = bezierEasing(motion.easing.standard);
@@ -140,6 +155,13 @@ export interface UseTimelineJumpArgs {
  * at most MAX_CORRECTIONS, plus the final cycle. It then ends 'gave_up'. Every jump
  * logs exactly one `timeline_jump` breadcrumb (including which `path` ran) with no
  * message text or names.
+ *
+ * A jump that landed on a verified row then holds it, without being waited for: from HOLD_DELAY_MS
+ * after the landing, for HOLD_FRAMES frames, the row is measured again, and when later layout (pictures loading above it) has pushed
+ * it off target the list is scrolled back, at most MAX_HOLD_CORRECTIONS times. The hold ends at
+ * once when the user scrolls, presses a key or touches the list, when a newer jump starts, the
+ * room changes or the row leaves the timeline. A hold that had to correct logs one more
+ * `timeline_jump` breadcrumb with `outcome: 'held'` and the number of corrections.
  */
 export function useTimelineJump({
     virtuosoRef, timeline, isUnread, onLanded, resetKey, getScroller, visibleRange, deps,
@@ -155,7 +177,7 @@ export function useTimelineJump({
 
     return useCallback(async (target: JumpTarget): Promise<JumpOutcome> => {
         const token = ++tokenRef.current;
-        const { nextFrame, measure, now, reducedMotion } = depsRef.current;
+        const { nextFrame, measure, now, reducedMotion, holdDelay } = depsRef.current;
         const started = now();
         const resolved = resolveJump(latest.current.timeline, target, latest.current.isUnread);
 
@@ -171,6 +193,37 @@ export function useTimelineJump({
                 jump_ms: Math.round(now() - started),
             });
             return outcome;
+        };
+
+        /** Keep a landed row in place while late layout settles (see the hook's doc). Never awaited. */
+        const hold = async (scrollerEl: HTMLElement | null): Promise<void> => {
+            let taken = false;
+            const take = () => { taken = true; };
+            // Test stand-ins for the scroller are plain objects.
+            const listens = typeof scrollerEl?.addEventListener === 'function';
+            if (listens) for (const type of TAKEOVER_EVENTS) scrollerEl!.addEventListener(type, take, { passive: true });
+            let held = 0;
+            try {
+                await holdDelay();
+                for (let frame = 0; frame < HOLD_FRAMES && held < MAX_HOLD_CORRECTIONS; frame++) {
+                    await nextFrame();
+                    if (taken || token !== tokenRef.current) return;
+                    const error = measure(resolved!.rowKey, resolved!.align);
+                    if (error !== null && Math.abs(error) <= LANDING_TOLERANCE_PX) continue;
+                    const fresh = latest.current.timeline.indexOfRowKey(resolved!.rowKey);
+                    const handle = virtuosoRef.current;
+                    if (fresh < 0 || !handle) return;
+                    held += 1;
+                    handle.scrollToIndex(locate(fresh));
+                    // Let the scroll settle before measuring again.
+                    for (let settle = 0; settle < SETTLE_FRAMES; settle++) await nextFrame();
+                }
+            } finally {
+                if (listens) for (const type of TAKEOVER_EVENTS) scrollerEl!.removeEventListener(type, take);
+                if (held > 0) {
+                    clientLog('timeline_jump', { target: jumpTargetCode(target), corrections: held, outcome: 'held', path });
+                }
+            }
         };
 
         if (!resolved) return finish('not_found', -1, 0);
@@ -273,6 +326,7 @@ export function useTimelineJump({
             }
             if (Math.abs(settled) <= LANDING_TOLERANCE_PX) {
                 if (resolved.highlight) latest.current.onLanded?.(resolved.rowKey);
+                void hold(scroller);
                 return finish('landed', index, corrections);
             }
             if (corrections >= MAX_CORRECTIONS) return finish('gave_up', index, corrections);

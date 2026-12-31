@@ -54,10 +54,10 @@ describe('the facts', () => {
 describe('the year map', () => {
     const pin = (date: string, kind: YearMapPin['kind']): YearMapPin => {
         switch (kind) {
-            case 'top_day': return { date, kind, quote: null, n: 40 };
-            case 'latest': return { date, kind, quote: null, time: '03:10' };
-            case 'letter': return { date, kind, quote: null, chars: 400 };
-            default: return { date, kind, quote: null } as YearMapPin;
+            case 'top_day': return { date, kind, quote: null, n: 40, message_id: null, member_path: null };
+            case 'latest': return { date, kind, quote: null, time: '03:10', message_id: 1, member_path: 'svc/messages/1 room' };
+            case 'letter': return { date, kind, quote: null, chars: 400, message_id: 1, member_path: 'svc/messages/1 room' };
+            default: return { date, kind, quote: null, message_id: null, member_path: null } as YearMapPin;
         }
     };
 

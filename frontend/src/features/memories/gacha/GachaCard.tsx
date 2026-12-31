@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { motion as fm } from 'framer-motion';
-import { CalendarDays, Play, Star } from 'lucide-react';
+import { CalendarDays, Star } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Button, IconButton } from '../../../design/primitives';
 import { motion } from '../../../design/tokens/motion';
@@ -9,9 +9,13 @@ import { formatJstIsoDate, jstDateFormat } from '../shared/jst';
 import { LazyVoice } from '../shared/LazyVoice';
 import { memoryMediaSrc } from '../shared/mediaSrc';
 import { MemoryText } from '../shared/MemoryText';
-import { MemoryThumb } from '../shared/MemoryThumb';
+import { MemoryStill } from '../shared/MemoryStill';
+import { isViewableMedia } from '../shared/mediaSrc';
+import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { nameFromRoom } from '../shared/nameFromRoom';
-import type { GachaPull } from '../types';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
+import { jumpToChat } from '../shared/jumpToChat';
+import type { GachaPull, MemoryMessage } from '../types';
 import { RARITY_FILL, rarityKey, reasonKey } from './rarityCopy';
 
 const THUMB_PX = 320;
@@ -26,20 +30,23 @@ export interface GachaCardProps {
     reducedMotion: boolean;
 }
 
-/** Her words, photo or voice. A picture / video shows its paired caption (else its own text). */
-const Content: React.FC<{ pull: GachaPull }> = ({ pull }) => {
+/**
+ * Her words, photo or voice. A picture / video shows its paired caption (else its own text); with
+ * `onOpen` (it has a file) its still is a button that opens the media viewer.
+ */
+const Content: React.FC<{ pull: GachaPull; onOpen?: () => void }> = ({ pull, onOpen }) => {
     const m = pull.message;
     const words = m.type === 'picture' || m.type === 'video' ? (m.caption ?? m.text) : m.text;
     const src = m.type === 'voice' ? memoryMediaSrc(m) : null;
     return (
         <>
             {(m.type === 'picture' || m.type === 'video') && (
-                <span className="relative block aspect-square w-full overflow-hidden rounded-md bg-sunken">
-                    <MemoryThumb message={{ type: m.type, media_url: m.media_url }} px={THUMB_PX} className="h-full w-full" />
-                    {m.type === 'video' && (
-                        <Play aria-hidden="true" className="absolute left-2 top-2 h-4 w-4 fill-current text-inverse drop-shadow-sm" />
-                    )}
-                </span>
+                <MemoryStill
+                    message={{ type: m.type, media_url: m.media_url }}
+                    px={THUMB_PX}
+                    className="relative block aspect-square w-full overflow-hidden rounded-md bg-sunken"
+                    onOpen={onOpen}
+                />
             )}
             {src && m.ts && <LazyVoice playKey={`gacha|${m.room}|${m.id}`} src={src} durationS={m.duration_s} ts={m.ts} />}
             {words && <MemoryText text={words} className="max-h-48 overflow-y-auto font-display text-body text-primary" />}
@@ -49,13 +56,14 @@ const Content: React.FC<{ pull: GachaPull }> = ({ pull }) => {
 
 /**
  * A revealed gacha card (spec 12) on paper: the rarity label (`ノーマル` / `R` / `SR`, in its
- * semantic rarity fill) with its reason line, her words (`MemoryText`), photo (`MemoryThumb`)
+ * semantic rarity fill) with its reason line, her words (`MemoryText`), photo or video
+ * (`MemoryStill`; a click opens the shared media viewer, whose link jumps to her chat from `gacha`)
  * or voice (`LazyVoice`, the one voice coordinator), her name and the message's real JST date and
  * time (metadata, never framed as chosen for the fan), the context link (her day in the film
- * strip) and the ★ (yellow `text-semantic-star` when set). SR wears the still foil sheen with one
+ * strip), "View in chat" (her chat at the message; `memories_jump` from `gacha`) and the ★ (yellow `text-semantic-star` when set). SR wears the still foil sheen with one
  * shimmer sweep; under reduced motion only the still sheen stays and the card fades in instead of
  * opening. A pull whose message left the archive is a date-only card: the missing line and the
- * pull's JST date, with no name, ★ or context.
+ * pull's JST date, with no name, ★, context or jump.
  */
 export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleFavorite, onContext, reducedMotion }) => {
     const { t, i18n } = useTranslation();
@@ -65,6 +73,13 @@ export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleF
     const dateOnly = useMemo(() => jstDateFormat(i18n.language), [i18n.language]);
     const sr = pull.rarity === 'sr';
     const transition = { duration: motion.duration.base / 1000, ease: motion.easing.standard };
+    // The card's picture or video, as the one item of the shared media viewer.
+    const media = useMemo<MemoryMessage[]>(() => {
+        if (m.ts === null || m.type === null) return [];
+        const message: MemoryMessage = { ...m, ts: m.ts, type: m.type };
+        return isViewableMedia(message) ? [message] : [];
+    }, [m]);
+    const { opener, viewer } = useDayMediaViewer(media, { nameOf: (shown) => nameFromRoom(shown.room), from: 'gacha' });
 
     return (
         <fm.article
@@ -99,7 +114,7 @@ export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleF
                     </>
                 ) : (
                     <>
-                        <Content pull={pull} />
+                        <Content pull={pull} onOpen={media[0] ? opener(media[0]) : undefined} />
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span lang="ja" className="text-small text-primary">{nameFromRoom(m.room)}</span>
                             <span className="text-caption tabular-nums text-muted">{m.ts ? stamp.format(new Date(m.ts)) : null}</span>
@@ -108,6 +123,7 @@ export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleF
                                 <CalendarDays aria-hidden="true" className="h-4 w-4" />
                                 {t('memories.gacha.context')}
                             </Button>
+                            <ViewInChatButton onJump={() => jumpToChat(m, nameFromRoom(m.room), 'gacha')} />
                         </div>
                     </>
                 )}
@@ -119,6 +135,7 @@ export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleF
                     className="pointer-events-none absolute inset-0 z-20 bg-memories-foil opacity-30 animate-shimmer motion-reduce:hidden"
                 />
             )}
+            {viewer}
         </fm.article>
     );
 };

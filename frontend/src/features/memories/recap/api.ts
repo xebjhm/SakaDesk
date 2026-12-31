@@ -94,14 +94,34 @@ export interface RecapPhrase {
     favorited: false;
 }
 
-/** A dated piece of her text. */
-export interface RecapDatedText {
+/**
+ * Where a shown piece sits in her chat (the backend's `ref_json`): the message's id in the room
+ * at `member_path` (the chat path). What "View in chat" opens.
+ */
+export interface RecapRef {
+    message_id: number;
+    member_path: string;
+}
+
+/** A piece that may belong to no single message: both fields are then null. */
+export interface RecapRefMaybe {
+    message_id: number | null;
+    member_path: string | null;
+}
+/** A piece that never belongs to a message. */
+export interface RecapNoRef {
+    message_id: null;
+    member_path: null;
+}
+
+/** A dated piece of her text, with its message. */
+export interface RecapDatedText extends RecapRef {
     text: string;
     date: string;
 }
 
 /** The cover's ★ clip (spec §6.4): loop [start, end) seconds; focus = her mean face centre, fractions of the frame. */
-export interface RecapCoverVideo { media_url: string; start: number; end: number; focus: { x: number; y: number } }
+export interface RecapCoverVideo extends RecapRef { media_url: string; start: number; end: number; focus: { x: number; y: number } }
 
 export interface CoverData {
     /** Null when the period has no photo. */
@@ -111,7 +131,7 @@ export interface CoverData {
     film: { month: number; photo: RecapPhoto }[];
 }
 
-export interface FirstWordsData {
+export interface FirstWordsData extends RecapRef {
     text: string;
     date: string;
     time: string;
@@ -137,6 +157,11 @@ export interface HerDayData {
     phrases: { text: string; count: number; hour: number }[];
 }
 
+/**
+ * `message_id` / `member_path`: the message the pin stands for (the day's best line, her letter,
+ * the late message, the thousandth message, her first message); null for a quiet day and for a
+ * day without a best line.
+ */
 interface PinBase {
     date: string;
 }
@@ -147,13 +172,13 @@ interface PinBase {
  * closing sentence, you, reminders, months, the letter: build order, not the order they play).
  */
 export type YearMapPin =
-    | (PinBase & { kind: 'top_day'; quote: string | null; n: number })
-    | (PinBase & { kind: 'latest'; quote: string | null; time: string })
-    | (PinBase & { kind: 'letter'; quote: null; chars: number })
-    | (PinBase & { kind: 'thousandth'; quote: string | null })
-    | (PinBase & { kind: 'birthday'; quote: string | null })
-    | (PinBase & { kind: 'quiet'; quote: null })
-    | (PinBase & { kind: 'first'; quote: null });
+    | (PinBase & RecapRefMaybe & { kind: 'top_day'; quote: string | null; n: number })
+    | (PinBase & RecapRef & { kind: 'latest'; quote: string | null; time: string })
+    | (PinBase & RecapRef & { kind: 'letter'; quote: null; chars: number })
+    | (PinBase & RecapRef & { kind: 'thousandth'; quote: string | null })
+    | (PinBase & RecapRefMaybe & { kind: 'birthday'; quote: string | null })
+    | (PinBase & RecapNoRef & { kind: 'quiet'; quote: null })
+    | (PinBase & RecapRef & { kind: 'first'; quote: null });
 
 export interface YearMapData {
     month_from: number;
@@ -176,8 +201,8 @@ export type RecapAskTopic = 'eat' | 'day' | 'doing' | 'sleep' | 'watch' | 'like'
 
 /** A `form` bubble carries the form it illustrates; `ask` and `note` bubbles carry none. */
 export type YouBubble =
-    | { text: string; date: string; kind: 'form'; form: string }
-    | { text: string; date: string; kind: 'ask' | 'note'; form: null };
+    | (RecapRef & { text: string; date: string; kind: 'form'; form: string })
+    | (RecapRef & { text: string; date: string; kind: 'ask' | 'note'; form: null });
 
 interface YouBase {
     /** Her forms of address shown; `%%%` stands for the nickname. */
@@ -188,7 +213,7 @@ interface YouBase {
     you_sentences: number;
     asks: { n: number; topics: { key: RecapAskTopic; n: number }[] } | null;
     /** `text` / `date` are null when every name-only message already shows elsewhere. */
-    only_name: { n: number; text: string | null; date: string | null } | null;
+    only_name: ({ n: number; text: string | null; date: string | null } & RecapRefMaybe) | null;
     bubbles: YouBubble[];
 }
 
@@ -200,7 +225,7 @@ export type YouData =
 export type RecapCareTopic = 'umbrella' | 'warm' | 'water' | 'sleep' | 'easy' | 'monday' | 'side' | 'health';
 
 export interface RemindersData {
-    cards: { topic: RecapCareTopic; n: number; text: string; date: string }[];
+    cards: (RecapRef & { topic: RecapCareTopic; n: number; text: string; date: string })[];
 }
 
 export interface ForYouData {
@@ -233,7 +258,7 @@ export interface VoiceData {
  * `chars` counts the whole letter as she typed it. `notes`: short notes instead.
  */
 export type LetterData =
-    | {
+    | RecapRef & {
         mode: 'letter';
         text: string;
         date: string;

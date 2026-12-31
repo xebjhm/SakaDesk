@@ -5,6 +5,7 @@ import { type TranscriptionSegment, findActiveSegmentIndex } from '../../hooks/u
 import { useCollapseOnOutOfView } from '../../features/messages/hooks/useMessageVisibility';
 import { ACCENT, withAlpha } from '../../design/colorMix';
 import { cn } from '../../utils/classnames';
+import { MESSAGE_TEXT, MESSAGE_TEXT_GROUP } from '../common/messageText';
 
 interface TranscriptPanelProps {
     segments: TranscriptionSegment[];
@@ -188,6 +189,7 @@ const TranscriptPanelInner: React.FC<TranscriptPanelProps> = ({
             {expanded && (
                 <div
                     ref={containerRef}
+                    {...MESSAGE_TEXT_GROUP}
                     className={`max-h-32 overflow-y-auto text-caption leading-relaxed mt-1${
                         withBackdrop
                             ? ` rounded-sm px-2 py-1.5 backdrop-blur-sm ${isLight ? 'bg-black/40' : 'bg-white/85'}`
@@ -223,6 +225,7 @@ const TranscriptPanelInner: React.FC<TranscriptPanelProps> = ({
                                 </span>
                                 <span
                                     lang="ja"
+                                    {...MESSAGE_TEXT}
                                     className={cn(
                                         isActive ? cn(tone.active, 'font-medium') : tone.line,
                                         lowConfidence && 'underline decoration-dotted underline-offset-2',

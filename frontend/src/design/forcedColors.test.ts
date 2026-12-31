@@ -104,7 +104,7 @@ describe('forced colours (UI health #6)', () => {
         it('finds the users by walking the sources (the tooltips, the chips, the InfoTip note)', () => {
             expect(Object.keys(all)).toEqual(expect.arrayContaining([
                 'core/media/MediaGalleryModal.tsx',
-                'core/media/PhotoDetailModal.tsx',
+                'core/common/InlineToast.tsx',
                 'core/modals/AboutModal.tsx',
                 'core/modals/CalendarModal.tsx',
                 'design/primitives/InfoTip.tsx',

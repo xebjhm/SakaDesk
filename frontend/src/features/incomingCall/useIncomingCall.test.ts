@@ -102,6 +102,34 @@ describe('useIncomingCall', () => {
         expect(result.current.phase).toBe('ringing');
     });
 
+    it('a quiet arrival (a jump to an older message) holds back the waiting voice for the visit, and a newer voice still rings', async () => {
+        const onQuietSeen = vi.fn();
+        const { result, rerender, preload } = await ringing({ quiet: true, onQuietSeen });
+        expect(result.current.phase).toBe('idle');
+        expect(preload).not.toHaveBeenCalled();
+        expect(onQuietSeen).toHaveBeenCalledTimes(1);
+        expect(log).toHaveBeenCalledWith('call_skip', expect.objectContaining({ reason: 'quiet_jump', message_id: 10 }));
+        expect(events()).not.toContain('call_ring');
+        // the mark is cleared, the same voice stays silent on the next fetch of this visit
+        rerender({ a: makeArgs({ freshFetch: { seq: 2, dir: DIR } }) });
+        await flush();
+        expect(result.current.phase).toBe('idle');
+        // a voice that comes in afterwards rings as usual
+        rerender({ a: makeArgs({ messages: [voice(10, '2026-11-01T10:00:00Z'), voice(11, '2026-11-01T11:00:00Z')], freshFetch: { seq: 3, dir: DIR } }) });
+        await flush();
+        expect(result.current.phase).toBe('ringing');
+        expect(result.current.message?.id).toBe(11);
+    });
+
+    it('a quiet arrival lasts one visit: opening the room again the usual way rings', async () => {
+        const { result, rerender } = await ringing({ quiet: true });
+        rerender({ a: makeArgs({ chatDir: 'other', freshFetch: { seq: 2, dir: 'other' }, isGroupChat: true }) });
+        await flush();
+        rerender({ a: makeArgs({ freshFetch: { seq: 3, dir: DIR } }) });
+        await flush();
+        expect(result.current.phase).toBe('ringing');
+    });
+
     it('a newer voice during the visit rings even after a decline', async () => {
         const { result, rerender } = await ringing();
         act(() => result.current.decline());

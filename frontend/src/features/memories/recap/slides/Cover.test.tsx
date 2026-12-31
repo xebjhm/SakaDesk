@@ -261,7 +261,7 @@ describe('Cover', () => {
     });
 });
 
-const VIDEO: RecapCoverVideo = { media_url: '/api/content/media/hinatazaka46/m/v70.mp4', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 } };
+const VIDEO: RecapCoverVideo = { media_url: '/api/content/media/hinatazaka46/m/v70.mp4', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 }, message_id: 1, member_path: 'svc/messages/1 room' };
 const withVideo = (patch: Partial<{ photo: null }> = {}, video: Partial<RecapCoverVideo> = {}) =>
     withSlide(recapCase('full_final'), 'cover', { video: { ...VIDEO, ...video }, ...patch });
 const coverVideoLogs = () => vi.mocked(clientLog).mock.calls

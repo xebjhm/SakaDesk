@@ -42,7 +42,7 @@ import { LetterViewerModal } from '../../core/modals/LetterViewerModal';
 import { ConfirmDialog } from '../../shell/components/ConfirmDialog';
 import type { MediaViewerItem } from '../../core/media/PhotoDetailModal';
 import { memberImageUrl } from './profileImages';
-import { resizedAvatarUrl } from './mediaUrl';
+import { buildMediaUrl, resizedAvatarUrl } from './mediaUrl';
 import { useAvatarWidth } from './hooks/useAvatarWidth';
 import { useIncomingCall } from '../incomingCall/useIncomingCall';
 import { CallOverlay } from '../incomingCall/CallOverlay';
@@ -368,6 +368,10 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     // Virtuoso's initialTopMostItemIndex on mount (no post-mount scroll races).
     const targetMessageId = useAppStore(s => s.targetMessageId);
     const setTargetMessageId = useAppStore(s => s.setTargetMessageId);
+    const targetLetterId = useAppStore(s => s.targetLetterId);
+    const quietChatPath = useAppStore(s => s.quietChatPath);
+    const setQuietChatPath = useAppStore(s => s.setQuietChatPath);
+    const setTargetLetterId = useAppStore(s => s.setTargetLetterId);
 
     // Restores the saved room of `service`, or clears the selection. Used by the group-switch effect
     // and by the hidden → shown edge (a group switch made from Blogs or Memories restores on show).
@@ -961,6 +965,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const openRevealConfirm = useCallback(() => setShowRevealConfirm(true), []);
     const openMemberProfile = useCallback(() => setShowMemberProfile(true), []);
     const clearTargetMessage = useCallback(() => setTargetMessageId(null), [setTargetMessageId]);
+    const clearTargetLetter = useCallback(() => setTargetLetterId(null), [setTargetLetterId]);
     const milestoneFooter = useMemo(() => (milestone ? <MilestoneFooter milestone={milestone} /> : undefined), [milestone]);
 
     // The letter viewer opened from a timeline letter (walks the timeline's letters chronologically);
@@ -983,6 +988,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         return ctx ? isCallPopupActive(ctx, messageId) : Promise.resolve(false);
     }, [selectedGroupDir]);
 
+    const clearQuietChat = useCallback(() => setQuietChatPath(null), [setQuietChatPath]);
     const callMember = isGroupChat ? undefined : Object.values(membersMap)[0];
     const incomingCall = useIncomingCall({
         service: messagesService,
@@ -1000,6 +1006,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         scrollToMessage,
         logContext: selectedGroupDir ? parseReadStatePath(selectedGroupDir) : null,
         isCallElsewhere,
+        // A Memories jump opened this room to show an older message: the voice waiting here stays silent.
+        quiet: selectedGroupDir !== undefined && quietChatPath === selectedGroupDir,
+        onQuietSeen: clearQuietChat,
     });
     // The tour is over and the user stays in the room: the call it held back may ring now. A room
     // still loading evaluates by itself, and one being left (openChat) does not count.
@@ -1033,7 +1042,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         void jumpTo({ kind: 'date', date: dateStr });
     }, [jumpTo]);
 
-    // Build media items list for the viewer (all photos/videos/voices sorted by timestamp)
+    // Build media items list for the viewer (all photos/videos/voices sorted by timestamp). Each
+    // item's source link closes the viewer and shows its message in the open chat, through the
+    // same target the favourites and media dialogs set (`targetMessageId`, consumed by the list).
     const mediaItems = useMemo((): MediaViewerItem[] => {
         if (!messagesService) return [];
         return messages
@@ -1041,7 +1052,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             .map(m => {
                 const sender = getSenderInfo(m);
                 return {
-                    src: `/api/content/media/${encodeURIComponent(messagesService)}/${m.media_file!.split('/').map(encodeURIComponent).join('/')}`,
+                    src: buildMediaUrl(messagesService, m.media_file!),
                     type: m.type as 'picture' | 'video' | 'voice',
                     timestamp: m.timestamp,
                     avatarUrl: sender.avatar,
@@ -1050,9 +1061,14 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     messageId: m.id,
                     service: messagesService,
                     memberPath: getMemberPath(m),
+                    sourceLabel: t('memories.common.jumpToChat'),
+                    onSourceJump: () => {
+                        setMediaViewerIndex(null);
+                        setTargetMessageId(m.id);
+                    },
                 };
             });
-    }, [messages, messagesService, getSenderInfo, getMemberPath]);
+    }, [messages, messagesService, getSenderInfo, getMemberPath, t, setTargetMessageId]);
 
     const handleMediaClick = useCallback((mediaUrl: string, _type: string, _timestamp?: string) => {
         const idx = mediaItems.findIndex(item => item.src === mediaUrl);
@@ -1300,6 +1316,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             targetMessageId={targetMessageId}
                             onTargetMessageConsumed={clearTargetMessage}
                             onJumpToMessage={jumpToTargetMessage}
+                            targetLetterId={targetLetterId}
+                            onTargetLetterConsumed={clearTargetLetter}
+                            onJumpToLetter={jumpToLetter}
                             highlightedRowKey={highlightedRowKey}
                             getMemberPath={getMemberPath}
                             onOpenCalendar={openCalendar}

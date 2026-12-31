@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **You can copy her words.** Message text, translations and voice transcripts
+  can now be selected and copied with Ctrl+C. Or right-click a message and
+  choose "Copy text"; in Memories the same menu also takes you to the chat.
 - **A short tour shows new users where things are**, lighting up each control in
   turn. It can be watched again from Settings or the gear menu, and each media
   viewer shows its keyboard shortcuts the first time it opens.
@@ -17,6 +20,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stores a key for each, so you can switch in Settings without typing it again.
 
 ### Changed
+- **"View in chat" is everywhere a message is shown.** Every message in
+  Memories (day pages, favourites, cards, the radio, today's pull and more)
+  and every photo or video opened from a chat or from Favourites can now take
+  you straight to that message in the chat. A month's cover in the album has
+  it too, and so does the year recap: on a page with several of her messages
+  the button lists them so you can pick one. A letter you sent now opens the
+  chat at the letter itself. Arriving this way stays quiet: a voice message
+  still waiting unread in that chat does not ring as a call.
+- **Copying and saving work the same everywhere.** Where SakaDesk offers them,
+  a voice message can now be copied like a photo or video, the D key saves a
+  photo or voice message as it does a video. Photos and videos on a gacha card or in a month of the memoir open
+  in the full viewer, and the radio's voice on air can be saved or copied too.
 - **The Gemini model keeps itself up to date.** Settings → AI now offers
   "Automatic", which uses Google's newest Flash-Lite model and names it. You
   can still pick a model yourself from the list, which now comes from Google.
@@ -25,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   figures shown before could be out of date without notice.
 
 ### Fixed
+- **"View in chat" stays on the message it opened.** In a chat opened for the
+  jump, photos loading above could push the message out of view.
 - **Full screen works for videos.** The full-screen button and the F key did
   nothing in the app. They now fill the whole screen, and Esc or F brings the
   window back.

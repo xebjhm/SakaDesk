@@ -408,7 +408,6 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
       const {
         setActiveService,
         setActiveFeature,
-        setTargetMessageId,
         setTargetBlog,
         activeService,
         selectedServices,
@@ -450,14 +449,14 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
         ? `${serviceDisplay}/messages/${result.group_id} ${result.group_name}`
         : `${serviceDisplay}/messages/${result.group_id} ${result.group_name}/${result.member_id} ${result.member_name}`;
 
-      // targetMessageId must be set before openChat switches service / triggers
+      // openChat sets the target message before it switches service / triggers
       // navigation, so the destination view sees it on mount.
-      setTargetMessageId(result.message_id);
       openChat({
         service: result.service,
         path,
         name: isGroupChat ? result.group_name : result.member_name,
         is_group_chat: isGroupChat,
+        message_id: result.message_id,
       });
 
       close();

@@ -389,6 +389,24 @@ describe('AlbumPage', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'album', has_target: true });
     });
 
+    it('the cover has its own "View in chat", named apart by the month, that opens her chat at the cover', async () => {
+        renderAlbum();
+        const band = await screen.findByTestId('album-month-2026-10');
+        const jump = within(band).getByTestId('album-cover-jump');
+        expect(jump).toHaveAccessibleName('View in chat');
+        expect(jump).toHaveAccessibleDescription(/October 2026/);
+        // A sibling of the polaroid, never inside it (the override cover is itself a button).
+        expect(within(band).getByTestId('album-polaroid')).not.toContainElement(jump);
+        vi.mocked(openChat).mockClear();
+        await userEvent.click(jump);
+        expect(vi.mocked(openChat)).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', is_group_chat: false, message_id: expect.any(Number),
+        }));
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'album', has_target: true });
+        expect(screen.queryByRole('menu')).toBeNull();
+    });
+
     it('scrolls the grid to a month from the ribbon by click and keyboard', async () => {
         const calls = spyScroll();
         renderAlbum();

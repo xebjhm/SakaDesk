@@ -96,6 +96,31 @@ describe('Timeline', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'timeline', has_target: true });
     });
 
+    it('a word slot\'s still opens the media viewer, with the jump to her chat', async () => {
+        vi.mocked(fetchTimelineMonth).mockImplementation(async (_s, _m, month) => monthPayload(month, {
+            photos: [],
+            hero: null,
+            messages: {
+                top: memoryMessage({
+                    id: 9, type: 'picture', text: null, caption: 'きれい🌸',
+                    media_url: '/api/content/media/slot.jpg', media_file: 'messages/x/picture/9.jpg',
+                }),
+                late: memoryMessage({ id: 8, text: 'おやすみ🌙' }),
+                nickname: null,
+            },
+        }));
+        renderTimeline();
+        const top = await screen.findByTestId('timeline-slot-top');
+        expect(within(screen.getByTestId('timeline-slot-late')).queryByRole('button', { name: '写真を開く' })).toBeNull();
+        await userEvent.click(within(top).getByRole('button', { name: '写真を開く' }));
+        const viewer = await screen.findByRole('dialog');
+        expect(viewer.querySelector('img')).toHaveAttribute('src', '/api/content/media/slot.jpg');
+        await userEvent.click(within(viewer).getByText('トークで見る'));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 9 }));
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'timeline', has_target: true });
+    });
+
     it('lists the month milestones, a foil one with the foil sheen', async () => {
         renderTimeline();
         const list = await screen.findByRole('list', { name: 'この月のできごと' });

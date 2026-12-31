@@ -1,6 +1,6 @@
 /**
  * Clipboard utilities for copying media to the system clipboard.
- * Used by MediaViewerModal when golden finger is active.
+ * Used by `useClipboardShortcut` (the media actions) when golden finger is active.
  */
 
 /**
@@ -45,10 +45,11 @@ export async function copyImageToClipboard(src: string): Promise<void> {
 }
 
 /**
- * Copy a video file to the Windows clipboard via the backend.
+ * Copy a video or voice file to the Windows clipboard via the backend.
  *
  * The backend places the file on the clipboard using CF_HDROP format,
- * so it can be pasted into Discord, Telegram, file explorers, etc.
+ * so it can be pasted into Discord, Telegram, file explorers, etc. It takes
+ * media-route URLs (`/api/content/media/...`) of picture, video and voice files only.
  */
 export async function copyVideoToClipboard(mediaUrl: string): Promise<void> {
     const response = await fetch('/api/content/clipboard', {

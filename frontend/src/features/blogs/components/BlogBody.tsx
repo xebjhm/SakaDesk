@@ -3,6 +3,7 @@
 
 import React, { useLayoutEffect } from 'react';
 import { BLOG_PROSE } from './blogProse';
+import { MESSAGE_TEXT } from '../../../core/common/messageText';
 
 export interface BlogBodyProps {
     /** Sanitized post with its search marks; null leaves the body empty. */
@@ -14,7 +15,8 @@ export interface BlogBodyProps {
 /**
  * Inserts a copy of `fragment` (inserting a fragment empties it, and StrictMode re-runs
  * effects). It is replaced only when the fragment changes, so DOM the reader adds afterwards
- * (inline translations) stays until the post or the search terms change.
+ * (inline translations) stays until the post or the search terms change. The body is marked as
+ * message text (`MESSAGE_TEXT`): selectable while golden finger is on.
  */
 export const BlogBody: React.FC<BlogBodyProps> = ({ fragment, containerRef }) => {
     useLayoutEffect(() => {
@@ -23,5 +25,5 @@ export const BlogBody: React.FC<BlogBodyProps> = ({ fragment, containerRef }) =>
         if (fragment) el.replaceChildren(fragment.cloneNode(true));
         else el.replaceChildren();
     }, [fragment, containerRef]);
-    return <div ref={containerRef} lang="ja" className={BLOG_PROSE} />;
+    return <div ref={containerRef} lang="ja" {...MESSAGE_TEXT} className={BLOG_PROSE} />;
 };

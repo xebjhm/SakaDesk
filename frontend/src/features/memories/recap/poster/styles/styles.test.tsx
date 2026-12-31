@@ -110,17 +110,17 @@ describe('YearMapPoster', () => {
 
     // The longest real copy a pin card can carry: every kind on one day, the longest count.
     const LONGEST: YearMapPin[] = [
-        { date: '2026-03-14', kind: 'top_day', quote: null, n: 1234 },
-        { date: '2026-03-14', kind: 'birthday', quote: null },
-        { date: '2026-03-14', kind: 'letter', quote: null, chars: 12345 },
-        { date: '2026-03-14', kind: 'latest', quote: null, time: '23:59' },
-        { date: '2026-03-14', kind: 'quiet', quote: null },
-        { date: '2026-03-14', kind: 'thousandth', quote: null },
-        { date: '2026-03-14', kind: 'first', quote: null },
-        { date: '2026-07-01', kind: 'top_day', quote: null, n: 1234 },
-        { date: '2026-07-01', kind: 'letter', quote: null, chars: 12345 },
-        { date: '2026-11-30', kind: 'latest', quote: null, time: '23:59' },
-        { date: '2026-11-30', kind: 'thousandth', quote: null },
+        { date: '2026-03-14', kind: 'top_day', quote: null, n: 1234, message_id: null, member_path: null },
+        { date: '2026-03-14', kind: 'birthday', quote: null, message_id: null, member_path: null },
+        { date: '2026-03-14', kind: 'letter', quote: null, chars: 12345, message_id: 1, member_path: 'svc/messages/1 room' },
+        { date: '2026-03-14', kind: 'latest', quote: null, time: '23:59', message_id: 1, member_path: 'svc/messages/1 room' },
+        { date: '2026-03-14', kind: 'quiet', quote: null, message_id: null, member_path: null },
+        { date: '2026-03-14', kind: 'thousandth', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
+        { date: '2026-03-14', kind: 'first', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
+        { date: '2026-07-01', kind: 'top_day', quote: null, n: 1234, message_id: null, member_path: null },
+        { date: '2026-07-01', kind: 'letter', quote: null, chars: 12345, message_id: 1, member_path: 'svc/messages/1 room' },
+        { date: '2026-11-30', kind: 'latest', quote: null, time: '23:59', message_id: 1, member_path: 'svc/messages/1 room' },
+        { date: '2026-11-30', kind: 'thousandth', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
     ];
     const leading = (px: 13 | 14) => px * Number(recapTokens.type[px].leading);
 

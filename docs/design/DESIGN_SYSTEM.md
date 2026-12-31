@@ -265,6 +265,31 @@ group accent says where you are; a meaning colour says what a thing is.
   layer over the Favourites dialog too): added, removed, or not saved, with the star put back.
 - **Favourites cards** each carry a neutral remove button (`StarOff`) and a ghost "View in chat",
   which closes the dialog and jumps to the message; clicking the text of a text message does the same.
+  A photo or video opens the shared media viewer (`MediaViewerModal`), whose link does the same jump.
+- **"View in chat"** is one control everywhere a message is shown: `ViewInChatButton`
+  (`core/common/`, label `memories.common.jumpToChat`, `MessageCircle`). `label` (ghost in cards and
+  lists, `secondary` in a dialog footer), `icon` (beside a card that is itself a button: cork board
+  items, name moments, the radio's track on air) or `row` (a read-only bubble's trailing column,
+  neutral, shown on row hover and keyboard focus like the favourite button). Never hand-write it.
+  The album's month cover has the `label` form under the polaroid; the recap player has the `icon`
+  form beside Pause (`RecapJump`) on every slide whose registry entry names messages (`jump`),
+  `overlay` where the controls are dark: one message jumps straight, several open a `Menu` of rows
+  (date and her words, nickname applied) and the slide holds while it is open. The recap payload
+  names the message of every piece it shows (`message_id` / `member_path`). A sent letter's jump carries
+  `letter_id` (`jumpToChat` → `openChat`), and the chat scrolls to the letter's row.
+- **Copy and download** (offered only with golden finger) come from one module everywhere media
+  is shown: `useMediaActions` (`core/media/`: `active`, `download()`, `copy()`, the result toast,
+  the optional D and Ctrl+C keys) with the controls of `MediaActionControls` (`MediaDownloadButton`
+  in a viewer or footer, `MediaActionMenuItems` in a player's "⋯" menu, `MediaActionIconButtons` on
+  a compact bar, `MediaActionToast`). A still in a Memories card opens the shared viewer through
+  `MemoryStill` and `useDayMediaViewer`. Never hand-write these.
+- **Copying text** is for everyone (no golden finger). Message text (a bubble's text, a
+  translation, a transcript line, her words in Memories, a letter, a blog body) is marked with
+  `MESSAGE_TEXT` (`core/common/messageText.ts`): only marked text can be selected. A message's
+  right-click menu is always `MessageContextMenu` (favourite, copy text, copy translation, view in
+  chat: it draws the items it is given). Text is copied only through `requestCopyText`
+  (`core/common/copyText.ts`); the one `MessageTextMenuHost` in the shell writes the clipboard,
+  shows the toast, and gives the menu to marked text no component has claimed.
 - Danger and success stay semantic as above.
 - Not oshi: About's "made with love" heart (`text-heart`, `decor.heart`) and
   anything else that is merely pink.
@@ -1888,6 +1913,8 @@ replayed. Errors that need a decision stay `role="alert"` (the settings error to
 A short result shown beside the control that was pressed (search's load more and rebuild, "View
 images", a saved output folder, a poster handed to the save window) uses `InlineToast` with
 `useInlineToast` (`core/common/`): 4 s, announced by the hook, gone when the action is tried again.
+A media copy's result is the same toast (`MediaActionToast`): a larger pill at the top centre of a
+viewer or video, inline under a voice card.
 `SettingRow` links its control to the row's description and error (`aria-describedby`;
 `aria-invalid` on an error, for fields and switches only, not a plain button). Real screen-reader
 behaviour (NVDA / Narrator on WebView2) has to be checked by hand on Windows.
