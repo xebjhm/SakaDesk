@@ -29,6 +29,7 @@ import structlog
 
 from backend.services.platform import get_settings_path
 from backend.services.quarantine import forget, remember, set_aside
+from backend.services.usage_notes import flags as usage_flags
 
 logger = structlog.get_logger(__name__)
 
@@ -65,8 +66,8 @@ _SETTINGS_DEFAULTS: dict[str, Any] = {
     "memories_notify_cards": False,  # Foil card unlocks (opt-in)
     "memories_notify_time": "12:00",  # JST "HH:MM"; read via resolve_memories_notify_time
     "ui_zoom": 100,  # Interface zoom, % (one of UI_ZOOM_STEPS); read via resolve_ui_zoom
-    "translation_provider": None,  # "gemini" or "openai"
-    "translation_model": None,  # e.g., "gemini-3.1-flash-lite", "gpt-4o-mini"
+    "translation_provider": None,  # "gemini" or "groq" ("openai" is not offered)
+    "translation_model": None,  # "auto" or a model id of the provider
     "translation_target_language": None,  # None: the UI language at run time (none under Japanese)
     # Note: translation API key stored in OS credential manager, not here
 }
@@ -279,6 +280,7 @@ def _read_file(path: Path) -> dict:
         error_type=error_type,
         outcome="set_aside" if moved else "memory_only",
     )
+    usage_flags.problem("settings_unreadable")
     return dict(_SETTINGS_DEFAULTS)
 
 

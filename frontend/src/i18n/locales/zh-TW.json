@@ -4,7 +4,7 @@
     "no_api_key": "尚未設定 API 金鑰。請到「設定 → AI」輸入金鑰。",
     "no_model": "尚未選擇模型。請到「設定 → AI」選擇。",
     "invalid_key": "API 金鑰遭拒。請到「設定 → AI」確認或重新輸入。",
-    "wrong_provider": "辨識需要使用 Gemini。請到「設定 → AI」切換為 Gemini。",
+    "wrong_provider": "辨識需要使用 Gemini 或 Groq。請到「設定 → AI」選擇其中一個。",
     "rate_limit": "已達 AI 服務的使用上限。請稍候再試；如果還是不行，可能是今天的額度用完了。",
     "daily_limit": "已達 AI 服務的每日上限。上限重設後就能再用。",
     "unavailable": "AI 服務暫時無法使用。請稍後再試。",
@@ -15,6 +15,8 @@
     "safety_blocked": "已被安全過濾器封鎖，此內容無法處理。",
     "incomplete": "結果不完整。請再試一次。",
     "bad_response": "服務供應商回傳了非預期的內容。請再試一次。",
+    "too_long": "這段文字對目前的 AI 服務來說太長了。Gemini 可以處理更長的文字，可到「設定 → AI」切換。",
+    "file_too_large": "這個檔案對目前的 AI 服務來說太大了。Gemini 可以處理更大的檔案，可到「設定 → AI」切換。",
     "unknown_provider": "未知的供應商。請到「設定 → AI」選擇支援的供應商。",
     "unknown": "發生問題。請再試一次。"
   },
@@ -33,6 +35,7 @@
     "done": "完成",
     "browse": "瀏覽",
     "download": "下載",
+    "copy": "複製",
     "dismiss": "關閉",
     "preview": "預覽",
     "about": "關於",
@@ -66,9 +69,12 @@
     "tabSync": "同步",
     "tabAi": "AI",
     "tabUpdates": "更新",
+    "tabPrivacy": "隱私",
     "sections": "設定分類",
     "outputFolder": "輸出資料夾",
     "outputFolderDesc": "訊息和照片會儲存在這裡。如要改用其他資料夾，請按「瀏覽」選擇，再按「儲存」。",
+    "outputFolderUnsaved": "還沒存好，按「儲存」後才會改用這個資料夾。",
+    "outputFolderSaved": "資料夾已存好",
     "autoSync": "自動同步",
     "syncEvery": "同步間隔",
     "smartTimingDesc": "根據成員發訊習慣隨機調整間隔",
@@ -82,6 +88,7 @@
     "blogBackupWorking": "正在備份 Blog…",
     "blogBackupCalculating": "正在計算備份大小…",
     "cleanBlogCache": "刪除備份",
+    "cleanBlogFailed": "剛剛沒能刪掉備份，稍後再試試。",
     "mediaCache": "縮圖快取",
     "mediaCacheSize": "已使用 {{size}}",
     "mediaCachePreparing": "正在準備縮圖… {{done}} / {{total}}",
@@ -109,6 +116,9 @@
     "languageDesc": "選擇介面語言",
     "uiZoom": "介面縮放",
     "uiZoomDesc": "放大或縮小文字、圖片和按鈕。也可以用 Ctrl + 滑鼠滾輪調整。",
+    "tour": "功能導覽",
+    "tourDesc": "帶你看一遍東西都放在哪裡。",
+    "tourAction": "再看一次",
     "syncMode": "同步模式",
     "syncOff": "關閉",
     "syncOffDesc": "僅手動同步",
@@ -158,7 +168,7 @@
     "upToDate": "已是最新版本",
     "updateCheckFailed": "檢查失敗",
     "transcriptionDevice": "語音轉文字",
-    "transcriptionDeviceDesc": "把語音轉成文字。使用時，那則語音或影片會連同成員和團體的名字一起送到 Google；影片是整個檔案一起送，包含畫面。",
+    "transcriptionDeviceDesc": "把語音轉成文字。使用時，那則語音或影片會連同成員和團體的名字一起送到 {{company}}；影片是整個檔案一起送，包含畫面。",
     "aiProvider": "AI 服務商",
     "resetDefaults": "重設為預設值",
     "resetConfirm": "要將設定重設為預設值嗎？資料夾、介面語言，以及 AI 的服務提供者、模型和已儲存的 API 金鑰會保留。",
@@ -485,6 +495,8 @@
     "noMessages": "沒有訊息",
     "jumpToOldestUnread": "跳至最早未讀",
     "messageActions": "訊息操作",
+    "copyText": "複製文字",
+    "copyTranslation": "複製翻譯",
     "welcomeTitle": "歡迎使用 SakaDesk",
     "welcomeSubtitle": "從側邊欄選擇一個對話開始。",
     "loadingMessages": "正在載入訊息...",
@@ -558,9 +570,12 @@
   "favorites": {
     "title": "我的最愛",
     "noFavorites": "尚無最愛內容",
-    "addHint": "長按或右鍵點擊訊息可新增至我的最愛",
+    "addHint": "把滑鼠移到訊息上點星號，或按右鍵，就能加入我的最愛",
     "addToFavorites": "新增至我的最愛",
     "removeFromFavorites": "從我的最愛移除",
+    "added": "已加入我的最愛",
+    "removed": "已從我的最愛移除",
+    "saveFailed": "沒能存下來，稍後再試試",
     "count": "{{count}} 則最愛",
     "count_other": "{{count}} 則最愛"
   },
@@ -573,6 +588,7 @@
     "opacity": "不透明度：{{value}}%",
     "resetToDefault": "恢復預設值",
     "imageTooLarge": "圖片太大。請選擇 2MB 以下的圖片。",
+    "uploadFailed": "剛剛沒能用上這張圖片，再試一次，或換一張試試看。",
     "selectImageFile": "請選擇圖片檔案。"
   },
   "contentArea": {
@@ -622,6 +638,7 @@
     "resultCount": "{{count}} 筆結果",
     "resultCountPartial": "顯示 {{shown}} / {{total}} 筆結果",
     "loadMore": "載入更多結果",
+    "loadMoreFailed": "剛剛沒能載入更多，稍後再試試。",
     "pressEnterToSelect": "按 Enter 選擇",
     "searchFailed": "搜尋失敗，請再試一次。",
     "title": "搜尋",
@@ -648,6 +665,7 @@
     "buildingHint": "搜尋索引仍在建立中，結果可能不完整。",
     "resultsLabel": "搜尋結果",
     "indexWaiting": "搜尋索引沒有建完，過一會兒會再試一次。",
+    "rebuildFailed": "剛剛沒能開始重建，稍後再試試。",
     "rebuildIndex": "重建索引"
   },
   "media": {
@@ -753,6 +771,8 @@
     "speed": "播放速度",
     "skipBack": "倒退 5 秒 (←)",
     "skipForward": "快進 5 秒 (→)",
+    "skipBackOnly": "倒退 5 秒",
+    "skipForwardOnly": "快進 5 秒",
     "mute": "靜音 (M)",
     "unmute": "取消靜音 (M)",
     "playbackError": "無法播放這則語音。"
@@ -808,9 +828,15 @@
     "translatedPartial": "✓ 已翻譯 (部分)",
     "settings": {
       "title": "翻譯",
-      "titleDesc": "翻譯訊息和 Blog 文章。使用時，那段文字會連同成員和團體的名字一起送到 Google。",
+      "titleDesc": "翻譯訊息和 Blog 文章。使用時，那段文字會連同成員和團體的名字一起送到 {{company}}。",
       "provider": "服務提供者",
       "model": "模型",
+      "modelAuto": "自動（建議）：{{model}}",
+      "providerTrial": "{{name}}（試用）",
+      "chosenProvider": "你選擇的 AI 服務",
+      "linkGetKey": "申請 API 金鑰",
+      "linkLimits": "查看用量上限",
+      "linkPricing": "查看價格",
       "apiKey": "API 金鑰",
       "testConnection": "測試連線",
       "testSuccess": "連線成功",
@@ -840,8 +866,11 @@
       "rateLimited": "已達速率限制，請稍後再試"
     },
     "dataPolicy": {
-      "geminiFree": "免費方案 — Flash Lite（建議）：每日約 500 次；Flash：每日約 20 次。資料可能被 Google 用於改善產品。",
-      "geminiPaid": "付費方案 — 每 100 次翻譯約 US$0.01。資料不會用於訓練。",
+      "geminiFree": "免費方案可以使用 Flash 和 Flash-Lite，次數上限由 Google 決定。送出的內容可能會被 Google 用來改善產品。",
+      "geminiPaid": "付費方案送出的內容不會用來改善產品。",
+      "groqTrial": "Groq 剛加入 SakaDesk，還在試用階段，結果可能不太穩定。覺得不對勁的話，可以先換回 Gemini，也歡迎回報給我們。",
+      "groqData": "Groq 一般不會保留送出的內容。為了調查故障或濫用，可能會記錄最多 30 天。",
+      "groqLimits": "免費方案每天能用的次數較少，太長的 Blog 或太大的影片可能無法處理。",
       "openai": "API 資料不會用於訓練"
     }
   },
@@ -853,6 +882,8 @@
     "phoneImage": "來電畫面",
     "phoneImageHint": "來電時顯示的照片",
     "viewImages": "查看圖片",
+    "viewFailed": "剛剛沒能打開圖片，稍後再試試。",
+    "none": "這裡還沒有圖片",
     "current": "目前",
     "versions": "{{count}} 個版本",
     "kinds": "圖片類型"
@@ -1088,6 +1119,7 @@
       "play": "播放語音"
     },
     "filmStrip": {
+      "openVideo": "開啟影片",
       "older": "上一則訊息",
       "newer": "下一則訊息",
       "title": "這一天的前前後後"
@@ -1703,6 +1735,7 @@
       "preparingPhoto": "正在準備這張照片…",
       "preparingSoft": "正在柔化照片…",
       "softUnavailable": "這張照片無法柔焦，以原圖顯示",
+      "saveOpened": "圖片準備好了，在開啟的視窗中選擇存放的位置吧",
       "saveFailedRender": "圖片沒能做出來，請再試一次",
       "saveFailedChanged": "做圖片的時候海報有了變化，請再試一次",
       "saveFailedWrite": "圖片沒能存下來，請再試一次",
@@ -1792,5 +1825,125 @@
     "appStateNotKept": "現在讀不到偏好設定、已讀位置和便條，SakaDesk 下次啟動時會再試一次。在那之前改的東西不會留下來，新的便條也存不了。",
     "appStateCopyMissing": "先前留著的偏好設定、已讀位置和便條檔案找不到了，裡面的內容可能沒有全部接回來。已備份的訊息和照片都沒有動到。",
     "preferencesHeld": "現在讀不到之前存的偏好設定，SakaDesk 會繼續再試。在那之前改的東西，有一部分可能留不下來。"
+  },
+  "usage": {
+    "heading": "App 使用狀況",
+    "label": "傳送使用狀況紀錄",
+    "purpose": "SakaDesk 可以每週傳一份簡短的紀錄給開發者，內容是用了哪些版本和功能，以及發生過哪些問題，用來決定接下來先修什麼、改進什麼。",
+    "limits": "裡面沒有任何關於成員、訊息或帳號的內容。不開啟就不會傳送，整份紀錄都能在這裡看到。",
+    "thisWeek": "這週的紀錄",
+    "thisWeekOn": "這是到目前為止的內容，會在下一週的某個時間送出。",
+    "thisWeekOff": "關閉時什麼都不會記下，所以這裡只有版本、語言，和目前開著的設定。",
+    "week": "週",
+    "weekRange": "{{from}}～{{to}}",
+    "appVersion": "App 版本",
+    "windows": "Windows",
+    "windowsOther": "其他版本",
+    "language": "App 語言",
+    "used": "用過的功能",
+    "switchedOn": "開著的設定",
+    "problems": "發生的問題",
+    "none": "無",
+    "number": "編號",
+    "numberLater": "紀錄產生時會加上一個隨機編號，每份都不一樣。",
+    "raw": "實際資料（JSON）",
+    "noteFailed": "這週的紀錄顯示不出來。",
+    "noteFirst": "紀錄在這裡顯示之後，就能開啟。",
+    "switchFailed": "剛剛沒能變更，請再試一次。",
+    "sent": "已送出的紀錄",
+    "sentHint": "紀錄會在那一週結束 90 天後刪除，只留下每週的合計。",
+    "sentNone": "目前沒有已送出的紀錄。",
+    "sentFailed": "已送出的紀錄顯示不出來。",
+    "delete": "關閉並刪除",
+    "deleteDesc": "關閉傳送，並刪除從這台電腦送出的紀錄。",
+    "confirmTitle": "要關閉並刪除使用紀錄嗎？",
+    "confirmBody": "SakaDesk 之後不會再做使用紀錄，從這台電腦送出的也會刪除。如果現在離線，會等能連線時再刪除。訊息、回憶裡的便條和其他設定都會留著。",
+    "deleted": "已經關閉，使用紀錄也刪除了。",
+    "waiting": "之前送出的紀錄還在等待刪除。能連線時，SakaDesk 會自己再試一次。",
+    "deleteFailed": "剛剛沒能刪除紀錄，請再試一次。",
+    "unreadable": "這個頁面之前存的內容讀不出來，所以先維持關閉，不會送出任何東西。",
+    "inviteTitle": "關於 App 使用狀況",
+    "inviteBody": "SakaDesk 可以每週傳一份簡短的紀錄給開發者，內容是用了哪些版本和功能，以及發生過哪些問題。裡面沒有任何關於成員、訊息或帳號的內容。不開啟就不會傳送。",
+    "inviteSee": "看看會送出什麼",
+    "inviteLater": "先不要",
+    "problem": {
+      "page_crash": "畫面無法顯示",
+      "sync_failed": "同步失敗",
+      "sign_in_lost": "登入狀態失效",
+      "sign_in_not_kept": "登入資訊沒能存下來",
+      "settings_unreadable": "設定讀不出來",
+      "file_recovered": "修復了損壞的檔案",
+      "update_unfinished": "更新沒有完成"
+    }
+  },
+  "tour": {
+    "next": "下一步",
+    "back": "上一步",
+    "skip": "略過",
+    "start": "開始使用",
+    "progress": "{{n}} / {{total}}",
+    "listJoin": "、",
+    "menu": "功能導覽",
+    "invite": {
+      "title": "多了一個小導覽",
+      "body": "大約一分鐘，帶你看看東西放在哪裡。現在不方便的話，設定裡隨時都有。",
+      "accept": "看一下",
+      "decline": "之後再說"
+    },
+    "welcome": {
+      "title": "帶你看一圈",
+      "body": "大約一分鐘，看看東西都放在哪裡。之後想再看，設定裡隨時都有。"
+    },
+    "groups": {
+      "title": "團體",
+      "body": "在這裡切換團體。在圖示上按右鍵，可以調整順序或移除。"
+    },
+    "features": {
+      "body": "每個團體的內容都分在這幾個地方。回憶會把你留下的東西整理起來。",
+      "bodyPlain": "每個團體的內容都分在這幾個地方。"
+    },
+    "search": {
+      "title": "搜尋",
+      "body": "訊息和 Blog 都能在這裡找。隨時按 Ctrl+K 也可以打開。",
+      "bodyMac": "訊息和 Blog 都能在這裡找。隨時按 ⌘K 也可以打開。"
+    },
+    "search_filters": {
+      "title": "縮小範圍",
+      "body": "可以指定成員、只找完全相符的字、把未讀也算進來，或選類型和時間。"
+    },
+    "chat_menu": {
+      "title": "這個聊天的更多功能",
+      "body": "跳到某一天、瀏覽照片影片和語音、看我的最愛，或換個背景。"
+    },
+    "favorite": {
+      "title": "留下喜歡的訊息",
+      "body": "把滑鼠移到訊息上點星號，或按右鍵，就能加入我的最愛。"
+    },
+    "sync": {
+      "title": "備份",
+      "body": "新訊息會自動存下來。想馬上同步的時候，點這裡就好。"
+    },
+    "settings": {
+      "title": "設定",
+      "body": "語言、同步、AI 和更新都在這裡。這個導覽也放在這裡。"
+    }
+  },
+  "keyCard": {
+    "title": "鍵盤也可以操作",
+    "gotIt": "知道了",
+    "show": "快捷鍵",
+    "otherPhoto": "上一張／下一張",
+    "zoom": "放大縮小",
+    "wheel": "滾輪",
+    "doubleClick": "按兩下",
+    "zoomToggle": "放大或還原",
+    "drag": "拖曳",
+    "move": "放大後移動畫面",
+    "close": "關閉",
+    "playPause": "播放／暫停",
+    "volume": "音量",
+    "mute": "靜音",
+    "fullscreen": "全螢幕",
+    "otherItem": "上一個／下一個"
   }
 }

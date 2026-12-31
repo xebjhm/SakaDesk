@@ -1,12 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ImageIcon, Layers, MessageCircle, Star } from 'lucide-react';
+import { ImageIcon, Layers, Star } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Button, Menu, MenuItem, Modal } from '../../../design/primitives';
+import { Menu, MenuItem, Modal } from '../../../design/primitives';
 import { MediaViewerModal } from '../../../core/media/PhotoDetailModal';
 import { cn } from '../../../utils/classnames';
 import { MediaGridContext, useTileRetry } from '../../../core/media/grid';
 import { logMemoriesToggle } from '../memoriesLog';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { MemoryText } from '../shared/MemoryText';
 import { MemoryThumb } from '../shared/MemoryThumb';
 import type { MemoryMessage } from '../types';
@@ -179,10 +180,7 @@ export const BurstStack: React.FC<BurstStackProps> = ({ items, title, nameOf, se
                                     )}
                                     <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
                                         {words && <MemoryText text={words} className="text-body text-primary" />}
-                                        <Button variant="ghost" size="sm" onClick={() => { toggle(false); jumpToChat(m, nameOf(m), 'album'); }}>
-                                            <MessageCircle aria-hidden="true" className="h-4 w-4" />
-                                            {t('memories.common.jumpToChat')}
-                                        </Button>
+                                        <ViewInChatButton onJump={() => { toggle(false); jumpToChat(m, nameOf(m), 'album'); }} />
                                     </div>
                                 </li>
                             );

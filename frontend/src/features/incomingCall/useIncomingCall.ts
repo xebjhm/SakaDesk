@@ -3,7 +3,7 @@ import type { MemberInfo, Message } from '../../types';
 import { memberImageUrl } from '../messages/profileImages';
 import { buildMediaUrl } from '../messages/mediaUrl';
 import { clientLog, type ClientLogEvent, type ClientLogFields } from '../../utils/clientLog';
-import { decideCall, type CallDecision, type CallSkipReason } from './callDecision';
+import { decideCall, pickCandidate, type CallDecision, type CallSkipReason } from './callDecision';
 import { preloadAudio } from './preloadAudio';
 
 export type CallPhase = 'idle' | 'ringing' | 'connected' | 'ended';
@@ -59,6 +59,14 @@ export interface UseIncomingCallArgs {
      * A rejection or a synchronous throw counts as false (logged as `popup_check_failed`).
      */
     isCallElsewhere?: (messageId: number) => Promise<boolean>;
+    /**
+     * True when a jump opened this chat to show an older message (`openChat`'s `quiet`). The
+     * first evaluation of the chat then holds back the voice waiting there for the rest of the
+     * visit (`quiet_jump`) and calls `onQuietSeen`; a voice that arrives later rings as usual.
+     */
+    quiet?: boolean;
+    /** The quiet arrival was taken into account: the caller clears its mark. */
+    onQuietSeen?: () => void;
 }
 
 export interface IncomingCall {
@@ -119,6 +127,7 @@ export function useIncomingCall(
     // Aborts the in-flight preload when its evaluation is superseded (or on unmount).
     const preloadAbortRef = useRef<AbortController | null>(null);
     const dismissedRef = useRef(new Set<number>());
+    const quietRef = useRef(new Set<number>());
     const mediaErrorLoggedRef = useRef(new Set<number>());
     const lastSkipRef = useRef(new Map<string, string>());
 
@@ -204,6 +213,7 @@ export function useIncomingCall(
     useEffect(() => {
         evalIdRef.current += 1;
         dismissedRef.current = new Set();
+        quietRef.current = new Set();
         mediaErrorLoggedRef.current = new Set();
         // Skip dedupe is per visit: a repeat skip on a later visit is logged again.
         if (args.chatDir) lastSkipRef.current.delete(args.chatDir);
@@ -244,12 +254,18 @@ export function useIncomingCall(
         // Chat context as of this evaluation; a chat switch must not relabel its logs.
         const ctx = ctxFields();
         const photoUrl = memberImageUrl(a.member, 'phone_image') || memberImageUrl(a.member, 'thumbnail');
+        if (a.quiet) {
+            const waiting = pickCandidate(a.messages);
+            if (waiting) quietRef.current.add(waiting.id);
+            a.onQuietSeen?.();
+        }
         const decision = decideCall({
             enabled: a.enabled === true,
             isGroupChat: a.isGroupChat,
             messages: a.messages,
             isUnread: a.isUnread,
             photoUrl,
+            quietIds: quietRef.current,
             dismissedIds: dismissedRef.current,
             callActive: phaseRef.current !== 'idle',
         });

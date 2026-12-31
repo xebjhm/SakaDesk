@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n';
 import { useCollapseOnOutOfView } from '../../features/messages/hooks/useMessageVisibility';
 import { isCjkLanguage, loadLanguageFaces } from '../../design/fonts';
 import { cn } from '../../utils/classnames';
+import { MESSAGE_TEXT } from './messageText';
 
 interface InlineTranslationProps {
     translation: string;
@@ -83,7 +84,7 @@ export const InlineTranslation: React.FC<InlineTranslationProps> = ({
             <div className="mt-2 border-t border-dashed border-subtle pt-1.5">
                 {header}
                 {expanded && (
-                    <div lang={lang} className="mt-0.5 whitespace-pre-wrap break-words text-small leading-relaxed text-muted">
+                    <div lang={lang} {...MESSAGE_TEXT} className="mt-0.5 whitespace-pre-wrap break-words text-small leading-relaxed text-muted">
                         {translation}
                     </div>
                 )}
@@ -97,6 +98,7 @@ export const InlineTranslation: React.FC<InlineTranslationProps> = ({
             {expanded && (
                 <div
                     lang={lang}
+                    {...MESSAGE_TEXT}
                     className={cn('mt-0.5 whitespace-pre-wrap break-words border-l-2 border-strong pl-3 text-body leading-relaxed text-secondary', !upright && 'italic')}
                 >
                     {translation}

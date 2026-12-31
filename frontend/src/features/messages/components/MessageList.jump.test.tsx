@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderList } from '../../../__tests__/messageListHelpers';
+import { messages, renderList } from '../../../__tests__/messageListHelpers';
+import { buildTimeline } from '../timeline/buildTimeline';
+import type { Letter } from '../letters';
 
 vi.mock('react-virtuoso', async () => (await import('../../../__tests__/virtuosoMock')).virtuosoMock);
 vi.mock('../hooks/useChatScroll', () => ({
@@ -23,6 +25,24 @@ describe('MessageList jump wiring', () => {
         renderList({ targetMessageId: 99, onJumpToMessage, onTargetMessageConsumed });
         expect(onJumpToMessage).not.toHaveBeenCalled();
         expect(onTargetMessageConsumed).not.toHaveBeenCalled();
+    });
+
+    it('jumps once to a sent letter in the timeline and consumes it', () => {
+        const letter: Letter = { id: 7, text: 'x', created_at: '2024-01-01T00:00:00Z', image_url: null, width: null, height: null };
+        const onJumpToLetter = vi.fn();
+        const onTargetLetterConsumed = vi.fn();
+        renderList({ timeline: buildTimeline(messages, [letter]), targetLetterId: 7, onJumpToLetter, onTargetLetterConsumed });
+        expect(onJumpToLetter).toHaveBeenCalledTimes(1);
+        expect(onJumpToLetter).toHaveBeenCalledWith(7);
+        expect(onTargetLetterConsumed).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for a letter that is not in the timeline yet', () => {
+        const onJumpToLetter = vi.fn();
+        const onTargetLetterConsumed = vi.fn();
+        renderList({ targetLetterId: 7, onJumpToLetter, onTargetLetterConsumed });
+        expect(onJumpToLetter).not.toHaveBeenCalled();
+        expect(onTargetLetterConsumed).not.toHaveBeenCalled();
     });
 
     it('highlights only the flashed row', () => {

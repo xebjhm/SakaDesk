@@ -723,6 +723,17 @@ describe('PosterPage', () => {
         expect(JSON.stringify(posterLogs())).not.toContain('空野'); // never a name or a file name
     });
 
+    it('says the image is ready once it is handed to the save window, and not when it failed', async () => {
+        vi.mocked(savePng).mockRejectedValueOnce(new SaveError('export_rejected'));
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await screen.findByTestId('poster-error');
+        expect(screen.queryByText(i18n.t('recap.poster.saveOpened'))).toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(await screen.findByText(i18n.t('recap.poster.saveOpened'))).toBeInTheDocument();
+        expect(screen.queryByTestId('poster-error')).toBeNull();
+    });
+
     it('a failed render keeps the page and shows one line; a font fallback is only logged', async () => {
         vi.mocked(renderToCanvas).mockRejectedValueOnce(new Error('boom'));
         renderPage();

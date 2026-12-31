@@ -1,13 +1,16 @@
 import React, { useState, useContext, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
-import { Volume2, VolumeX, Play, Pause, MoreVertical, Download, RotateCcw, RotateCw } from 'lucide-react';
-import { cn, formatDownloadFilename } from '../../utils/classnames';
-import { downloadMedia } from '../../utils/download';
+import { Volume2, VolumeX, Play, Pause, MoreVertical, RotateCcw, RotateCw } from 'lucide-react';
+import { cn } from '../../utils/classnames';
+import { useMediaActions } from './useMediaActions';
+import { MediaActionMenuItems, MediaActionToast } from './MediaActionControls';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
 import { useOnePlayer } from './onePlayer';
+import { isPointerFocused, leavesKeyToField, markPlayerSlider } from './playerKeys';
+import { topDialog } from '../../design/dialog/dialogStack';
 import { VoiceKeeperContext } from './voiceKeeper';
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
@@ -57,6 +60,9 @@ interface VoicePlayerProps {
     /**
      * Enable keyboard shortcuts at window level (skip focus check). Only for viewer/modal, not chat bubbles.
      * Up / Down change the volume, except in the `gallery` variant: there they scroll the voice list above.
+     * Left / Right skip 5 s in the `gallery` variant; in the others the viewer steps between items.
+     * With golden finger on, D downloads the voice (`useMediaActions`).
+     * No key is taken while another dialog is above the player's.
      */
     viewerMode?: boolean;
     /** Called on each time update with current playback time in seconds */
@@ -144,10 +150,15 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
     memberPath,
 }) => {
     const { t } = useTranslation();
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
     // The element this player controls: its own <audio>, or the one it took back from the keeper.
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    // Copy and download (golden finger): the "⋯" menu's items, and D in a viewer (`viewerMode`).
+    // Ctrl+C belongs to the viewer the player is shown in.
+    const actions = useMediaActions(
+        { src, type: 'voice', timestamp: messageTimestamp },
+        { downloadKey: viewerMode === true, box: containerRef },
+    );
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const volumeHideTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
     // Keyboard focus is inside the volume control (set only for :focus-visible focus).
@@ -375,13 +386,21 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
     // handleMuteToggle provided by useAmplifiedVolume hook
 
     // Player shortcuts. Viewer mode: window-wide (the viewer has no focusable player box), except in a
-    // field or menu, and Space on a focused button keeps that button's action. Inline bubbles: on their
-    // own box only (one window listener per voice bubble before).
+    // field or menu; Space on a button the keyboard focused keeps that button's action, after a click it
+    // plays or pauses. Inline bubbles: on their own box only (one window listener per voice bubble before).
     const arrowsSetVolume = viewerMode && variant !== 'gallery';
+    const arrowsSkip = !viewerMode || variant === 'gallery';
     const handleShortcut = useCallback((e: KeyboardEvent | React.KeyboardEvent): void => {
         if (e.defaultPrevented) return;
         const el = e.target instanceof HTMLElement ? e.target : null;
-        if (el?.closest('[role="menu"], input, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+        if (leavesKeyToField(el, e.key, containerRef.current)) return;
+        if (viewerMode) {
+            // A dialog the player is not in owns the keys: one the key was typed in, or the top one.
+            const box = containerRef.current;
+            const host = el?.closest('[role="dialog"], [aria-modal="true"]');
+            const top = topDialog()?.node();
+            if ((host && !host.contains(box)) || (top && !top.contains(box))) return;
+        }
         // Space on a focused button keeps that button's action; logged once per player.
         const leaveSpaceToButton = (): void => {
             if (loggedSpaceRef.current) return;
@@ -394,7 +413,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         }
         switch (e.key) {
             case ' ':
-                if (el?.closest('button')) {
+                if (el?.closest('button') && !isPointerFocused(el)) {
                     leaveSpaceToButton();
                     return;
                 }
@@ -402,13 +421,13 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                 togglePlay();
                 break;
             case 'ArrowLeft':
-                if (!viewerMode) {
+                if (arrowsSkip && !el?.closest('[role="tablist"]')) {
                     e.preventDefault();
                     handleSkipBack();
                 }
                 break;
             case 'ArrowRight':
-                if (!viewerMode) {
+                if (arrowsSkip && !el?.closest('[role="tablist"]')) {
                     e.preventDefault();
                     handleSkipForward();
                 }
@@ -431,7 +450,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                 handleMuteToggle();
                 break;
         }
-    }, [viewerMode, arrowsSetVolume, togglePlay, handleSkipBack, handleSkipForward, handleMuteToggle, volume, setVolume]);
+    }, [viewerMode, arrowsSetVolume, arrowsSkip, togglePlay, handleSkipBack, handleSkipForward, handleMuteToggle, volume, setVolume]);
 
     useEffect(() => {
         if (!viewerMode) return;
@@ -487,11 +506,6 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         setVolume(parseFloat(e.target.value));
     };
 
-    const handleDownload = () => {
-        downloadMedia(src, formatDownloadFilename(src, messageTimestamp));
-        setShowMenu(false);
-    };
-
     const handlePlaybackRateChange = (rate: number) => {
         setPlaybackRate(rate);
         setShowMenu(false);
@@ -534,6 +548,10 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         });
         setShowVolume(false);
     }, []);
+
+    // The tooltip names an arrow only where that arrow skips.
+    const skipBackLabel = arrowsSkip ? t('voicePlayer.skipBack') : t('voicePlayer.skipBackOnly');
+    const skipForwardLabel = arrowsSkip ? t('voicePlayer.skipForward') : t('voicePlayer.skipForwardOnly');
 
     // Premium-family variants share the same opaque sheet card. `gallery`
     // and `fullscreen` wrap it with internal transcription UI (above/below).
@@ -623,6 +641,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                             max={duration || 100}
                             value={currentTime}
                             onChange={handleProgressChange}
+                            ref={markPlayerSlider}
                             aria-label={t('media.seek')}
                             aria-valuetext={t('media.timeOf', { current: formatTime(currentTime), total: formatTime(duration) })}
                             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -673,6 +692,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                                     step={0.01}
                                     value={volume}
                                     onChange={handleVolumeChange}
+                                    ref={markPlayerSlider}
                                     onPointerDown={startVolumeDrag}
                                     onPointerUp={endVolumeDrag}
                                     onPointerCancel={endVolumeDrag}
@@ -694,7 +714,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                             direction="back"
                             onClick={handleSkipBack}
                             disabled={currentTime === 0}
-                            title={t('voicePlayer.skipBack')}
+                            title={skipBackLabel}
                         />
 
                         <button
@@ -718,7 +738,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                             direction="forward"
                             onClick={handleSkipForward}
                             disabled={duration === 0}
-                            title={t('voicePlayer.skipForward')}
+                            title={skipForwardLabel}
                         />
                     </div>
 
@@ -726,6 +746,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                     <div className="flex-1" />
                 </div>
                 {errorRow}
+                <MediaActionToast message={actions.toastMessage} placement="inline" />
 
                 {/* Menu portal */}
                 {showMenu && createPortal(
@@ -738,9 +759,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                         returnFocusRef={menuButtonRef}
                         className="w-max whitespace-nowrap"
                     >
-                        {goldenFingerActive && (
+                        {actions.active && (
                             <>
-                                <MenuItem icon={<Download className="h-4 w-4" />} onClick={handleDownload}>{t('common.download')}</MenuItem>
+                                <MediaActionMenuItems actions={actions} onDone={() => setShowMenu(false)} />
                                 <MenuSeparator />
                             </>
                         )}
@@ -829,6 +850,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                         max={duration || 100}
                         value={currentTime}
                         onChange={handleProgressChange}
+                        ref={markPlayerSlider}
                         aria-label={t('media.seek')}
                         aria-valuetext={t('media.timeOf', { current: formatTime(currentTime), total: formatTime(duration) })}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -875,6 +897,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                                 step={0.01}
                                 value={volume}
                                 onChange={handleVolumeChange}
+                                ref={markPlayerSlider}
                                 onPointerDown={startVolumeDrag}
                                 onPointerUp={endVolumeDrag}
                                 onPointerCancel={endVolumeDrag}
@@ -927,6 +950,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                 </div>
             </div>
             {errorRow}
+            <MediaActionToast message={actions.toastMessage} placement="inline" />
 
             {/* Menu portal */}
             {showMenu && createPortal(
@@ -939,9 +963,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                     returnFocusRef={menuButtonRef}
                     className="w-max whitespace-nowrap"
                 >
-                    {goldenFingerActive && (
+                    {actions.active && (
                         <>
-                            <MenuItem icon={<Download className="h-4 w-4" />} onClick={handleDownload}>{t('common.download')}</MenuItem>
+                            <MediaActionMenuItems actions={actions} onDone={() => setShowMenu(false)} />
                             <MenuSeparator />
                         </>
                     )}

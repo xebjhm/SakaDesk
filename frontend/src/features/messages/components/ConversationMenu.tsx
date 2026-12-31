@@ -40,6 +40,8 @@ interface ChatHeaderMenuProps {
     /** Opens the date-search calendar (owned by MessagesFeature; the date pills open it too). */
     onOpenCalendar: () => void;
     onBackgroundChange?: (settings: BackgroundSettings) => void;
+    /** Takes a message's favourite away (the Favourites dialog). */
+    onRemoveFavorite?: (messageId: number) => void;
     /** The room's sent letters (the timeline's list), for the overview. */
     letters: readonly Letter[];
     /** Whether the letters are loading, loaded or unavailable (the overview says so). */
@@ -81,6 +83,7 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
     activeService,
     onOpenCalendar,
     onBackgroundChange,
+    onRemoveFavorite,
     light = false,
     unreadCount = 0,
     onRevealAll,
@@ -140,6 +143,7 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
             <div className="relative">
                 <IconButton
                     ref={triggerRef}
+                    data-tour="chat_menu"
                     className={cn(
                         'h-9 w-9 text-current hover:text-current focus-visible:ring-expressive-header-focus focus-visible:ring-offset-0',
                         light ? 'hover:bg-sunken aria-expanded:bg-sunken' : 'hover:bg-header-glass aria-expanded:bg-header-glass',
@@ -232,6 +236,9 @@ export const ConversationMenu: React.FC<ChatHeaderMenuProps> = ({
                 memberAvatar={favoritesAvatar}
                 getSender={favoritesSender}
                 serviceId={activeService}
+                getMemberPath={isGroupChat ? getMemberPath : () => conversationPath}
+                onJumpToMessage={handleJumpToMessage}
+                onRemoveFavorite={onRemoveFavorite}
             />
         </>
     );

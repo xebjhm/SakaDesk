@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { MediaViewerItem } from '../../../core/media/PhotoDetailModal';
-import { jumpToChat } from '../shared/jumpToChat';
-import { isViewableMedia, viewerSrc } from '../shared/mediaSrc';
+import { isViewableMedia } from '../shared/mediaSrc';
+import { memoryViewerItem } from '../shared/viewerItem';
 import type { MemoriesView } from '../memoriesLog';
 import type { MemoryMessage } from '../types';
 
@@ -23,7 +23,7 @@ interface AlbumViewerOptions {
 /**
  * The media viewer's items for a month (or one burst): the viewable pictures and videos sorted
  * oldest first (the viewer's `oldest_first` order, so ← is older), each with a source link that
- * opens her chat at that message (`jumpToChat(…, from)`, `album` by default). `viewable[i]` is `items[i]`.
+ * opens her chat at that message (`memoryViewerItem`; logged from `from`, `album` by default). `viewable[i]` is `items[i]`.
  */
 export function albumViewerItems(
     messages: MemoryMessage[],
@@ -34,19 +34,7 @@ export function albumViewerItems(
         .map((m, i) => ({ m, i, t: Date.parse(m.ts) }))
         .sort((a, b) => a.t - b.t || a.i - b.i)
         .map(({ m }) => m);
-    const items = viewable.map((m): MediaViewerItem => ({
-        src: viewerSrc(m),
-        type: m.type as 'picture' | 'video',
-        timestamp: m.ts,
-        memberName: nameOf(m),
-        sourceLabel,
-        onSourceJump: () => {
-            onBeforeJump?.();
-            jumpToChat(m, nameOf(m), from);
-        },
-        messageId: m.id,
-        service: m.service,
-    }));
+    const items = viewable.map((m) => memoryViewerItem(m, { name: nameOf(m), sourceLabel, from, onBeforeJump }));
     return { viewable, items };
 }
 

@@ -27,6 +27,17 @@ const renderLanes = (payload = dayYearsPayload()) => render(
 );
 
 describe('YearLanes', () => {
+    it('opens an expanded photo in the viewer on the full file', async () => {
+        const payload = dayYearsPayload();
+        const photo = payload.years[0].messages.find((m) => m.type === 'picture')!;
+        renderLanes(payload);
+        const card = screen.getAllByTestId('memory-thumb')[0].closest<HTMLElement>('[data-testid="day-lane-card"]')!;
+        await userEvent.click(within(card).getByRole('button', { expanded: false }));
+        await userEvent.click(within(card).getByAltText(i18n.t('messageList.attachment')));
+        const dialog = await screen.findByRole('dialog');
+        expect(Array.from(dialog.querySelectorAll('img')).map((i) => i.getAttribute('src'))).toContain(photo.media_url);
+    });
+
     it('draws one column per year, oldest first, on one JST clock axis', () => {
         renderLanes();
         const lanes = screen.getAllByTestId('day-years-lane');

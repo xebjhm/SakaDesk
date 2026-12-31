@@ -158,10 +158,22 @@ interface AppState {
     /** Trigger programmatic navigation to a conversation (e.g., from search results). */
     triggerConversationNavigation: () => void;
 
+    /**
+     * The room (chat path) a jump opened to show an older message, until the chat has seen it
+     * (non-persisted): the incoming call does not ring for the voice waiting there.
+     */
+    quietChatPath: string | null;
+    setQuietChatPath: (path: string | null) => void;
+
     /** Target message ID to scroll to after navigation (non-persisted). */
     targetMessageId: number | null;
     /** Set the target message to scroll to. */
     setTargetMessageId: (id: number | null) => void;
+
+    /** Target sent letter to scroll to after navigation (non-persisted); the letter's row, as `targetMessageId` is a message's. */
+    targetLetterId: number | null;
+    /** Set the sent letter to scroll to. */
+    setTargetLetterId: (id: number | null) => void;
 
     // ─── Memories Deep Link ──────────────────────────────────────────────────
 
@@ -387,8 +399,14 @@ export const useAppStore = create<AppState>()(
             triggerConversationNavigation: () =>
                 set((state) => ({ conversationNavCounter: state.conversationNavCounter + 1 })),
 
+            quietChatPath: null,
+            setQuietChatPath: (path) => set({ quietChatPath: path }),
+
             targetMessageId: null,
             setTargetMessageId: (id) => set({ targetMessageId: id }),
+
+            targetLetterId: null,
+            setTargetLetterId: (id) => set({ targetLetterId: id }),
 
             memoriesDeepLink: null,
             openMemoriesAt: (service, route) => {

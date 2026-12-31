@@ -257,7 +257,39 @@ group accent says where you are; a meaning colour says what a thing is.
   `color.semantic.star` `#facc15` (`text-semantic-star`, with a small drop
   shadow for definition on white), the same in every group. Favourites shows the
   same yellow star on each bookmarked message, and so does the favourite icon in
-  the message context menu.
+  the message context menu. The favourite button beside a chat bubble (trailing column, outside the
+  bubble, never on a sheltered or read-only one) is neutral (`text-secondary hover:text-primary`)
+  and yellow only while the message is a favourite; it shows on row hover and keyboard focus, and the
+  message's resting star (header or trailing column) fades meanwhile. Every
+  change is told by one toast (`FavoriteToast`: `bg-toast`, below the chat header, on the toast
+  layer over the Favourites dialog too): added, removed, or not saved, with the star put back.
+- **Favourites cards** each carry a neutral remove button (`StarOff`) and a ghost "View in chat",
+  which closes the dialog and jumps to the message; clicking the text of a text message does the same.
+  A photo or video opens the shared media viewer (`MediaViewerModal`), whose link does the same jump.
+- **"View in chat"** is one control everywhere a message is shown: `ViewInChatButton`
+  (`core/common/`, label `memories.common.jumpToChat`, `MessageCircle`). `label` (ghost in cards and
+  lists, `secondary` in a dialog footer), `icon` (beside a card that is itself a button: cork board
+  items, name moments, the radio's track on air) or `row` (a read-only bubble's trailing column,
+  neutral, shown on row hover and keyboard focus like the favourite button). Never hand-write it.
+  The album's month cover has the `label` form under the polaroid; the recap player has the `icon`
+  form beside Pause (`RecapJump`) on every slide whose registry entry names messages (`jump`),
+  `overlay` where the controls are dark: one message jumps straight, several open a `Menu` of rows
+  (date and her words, nickname applied) and the slide holds while it is open. The recap payload
+  names the message of every piece it shows (`message_id` / `member_path`). A sent letter's jump carries
+  `letter_id` (`jumpToChat` → `openChat`), and the chat scrolls to the letter's row.
+- **Copy and download** (offered only with golden finger) come from one module everywhere media
+  is shown: `useMediaActions` (`core/media/`: `active`, `download()`, `copy()`, the result toast,
+  the optional D and Ctrl+C keys) with the controls of `MediaActionControls` (`MediaDownloadButton`
+  in a viewer or footer, `MediaActionMenuItems` in a player's "⋯" menu, `MediaActionIconButtons` on
+  a compact bar, `MediaActionToast`). A still in a Memories card opens the shared viewer through
+  `MemoryStill` and `useDayMediaViewer`. Never hand-write these.
+- **Copying text** is for everyone (no golden finger). Message text (a bubble's text, a
+  translation, a transcript line, her words in Memories, a letter, a blog body) is marked with
+  `MESSAGE_TEXT` (`core/common/messageText.ts`): only marked text can be selected. A message's
+  right-click menu is always `MessageContextMenu` (favourite, copy text, copy translation, view in
+  chat: it draws the items it is given). Text is copied only through `requestCopyText`
+  (`core/common/copyText.ts`); the one `MessageTextMenuHost` in the shell writes the clipboard,
+  shows the toast, and gives the menu to marked text no component has claimed.
 - Danger and success stay semantic as above.
 - Not oshi: About's "made with love" heart (`text-heart`, `decor.heart`) and
   anything else that is merely pink.
@@ -407,6 +439,11 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
   | `en` | Noto Sans Variable | Noto Serif Variable |
 
   Every stack falls back to the Japanese stack.
+  Every stack, `font-mono` included, ends with `glyphFallback` (`tokens/type.ts`): our own faces in
+  `design/glyphFallback/`, built by `scripts/build_glyph_fallback.py`, for member text no other font
+  draws (a mark on a Japanese dot, borrowed scripts, emoji newer than Windows). A new font stack
+  must end with it too, or that text shows boxes. A saved poster embeds the face that holds a
+  character and its marks together (`pickFontFaces`).
 - **Japanese content rule:** `[lang="ja"]:not(html)` in `@layer base`
   (`frontend/src/index.css`) switches the font variables to the Japanese
   families for any element marked `lang="ja"`, whatever the UI language. It is
@@ -951,7 +988,9 @@ only by the top-most open menu (`menuStack.ts`), so a menu inside a dialog close
 menu stops its keys from bubbling to a dialog around its trigger (the viewer's arrows).
 
 A text field's suggestion list is not a `Menu` (focus must stay in the field): give it the
-same surface classes and `role="listbox"`.
+same surface classes and `role="listbox"`. While it shows it joins the same stack and takes Escape
+in the capture phase, so Escape closes the list and not the dialog around it (search's member list,
+whose items are Tab stops in a `role="group"`).
 
 Inside a feature kept mounted behind another one (`useFeatureActive()` false,
 `design/featureActive.ts`), `Modal` and `Menu` render nothing; their open state is kept, so they
@@ -996,6 +1035,33 @@ either way (`motion-reduce:transition-none`). In forced colours the note keeps a
 `shadow-card` hairline and the system colours, on an opaque `Canvas` background (the forced-colours
 rule on `.bg-toast`, shared by every surface on the token: its alpha would otherwise let the row
 behind it show through); the button's focus shows as the `Highlight` outline. Use: the memoir header's "together for N days" (`memoir-together-info`).
+
+### Tour spotlight
+
+`Spotlight` (`design/tour/`) shows one step of a guided tour: the window is dimmed with `bg-scrim`
+panels around a lit rectangle (the target plus 6 px, kept inside the window) with a neutral
+`ring-2 ring-surface`, and a level-2 card (`bg-card rounded-card shadow-card`, `w-80`) sits beside
+it. Without a target one panel covers the window and the card is centred. A target that is removed,
+hidden or outside the window is not lit either, and the card stays where it was. The caller passes the
+element and every string, translated; Next is the one `primary` button, Back `secondary`, Skip
+`ghost`. With `busy` (the next step is being got ready) Next shows the button spinner after
+`motion.loading.reveal` and takes no click; Skip and Escape keep working.
+
+- **Layer.** Portaled to `<body>` at `Z_INDEX.TOUR`, in brand scope. It is the exception to "open
+  dialogs with `Modal`": it stays off the dialog stack and never makes `#root` inert, so the app,
+  or a dialog the tour opened, stays as it is behind it. Use it for tours only.
+- **Input.** Its layer takes every pointer event. While it shows, every key but Tab is kept from
+  the app, and so is Ctrl + wheel. Enter / → is next, ← back, Escape skip; with the focus on Skip or
+  Back, Enter presses that button instead, and Space presses whichever button has the focus; no other
+  key acts, and a key with Ctrl, Alt or Meta is swallowed and does nothing. A held key acts once (its repeats are swallowed; Escape's still skip). The card is a `role="dialog"`
+  with `aria-modal`; Next takes the focus on mount and on every step change, and Tab cycles inside
+  the card. The caller gives the focus back when the tour ends.
+- **Placement.** `placeCard` tries right, left, bottom, then top, 12 px from the lit area and from
+  the window's edge. Only when no side has room does the card cover part of the lit area.
+- **Following.** The lit area is measured on every frame, so it follows a target that moves for any
+  reason (a dialog's reveal, content loading above it).
+- **Motion.** The panels, ring and card glide between steps (`duration-base ease-standard`); with
+  reduced motion they change at once. In forced colours the ring is a 2 px system-colour outline.
 
 ### Cross-group markers
 
@@ -1184,7 +1250,8 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   literal class list by its id (`tiltClass`, −2…2°; upright under reduced motion). The board
   carries no ★ on every item (they all are); the film strip (`FilmStrip`, a `Modal`) shows the
   focused message larger on paper with the yellow `text-semantic-star` when it is a favourite,
-  its neighbours of that day as dimmed frames, ‹ / › (and ← / →) for older / newer. Long boards
+  its neighbours of that day as dimmed frames, ‹ / › (and ← / →) for older / newer. The focused
+  photo or video is a button that opens the media viewer over that day's media. Long boards
   mount only the chunks near the viewport.
 - **The voice radio** (`features/memories/radio/`): a paper page whose header is the night band
   (`PageHeader tone="night"`: `bg-memories-night-top`, the colour the station's night begins with,
@@ -1322,7 +1389,9 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   opacity-60` across the 40 px gutter; an hour quiet in this year but not in another is a
   `border-dashed border-strong` outline with 「這個時段沒有訊息」 in `text-caption text-muted` when
   tall enough. An older year's stills wear `sepiaClass`; with several people each card shows her
-  small avatar. The columns keep their width and the day view's scroller scrolls sideways.
+  small avatar. The columns keep their width and the day view's scroller scrolls sideways. A picture
+  in an expanded card opens the media viewer, as in the day view's other two modes (one hook,
+  `shared/useDayMediaViewer.tsx`).
 - **彼女の24時間** (`features/memories/day24/`): the memoir's `day24` tab (reached from the link in
   the memoir hero's facts line, neither text tab pressed). A serif title with her name `lang="ja"`, a `text-secondary`
   subtitle, and a narrow `bg-memories-sky` day line (morning at the top, night at the bottom, no
@@ -1598,7 +1667,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled copy of the style shown in a portal on
   `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`); Save
   draws it at each element's exact font size, so the PNG breaks its lines where the preview does
-  (`npm run check:poster-breaks` checks every gallery poster in every locale).
+  (`npm run check:poster-breaks` checks every gallery poster in every locale, at 100 % and 150 % display scaling).
+  A line that must not wrap says so (`whitespace-nowrap`): the image keeps the width measured on screen,
+  which display scaling can make narrower than the text.
 - **Poster styles.** The page draws the style shown: Sentence (`PosterView`) or one of the Title page,
   Year map and Twelve months views in `poster/styles/`. Each style root is 448 × 560 with
   `[forced-color-adjust:none]` (the poster is artwork) and every style ends in `PosterFoot`
@@ -1682,7 +1753,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   the slide says 46 / 38 / 34 / 30 / 25), `SlideSub` (serif 18, `text-secondary`) and `Stamp`
   (sans, `tracking-stage-meta`, `text-muted`); `HerText` (her words: `MemoryText` in
   `font-reading`, the nickname underlined) and `HerVertical` (her sentence in `vertical-rl`
-  columns from `vsplit`, 1–2 digit numbers upright, the nickname marked by a line beside it,
+  columns from `vsplit`, a kaomoji never cut (`kaomoji.ts`), 1–2 digit numbers upright, the nickname marked by a line beside it,
   `leading-stage-vertical` and `tracking-stage-vertical`); `StagePhoto` (`object-cover` at the focus of `objectPosition`;
   `ImageOff` on a paper card, or on the frame's own ground on a dark frame, when the photo is
   missing or fails). Fitted text picks a ladder
@@ -1720,8 +1791,9 @@ The personal year poster (`features/memories/recap/personal/`) is drawn on `bg-r
 1080 × 1350. Its geometry is written in export units (`slope.ts`) and scaled by 448 / 1080 when drawn;
 an inline `style` carries positions, sizes, the line's rotation and line heights only. Type sizes
 follow the poster rule: the variable `--ds-recap-poster-fit-size` with `text-recap-poster-fit`, never
-an inline font size. The rising line and its dotted stretch are `bg-recap-heat-2`; a dot is
-`bg-accent-strong` in a `bg-memories-paper` ring; the eyebrow, the year and the signature are
+an inline font size. The rising line and its dotted stretch are `fill-recap-heat-2`; a dot is
+`fill-accent-strong` in a `fill-memories-paper` ring, each colour an SVG over the poster with its fill on the
+root (the export drops classes inside an SVG, and snaps a CSS box this small to whole px, which turns a dot oval); the eyebrow, the year and the signature are
 `text-accent-strong` (identity); each date is `text-secondary` (metadata, not identity); notes and
 the footnote are `text-muted`. A pure fit (`fitPersonal.ts`) steps the type down for the whole
 poster, then lets a line wrap to two rows and drops its note (a wrapped line is balanced and broken
@@ -1775,7 +1847,8 @@ buttons are not drawn when a viewer holds a single item.
 
 `Z_INDEX` (`frontend/src/constants/zIndex.ts`) is the only source of layering for
 overlays: `DROPDOWN` 50 (menus anchored in the frame), `DIALOG` 100 plus `DIALOG_STEP` 10 per
-stacked dialog, `POPOVER` 1000 (portaled menus, above any dialog) and `TOAST` 1100 (above
+stacked dialog, `POPOVER` 1000 (portaled menus, above any dialog), `TOUR` 1050 (the tour
+spotlight, above menus and dialogs; see "Tour spotlight") and `TOAST` 1100 (above
 everything, e.g. the settings error toast, which waits for open dialogs to close). No
 `z-[…]`, `z-40` or `z-50` classes; `z-10` / `z-20` stay for stacking inside one frame (sticky
 headers, viewer chrome).
@@ -1820,6 +1893,11 @@ while the notice still shows. The wrapper that centres its sheet takes the same 
 scrolls when the sheet is taller than the space left. No other page is moved: over the main
 view the notice lies above the content while it shows.
 
+**The app usage invitation** (`shell/components/UsageInvite.tsx`) is a card in `#root` at
+`Z_INDEX.DROPDOWN`, brand scope, beside the rails (`left-32`) and above the row of floating controls
+at the bottom (`bottom-20`). It is hidden, still mounted, while a dialog, a call or the settings
+error toast is on screen.
+
 **Announcements.** A transient message that is not an alert (a clipboard toast, the incoming
 call's text) is announced through the one announcer: `LiveRegionHost`, an always-mounted,
 visually hidden polite `role="status"` mounted once beside `App` (`shell/main.tsx`). Components
@@ -1832,6 +1910,11 @@ changes; with none open it is in `<body>`. An identical message announces again 
 cleared, then set a moment later). A message stays announceable for 3 s: if the region moves in
 that window the text is set again in its new place, after it the message is stale and is not
 replayed. Errors that need a decision stay `role="alert"` (the settings error toast).
+A short result shown beside the control that was pressed (search's load more and rebuild, "View
+images", a saved output folder, a poster handed to the save window) uses `InlineToast` with
+`useInlineToast` (`core/common/`): 4 s, announced by the hook, gone when the action is tried again.
+A media copy's result is the same toast (`MediaActionToast`): a larger pill at the top centre of a
+viewer or video, inline under a voice card.
 `SettingRow` links its control to the row's description and error (`aria-describedby`;
 `aria-invalid` on an error, for fields and switches only, not a plain button). Real screen-reader
 behaviour (NVDA / Narrator on WebView2) has to be checked by hand on Windows.

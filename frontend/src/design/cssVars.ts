@@ -39,6 +39,7 @@ export function staticTokenVars(): Record<string, string> {
     vars['--ds-ease-standard'] = easingCss(motion.easing.standard);
     for (const [name, ms] of Object.entries(motion.loading)) vars[`--ds-loading-${kebab(name)}`] = `${ms}ms`;
     vars['--ds-font-family-reading'] = fontFamily.reading;
+    vars['--ds-font-family-mono'] = fontFamily.mono;
     // First-paint defaults; installLanguageFonts() overrides them per UI language.
     vars['--ds-font-family-sans'] = fontFamily.sansJp;
     vars['--ds-font-family-serif'] = fontFamily.reading;

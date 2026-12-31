@@ -29,6 +29,7 @@ function renderModal(appSettings: AppSettings = base, onSaveSettings = vi.fn().m
             activeService="hinatazaka46"
             onVerifyAndFix={() => {}}
             onDeepResync={() => {}}
+            onReplayTour={() => {}}
         />,
     );
     return onSaveSettings;
@@ -38,7 +39,7 @@ function renderModal(appSettings: AppSettings = base, onSaveSettings = vi.fn().m
 function renderModalWith(appSettings: AppSettings) {
     const props = {
         outputDirInput: '/out', onSelectFolder: () => {}, onSaveSettings: vi.fn().mockResolvedValue(true), onClose: () => {},
-        activeService: 'hinatazaka46', onVerifyAndFix: () => {}, onDeepResync: () => {},
+        activeService: 'hinatazaka46', onVerifyAndFix: () => {}, onDeepResync: () => {}, onReplayTour: () => {},
     };
     const view = render(<SettingsModal appSettings={appSettings} {...props} />);
     return { rerender: (next: AppSettings) => view.rerender(<SettingsModal appSettings={next} {...props} />) };

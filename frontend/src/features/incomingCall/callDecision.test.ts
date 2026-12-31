@@ -93,6 +93,8 @@ describe('decideCall', () => {
 
     it.each([
         ['no_photo', { photoUrl: undefined }],
+        ['quiet_jump', { quietIds: new Set([10]) }],
+        ['quiet_jump', { quietIds: new Set([10]), dismissedIds: new Set([10]) }],
         ['dismissed_this_visit', { dismissedIds: new Set([10]) }],
         ['call_active', { callActive: true }],
     ] as const)('skips with %s', (reason, over) => {

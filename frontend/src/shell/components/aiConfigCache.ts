@@ -59,3 +59,19 @@ export async function readAiConfig(): Promise<StoredAiConfig> {
         targetLang: data.target_language ?? null,
     };
 }
+
+/** The model setting that lets the app choose; its label names the model it stands for now. */
+export const AUTO_MODEL = 'auto';
+
+/** The models offered, by provider. */
+export type AiModels = Record<string, { id: string; label: string }[]>;
+
+/**
+ * Read the models offered. Answers at once with the last known list; with `refresh`, a list older
+ * than a day is first read again from the provider. Rejects when the backend cannot be reached.
+ */
+export async function readAiModels(refresh = false): Promise<AiModels> {
+    const res = await fetch(`/api/translation/models${refresh ? '?refresh=true' : ''}`, { signal: aiRequestLimit() });
+    if (!res.ok) throw new Error('models refused');
+    return await res.json();
+}

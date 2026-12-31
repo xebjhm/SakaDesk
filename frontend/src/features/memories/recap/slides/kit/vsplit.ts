@@ -5,6 +5,7 @@
  *
  * A cut is never allowed before a small kana, ん, を, a closing bracket or a mark, after an opening
  * bracket, inside an emoji sequence (a joined or modified emoji, a flag, a keycap, a tag sequence),
+ * between a character and its combining marks, inside a kaomoji (`kaomoji.ts`; a space in it is no pause),
  * between two ASCII characters neither of which is a space, inside a listed word
  * ({@link KEEP_TOGETHER} or {@link ATTACHED}, longest match first over both), before an attached word
  * unless a pause comes before it, or between an honorific お / ご and what it honours (a kanji right
@@ -50,6 +51,7 @@
  * real sentences, a word at a time.
  */
 import { isNicknamePlaceholder } from '../../../../messages/utils/nickname';
+import { insideKaomoji } from './kaomoji';
 import { dlen, isModifier, isRegionalIndicator, tokenWidth, tokens } from './text';
 import { SENTENCE_INSET, SENTENCE_PITCH, STAGE_W } from './stage';
 import { TEXT_SIDES } from './textSide';
@@ -58,7 +60,7 @@ import { TEXT_SIDES } from './textSide';
 export const VERTICAL_SIZES = [46, 42, 38, 34, 30, 25] as const;
 export type VerticalSize = (typeof VERTICAL_SIZES)[number];
 
-// The modifiers (U+FE0F, U+200D, skin tones, keycap, tags) are kept off a column's top by `isModifier`.
+// The modifiers (U+FE0F, U+200D, skin tones, keycap, tags, combining marks) are kept off a column's top by `isModifier`.
 const NO_BREAK_BEFORE = new Set(Array.from('、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，んを'));
 const NO_BREAK_AFTER = new Set(Array.from('「『（(['));
 const STRONG = new Set(Array.from('、。！？!?'));
@@ -187,6 +189,8 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         endsWord.add(i + hit.w.length);
         i += hit.w.length;
     }
+    /** The tokens that continue a kaomoji. */
+    const inFace = insideKaomoji(tok);
     /** Does a word the rules can see end just before token `i`? */
     const knownEnd = (i: number): boolean =>
         isKanjiOrKatakana(tok[i - 1]) || isNicknamePlaceholder(tok[i - 1] ?? '') || endsWord.has(i);
@@ -258,9 +262,9 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     const ok = (i: number): boolean => {
         const cur = tok[i];
         const prev = tok[i - 1];
-        if (inside.has(i) || honorific(i - 1) || leans(i) || marksStart(i) || compound(i)) return false;
+        if (inside.has(i) || inFace.has(i) || honorific(i - 1) || leans(i) || marksStart(i) || compound(i)) return false;
         if (startsAttached.has(i) && !pause(i)) return false;
-        if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur))) return false;
+        if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur)) || /^\p{M}$/u.test(cur)) return false;
         if (prev === '\u{200D}' || NO_BREAK_AFTER.has(prev)) return false;
         if (isRegionalIndicator(cpOf(cur)) && indicatorsBefore(i) % 2 === 1) return false;
         if (isAsciiChar(prev) && isAsciiChar(cur) && prev !== ' ' && cur !== ' ') return false;

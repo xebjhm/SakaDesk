@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from '../i18n';
 import { aiErrorKey } from '../i18n/aiError';
 import { clientLog } from '../utils/clientLog';
+import { noteUse } from '../core/usage/usageStore';
 
 export interface TranscriptionSegment {
     start: number;
@@ -130,6 +131,8 @@ export function useTranscription(
             clientLog('chat_load', { outcome: 'transcribe_skipped', reason: 'no_member_path', ...(messageId ? { message_id: messageId } : {}) });
             return;
         }
+
+        noteUse('transcription');
 
         // Supersede any prior in-flight run and track this one so a message
         // change (effect cleanup) can abort it before it writes stale state.

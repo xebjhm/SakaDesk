@@ -46,7 +46,7 @@ function renderModal(appSettings: AppSettings = base, props: Partial<React.Compo
     render(
         <SettingsModal appSettings={appSettings} outputDirInput="/out" onSelectFolder={onSelectFolder}
             onSaveSettings={onSaveSettings} onClose={onClose} activeService="hinatazaka46"
-            onVerifyAndFix={onVerifyAndFix} onDeepResync={onDeepResync} {...props} />,
+            onVerifyAndFix={onVerifyAndFix} onDeepResync={onDeepResync} onReplayTour={vi.fn()} {...props} />,
     );
     return { onSaveSettings, onClose, onDeepResync, onVerifyAndFix, onSelectFolder };
 }
@@ -279,7 +279,7 @@ describe('sync tab saving', () => {
             const statusReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/blogs/backup/status').length;
             const { unmount } = render(
                 <SettingsModal appSettings={{ ...base, blogs_full_backup: true }} outputDirInput="/out" onSelectFolder={vi.fn()}
-                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} />,
+                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} onReplayTour={vi.fn()} />,
             );
             await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_backup', outcome: 'ok' }));
             const before = statusReads();
@@ -308,7 +308,7 @@ describe('sync tab saving', () => {
             const statusReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/blogs/backup/status').length;
             const { unmount } = render(
                 <SettingsModal appSettings={{ ...base, blogs_full_backup: true }} outputDirInput="/out" onSelectFolder={vi.fn()}
-                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} />,
+                    onSaveSettings={vi.fn()} onClose={vi.fn()} activeService="hinatazaka46" onVerifyAndFix={vi.fn()} onDeepResync={vi.fn()} onReplayTour={vi.fn()} />,
             );
             await waitFor(() => expect(signals).toHaveLength(1));
             await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
@@ -350,6 +350,27 @@ describe('sync tab saving', () => {
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'error' }));
         expect(clientLog).not.toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'ok' });
         await waitFor(() => expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled());
+        expect(await screen.findByText(i18n.t('settings.cleanBlogFailed'))).toBeInTheDocument();
+    });
+
+    it('a failed DELETE says so on the row, and the next one that works drops it', async () => {
+        useAppStore.setState({ selectedServices: ['hinatazaka46'] });
+        let offline = true;
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (init?.method === 'DELETE' && offline) throw new Error('offline');
+            if (url.startsWith('/api/blogs/cache-size')) return { ok: true, json: async () => ({ size_bytes: 2048 }) };
+            if (url === '/api/blogs/backup/status') return { ok: true, json: async () => ({ running: {} }) };
+            return { ok: true, json: async () => ({}) };
+        });
+        renderModal({ ...base, blogs_full_backup: true });
+        await confirmDeleteBackup();
+        expect(await screen.findByText("Couldn't delete the backup just now. Try again in a moment.")).toBeInTheDocument();
+        expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'error' });
+        offline = false;
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled());
+        await confirmDeleteBackup();
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'ok' }));
+        expect(screen.queryByText(i18n.t('settings.cleanBlogFailed'))).toBeNull();
     });
 
     it('one refused DELETE out of two logs the clean as partial with the failure count', async () => {
@@ -364,6 +385,7 @@ describe('sync tab saving', () => {
         await confirmDeleteBackup();
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'settings_blog_clean', outcome: 'partial', count: 1 }));
         await waitFor(() => expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled());
+        expect(await screen.findByText(i18n.t('settings.cleanBlogFailed'))).toBeInTheDocument();
     });
 
     it('a refused cache-size read and a refused backup status log partial / error, never ok', async () => {
@@ -666,6 +688,159 @@ describe('AI tab', () => {
         expect(await screen.findByText('Saved securely in credential manager')).toBeInTheDocument();
     });
 
+    describe('models', () => {
+        const AUTO = (label: string) => ({ gemini: [{ id: 'auto', label }, { id: 'gemini-9-flash', label: 'Gemini 9 Flash' }] });
+        /** The last known list, then the one read again; `config` is what the backend has stored. */
+        function mockModels(second: () => Promise<unknown>, config: { model: string } = { model: 'auto' }) {
+            const answer = mockAi();
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/config') return { ok: true, json: async () => ({ provider: 'gemini', has_api_key: true, api_key_masked: MASKED, target_language: null, ...config }) };
+                if (url === '/api/translation/models') return { ok: true, json: async () => AUTO('Gemini 1 Flash-Lite') };
+                if (url === '/api/translation/models?refresh=true') return { ok: true, json: second };
+                return answer(url, init);
+            });
+        }
+
+        it('the automatic choice names its model, first the last known one and then the current one', async () => {
+            let release: () => void = () => {};
+            const held = new Promise<void>((resolve) => { release = resolve; });
+            mockModels(async () => { await held; return AUTO('Gemini 2 Flash-Lite'); });
+            renderModal();
+            await openAi();
+            expect(await screen.findByRole('option', { name: 'Automatic (recommended): Gemini 1 Flash-Lite' })).toBeInTheDocument();
+            await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('auto'));
+            release();
+            expect(await screen.findByRole('option', { name: 'Automatic (recommended): Gemini 2 Flash-Lite' })).toBeInTheDocument();
+        });
+
+        it('a failed second read leaves the last known list', async () => {
+            mockModels(async () => { throw new Error('offline'); });
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/translation/models?refresh=true')).toBe(true));
+            expect(screen.getByRole('option', { name: 'Automatic (recommended): Gemini 1 Flash-Lite' })).toBeInTheDocument();
+        });
+
+        it('a saved model that is no longer offered shows its replacement', async () => {
+            const config = { model: 'gemini-9-flash' };
+            mockModels(async () => { config.model = 'auto'; return { gemini: [{ id: 'auto', label: 'Gemini 2 Flash-Lite' }] }; }, config);
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('auto'));
+        });
+
+        it('a new key reads the list again', async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/translation/models?refresh=true').length;
+            await waitFor(() => expect(reads()).toBe(1));
+            const input = await screen.findByLabelText('API Key');
+            await waitFor(() => expect(input).toBeEnabled());
+            fireEvent.change(input, { target: { value: KEY } });
+            fireEvent.blur(input);
+            await waitFor(() => expect(reads()).toBe(2));
+        });
+
+        const keyField = () => document.querySelector<HTMLInputElement>('input[type="password"]')!;
+        const providerSelect = () => screen.getByLabelText('Provider');
+
+        it('a key typed for one provider is neither kept nor saved for the other', async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(keyField()).toBeEnabled());
+            fireEvent.change(keyField(), { target: { value: KEY } });
+            fireEvent.blur(keyField());
+            await waitFor(() => expect(configureBodies()).toContainEqual({ api_key: KEY }));
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            await waitFor(() => expect(keyField()).toHaveValue(''));
+            await waitFor(() => expect(keyField()).toBeEnabled());
+            fireEvent.blur(keyField());
+            await waitFor(() => expect(configureBodies().slice(-1)[0]).toMatchObject({ provider: 'groq' }));
+            expect(configureBodies().filter(b => b.api_key)).toHaveLength(1);
+        });
+
+        it('a key typed before the provider change is confirmed names its provider', async () => {
+            const answer = mockAi();
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(keyField()).toBeEnabled());
+            let release = () => {};
+            const held = new Promise<void>(resolve => { release = resolve; });
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/configure') await held;
+                return answer(url, init);
+            });
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            fireEvent.change(keyField(), { target: { value: KEY } });
+            fireEvent.blur(keyField());
+            release();
+            await waitFor(() => expect(configureBodies().slice(-1)[0]).toMatchObject({ provider: 'groq', api_key: KEY }));
+        });
+
+        it('a test answer goes when the provider changes, also one that comes later', async () => {
+            const answer = mockAi();
+            renderModal();
+            await openAi();
+            const button = screen.getByRole('button', { name: 'Test Connection' });
+            await waitFor(() => expect(button).toBeEnabled());
+            const success = i18n.t('translation.settings.testSuccess');
+            fireEvent.click(button);
+            expect(await screen.findByText(success)).toBeInTheDocument();
+            let release = () => {};
+            const held = new Promise<void>(resolve => { release = resolve; });
+            fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+                if (url === '/api/translation/test-connection') await held;
+                return answer(url, init);
+            });
+            fireEvent.click(button);
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            expect(screen.queryByText(success)).not.toBeInTheDocument();
+            await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
+            expect(screen.queryByText(success)).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ['gemini', 'Google', 'aistudio.google.com'],
+            ['groq', 'Groq', 'console.groq.com'],
+            [null, 'the AI provider you choose', null],
+        ])('with %s chosen, the tab says that content goes to %s', async (provider, company, keyHost) => {
+            mockAi({ provider });
+            renderModal();
+            await openAi();
+            for (const name of ['Transcription', 'Translation']) {
+                await waitFor(() => expect(screen.getByRole('switch', { name })).toHaveAccessibleDescription(expect.stringContaining(`sent to ${company}`)));
+            }
+            const link = screen.queryByRole('link', { name: 'Get an API key' });
+            expect(link && new URL(link.getAttribute('href')!).host).toBe(keyHost);
+        });
+
+        it('Groq is marked as on trial, in the list and once chosen', async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            await waitFor(() => expect(providerSelect()).toBeEnabled());
+            const names = [...providerSelect().querySelectorAll('option')].map(o => o.textContent);
+            expect(names).toEqual(['—', 'Google Gemini', 'Groq (trial)']);
+            const note = i18n.t('translation.dataPolicy.groqTrial');
+            expect(screen.queryByText(note)).not.toBeInTheDocument();
+            fireEvent.change(providerSelect(), { target: { value: 'groq' } });
+            expect(await screen.findByText(note)).toBeInTheDocument();
+        });
+
+        it("links to Google's own pages for the key, the limits and the prices", async () => {
+            mockAi();
+            renderModal();
+            await openAi();
+            for (const [name, host] of [['Get an API key', 'aistudio.google.com'], ['Your limits', 'aistudio.google.com'], ['Prices', 'ai.google.dev']]) {
+                const link = await screen.findByRole('link', { name });
+                expect(new URL(link.getAttribute('href')!).host).toBe(host);
+                expect(link).toHaveAttribute('target', '_blank');
+            }
+        });
+    });
+
     it('of two quick changes, a refused first one does not stay on screen or in force', async () => {
         useAppStore.setState({ translationEnabled: true, translationTargetLanguage: null });
         const answer = mockAi();
@@ -816,8 +991,8 @@ describe('AI tab', () => {
         mockAi();
         renderModal();
         await openAi();
-        expect(screen.getByRole('switch', { name: 'Transcription' })).toHaveAccessibleDescription(i18n.t('settings.transcriptionDeviceDesc'));
-        expect(screen.getByRole('switch', { name: 'Translation' })).toHaveAccessibleDescription(i18n.t('translation.settings.titleDesc'));
+        expect(screen.getByRole('switch', { name: 'Transcription' })).toHaveAccessibleDescription(i18n.t('settings.transcriptionDeviceDesc', { company: 'Google' }));
+        expect(screen.getByRole('switch', { name: 'Translation' })).toHaveAccessibleDescription(i18n.t('translation.settings.titleDesc', { company: 'Google' }));
     });
 
     it.each([['refused'], ['reject']] as const)('a %s key save shows an error, logs it, and never claims the key is saved', async (outcome) => {

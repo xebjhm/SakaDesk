@@ -44,6 +44,14 @@ describe('MessageBubble component', () => {
     service: '日向坂46',  // Required for media URL construction
   }
 
+  it('marks its outer element for the tour, but not as a read-only keepsake', () => {
+    const { container, rerender } = render(<MessageBubble {...defaultProps} />)
+    expect(container.firstElementChild).toHaveAttribute('data-tour', 'favorite')
+    expect(container.querySelectorAll('[data-tour="favorite"]')).toHaveLength(1)
+    rerender(<MessageBubble {...defaultProps} readOnly />)
+    expect(container.querySelector('[data-tour="favorite"]')).toBeNull()
+  })
+
   it('should render text message content', () => {
     render(<MessageBubble {...defaultProps} />)
     expect(screen.getByText('Hello world')).toBeInTheDocument()
@@ -473,10 +481,10 @@ describe('MessageBubble read-only and time zone (Memories)', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
-  it('opens no menu when read-only', () => {
+  it('offers no favourite in the menu when read-only', () => {
     render(<MessageBubble {...props} readOnly />)
     fireEvent.contextMenu(screen.getByText('Hello world'))
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /favou?rites/i })).toBeNull()
   })
 
   it.each([

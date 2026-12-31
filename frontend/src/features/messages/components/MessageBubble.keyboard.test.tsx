@@ -15,13 +15,14 @@ describe('MessageBubble keyboard paths (UI health A-K4, A-K8)', () => {
         server.use(http.get('/api/app-state/translations', () => HttpResponse.json({})));
     });
 
-    it('offers a star toggle, hidden until keyboard focus is in the row', async () => {
+    it('offers a star toggle, hidden until keyboard focus (or the pointer) is in the row', async () => {
         const onToggleFavorite = vi.fn();
         render(<MessageBubble message={msg} member_name="n" onToggleFavorite={onToggleFavorite} />);
         const star = screen.getByRole('button', { name: 'Favorite' });
         expect(star).toHaveAttribute('aria-pressed', 'false');
         expect(star).toHaveClass('opacity-0', 'focus-visible:opacity-100');
-        // No invisible hit target: a stray mouse click must not set a favourite on the official app.
+        // No invisible hit target: while the star is hidden, a stray mouse click must not set a
+        // favourite on the official app (row hover shows it: MessageBubble.favoriteButton.test.tsx).
         expect(star).toHaveClass('pointer-events-none', 'focus-visible:pointer-events-auto', 'group-has-[:focus-visible]/row:pointer-events-auto');
         star.focus();
         await userEvent.keyboard('{Enter}');

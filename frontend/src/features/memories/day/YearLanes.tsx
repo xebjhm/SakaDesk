@@ -4,6 +4,7 @@ import { logMemoriesToggle } from '../memoriesLog';
 import { shownTexts } from '../shared/captions';
 import { sepiaClass } from '../shared/sepia';
 import { useBubbleVoices } from '../shared/useBubbleVoices';
+import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import type { DayMember, DayYearsYear } from '../types';
 import { dayPeople, type DayPerson } from './people';
 import { formatShortDayWeekday } from './format';
@@ -46,7 +47,8 @@ const msgKey = (m: { service: string; room: string; id: number }) => `${m.servic
  * 90 minutes, `MATCH_WINDOW_MS`) are joined by faint dotted guide lines; an hour that is quiet in a year
  * while another year has messages shows a faint dashed gap. Cards are the swimlanes' `LaneCard`
  * (a click expands it, with the jump to her chat; `memories_toggle` `lane_card`); an older year's
- * stills are aged with `sepiaClass`. With more than one person each card shows her small avatar.
+ * stills are aged with `sepiaClass`. An expanded picture opens the media viewer over every year's
+ * media, oldest first. With more than one person each card shows her small avatar.
  * Year columns stretch to fill the pane and keep a `min-w-56`, so many years scroll sideways
  * inside the day view's scroller (the opaque axis stays sticky on the left, from its very edge).
  */
@@ -59,6 +61,7 @@ export const YearLanes: React.FC<YearLanesProps> = ({ members, years }) => {
     const allMessages = useMemo(() => years.flatMap((y) => y.messages), [years]);
     const people = useMemo(() => new Map<string, DayPerson>(dayPeople(members, allMessages).map((p) => [p.key, p])), [members, allMessages]);
     const shown = useMemo(() => shownTexts(allMessages), [allMessages]);
+    const { opener, viewer } = useDayMediaViewer(allMessages, { nameOf: (m) => people.get(m.person_key)?.name ?? '' });
     const entries: LaneEntry[][] = useMemo(
         () => years.map((y) => y.messages.map((m) => ({ key: msgKey(m), kind: m.kind, clock: clockMs(m.ts) }))),
         [years],
@@ -189,12 +192,14 @@ export const YearLanes: React.FC<YearLanesProps> = ({ members, years }) => {
                                     shown={shown}
                                     thumbClassName={sepiaClass(y.year)}
                                     showAvatar={several}
+                                    onMediaClick={opener(m)}
                                 />
                             );
                         })}
                     </div>
                 </section>
             ))}
+            {viewer}
         </div>
     );
 };

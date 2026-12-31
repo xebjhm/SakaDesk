@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-01
+
+### Added
+- **You can copy her words.** Message text, translations and voice transcripts
+  can now be selected and copied with Ctrl+C. Or right-click a message and
+  choose "Copy text"; in Memories the same menu also takes you to the chat.
+- **A short tour shows new users where things are**, lighting up each control in
+  turn. It can be watched again from Settings or the gear menu, and each media
+  viewer shows its keyboard shortcuts the first time it opens.
+- **Groq can be used for transcription and translation, on trial**, as well as
+  Gemini. It also has a free plan and normally does not keep what you send, but
+  it has not been used much here yet, so please report anything odd. SakaDesk
+  stores a key for each, so you can switch in Settings without typing it again.
+
+### Changed
+- **"View in chat" is everywhere a message is shown.** Every message in
+  Memories (day pages, favourites, cards, the radio, today's pull and more)
+  and every photo or video opened from a chat or from Favourites can now take
+  you straight to that message in the chat. A month's cover in the album has
+  it too, and so does the year recap: on a page with several of her messages
+  the button lists them so you can pick one. A letter you sent now opens the
+  chat at the letter itself. Arriving this way stays quiet: a voice message
+  still waiting unread in that chat does not ring as a call.
+- **Copying and saving work the same everywhere.** Where SakaDesk offers them,
+  a voice message can now be copied like a photo or video, the D key saves a
+  photo or voice message as it does a video. Photos and videos on a gacha card or in a month of the memoir open
+  in the full viewer, and the radio's voice on air can be saved or copied too.
+- **The Gemini model keeps itself up to date.** Settings → AI now offers
+  "Automatic", which uses Google's newest Flash-Lite model and names it. You
+  can still pick a Flash or Flash-Lite model from the list, which now comes
+  from Google. If you used Gemini 3.1 Flash-Lite, you are moved to Automatic; if
+  you used 3.5 Flash, to 3.6 Flash.
+- **Settings → AI links to Google's own pages for limits and prices.** The
+  figures shown before could be out of date without notice.
+
+### Fixed
+- **"View in chat" stays on the message it opened.** In a chat opened for the
+  jump, photos loading above could push the message out of view.
+- **Full screen works for videos.** The full-screen button and the F key did
+  nothing in the app. They now fill the whole screen, and Esc or F brings the
+  window back.
+- **The tour's "keep the messages you like" step lights a whole message.** It
+  could light a thin strip of a message at the bottom edge.
+- **Video shortcuts keep working after you use the progress or volume bar.**
+  Space, M and the arrow keys used to stop until the picture was clicked again.
+  In the voice list, the left and right arrows now skip five seconds as the
+  buttons say.
+- **Photos and videos open everywhere in Memories.** In "By member", "Same day
+  over the years" and the strip around a favorite, they looked clickable but
+  did nothing.
+- **A star appears beside a message when you point at it**, so adding a
+  favorite no longer needs a right-click, and a short note confirms it. In the
+  favorites list you can now go back to the message in the chat or remove it.
+- **Esc in search closes only the open list**, not the whole search, and
+  Ctrl+K works with Caps Lock on.
+- **A Traditional Chinese system starts in Traditional Chinese.** It could
+  start in Simplified when the installer had not set a language.
+- **You are told when something could not be done.** Opening a member's
+  images, removing a blog backup, setting a chat background and loading more
+  search results used to fail without a word.
+- **A loading sign no longer shows up late now and then.** It should appear
+  after a moment, but could stay blank for about three seconds. In the same way,
+  a very long wait could go without its explanation or Cancel button.
+- **Kaomoji and new emoji no longer turn into boxes.** Faces such as
+  ( ･᷅-･᷄ ), letters borrowed from rare scripts, and emoji newer than your
+  Windows now show as the member wrote them, in messages, notes, blogs and
+  Memories. A saved year poster also keeps a kanji or kana with a rare mark.
+- **A kaomoji stays in one piece in the year recap.** On the sentence page and
+  the year poster, a face such as ( ¨̮ ) is no longer split between two
+  columns.
+- **"My year" saves the way it looks.** On a screen scaled above 100 %, the
+  heading of the saved image broke in two and ran into the year. Its dots are
+  now round as well. The date on a year poster could break the same way.
+- **Transcripts no longer jump ahead after the first minute.** A sentence
+  spoken at 1:09 could be marked 1:49, so its subtitle came late and tapping it
+  led to the wrong place. For a transcript you already have, press the redo
+  button beside its title to get correct times.
+- **A mistyped Gemini API key is now reported as a wrong key.** Test connection
+  used to say that the provider could not be reached.
+
 ## [0.6.0] - 2026-12-30
 
 ### Changed
@@ -1424,7 +1504,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate limiting on sensitive endpoints
 - Input validation and sanitization
 
-[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/xebjhm/SakaDesk/compare/v0.5.0...v0.5.1

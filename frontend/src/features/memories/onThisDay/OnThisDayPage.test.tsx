@@ -167,11 +167,18 @@ describe('OnThisDayPage overview, details', () => {
     });
 
     it('opens the date picker on the month being viewed', async () => {
-        renderPage({ page: 'onThisDay', monthDay: '02-14' });
-        await screen.findAllByTestId('otd-column');
-        await userEvent.click(screen.getByRole('button', { name: /Choose a date/ }));
-        const dialog = await screen.findByRole('dialog');
-        expect(within(dialog).getByRole('button', { expanded: false, name: /^February 2026/ })).toBeInTheDocument();
+        // The picker opens in this year, so the clock is held: the expected year must not follow the calendar.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-06-15T03:00:00Z'));
+        try {
+            renderPage({ page: 'onThisDay', monthDay: '02-14' });
+            await screen.findAllByTestId('otd-column');
+            await userEvent.click(screen.getByRole('button', { name: /Choose a date/ }));
+            const dialog = await screen.findByRole('dialog');
+            expect(within(dialog).getByRole('button', { expanded: false, name: /^February 2026/ })).toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 

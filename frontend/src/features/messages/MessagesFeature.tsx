@@ -42,10 +42,11 @@ import { LetterViewerModal } from '../../core/modals/LetterViewerModal';
 import { ConfirmDialog } from '../../shell/components/ConfirmDialog';
 import type { MediaViewerItem } from '../../core/media/PhotoDetailModal';
 import { memberImageUrl } from './profileImages';
-import { resizedAvatarUrl } from './mediaUrl';
+import { buildMediaUrl, resizedAvatarUrl } from './mediaUrl';
 import { useAvatarWidth } from './hooks/useAvatarWidth';
 import { useIncomingCall } from '../incomingCall/useIncomingCall';
 import { CallOverlay } from '../incomingCall/CallOverlay';
+import { useTourShowing } from '../../shell/tour/tourShowing';
 import { isCallPopupActive } from '../callPopup/callPopupApi';
 import { useTimelineKeyNav } from './hooks/useTimelineKeyNav';
 import { useTimelineJump } from './hooks/useTimelineJump';
@@ -62,6 +63,7 @@ import { setFavorite } from '../../utils/favoriteApi';
 import { clientLog } from '../../utils/clientLog';
 import { EMPTY_FAVORITES, applyFavoriteOverrides, pruneFavoriteOverrides, setFavoriteIn, withFavorite } from './favoriteOverrides';
 import { storeRoom } from './roomCache';
+import { FavoriteToast, type FavoriteNotice } from './components/FavoriteToast';
 import { ChatSkeleton } from './components/ChatSkeleton';
 import { CHAT_LOAD_TIMEOUT_MS, deriveChatLoad, type ChatLoadFailure } from './chatLoadState';
 
@@ -176,6 +178,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const { t } = useTranslation();
     // False while Messages is kept mounted behind another feature (ContentArea, Decision 7 of plan F).
     const featureActive = useFeatureActive();
+    // The feature tour shows Messages by itself: until it is over, the room on screen was not opened
+    // by the user, so it does not ring and is not marked read on the phone.
+    const touring = useTourShowing();
     // A boolean slice: progress ticks re-render only SyncStatusPill, not this component.
     const isSyncing = useSyncProgressStore(selectIsSyncing);
 
@@ -290,6 +295,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const overridesRoomRef = useRef<string | undefined>(undefined);
     // `service|message id` of the ★ saves still waiting for their answer: one at a time per message.
     const favoritePendingRef = useRef(new Set<string>());
+    // What the toast says about the last ★ change: saved (added / removed) or not saved.
+    const [favoriteNotice, setFavoriteNotice] = useState<FavoriteNotice | null>(null);
+    const clearFavoriteNotice = useCallback(() => setFavoriteNotice(null), []);
     // Bumped after each successful fetch; the incoming-call hook evaluates on it
     // (never on the cached render, which may be stale).
     const [freshFetch, setFreshFetch] = useState<{ seq: number; dir: string } | null>(null);
@@ -360,6 +368,10 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     // Virtuoso's initialTopMostItemIndex on mount (no post-mount scroll races).
     const targetMessageId = useAppStore(s => s.targetMessageId);
     const setTargetMessageId = useAppStore(s => s.setTargetMessageId);
+    const targetLetterId = useAppStore(s => s.targetLetterId);
+    const quietChatPath = useAppStore(s => s.quietChatPath);
+    const setQuietChatPath = useAppStore(s => s.setQuietChatPath);
+    const setTargetLetterId = useAppStore(s => s.setTargetLetterId);
 
     // Restores the saved room of `service`, or clears the selection. Used by the group-switch effect
     // and by the hidden → shown edge (a group switch made from Blogs or Memories restores on show).
@@ -684,6 +696,15 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             syncReadPrevRef.current = { ...prev, active: false };
             return;
         }
+        if (touring) {
+            // As if hidden, unless the user had this room open already: when the tour is over and they
+            // stay, it counts as shown again.
+            if (selectedGroupDir && (selectedGroupDir !== prev.dir || !prev.active)) {
+                if (on) clientLog('chat_load', { outcome: 'deferred', reason: 'tour_read_sync' });
+                syncReadPrevRef.current = { ...prev, active: false };
+            }
+            return;
+        }
         syncReadPrevRef.current = { dir: selectedGroupDir, on, active: true };
         if (!selectedGroupDir || !on) return;
         // Shown together with another room (openChat): the room as last shown is not opened (the show
@@ -703,7 +724,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ service: parsedOpen.service, group_id: parsedOpen.groupId }),
         }).catch(() => {});
-    }, [selectedGroupDir, appSettings?.sync_read_to_phone, featureActive, opensAnotherRoom]);
+    }, [selectedGroupDir, appSettings?.sync_read_to_phone, featureActive, touring, opensAnotherRoom]);
 
     // Unread navigation state logic
     const isUnread = useCallback((msgId: number) => {
@@ -944,6 +965,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const openRevealConfirm = useCallback(() => setShowRevealConfirm(true), []);
     const openMemberProfile = useCallback(() => setShowMemberProfile(true), []);
     const clearTargetMessage = useCallback(() => setTargetMessageId(null), [setTargetMessageId]);
+    const clearTargetLetter = useCallback(() => setTargetLetterId(null), [setTargetLetterId]);
     const milestoneFooter = useMemo(() => (milestone ? <MilestoneFooter milestone={milestone} /> : undefined), [milestone]);
 
     // The letter viewer opened from a timeline letter (walks the timeline's letters chronologically);
@@ -966,6 +988,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         return ctx ? isCallPopupActive(ctx, messageId) : Promise.resolve(false);
     }, [selectedGroupDir]);
 
+    const clearQuietChat = useCallback(() => setQuietChatPath(null), [setQuietChatPath]);
     const callMember = isGroupChat ? undefined : Object.values(membersMap)[0];
     const incomingCall = useIncomingCall({
         service: messagesService,
@@ -974,16 +997,29 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         messages,
         member: callMember,
         name: formatName(callMember?.name || selectedName || ''),
-        // Hidden: off (a ringing call ends, as when the feature unmounted); undefined until settings
+        // Hidden, or shown by the feature tour: off (a ringing call ends, as when the feature unmounted); undefined until settings
         // load → no ring; a loaded value without the field defaults on.
-        enabled: !featureActive ? false : appSettings ? (appSettings.incoming_call_enabled ?? true) : undefined,
+        enabled: !featureActive || touring ? false : appSettings ? (appSettings.incoming_call_enabled ?? true) : undefined,
         isUnread,
         freshFetch,
         revealMessage,
         scrollToMessage,
         logContext: selectedGroupDir ? parseReadStatePath(selectedGroupDir) : null,
         isCallElsewhere,
+        // A Memories jump opened this room to show an older message: the voice waiting here stays silent.
+        quiet: selectedGroupDir !== undefined && quietChatPath === selectedGroupDir,
+        onQuietSeen: clearQuietChat,
     });
+    // The tour is over and the user stays in the room: the call it held back may ring now. A room
+    // still loading evaluates by itself, and one being left (openChat) does not count.
+    const wasTouringRef = useRef(touring);
+    useEffect(() => {
+        const was = wasTouringRef.current;
+        wasTouringRef.current = touring;
+        if (!was || touring || !featureActive || opensAnotherRoom()) return;
+        setFreshFetch(prev => (prev && prev.dir === selectedGroupDir ? { ...prev, seq: prev.seq + 1 } : prev));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the tour ends only
+    }, [touring]);
     // Hidden: no chat is reported as viewed, so its notifications come through.
     useUiStateReporter(featureActive ? selectedGroupDir : undefined);
     const callActive = incomingCall.phase !== 'idle';
@@ -1006,7 +1042,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         void jumpTo({ kind: 'date', date: dateStr });
     }, [jumpTo]);
 
-    // Build media items list for the viewer (all photos/videos/voices sorted by timestamp)
+    // Build media items list for the viewer (all photos/videos/voices sorted by timestamp). Each
+    // item's source link closes the viewer and shows its message in the open chat, through the
+    // same target the favourites and media dialogs set (`targetMessageId`, consumed by the list).
     const mediaItems = useMemo((): MediaViewerItem[] => {
         if (!messagesService) return [];
         return messages
@@ -1014,7 +1052,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             .map(m => {
                 const sender = getSenderInfo(m);
                 return {
-                    src: `/api/content/media/${encodeURIComponent(messagesService)}/${m.media_file!.split('/').map(encodeURIComponent).join('/')}`,
+                    src: buildMediaUrl(messagesService, m.media_file!),
                     type: m.type as 'picture' | 'video' | 'voice',
                     timestamp: m.timestamp,
                     avatarUrl: sender.avatar,
@@ -1023,16 +1061,22 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     messageId: m.id,
                     service: messagesService,
                     memberPath: getMemberPath(m),
+                    sourceLabel: t('memories.common.jumpToChat'),
+                    onSourceJump: () => {
+                        setMediaViewerIndex(null);
+                        setTargetMessageId(m.id);
+                    },
                 };
             });
-    }, [messages, messagesService, getSenderInfo, getMemberPath]);
+    }, [messages, messagesService, getSenderInfo, getMemberPath, t, setTargetMessageId]);
 
     const handleMediaClick = useCallback((mediaUrl: string, _type: string, _timestamp?: string) => {
         const idx = mediaItems.findIndex(item => item.src === mediaUrl);
         if (idx !== -1) setMediaViewerIndex(idx);
     }, [mediaItems]);
 
-    // Toggle favorite status: optimistic in `favoriteOverrides` (no timeline rebuild), then the API.
+    // Toggle favorite status: optimistic in `favoriteOverrides` (no timeline rebuild), then the API;
+    // the toast tells the outcome once it is known.
     const handleToggleFavorite = useCallback(async (messageId: number, currentState: boolean) => {
         if (!activeService) {
             // Defensive: the list only renders with a service, so no UI path reaches this (untestable).
@@ -1064,10 +1108,13 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             // Breadcrumb: ids and a code only.
             clientLog('chat_load', { outcome: 'favorite_save_failed', message_id: messageId });
             console.error('Failed to toggle favorite');
+            setFavoriteNotice({ outcome: 'failed' });
             return;
         }
         if (room) patchCachedFavorite(room, messageId, !currentState);
+        setFavoriteNotice({ outcome: currentState ? 'removed' : 'added' });
     }, [activeService, patchCachedFavorite]);
+    const removeFavorite = useCallback((messageId: number) => { void handleToggleFavorite(messageId, true); }, [handleToggleFavorite]);
 
     return (
         <div className="flex h-full w-full overflow-hidden">
@@ -1156,6 +1203,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             activeService={activeService || undefined}
                             onOpenCalendar={openCalendar}
                             onBackgroundChange={setBackgroundSettings}
+                            onRemoveFavorite={removeFavorite}
                             light={isLightHeader}
                             unreadCount={displayUnreadCount}
                             onRevealAll={openRevealConfirm}
@@ -1170,6 +1218,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                 <div
                     ref={timelineRef}
                     data-testid="chat-timeline"
+                    data-chat-loading={showWait || undefined}
                     className="flex-1 overflow-hidden relative isolate"
                     role="region"
                     aria-label={t('messageList.timeline')}
@@ -1267,6 +1316,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                             targetMessageId={targetMessageId}
                             onTargetMessageConsumed={clearTargetMessage}
                             onJumpToMessage={jumpToTargetMessage}
+                            targetLetterId={targetLetterId}
+                            onTargetLetterConsumed={clearTargetLetter}
+                            onJumpToLetter={jumpToLetter}
                             highlightedRowKey={highlightedRowKey}
                             getMemberPath={getMemberPath}
                             onOpenCalendar={openCalendar}
@@ -1358,6 +1410,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     onNavigate={setMediaViewerIndex}
                 />
             )}
+            <FavoriteToast notice={favoriteNotice} onDone={clearFavoriteNotice} />
             {/* Letter viewer (image and full text), opened from a letter in the timeline */}
             <LetterViewerModal
                 letters={timeline.letters}

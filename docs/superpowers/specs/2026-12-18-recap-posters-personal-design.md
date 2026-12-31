@@ -448,7 +448,8 @@ preview does: the export draws its clone at each element's exact font size
 (`withExactFontSizes` in `posterImage.ts`; the export library alone would
 draw each size 0.1 px under its whole-pixel floor), and
 `npm run check:poster-breaks` compares the line starts of the live poster
-and of the saved SVG for every gallery poster in every locale.
+and of the saved SVG for every gallery poster in every locale, at 100 % and
+150 % display scaling.
 
 ## 7. Logging, i18n, design system
 

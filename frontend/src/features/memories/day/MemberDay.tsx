@@ -1,11 +1,11 @@
 import React, { useMemo } from 'react';
-import { MessageCircle } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Button, Modal } from '../../../design/primitives';
+import { Modal } from '../../../design/primitives';
 import { fetchDay } from '../api';
 import type { MemoriesView } from '../memoriesLog';
 import { formatJstDate } from '../shared/jst';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import type { MemoryMessage } from '../types';
 import { formatDayHeading } from './format';
 import { MemoriesStatus } from '../shared/memoriesStatus';
@@ -25,16 +25,21 @@ interface MemberDayColumnProps {
     focus?: { room: string; id: number } | null;
     /** `data-testid` of the section; the heading is `<testId>-label`. */
     testId: string;
+    /** The view the list's jumps are logged for (`memories_jump` `target`); default `day`. */
+    from?: MemoriesView;
+    /** Called after a row or the viewer jumped to the chat (the dialog around the column closes). */
+    onJump?: () => void;
 }
 
 /**
  * One member's messages of one JST day: `fetchDay` with `member`, drawn by the day view's
  * `MergedTimeline` with the `focus` message tinted and scrolled to inside the column's own
  * scroller (`data-focus-scroller`: bounded by its flex parent from `md`, `max-h-96` below). Loading, slow, error and
- * empty go through `MemoriesStatus` (`view="day"`, the loading-UX contract). Shared by the card
+ * empty go through `MemoriesStatus` (`view="day"`, the loading-UX contract). Every row can jump to
+ * her chat (`MergedTimeline`'s `from` / `onJump`). Shared by the card
  * detail's day column and the 24h tab's member-day dialog, so both read the same way.
  */
-export const MemberDayColumn: React.FC<MemberDayColumnProps> = ({ service, memberPath, date, label, focus, testId }) => {
+export const MemberDayColumn: React.FC<MemberDayColumnProps> = ({ service, memberPath, date, label, focus, testId, from, onJump }) => {
     const day = useMemoriesQuery(
         'day',
         (signal) => fetchDay(service, { date, member: memberPath }, signal),
@@ -56,7 +61,7 @@ export const MemberDayColumn: React.FC<MemberDayColumnProps> = ({ service, membe
                 the dialog body (and the card face with it). */}
             <div data-testid={`${testId}-scroller`} data-focus-scroller="" className="max-h-96 min-h-0 flex-1 overflow-y-auto md:max-h-none">
                 {day.status === 'ready' && data
-                    ? <MergedTimeline messages={data.messages} people={people} service={service} focus={focus} />
+                    ? <MergedTimeline messages={data.messages} people={people} service={service} focus={focus} from={from} onJump={onJump} />
                     : day.status !== 'ready' && <MemoriesStatus query={day} view="day" />}
             </div>
         </section>
@@ -78,7 +83,8 @@ interface MemberDayDialogProps {
 /**
  * Her messages of one JST day over the current view (the 24h tab's slots): a `Modal` (inherits
  * the opener's scope) titled with her name, holding `MemberDayColumn` with the clicked message
- * focused, and a jump to her chat at it. Closing only closes the dialog: the view underneath keeps
+ * focused, and a jump to her chat at it (every row of the column offers its own too, and closes
+ * the dialog). Closing only closes the dialog: the view underneath keeps
  * its state (no navigation).
  */
 export const MemberDayDialog: React.FC<MemberDayDialogProps> = ({ service, memberPath, name, message, from, onClose }) => {
@@ -94,10 +100,7 @@ export const MemberDayDialog: React.FC<MemberDayDialogProps> = ({ service, membe
             className="max-w-2xl"
             bodyClassName="md:flex md:flex-col md:overflow-hidden"
             footer={(
-                <Button variant="secondary" size="sm" onClick={() => { jumpToChat(message, name, from); onClose(); }}>
-                    <MessageCircle aria-hidden="true" className="h-4 w-4" />
-                    {t('memories.common.jumpToChat')}
-                </Button>
+                <ViewInChatButton variant="secondary" onJump={() => { jumpToChat(message, name, from); onClose(); }} />
             )}
         >
             <MemberDayColumn
@@ -107,6 +110,8 @@ export const MemberDayDialog: React.FC<MemberDayDialogProps> = ({ service, membe
                 label={t('memories.cardDetail.dayOf', { date: formatDayHeading(date, i18n.language) })}
                 focus={{ room: message.room, id: message.id }}
                 testId={`${from}-day`}
+                from={from}
+                onJump={onClose}
             />
         </Modal>
     );

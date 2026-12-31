@@ -118,6 +118,32 @@ def _isolate_keyring(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def gemini_models(monkeypatch, tmp_path_factory):
+    """Fresh model catalogs per test that ask nobody; Gemini's is returned.
+
+    Each counts as read a moment ago, so no AI request starts a background read
+    over the real network. Call ``expire()`` to test reading.
+    """
+    import time
+
+    from backend.services import ai_models
+
+    catalog = ai_models.GeminiCatalog(
+        tmp_path_factory.mktemp("ai_models") / "ai_models.json"
+    )
+    catalog._loaded = True
+    catalog._fetched_at = time.time()
+    monkeypatch.setattr(ai_models, "_catalog", catalog)
+    groq = ai_models.GroqCatalog(
+        tmp_path_factory.mktemp("ai_models") / "ai_models_groq.json"
+    )
+    groq._loaded = True
+    groq._fetched_at = time.time()
+    monkeypatch.setattr(ai_models, "_groq_catalog", groq)
+    return catalog
+
+
+@pytest.fixture(autouse=True)
 def _isolate_diagnostics_disk_usage(monkeypatch):
     """A fresh disk-usage tracker per test, and a walk that touches nothing.
 

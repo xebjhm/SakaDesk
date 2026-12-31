@@ -9,6 +9,8 @@ import { memoryMediaSrc } from '../shared/mediaSrc';
 import { messageName } from '../shared/nameFromRoom';
 import { MemoryText } from '../shared/MemoryText';
 import { MemoryThumb } from '../shared/MemoryThumb';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
+import { jumpToChat } from '../shared/jumpToChat';
 import type { FavoriteItem } from '../types';
 import { BOARD_CHUNK, ESTIMATED_ITEM_PX, LIVE_MARGIN, PRINT_PX, tiltClass } from './board';
 
@@ -23,6 +25,8 @@ interface ItemProps {
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 const PAPER = 'border border-memories-paper bg-memories-paper shadow-memories-polaroid';
+/** Room at the foot of every paper for the item's "View in chat" button (`BoardItem`). */
+const JUMP_ROOM = 'pb-10';
 
 /** Her name and the message's JST date. */
 const Meta: React.FC<{ name: string; date: string; className?: string }> = ({ name, date, className }) => (
@@ -37,7 +41,7 @@ const VoiceCard: React.FC<ItemProps> = ({ item, name, date, onOpen }) => {
     const { t } = useTranslation();
     const src = memoryMediaSrc(item);
     return (
-        <div data-testid={`cork-voice-${item.id}`} className={cn('rounded-md p-3', PAPER)}>
+        <div data-testid={`cork-voice-${item.id}`} className={cn('rounded-md p-3', JUMP_ROOM, PAPER)}>
             <button
                 type="button"
                 data-testid={`cork-open-${item.id}`}
@@ -55,7 +59,10 @@ const VoiceCard: React.FC<ItemProps> = ({ item, name, date, onOpen }) => {
     );
 };
 
-/** One pinned favourite: a paper note, a print with its caption, or a voice card, under washi tape. */
+/**
+ * One pinned favourite: a paper note, a print with its caption, or a voice card, under washi tape,
+ * with "View in chat" at its foot (her chat at that message; `memories_jump` from `favorites`).
+ */
 const BoardItem = React.memo<ItemProps>(({ item, name, date, onOpen }) => {
     let body: React.ReactNode;
     if (item.type === 'voice') {
@@ -67,7 +74,7 @@ const BoardItem = React.memo<ItemProps>(({ item, name, date, onOpen }) => {
                 type="button"
                 data-testid={`cork-print-${item.id}`}
                 onClick={() => onOpen(item)}
-                className={cn('block w-full p-2 pb-3 text-left', PAPER, FOCUS)}
+                className={cn('block w-full p-2 text-left', JUMP_ROOM, PAPER, FOCUS)}
             >
                 <span className="relative block aspect-square w-full overflow-hidden bg-sunken">
                     <MemoryThumb message={item} px={PRINT_PX} large className="h-full w-full" />
@@ -85,7 +92,7 @@ const BoardItem = React.memo<ItemProps>(({ item, name, date, onOpen }) => {
                 type="button"
                 data-testid={`cork-note-${item.id}`}
                 onClick={() => onOpen(item)}
-                className={cn('block w-full rounded-md p-3 text-left', PAPER, FOCUS)}
+                className={cn('block w-full rounded-md p-3 text-left', JUMP_ROOM, PAPER, FOCUS)}
             >
                 <Meta name={name} date={date} />
                 <MemoryText as="span" text={item.text ?? ''} className="mt-2 block text-body text-primary line-clamp-6" />
@@ -103,6 +110,13 @@ const BoardItem = React.memo<ItemProps>(({ item, name, date, onOpen }) => {
                 className="absolute left-1/2 top-0 z-10 h-4 w-16 -translate-x-1/2 -rotate-3 bg-memories-washi motion-reduce:rotate-0"
             />
             {body}
+            {/* A sibling of the card's own button (a button cannot hold another), in the room the paper leaves. */}
+            <ViewInChatButton
+                display="icon"
+                data-testid={`cork-jump-${item.id}`}
+                className="absolute bottom-1 right-1"
+                onJump={() => jumpToChat(item, name, 'favorites')}
+            />
         </article>
     );
 });
@@ -222,7 +236,7 @@ const pinnable = (m: FavoriteItem) => m.type !== 'text' || Boolean(m.text);
  * favourites are paper notes (her words through `MemoryText`, six lines), photos and videos are
  * pinned prints (a lazy thumbnail and her words as the caption), voices are mini player cards
  * whose player (and audio) mounts only on ▶ (`LazyVoice`: one voice at a time). Every item names
- * her (the payload's `name`) and the JST date, is held by a washi strip and leans by a tilt
+ * her (the payload's `name`) and the JST date, offers "View in chat", is held by a washi strip and leans by a tilt
  * derived from its id (`tiltClass`; upright under reduced motion). The board is windowed in
  * chunks of {@link BOARD_CHUNK}: far chunks release their items, and a voice playing in a chunk
  * that is released stops. A text favourite without text is skipped (`memories_skip`

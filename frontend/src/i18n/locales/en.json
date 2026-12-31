@@ -4,7 +4,7 @@
     "no_api_key": "No API key set. Add your API key in Settings → AI.",
     "no_model": "No model selected. Pick one in Settings → AI.",
     "invalid_key": "Your API key was rejected. Check or re-enter it in Settings → AI.",
-    "wrong_provider": "Transcription needs Gemini. Switch the provider to Gemini in Settings → AI.",
+    "wrong_provider": "Transcription needs Gemini or Groq. Choose one of them in Settings → AI.",
     "rate_limit": "The AI service's limit has been reached. Wait a moment and try again. If it still doesn't work, the day's limit may be used up.",
     "daily_limit": "The day's limit for the AI service has been reached. It can be used again once the limit resets.",
     "unavailable": "The AI service is temporarily unavailable. Try again shortly.",
@@ -15,6 +15,8 @@
     "safety_blocked": "Blocked by the safety filter — this content can't be processed.",
     "incomplete": "The result came back incomplete. Please try again.",
     "bad_response": "The provider returned an unexpected response. Please try again.",
+    "too_long": "This text is too long for the AI service. Gemini takes longer texts; you can switch in Settings → AI.",
+    "file_too_large": "This file is too large for the AI service. Gemini takes larger files; you can switch in Settings → AI.",
     "unknown_provider": "Unknown provider selected. Pick a supported one in Settings → AI.",
     "unknown": "Something went wrong. Please try again."
   },
@@ -33,6 +35,7 @@
     "done": "Done",
     "browse": "Browse",
     "download": "Download",
+    "copy": "Copy",
     "dismiss": "Dismiss",
     "preview": "Preview",
     "about": "About",
@@ -66,9 +69,12 @@
     "tabSync": "Sync",
     "tabAi": "AI",
     "tabUpdates": "Updates",
+    "tabPrivacy": "Privacy",
     "sections": "Settings sections",
     "outputFolder": "Output Folder",
     "outputFolderDesc": "Your messages and photos are saved here. Click Browse to choose another folder, then click Save.",
+    "outputFolderUnsaved": "Not saved yet. Click Save to start using this folder.",
+    "outputFolderSaved": "The folder is saved",
     "autoSync": "Auto-Sync",
     "syncEvery": "Sync every",
     "smartTimingDesc": "Randomize intervals based on posting patterns",
@@ -82,6 +88,7 @@
     "blogBackupWorking": "Backing up blogs…",
     "blogBackupCalculating": "Calculating backup size…",
     "cleanBlogCache": "Delete backup",
+    "cleanBlogFailed": "Couldn't delete the backup just now. Try again in a moment.",
     "mediaCache": "Thumbnail cache",
     "mediaCacheSize": "{{size}} used",
     "mediaCachePreparing": "Preparing thumbnails… {{done}} / {{total}}",
@@ -109,6 +116,9 @@
     "languageDesc": "Select your preferred language",
     "uiZoom": "Interface size",
     "uiZoomDesc": "Makes text, pictures and controls larger or smaller. Ctrl + mouse wheel changes it too.",
+    "tour": "Feature tour",
+    "tourDesc": "A short walk through where things are.",
+    "tourAction": "Watch again",
     "syncMode": "Sync Mode",
     "syncOff": "Off",
     "syncOffDesc": "Manual sync only",
@@ -158,7 +168,7 @@
     "upToDate": "You're up to date",
     "updateCheckFailed": "Check failed",
     "transcriptionDevice": "Transcription",
-    "transcriptionDeviceDesc": "Turns speech into text. When you ask for it, that voice message or video is sent to Google, together with the member's and group's names. A video is sent as the whole file, picture included.",
+    "transcriptionDeviceDesc": "Turns speech into text. When you ask for it, that voice message or video is sent to {{company}}, together with the member's and group's names. A video is sent as the whole file, picture included.",
     "aiProvider": "AI Provider",
     "resetDefaults": "Reset to defaults",
     "resetConfirm": "Reset settings to defaults? Your data folder, display language, AI provider, model and saved API key are kept.",
@@ -485,6 +495,8 @@
     "noMessages": "No messages",
     "jumpToOldestUnread": "Jump to oldest unread",
     "messageActions": "Message actions",
+    "copyText": "Copy text",
+    "copyTranslation": "Copy translation",
     "welcomeTitle": "Welcome to SakaDesk",
     "welcomeSubtitle": "Select a conversation from the sidebar to start.",
     "loadingMessages": "Loading messages...",
@@ -559,9 +571,12 @@
   "favorites": {
     "title": "Favorites",
     "noFavorites": "No favorites yet",
-    "addHint": "Long press or right-click on a message to add to favorites",
+    "addHint": "Point at a message and click the star, or right-click the message, to add it to your favorites",
     "addToFavorites": "Add to favorites",
     "removeFromFavorites": "Remove from favorites",
+    "added": "Added to favorites",
+    "removed": "Removed from favorites",
+    "saveFailed": "Couldn't save that. Please try again a little later.",
     "count": "{{count}} favorite",
     "count_other": "{{count}} favorites"
   },
@@ -574,6 +589,7 @@
     "opacity": "Opacity: {{value}}%",
     "resetToDefault": "Reset to Default",
     "imageTooLarge": "Image too large. Please choose an image under 2MB.",
+    "uploadFailed": "This image couldn't be used just now. Try again, or choose another one.",
     "selectImageFile": "Please select an image file."
   },
   "contentArea": {
@@ -624,6 +640,7 @@
     "resultCount": "{{count}} results",
     "resultCountPartial": "{{shown}} of {{total}} results",
     "loadMore": "Load more results",
+    "loadMoreFailed": "Couldn't load more just now. Try again in a moment.",
     "pressEnterToSelect": "Press Enter to select",
     "searchFailed": "Search failed. Try again.",
     "title": "Search",
@@ -650,6 +667,7 @@
     "buildingHint": "Search index is still being generated. Results may be incomplete.",
     "resultsLabel": "Search results",
     "indexWaiting": "The search index could not be finished. It will be tried again in a little while.",
+    "rebuildFailed": "Couldn't start the rebuild just now. Try again in a moment.",
     "rebuildIndex": "Rebuild index"
   },
   "media": {
@@ -755,6 +773,8 @@
     "speed": "Speed",
     "skipBack": "Back 5 seconds (←)",
     "skipForward": "Forward 5 seconds (→)",
+    "skipBackOnly": "Back 5 seconds",
+    "skipForwardOnly": "Forward 5 seconds",
     "mute": "Mute (M)",
     "unmute": "Unmute (M)",
     "playbackError": "This voice message couldn't be played."
@@ -810,9 +830,15 @@
     "translatedPartial": "✓ translated (partial)",
     "settings": {
       "title": "Translation",
-      "titleDesc": "Translates messages and blog posts. When you ask for it, that text is sent to Google, together with the member's and group's names.",
+      "titleDesc": "Translates messages and blog posts. When you ask for it, that text is sent to {{company}}, together with the member's and group's names.",
       "provider": "Provider",
       "model": "Model",
+      "modelAuto": "Automatic (recommended): {{model}}",
+      "providerTrial": "{{name}} (trial)",
+      "chosenProvider": "the AI provider you choose",
+      "linkGetKey": "Get an API key",
+      "linkLimits": "Your limits",
+      "linkPricing": "Prices",
       "apiKey": "API Key",
       "testConnection": "Test Connection",
       "testSuccess": "Connection successful",
@@ -842,8 +868,11 @@
       "rateLimited": "Rate limit reached, try again later"
     },
     "dataPolicy": {
-      "geminiFree": "Free tier — Flash Lite (recommended): ~500 requests/day; Flash: ~20/day. Your data may be used by Google to improve its products.",
-      "geminiPaid": "Paid tier — about US$0.01 per 100 translations. Your data isn't used for training.",
+      "geminiFree": "Free plan: Flash and Flash-Lite can be used, within limits that Google sets. Google may use what you send to improve its products.",
+      "geminiPaid": "Paid plan: what you send isn't used to improve Google's products.",
+      "groqTrial": "Groq is new in SakaDesk and still on trial, so results may vary. If something looks off, you can switch back to Gemini, and a report from you would help.",
+      "groqData": "Groq normally doesn't keep what you send. It may be logged for up to 30 days to look into faults or misuse.",
+      "groqLimits": "The free plan has a small daily limit, and long blog posts or large videos may not go through.",
       "openai": "API data not used for training"
     }
   },
@@ -855,6 +884,8 @@
     "phoneImage": "Call screen",
     "phoneImageHint": "Photo shown when the member calls",
     "viewImages": "View images",
+    "viewFailed": "Couldn't open the images just now. Try again in a moment.",
+    "none": "No images here yet",
     "current": "Now",
     "versions": "{{count}} versions",
     "kinds": "Image type"
@@ -1107,6 +1138,7 @@
       "play": "Play voice"
     },
     "filmStrip": {
+      "openVideo": "Open video",
       "older": "Previous message",
       "newer": "Next message",
       "title": "The rest of this day"
@@ -1792,6 +1824,7 @@
       "preparingPhoto": "Preparing this photo…",
       "preparingSoft": "Softening the photo…",
       "softUnavailable": "This photo cannot be softened; it is shown as it is",
+      "saveOpened": "The image is ready. Choose where to keep it in the window that opens",
       "saveFailedRender": "The image could not be made. Try again",
       "saveFailedChanged": "The poster changed while the image was being made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
@@ -1884,5 +1917,125 @@
     "appStateNotKept": "Your preferences, reading positions and notes can't be read just now. SakaDesk will try again the next time it starts. Until then, what you change here is not kept, and new notes can't be saved.",
     "appStateCopyMissing": "The earlier file with your preferences, reading positions and notes can no longer be found, so they may not all be here. Your backed-up messages and photos are untouched.",
     "preferencesHeld": "Your saved preferences can't be read just now. SakaDesk will keep trying. Until then, some of what you change here may not be kept."
+  },
+  "usage": {
+    "heading": "App usage",
+    "label": "Send weekly usage summaries",
+    "purpose": "Once a week, SakaDesk can send the developer a short summary about which versions and features are used and which problems happen. It helps to choose what to fix or improve next.",
+    "limits": "It holds nothing about members, messages or your account. It is off unless you turn it on, and you can see the whole summary here.",
+    "thisWeek": "This week's summary",
+    "thisWeekOn": "This is the summary so far. It is sent some time in the following week.",
+    "thisWeekOff": "Nothing is noted down while this is off, so you only see the versions, the language and the settings that are on now.",
+    "week": "Week",
+    "weekRange": "{{from}} – {{to}}",
+    "appVersion": "App version",
+    "windows": "Windows",
+    "windowsOther": "Another version",
+    "language": "App language",
+    "used": "Used",
+    "switchedOn": "Switched on",
+    "problems": "Problems",
+    "none": "None",
+    "number": "Number",
+    "numberLater": "A random number, added when the summary is made. Every summary gets a new one.",
+    "raw": "Exact data (JSON)",
+    "noteFailed": "This week's summary could not be shown.",
+    "noteFirst": "You can turn this on once the summary is shown here.",
+    "switchFailed": "This could not be changed just now. Please try again.",
+    "sent": "Summaries sent",
+    "sentHint": "A summary is deleted 90 days after its week. Only weekly totals are kept.",
+    "sentNone": "There are no sent summaries at the moment.",
+    "sentFailed": "The summaries sent could not be shown.",
+    "delete": "Turn off and delete",
+    "deleteDesc": "Turns this off and deletes the summaries sent from this PC.",
+    "confirmTitle": "Turn off and delete the usage summaries?",
+    "confirmBody": "SakaDesk stops making usage summaries, and the ones sent from this PC are deleted. If you are offline, they are deleted once SakaDesk can connect again. Your messages, your Memories notes and your other settings stay as they are.",
+    "deleted": "This is off now, and the usage summaries are deleted.",
+    "waiting": "Usage summaries sent earlier are still waiting to be deleted. SakaDesk will try again by itself when it can connect.",
+    "deleteFailed": "The summaries could not be deleted just now. Please try again.",
+    "unreadable": "What was saved for this page can't be read, so this stays off and nothing is sent.",
+    "inviteTitle": "App usage",
+    "inviteBody": "SakaDesk can send the developer a short summary once a week about which versions and features are used and which problems happen. It holds nothing about members, messages or your account. It is off unless you turn it on.",
+    "inviteSee": "See what would be sent",
+    "inviteLater": "Not now",
+    "problem": {
+      "page_crash": "A page stopped working",
+      "sync_failed": "A sync failed",
+      "sign_in_lost": "A sign-in was lost",
+      "sign_in_not_kept": "A sign-in could not be kept",
+      "settings_unreadable": "Settings could not be read",
+      "file_recovered": "A damaged file was recovered",
+      "update_unfinished": "An update did not finish"
+    }
+  },
+  "tour": {
+    "next": "Next",
+    "back": "Back",
+    "skip": "Skip",
+    "start": "Start",
+    "progress": "{{n}} / {{total}}",
+    "listJoin": ", ",
+    "menu": "Feature tour",
+    "invite": {
+      "title": "There is a short tour now",
+      "body": "About a minute, to show where things are. It stays in Settings if now is not a good time.",
+      "accept": "Take a look",
+      "decline": "Later"
+    },
+    "welcome": {
+      "title": "A quick look around",
+      "body": "About a minute, to show where things are. You can watch it again from Settings whenever you like."
+    },
+    "groups": {
+      "title": "Your groups",
+      "body": "Switch between groups here. Right-click one to move it or take it off the list."
+    },
+    "features": {
+      "body": "Each group keeps its things in these places. Memories gathers what you have kept so far.",
+      "bodyPlain": "Each group keeps its things in these places."
+    },
+    "search": {
+      "title": "Search",
+      "body": "Messages and blogs can both be found here. Ctrl+K opens it from anywhere.",
+      "bodyMac": "Messages and blogs can both be found here. ⌘K opens it from anywhere."
+    },
+    "search_filters": {
+      "title": "Narrow it down",
+      "body": "Pick a member, match the exact words, include unread messages, or choose a type and a period."
+    },
+    "chat_menu": {
+      "title": "More for this chat",
+      "body": "Jump to a day, browse photos, videos and voice, see your favorites, or change the background."
+    },
+    "favorite": {
+      "title": "Keep a message",
+      "body": "Point at a message and click the star to add it to your favorites. Right-clicking the message works too."
+    },
+    "sync": {
+      "title": "Backup",
+      "body": "New messages are saved by themselves. Click here if you want to sync right now."
+    },
+    "settings": {
+      "title": "Settings",
+      "body": "Language, sync, AI and updates are here. This tour is here too."
+    }
+  },
+  "keyCard": {
+    "title": "The keyboard works here too",
+    "gotIt": "Got it",
+    "show": "Keyboard shortcuts",
+    "otherPhoto": "Previous / next photo",
+    "zoom": "Zoom in or out",
+    "wheel": "Wheel",
+    "doubleClick": "Double-click",
+    "zoomToggle": "Zoom in, or back to fit",
+    "drag": "Drag",
+    "move": "Move around when zoomed in",
+    "close": "Close",
+    "playPause": "Play / pause",
+    "volume": "Volume",
+    "mute": "Mute",
+    "fullscreen": "Full screen",
+    "otherItem": "Previous / next item"
   }
 }

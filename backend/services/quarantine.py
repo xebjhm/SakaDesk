@@ -19,6 +19,8 @@ from typing import Optional, TypeVar
 
 import structlog
 
+from backend.services.usage_notes import flags as usage_flags
+
 logger = structlog.get_logger(__name__)
 
 T = TypeVar("T")
@@ -77,6 +79,8 @@ def set_aside(
             _kinds.append(kind)
         kept = _prune(path, target, keep, kind, spare)
     logger.warning("file_set_aside", kind=kind, kept=kept)
+    if kind != "settings":  # settings_store reports its own as unreadable settings
+        usage_flags.problem("file_recovered")
     return target
 
 

@@ -81,5 +81,7 @@ describe('D2c tokens', () => {
         expect(Z_INDEX.DROPDOWN).toBeLessThan(Z_INDEX.DIALOG);
         expect(Z_INDEX.DIALOG + 20 * Z_INDEX.DIALOG_STEP).toBeLessThan(Z_INDEX.POPOVER);
         expect(Z_INDEX.POPOVER).toBeLessThan(Z_INDEX.TOAST);
+        expect(Z_INDEX.POPOVER).toBeLessThan(Z_INDEX.TOUR);
+        expect(Z_INDEX.TOUR).toBeLessThan(Z_INDEX.TOAST);
     });
 });

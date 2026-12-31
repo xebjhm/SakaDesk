@@ -110,6 +110,17 @@ describe('persisted conversation cache', () => {
     ]);
   });
 
+  it('setConv tells a caller that asks whether the write was stored', async () => {
+    const onSettled = vi.fn();
+    const patch = vi.spyOn(api, 'patchConversation').mockResolvedValue(undefined as never);
+    persisted.setConv('bg_settings_a', { value: '1' }, onSettled);
+    expect(onSettled).not.toHaveBeenCalled(); // not before the answer
+    await vi.waitFor(() => expect(onSettled.mock.calls).toEqual([[true]]));
+    patch.mockRejectedValue(new api.AppStateHttpError(500));
+    persisted.setConv('bg_settings_a', { value: '2' }, onSettled);
+    await vi.waitFor(() => expect(onSettled.mock.calls).toEqual([[true], [false]]));
+  });
+
   it('setConv logs conv_write_failed (error code only) when the PATCH is refused', async () => {
     vi.spyOn(api, 'getAllConversations').mockResolvedValue({});
     await persisted.hydrateConversations();

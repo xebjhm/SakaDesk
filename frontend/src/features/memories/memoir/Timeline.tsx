@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Play } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Avatar, BusyContent, Button, Card, EmptyState, Pill } from '../../../design/primitives';
+import { Avatar, BusyContent, Card, EmptyState, Pill } from '../../../design/primitives';
 import { MediaViewerModal } from '../../../core/media/PhotoDetailModal';
 import { cn } from '../../../utils/classnames';
 import { fetchTimelineMonth, fetchTimelineMonths } from '../api';
@@ -9,11 +9,14 @@ import { albumViewerItems, formatMonth, viewerIndexOf } from '../album/albumView
 import { logMemoriesSkip, logMemoriesToggle } from '../memoriesLog';
 import { formatJstDate } from '../shared/jst';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { LazyVoice } from '../shared/LazyVoice';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { memoryMediaSrc } from '../shared/mediaSrc';
 import { MemoryText } from '../shared/MemoryText';
+import { MemoryStill } from '../shared/MemoryStill';
 import { MemoryThumb } from '../shared/MemoryThumb';
+import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import { FirstMeetPanel } from '../thenNow/FirstMeetPanel';
 import type { MemoryMessage, TimelineMilestone, TimelineMonthPayload } from '../types';
@@ -45,26 +48,29 @@ const SLOTS: Array<{ slot: Slot; label: string }> = [
     { slot: 'nickname', label: 'memories.timeline.nickname' },
 ];
 
-/** One labelled word slot: her words (or still / voice), the JST date and the jump to her chat. */
+/**
+ * One labelled word slot: her words (or still / voice), the JST date and the jump to her chat. A
+ * still with a file opens the shared media viewer (its link jumps to her chat from `timeline`).
+ */
 const SlotCard: React.FC<{ slot: Slot; label: string; message: MemoryMessage; name: string }> = ({ slot, label, message: m, name }) => {
     const { t, i18n } = useTranslation();
+    const media = useMemo(() => [m], [m]);
+    const { opener, viewer } = useDayMediaViewer(media, { nameOf: () => name, from: 'timeline' });
     const words = m.type === 'text' ? m.text : (m.caption ?? m.text);
     const src = memoryMediaSrc(m);
     return (
         <Card data-testid={`timeline-slot-${slot}`} className="flex min-w-0 flex-col gap-2 p-3">
             <p className="text-caption font-medium text-muted">{t(label)}</p>
             {(m.type === 'picture' || m.type === 'video') && (
-                <span className="relative block aspect-square w-40 overflow-hidden rounded-sm bg-sunken">
-                    <MemoryThumb message={m} px={SLOT_PX} className="h-full w-full" />
-                    {m.type === 'video' && <Play aria-hidden="true" className="absolute left-2 top-2 h-4 w-4 fill-current text-inverse drop-shadow-sm" />}
-                </span>
+                <MemoryStill message={m} px={SLOT_PX} className="relative block aspect-square w-40 overflow-hidden rounded-sm bg-sunken" onOpen={opener(m)} />
             )}
             {m.type === 'voice' && src && <LazyVoice playKey={`timeline|${m.room}|${m.id}`} src={src} durationS={m.duration_s} ts={m.ts} />}
             {words && <MemoryText text={words} className="line-clamp-6 text-small text-primary" />}
             <div className="mt-auto flex items-center justify-between gap-2">
                 <span className="text-caption tabular-nums text-muted">{formatCardDate(formatJstDate(m.ts), i18n.language)}</span>
-                <Button variant="ghost" size="sm" onClick={() => jumpToChat(m, name, 'timeline')}>{t('memories.common.jumpToChat')}</Button>
+                <ViewInChatButton onJump={() => jumpToChat(m, name, 'timeline')} />
             </div>
+            {viewer}
         </Card>
     );
 };

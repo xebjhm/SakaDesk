@@ -11,6 +11,8 @@ import { useTranslation } from '../../i18n';
 import { useSyncProgressStore } from '../../shell/syncProgressStore';
 import { isSyncActive } from '../../utils/syncFormatters';
 import { clientLog } from '../../utils/clientLog';
+import { useTourShowing } from '../../shell/tour/tourShowing';
+import { useFeatureUse } from '../usage/useFeatureUse';
 import { MemoriesChunkBoundary, MemoriesChunkError } from './MemoriesChunkBoundary';
 
 // Memories (about 20 000 lines, with the recap's canvas export) loads on its first visit (UI health #13).
@@ -69,6 +71,11 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     // its room cache, scroll position and sidebar survive a trip to Blogs or Memories (UI health #11).
     const [messagesVisited, setMessagesVisited] = useState(messagesShown);
     if (messagesShown && !messagesVisited) setMessagesVisited(true);
+
+    // The feature tour shows Messages by itself: the chats count as used only once it is over.
+    const touring = useTourShowing();
+    useFeatureUse(messagesShown ? (touring ? null : 'chats')
+        : !syncCard && (activeFeature === 'blogs' || activeFeature === 'memories') ? activeFeature : null);
 
     let other: React.ReactNode = null;
     // A queued first sync (another service is syncing) shows its card too.

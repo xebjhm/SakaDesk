@@ -29,6 +29,12 @@
     user-select: none;
     cursor: default;
   }
+
+  /* Message text, and only the elements marked as message text (core/common/messageText.ts), can
+     be selected and so copied, by everyone. */
+  [data-message-text] {
+    user-select: text;
+  }
 }
 
 @layer base {

@@ -25,6 +25,17 @@ export interface OpenChatTarget {
    * the chat still opens.
    */
   message_id?: number
+  /**
+   * The fan's own sent letter to scroll to once the chat opens (its row in the
+   * timeline). Used only when it is a positive integer, like `message_id`.
+   */
+  letter_id?: number
+  /**
+   * The chat is opened to read an older message (Memories' jumps): the voice
+   * waiting unread in the room does not ring as an incoming call on arrival.
+   * A voice that comes in afterwards rings as usual.
+   */
+  quiet?: boolean
 }
 
 function isMessageId(value: unknown): value is number {
@@ -47,8 +58,10 @@ function isOpenChatTarget(value: unknown): value is OpenChatTarget {
  * valid id), select the conversation, show the messages feature and switch
  * service (or re-trigger navigation when already on it). The target message
  * is set first so the destination view sees it on mount. Without a
- * `message_id` the current target is left alone: search sets its own before
- * calling. Shared by the search modal and the desktop toast click
+ * `message_id` the current target is left alone. A valid `letter_id` sets the
+ * sent letter to scroll to the same way. `quiet` marks the room so the incoming
+ * call does not ring for the voice already waiting there. Shared by the search modal,
+ * Memories' jumps (`jumpToChat`) and the desktop toast click
  * (window.__sakadeskOpenChat).
  */
 export function openChat(target: OpenChatTarget): void {
@@ -61,6 +74,8 @@ export function openChat(target: OpenChatTarget): void {
     setActiveFeature,
     setSelectedConversation,
     setTargetMessageId,
+    setTargetLetterId,
+    setQuietChatPath,
     triggerConversationNavigation,
     activeService,
   } = useAppStore.getState()
@@ -70,7 +85,14 @@ export function openChat(target: OpenChatTarget): void {
   } else if (target.message_id !== undefined) {
     console.debug('[openChat] ignored malformed message_id')
   }
+  if (isMessageId(target.letter_id)) {
+    setTargetLetterId(target.letter_id)
+  } else if (target.letter_id !== undefined) {
+    console.debug('[openChat] ignored malformed letter_id')
+  }
 
+  // Every open says whether it is quiet, so an earlier jump never mutes a later toast click.
+  setQuietChatPath(target.quiet === true ? target.path : null)
   setSelectedConversation(target.service, {
     path: target.path,
     name: formatName(target.name),
@@ -89,13 +111,13 @@ export function openChat(target: OpenChatTarget): void {
  * Entry point for the desktop toast click (`window.__sakadeskOpenChat`): opens
  * the chat at the toast's message, then leaves a `notify_open_chat` breadcrumb
  * (service code and `has_target`; `reason=bad_message_id` when a malformed id
- * was ignored). Kept apart from `openChat` so search navigation does not log
+ * was ignored). Returns whether the target was usable. Kept apart from `openChat` so search navigation does not log
  * as a toast click.
  */
-export function openChatFromToast(target: OpenChatTarget): void {
+export function openChatFromToast(target: OpenChatTarget): boolean {
   if (!isOpenChatTarget(target)) {
     console.debug('[openChat] ignored malformed target')
-    return
+    return false
   }
   openChat(target)
   const hasTarget = isMessageId(target.message_id)
@@ -104,4 +126,5 @@ export function openChatFromToast(target: OpenChatTarget): void {
     has_target: hasTarget,
     ...(!hasTarget && target.message_id !== undefined ? { reason: 'bad_message_id' } : {}),
   })
+  return true
 }

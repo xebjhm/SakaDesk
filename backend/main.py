@@ -86,6 +86,8 @@ from backend.api import (  # noqa: E402
     archive,
     media,
     session,
+    usage_notes as usage_notes_api,
+    window as window_api,
 )
 from backend.api_no_store import ApiNoStoreMiddleware  # noqa: E402
 from backend.security_headers import DOCS_CSP, AppWithSecurityHeaders  # noqa: E402
@@ -433,6 +435,17 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("memories_notify_skipped", reason="env")
 
+    # App usage notes: one background task, same env gate. It does nothing while
+    # no receiver address is set.
+    from backend.services.usage_notes.scheduler import UsageNotesScheduler
+
+    usage_notes_scheduler: UsageNotesScheduler | None = None
+    if scheduler_allowed_in_env():
+        usage_notes_scheduler = UsageNotesScheduler()
+        usage_notes_scheduler.start()
+    else:
+        logger.info("usage_notes_skipped", reason="env")
+
     # The background preparation of the season's year recap (its wakes and
     # passes, recap_prep), same env gate; stopped before the write barrier.
     from backend.services.memories import recap_prep
@@ -528,6 +541,13 @@ async def lifespan(app: FastAPI):
     if memories_notifier is not None:
         await run_shutdown_step(
             "notify_scheduler.stop", memories_notifier.stop, _stop_time_left()
+        )
+
+    # Writes usage_notes.json, so it stops before the write barrier too. Usage flags
+    # raised after this stop are lost.
+    if usage_notes_scheduler is not None:
+        await run_shutdown_step(
+            "usage_notes.stop", usage_notes_scheduler.stop, _stop_time_left()
         )
 
     # The recap preparation builds through the face worker and the recap
@@ -784,6 +804,7 @@ app.include_router(settings.router)
 app.include_router(diagnostics.router)
 app.include_router(profile.router)
 app.include_router(report.router)
+app.include_router(usage_notes_api.router)
 app.include_router(version.router)
 app.include_router(favorites.router)
 app.include_router(chat_features.router)
@@ -791,6 +812,7 @@ app.include_router(account.router)
 app.include_router(client_log.router)
 app.include_router(archive.router)
 app.include_router(ui_state.router)
+app.include_router(window_api.router)
 app.include_router(call_popup.router)
 app.include_router(blogs.router, prefix="/api/blogs", tags=["blogs"])
 app.include_router(search.router, prefix="/api/search", tags=["search"])

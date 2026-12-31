@@ -1,18 +1,22 @@
-import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
-import { RefreshCw, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
+import React, { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import { RefreshCw, Shield, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
 import { Modal, Button, Switch, Input, Select, Spinner, StatusBlock, announce } from '../../design/primitives';
 import { useDelayedLoading } from '../../design/loading';
 import { logDialogLoad, type DialogLoadSurface, type DialogLoadReason } from '../../design/dialog/dialogLog';
 import { cn } from '../../utils/classnames';
+import { InlineToast } from '../../core/common/InlineToast';
+import { useInlineToast } from '../../core/common/useInlineToast';
 import { joinIds } from '../../design/primitives/joinIds';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PrivacyTab } from './PrivacyTab';
 import { SettingRow } from './SettingRow';
+import { useUsageStore } from '../../core/usage/usageStore';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { clearTranslationCache } from '../../hooks/useMessageTranslation';
 import { apiKeyStatus } from './apiKeyStatus';
-import { aiRequestLimit, aiSavesSettled, getStoredAiConfig, queueAiSave, readAiConfig, setStoredAiConfig, type StoredAiConfig } from './aiConfigCache';
+import { AUTO_MODEL, aiRequestLimit, aiSavesSettled, getStoredAiConfig, queueAiSave, readAiConfig, readAiModels, setStoredAiConfig, type AiModels, type StoredAiConfig } from './aiConfigCache';
 import { defaultTranslationTarget } from '../../hooks/useTranslationTarget';
 import { persisted } from '../../core/persistence/persisted';
 import { useGroupMarker } from '../../design/useGroupMarker';
@@ -42,9 +46,13 @@ interface SettingsModalProps {
     activeService: string;
     onVerifyAndFix: (service: string) => void;
     onDeepResync: (service: string) => void;
+    /** Watch the feature tour again; called after `onClose`. */
+    onReplayTour: () => void;
+    /** The tab the dialog opens on (default General). A tab that is not there shows General. */
+    initialTab?: SettingsTab;
 }
 
-type SettingsTab = 'general' | 'sync' | 'ai' | 'updates';
+type SettingsTab = 'general' | 'sync' | 'ai' | 'updates' | 'privacy';
 
 /** A settings row that saves app settings (the failure shows on that row). */
 type SaveRow = 'uiZoom' | 'outputDir' | 'incomingCall' | 'callPopup' | 'closeToTray' | 'autostart' | 'notifications'
@@ -94,6 +102,8 @@ const SETTINGS_TABS: { id: SettingsTab; labelKey: string; Icon: typeof SlidersHo
     { id: 'sync', labelKey: 'settings.tabSync', Icon: RefreshCw },
     { id: 'ai', labelKey: 'settings.tabAi', Icon: Sparkles },
     { id: 'updates', labelKey: 'settings.tabUpdates', Icon: Download },
+    // Only while app usage notes can be sent (`usageStatus.available`).
+    { id: 'privacy', labelKey: 'settings.tabPrivacy', Icon: Shield },
 ];
 
 /** A sync-mode radio row (the radio, its title and hint). */
@@ -186,17 +196,24 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     activeService,
     onVerifyAndFix,
     onDeepResync,
+    onReplayTour,
+    initialTab = 'general',
 }) => {
     const { t, i18n } = useTranslation();
     const selectedServices = useAppStore(s => s.selectedServices);
     const setTranscriptionEnabled = useAppStore(s => s.setTranscriptionEnabled);
     const setTranslationEnabled = useAppStore(s => s.setTranslationEnabled);
     const setTranslationTargetLanguage = useAppStore(s => s.setTranslationTargetLanguage);
-    const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+    const [chosenTab, setActiveTab] = useState<SettingsTab>(initialTab);
+    const usageStatus = useUsageStore((s) => s.status);
+    const usageAvailable = usageStatus?.available === true;
+    const activeTab: SettingsTab = chosenTab === 'privacy' && !usageAvailable ? 'general' : chosenTab;
     const [confirm, setConfirm] = useState<ConfirmKind>(null);
     const [blogCacheSize, setBlogCacheSize] = useState<string | null>(null);
     const [blogSizeLoading, setBlogSizeLoading] = useState(false);
     const [isClearing, setIsClearing] = useState(false);
+    // The last backup deletion failed, for one group or more (shown on the row).
+    const [blogCleanFailed, setBlogCleanFailed] = useState(false);
     const [blogBackupRunning, setBlogBackupRunning] = useState(false);
     const [blogBackupStats, setBlogBackupStats] = useState<{cached: number, total: number} | null>(null);
     const [mediaStatus, setMediaStatus] = useState<MediaCacheStatus | null>(null);
@@ -255,13 +272,22 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     // save), else the generic message of a failed save. A new pick drops the old generic one.
     const outputFolderDescId = useId();
     const outputFolderErrorId = useId();
+    const outputFolderUnsavedId = useId();
+    // A folder picked with Browse that Save has not stored: the row says so, since the field already shows it.
+    const outputFolderUnsaved = outputDirInput !== appSettings.output_dir;
+    const { message: folderSaved, show: showFolderSaved, hide: hideFolderSaved } = useInlineToast();
     const outputFolderError = folderErrorKey ? t(folderErrorKey) : rowError('outputDir');
     const browseOutputFolder = () => {
         if (failedRowRef.current === 'outputDir') {
             failedRowRef.current = null;
             setFailedRow(null);
         }
+        hideFolderSaved();
         onSelectFolder();
+    };
+    const saveOutputFolder = async () => {
+        hideFolderSaved();
+        if (await save('outputDir', { output_dir: outputDirInput })) showFolderSaved(t('settings.outputFolderSaved'));
     };
 
     const formatBytes = (bytes: number): string => {
@@ -448,6 +474,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
     // Runs after both in-app confirmations (see the ConfirmDialog below).
     const handleCleanBlogCache = async () => {
         setIsClearing(true);
+        setBlogCleanFailed(false);
         try {
             let failed = 0;
             for (const service of selectedServices) {
@@ -455,9 +482,11 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                 if (!res.ok) failed += 1;
             }
             logBatch('settings_blog_clean', failed, selectedServices.length);
+            setBlogCleanFailed(failed > 0);
             await loadBlogCacheSize();
         } catch {
             logDialogLoad('settings_blog_clean', 'error');
+            setBlogCleanFailed(true);
         } finally {
             setIsClearing(false);
         }
@@ -539,7 +568,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
             </>}
         >
             <nav aria-label={t('settings.sections')} className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto p-3">
-                {SETTINGS_TABS.map(({ id, labelKey, Icon }) => (
+                {SETTINGS_TABS.filter(({ id }) => id !== 'privacy' || usageAvailable).map(({ id, labelKey, Icon }) => (
                     <button
                         key={id}
                         type="button"
@@ -586,6 +615,16 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                     </SettingRow>
 
                     <SettingRow
+                        label={t('settings.tour')}
+                        description={t('settings.tourDesc')}
+                        control={
+                            <Button variant="ghost" size="sm" onClick={() => { onClose(); onReplayTour(); }}>
+                                {t('settings.tourAction')}
+                            </Button>
+                        }
+                    />
+
+                    <SettingRow
                         label={t('settings.outputFolder')}
                         description={t('settings.outputFolderDesc')}
                         descriptionId={outputFolderDescId}
@@ -598,16 +637,18 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                                 value={outputDirInput}
                                 readOnly
                                 aria-invalid={outputFolderError ? true : undefined}
-                                aria-describedby={outputFolderError ? `${outputFolderDescId} ${outputFolderErrorId}` : outputFolderDescId}
+                                aria-describedby={joinIds(outputFolderDescId, outputFolderUnsaved && outputFolderUnsavedId, outputFolderError && outputFolderErrorId)}
                                 className="flex-1"
                             />
                             <Button variant="secondary" onClick={browseOutputFolder}>
                                 {t('common.browse')}
                             </Button>
-                            <Button variant="primary" onClick={() => save('outputDir', { output_dir: outputDirInput })}>
+                            <Button variant="primary" onClick={() => { void saveOutputFolder(); }}>
                                 {t('common.save')}
                             </Button>
                         </div>
+                        {outputFolderUnsaved && <p id={outputFolderUnsavedId} className="text-small text-secondary">{t('settings.outputFolderUnsaved')}</p>}
+                        <InlineToast message={folderSaved} className="self-start" />
                     </SettingRow>
 
                     <SettingRow
@@ -731,6 +772,8 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                     ))}
                 </>)}
 
+                {activeTab === 'privacy' && usageStatus && <PrivacyTab status={usageStatus} />}
+
                 {activeTab === 'sync' && (<>
                     <SettingRow
                         label={t('settings.syncMode')}
@@ -818,7 +861,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                                 </span>
                             )}
                         </>}
-                        error={rowError('blogFullBackup')}
+                        error={rowError('blogFullBackup') ?? (blogBackupEnabled && blogCleanFailed ? t('settings.cleanBlogFailed') : undefined)}
                         description={blogBackupEnabled ? t('settings.blogFullBackupOnDesc') : t('settings.blogFullBackupOffDesc')}
                         control={
                             <Switch
@@ -1037,6 +1080,46 @@ interface AiConfigChange {
     target_language?: string | null;
 }
 
+interface AiProvider {
+    label: string;
+    /** Who receives the content, as the descriptions name it. */
+    company: string;
+    /** Shown as on trial: nobody has used it with a real key yet. */
+    trial?: boolean;
+    keyExample: string;
+    /** What the provider does with the content, and its limits. */
+    notes: readonly string[];
+    /** The provider's own pages: the figures on them change without notice, so the app does not repeat them. */
+    links: readonly { href: string; label: string }[];
+}
+
+/** The providers offered. The backend also has OpenAI, which has no free plan and is not offered. */
+const AI_PROVIDERS: Record<string, AiProvider> = {
+    gemini: {
+        label: 'Google Gemini',
+        company: 'Google',
+        keyExample: 'AIza...',
+        notes: ['translation.dataPolicy.geminiFree', 'translation.dataPolicy.geminiPaid'],
+        links: [
+            { href: 'https://aistudio.google.com/apikey', label: 'translation.settings.linkGetKey' },
+            { href: 'https://aistudio.google.com/rate-limit', label: 'translation.settings.linkLimits' },
+            { href: 'https://ai.google.dev/gemini-api/docs/pricing', label: 'translation.settings.linkPricing' },
+        ],
+    },
+    groq: {
+        label: 'Groq',
+        company: 'Groq',
+        trial: true,
+        keyExample: 'gsk_...',
+        notes: ['translation.dataPolicy.groqTrial', 'translation.dataPolicy.groqData', 'translation.dataPolicy.groqLimits'],
+        links: [
+            { href: 'https://console.groq.com/keys', label: 'translation.settings.linkGetKey' },
+            { href: 'https://console.groq.com/docs/rate-limits', label: 'translation.settings.linkLimits' },
+            { href: 'https://groq.com/pricing', label: 'translation.settings.linkPricing' },
+        ],
+    },
+};
+
 function AiTab() {
     const { t, i18n } = useTranslation();
     const transcriptionEnabled = useAppStore(s => s.transcriptionEnabled);
@@ -1046,6 +1129,8 @@ function AiTab() {
     const setTranslationTargetLanguage = useAppStore(s => s.setTranslationTargetLanguage);
     const [testing, setTesting] = useState(false);
     const [testResult, setTestResult] = useState<string | null>(null);
+    /** Counts tests and provider changes: an answer for an earlier provider is not shown. */
+    const testRun = useRef(0);
     const [confirmClear, setConfirmClear] = useState(false);
     const fieldId = useId();
 
@@ -1100,33 +1185,42 @@ function AiTab() {
         setConfigReads(n => n + 1);
     };
 
-    // Providers available in the UI. Backend supports OpenAI too (OpenAIProvider)
-    // but it's hidden for now — add back when needed.
-    const PROVIDERS = [
-        { value: 'gemini', label: 'Google Gemini' },
-    ];
+    // A typed key is for the provider it was typed for: it goes when the user changes the provider,
+    // and when a change that could not be saved is taken back.
+    useEffect(() => { setApiKeyInput(''); }, [provider]);
 
-    const [modelOptions, setModelOptions] = useState<Record<string, { value: string; label: string }[]>>({});
+    const chosen = provider ? AI_PROVIDERS[provider] : undefined;
+    const company = chosen?.company ?? t('translation.settings.chosenProvider');
 
-    useEffect(() => {
-        fetch('/api/translation/models')
-            .then(res => {
-                if (!res.ok) throw new Error('models refused');
-                return res.json();
-            })
-            .then(data => {
-                logDialogLoad('settings_ai_models', 'ok');
-                // Transform backend format {gemini: [{id, label}]} to {gemini: [{value, label}]}
-                const opts: Record<string, { value: string; label: string }[]> = {};
-                for (const [prov, models] of Object.entries(data)) {
-                    opts[prov] = (models as { id: string; label: string }[]).map(m => ({ value: m.id, label: m.label }));
-                }
-                setModelOptions(opts);
-            })
-            .catch(() => logDialogLoad('settings_ai_models', 'error'));
+    const [modelOptions, setModelOptions] = useState<AiModels>({});
+
+    // The last known list shows at once; then an old one is read again from the provider.
+    const refreshModels = useCallback(async (isCancelled: () => boolean = () => false) => {
+        try {
+            const models = await readAiModels(true);
+            if (isCancelled()) return;
+            setModelOptions(models);
+            // The saved model is gone from the list: the backend has a replacement for it.
+            const saved = getStoredAiConfig();
+            if (saved?.provider && saved.model && models[saved.provider]?.every(m => m.id !== saved.model)) {
+                setConfigReads(n => n + 1);
+            }
+        } catch {
+            // The last known list stays on screen; the backend logs why the read failed.
+        }
     }, []);
 
-    const MODELS = modelOptions;
+    useEffect(() => {
+        let cancelled = false;
+        readAiModels()
+            .then(models => {
+                logDialogLoad('settings_ai_models', 'ok');
+                if (!cancelled) setModelOptions(models);
+            })
+            .catch(() => logDialogLoad('settings_ai_models', 'error'))
+            .then(() => { if (!cancelled) void refreshModels(() => cancelled); });
+        return () => { cancelled = true; };
+    }, [refreshModels]);
 
     // Source content is Japanese, so Japanese is not offered as a target.
     const TARGET_LANGUAGES = [
@@ -1138,6 +1232,8 @@ function AiTab() {
 
     const handleTestConnection = async () => {
         if (!provider || !model || (!apiKeyInput && !hasApiKey)) return;
+        const run = ++testRun.current;
+        const isCurrent = () => testRun.current === run;
         setTesting(true);
         setTestResult(null);
         try {
@@ -1147,6 +1243,7 @@ function AiTab() {
                 body: JSON.stringify({ provider, model, api_key: apiKeyInput || undefined }),
             });
             const data = await res.json();
+            if (!isCurrent()) return;
             if (data.ok) {
                 logDialogLoad('settings_ai_test', 'ok');
                 setTestResult(t('translation.settings.testSuccess'));
@@ -1164,10 +1261,11 @@ function AiTab() {
                 setTestResult(t(key));
             }
         } catch {
+            if (!isCurrent()) return;
             logDialogLoad('settings_ai_test', 'error', undefined, 'unreachable');
             setTestResult(t('translation.settings.testErrorUnreachable'));
         } finally {
-            setTesting(false);
+            if (isCurrent()) setTesting(false);
         }
     };
 
@@ -1241,6 +1339,7 @@ function AiTab() {
                 });
                 if (!res.ok) throw new Error('configure refused');
                 logDialogLoad('settings_ai_save', 'ok');
+                if (change.api_key || change.provider) void refreshModels();
             } catch {
                 logDialogLoad('settings_ai_save', 'error');
                 setTestResult(failedMsg);
@@ -1257,9 +1356,20 @@ function AiTab() {
         });
     };
 
+    // The backend stores a key for the provider it has saved. While a provider change is not confirmed
+    // yet, it can still fail, so the key names its provider itself.
+    const saveKey = () => saveConfig({
+        ...(keyUnknown && provider ? { provider, ...(model ? { model } : {}) } : {}),
+        api_key: apiKeyInput,
+    });
+
     const handleProviderChange = (value: string | null) => {
-        const newModels = MODELS[value ?? ''] ?? [];
-        const newModel = newModels[0]?.value ?? null;
+        const newModels = modelOptions[value ?? ''] ?? [];
+        const newModel = newModels[0]?.id ?? null;
+        // A test answer belongs to the provider it was made for.
+        testRun.current++;
+        setTesting(false);
+        setTestResult(null);
         saveConfig({ provider: value, model: newModel });
     };
 
@@ -1278,13 +1388,13 @@ function AiTab() {
         <>
             <SettingRow
                 label={t('settings.transcriptionDevice')}
-                description={t('settings.transcriptionDeviceDesc')}
+                description={t('settings.transcriptionDeviceDesc', { company })}
                 control={<Switch checked={transcriptionEnabled} onCheckedChange={setTranscriptionEnabled} aria-label={t('settings.transcriptionDevice')} />}
             />
 
             <SettingRow
                 label={t('translation.settings.title')}
-                description={t('translation.settings.titleDesc')}
+                description={t('translation.settings.titleDesc', { company })}
                 control={<Switch checked={translationEnabled} onCheckedChange={setTranslationEnabled} aria-label={t('translation.settings.title')} />}
             >
                 {translationEnabled && (
@@ -1338,19 +1448,25 @@ function AiTab() {
                                 disabled={configUnread}
                             >
                                 <option value="">—</option>
-                                {PROVIDERS.map(p => (
-                                    <option key={p.value} value={p.value}>{p.label}</option>
+                                {Object.entries(AI_PROVIDERS).map(([id, p]) => (
+                                    <option key={id} value={id}>{p.trial ? t('translation.settings.providerTrial', { name: p.label }) : p.label}</option>
                                 ))}
                             </Select>
-                            {provider === 'gemini' && (
+                            {chosen && (
                                 <div className="mt-2 flex flex-col gap-1 text-caption text-muted">
-                                    <p>{t('translation.dataPolicy.geminiFree')}</p>
-                                    <p>{t('translation.dataPolicy.geminiPaid')}</p>
+                                    {chosen.notes.map(note => <p key={note}>{t(note)}</p>)}
+                                    <p className="flex flex-wrap gap-x-4 gap-y-1">
+                                        {chosen.links.map(link => (
+                                            <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className="rounded-md text-accent-strong underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                                                {t(link.label)}
+                                            </a>
+                                        ))}
+                                    </p>
                                 </div>
                             )}
                         </div>}
 
-                        {!configFailed && provider && MODELS[provider] && (
+                        {!configFailed && provider && modelOptions[provider] && (
                             <div className="flex flex-col gap-1">
                                 <label htmlFor={`${fieldId}-model`} className={FIELD_LABEL}>{t('translation.settings.model')}</label>
                                 <Select
@@ -1359,8 +1475,10 @@ function AiTab() {
                                     onChange={(e) => saveConfig({ model: e.target.value || null })}
                                     disabled={configUnread}
                                 >
-                                    {MODELS[provider].map(m => (
-                                        <option key={m.value} value={m.value}>{m.label}</option>
+                                    {modelOptions[provider].map(m => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.id === AUTO_MODEL ? t('translation.settings.modelAuto', { model: m.label }) : m.label}
+                                        </option>
                                     ))}
                                 </Select>
                             </div>
@@ -1375,10 +1493,10 @@ function AiTab() {
                                         type="password"
                                         value={apiKeyInput}
                                         onChange={(e) => setApiKeyInput(e.target.value)}
-                                        onBlur={() => { if (apiKeyInput) saveConfig({ api_key: apiKeyInput }); }}
+                                        onBlur={() => { if (apiKeyInput) saveKey(); }}
                                         disabled={configUnread}
                                         className="flex-1"
-                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : 'sk-... / AIza...'}
+                                        placeholder={hasApiKey && apiKeyMasked && !keyUnknown ? apiKeyMasked : chosen?.keyExample}
                                     />
                                     <Button
                                         variant="secondary"

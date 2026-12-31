@@ -6,6 +6,11 @@ her top sentence and her most-said phrase (``the_sentence``). Pure
 builders: each returns its slide's ``data`` dict as spec §9 lists it, or
 ``None`` when its show condition fails; the slides that show lines reserve
 them (§5.4).
+
+Every piece of her text a slide shows (a bubble, the name-only example, a
+reminder card, the letter, a note) names its message with ``message_id`` /
+``member_path`` (``recap_slides_base.ref_json``), so the frontend can open
+her chat at it.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from backend.services.memories.recap_slides_base import (
     line_json,
     own_chars,
     photo_json,
+    ref_json,
     photo_of,
     reserved_drop,
     select,
@@ -253,27 +259,30 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
             else [],
         }
     )
-    data["only_name"] = _only_name(yt, reserved)
+    data["only_name"] = _only_name(inp, reserved)
     data["bubbles"] = [
         {
             "text": ln.text,
             "date": ln.date.isoformat(),
             "kind": kind if kind in ("ask", "note") else "form",
             "form": None if kind in ("ask", "note") else kind,
+            **ref_json(inp, ln.key),
         }
         for ln, kind in picked
     ]
     return data
 
 
-def _only_name(yt: YearText, reserved: Reserved) -> dict[str, Any] | None:
+def _only_name(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     """§7.5 name-only messages: the count and the first one not shown already.
 
     ``None`` below ``MIN_ONLY_NAME``. The example is the first of
     ``year_text.only_name`` that is not ``reserved``; when every one is,
     ``text`` and ``date`` are ``None`` and ``n`` is unchanged. Skipping the
-    first one is logged as a ``recap.reserved_drop``.
+    first one is logged as a ``recap.reserved_drop``. ``message_id`` /
+    ``member_path`` name the example's message (``None`` without one).
     """
+    yt = inp.year_text
     if len(yt.only_name) < MIN_ONLY_NAME:
         return None
     example = next((o for o in yt.only_name if not reserved.taken(o.text)), None)
@@ -283,6 +292,7 @@ def _only_name(yt: YearText, reserved: Reserved) -> dict[str, Any] | None:
         "n": len(yt.only_name),
         "text": None if example is None else example.text,
         "date": None if example is None else example.date.isoformat(),
+        **ref_json(inp, None if example is None else example.key),
     }
 
 
@@ -321,7 +331,13 @@ def slide_reminders(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | No
         select("reminders", "care", ln.score, ln.key[1])
     return {
         "cards": [
-            {"topic": t, "n": n, "text": ln.text, "date": ln.date.isoformat()}
+            {
+                "topic": t,
+                "n": n,
+                "text": ln.text,
+                "date": ln.date.isoformat(),
+                **ref_json(inp, ln.key),
+            }
             for t, n, ln in cards
         ]
     }
@@ -470,6 +486,7 @@ def slide_letter(
             "highlights": utf16_spans(text, spans),
             "favorited": letter.favorited,
             "photo": None if photo is None else photo_json(inp, photo),
+            **ref_json(inp, letter.key),
         }
     local = Reserved()
     notes: list[Line] = []
@@ -502,7 +519,10 @@ def slide_letter(
         select("letter", "note", ln.score, ln.key[1])
     return {
         "mode": "notes",
-        "notes": [{"text": ln.text, "date": ln.date.isoformat()} for ln in notes],
+        "notes": [
+            {"text": ln.text, "date": ln.date.isoformat(), **ref_json(inp, ln.key)}
+            for ln in notes
+        ],
     }
 
 

@@ -4,8 +4,8 @@
 on a WinRT thread and call :func:`open_chat` or :func:`open_window`, which
 never raise (so do :func:`open_login`, which shows a service's login dialog,
 :func:`open_memories`, which opens Memories at a route,
-:func:`set_tray_alert`, the tray warning badge, and :func:`set_ui_zoom`, the
-interface zoom). :func:`open_chat`,
+:func:`set_tray_alert`, the tray warning badge, :func:`set_ui_zoom`, the
+interface zoom, and :func:`set_fullscreen`, the main window's full screen). :func:`open_chat`,
 :func:`open_login` and :func:`open_memories` run their handler on a daemon
 thread and wait at most ``CLICK_TIMEOUT_S``: pywebview can block forever on a
 window torn down mid-call. The backend pushes the tray tooltip with
@@ -42,6 +42,7 @@ _open_memories_unhandled_logged = False
 _tray_alert_handler: Callable[[bool], None] | None = None
 _ui_zoom_handler: Callable[[int], None] | None = None
 _ui_zoom_unhandled_logged = False
+_fullscreen_handler: Callable[[bool], bool] | None = None
 _open_login_unhandled_logged = False
 _tray_alert_unhandled_logged = False
 _tray_tooltip_unhandled_logged = False
@@ -569,6 +570,35 @@ def set_tray_alert(on: bool) -> None:
         handler(on)
     except Exception as e:
         logger.warning("tray_alert_failed", error_type=type(e).__name__)
+
+
+def set_fullscreen_handler(handler: Callable[[bool], bool] | None) -> None:
+    """Register (or clear) the main window's full-screen setter."""
+    global _fullscreen_handler
+    _fullscreen_handler = handler
+
+
+def set_fullscreen(on: bool) -> bool:
+    """Put the main window in (``on``) or out of full screen. Never raises.
+
+    Returns whether a window took the request; ``False`` without a window, so
+    the page can fall back to the browser's own full screen. The handler only
+    queues the change on the GUI thread (it does not wait). Logs
+    ``window_fullscreen_unhandled`` when none is registered and
+    ``window_fullscreen_failed`` (``phase=bridge``, error type only) when the
+    handler raises.
+    """
+    handler = _fullscreen_handler
+    if handler is None:
+        logger.info("window_fullscreen_unhandled", reason="no_handler", on=on)
+        return False
+    try:
+        return bool(handler(on))
+    except Exception as e:
+        logger.warning(
+            "window_fullscreen_failed", phase="bridge", error_type=type(e).__name__
+        )
+        return False
 
 
 def set_ui_zoom_handler(handler: Callable[[int], None] | None) -> None:

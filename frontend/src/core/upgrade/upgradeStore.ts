@@ -203,6 +203,12 @@ export function openReleasePage(url: string | null | undefined) {
     if (url && /^https:\/\/github\.com\//.test(url)) window.open(url, '_blank');
 }
 
+/**
+ * Whether the notice about an unfinished update (`UpgradeIcon`) is waiting for the user, for what must
+ * not lie under it. It is on screen whenever no dialog is open.
+ */
+export const useUpdateNoticeDue = (): boolean => useUpgradeStore((st) => st.notice !== null);
+
 export const useUpgradeStore = create<UpgradeState>()((set, get) => ({
     versionInfo: null,
     status: null,

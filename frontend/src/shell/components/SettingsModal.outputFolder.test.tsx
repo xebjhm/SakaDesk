@@ -48,7 +48,7 @@ function SettingsHarness() {
         <SettingsModal appSettings={s.appSettings} outputDirInput={s.outputDirInput}
             onSelectFolder={s.handleSelectFolder} folderErrorKey={s.folderErrorKey}
             onSaveSettings={s.saveSettings} onClose={() => {}} activeService="hinatazaka46"
-            onVerifyAndFix={() => {}} onDeepResync={() => {}} />
+            onVerifyAndFix={() => {}} onDeepResync={() => {}} onReplayTour={() => {}} />
     );
 }
 
@@ -70,6 +70,32 @@ describe('Settings output folder', () => {
         await screen.findByDisplayValue('D:\\データ');
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(posts).toEqual([{ output_dir: 'D:\\データ' }]));
+    });
+
+    it('says the picked folder is not saved yet, then that it is saved', async () => {
+        render(<SettingsHarness />);
+        const field = await screen.findByDisplayValue('/out');
+        const unsaved = () => screen.queryByText(i18n.t('settings.outputFolderUnsaved'));
+        expect(unsaved()).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
+        await screen.findByDisplayValue('D:\\データ');
+        expect(unsaved()).toBeInTheDocument();
+        expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(unsaved()!.id);
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(await screen.findByText(i18n.t('settings.outputFolderSaved'))).toBeInTheDocument();
+        expect(unsaved()).toBeNull();
+    });
+
+    it('a refused folder stays marked as not saved, with no confirmation', async () => {
+        saveReply = refusal('not_picked');
+        render(<SettingsHarness />);
+        await screen.findByDisplayValue('/out');
+        fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
+        await screen.findByDisplayValue('D:\\データ');
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await screen.findByText(i18n.t('settings.outputDirError.not_picked'));
+        expect(screen.getByText(i18n.t('settings.outputFolderUnsaved'))).toBeInTheDocument();
+        expect(screen.queryByText(i18n.t('settings.outputFolderSaved'))).toBeNull();
     });
 
     it('a refused save says why on the row, tied to the field; a new pick replaces it', async () => {

@@ -204,10 +204,11 @@ _SECRET_PATTERNS = [
     re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"),
     # Authorization: Bearer <token>
     re.compile(r"[Bb]earer\s+\S+"),
-    # Provider API keys: Google (AIza + 35) and OpenAI-style (sk-...); the long
-    # base64 rule below misses a 39-character Gemini key.
+    # Provider API keys: Google (AIza + 35), OpenAI-style (sk-...) and Groq
+    # (gsk_...); the long base64 rule below misses a 39-character Gemini key.
     re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bgsk_[A-Za-z0-9]{20,}"),
     # Long hex secrets (>= 32 hex chars, e.g. API keys / hashes)
     re.compile(r"\b[0-9a-fA-F]{32,}\b"),
     # Long base64/base64url secrets (>= 40 chars)

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "windows": ["10", "11", "other"],
+  "languages": ["en", "ja", "zh-TW", "zh-CN", "yue"],
+  "features": [
+    "chats",
+    "blogs",
+    "search",
+    "memories",
+    "recap",
+    "translation",
+    "transcription",
+    "blog_backup",
+    "incoming_call",
+    "notifications",
+    "tray",
+    "autostart"
+  ],
+  "problems": [
+    "page_crash",
+    "sync_failed",
+    "sign_in_lost",
+    "sign_in_not_kept",
+    "settings_unreadable",
+    "file_recovered",
+    "update_unfinished"
+  ]
+}

@@ -17,6 +17,7 @@ that hung in testing (a cross-thread ``SetWindowPos`` waits on the GUI thread).
 On close, :meth:`WindowPlacement.snapshot` reads the NORMAL bounds
 (``RestoreBounds`` while maximized or minimized) and whether the window is
 maximized, so a window closed maximized or minimized restores its real size.
+A window closed in full screen saves the placement it had before going in.
 While a saved placement has not been applied (restore missed, failed, or no
 monitor), nothing is saved, so the user's placement is never replaced by the
 first-open size.
@@ -215,10 +216,20 @@ class WindowPlacement:
             return None
         wf = self._wf
         try:
-            state = self._form.WindowState
-            bounds = (
-                self._form.Bounds if state == wf.NORMAL else self._form.RestoreBounds
-            )
+            if getattr(self._form, "is_fullscreen", False) is True:
+                # Full screen (window_fullscreen) is a borderless maximized
+                # form over the monitor; the placement to keep is the one
+                # pywebview stored when it went in.
+                state = self._form.old_state
+                loc, size = self._form.old_location, self._form.old_size
+                bounds = wf.make_rect(loc.X, loc.Y, size.Width, size.Height)
+            else:
+                state = self._form.WindowState
+                bounds = (
+                    self._form.Bounds
+                    if state == wf.NORMAL
+                    else self._form.RestoreBounds
+                )
             maximized = state == wf.MAXIMIZED or (
                 state == wf.MINIMIZED and self._last_shown_state == wf.MAXIMIZED
             )

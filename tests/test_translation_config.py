@@ -8,7 +8,7 @@ Root cause context: a partial ``/configure`` full-replaces settings and can leav
 import pytest
 
 from backend.api import translation
-from backend.api.translation import DEFAULT_GEMINI_MODEL
+from backend.services.ai_models import AUTO_MODEL, BUILT_IN_MODEL
 from backend.services.translation_service import GeminiProvider
 
 
@@ -28,11 +28,11 @@ async def test_get_provider_defaults_model_when_none(monkeypatch):
     provider = await translation._get_provider_from_config()
 
     assert isinstance(provider, GeminiProvider)
-    assert provider._model == DEFAULT_GEMINI_MODEL
+    assert provider._model == BUILT_IN_MODEL
 
 
 def test_config_endpoint_backfills_default_model_when_none(client, monkeypatch):
-    """GET /config must self-heal a null ``translation_model`` to the default and
+    """GET /config must self-heal a null ``translation_model`` to ``auto`` and
     persist it, so the settings UI shows a real model and stops re-saving null."""
 
     async def fake_load_config():
@@ -56,8 +56,8 @@ def test_config_endpoint_backfills_default_model_when_none(client, monkeypatch):
     resp = client.get("/api/translation/config")
 
     assert resp.status_code == 200
-    assert resp.json()["model"] == DEFAULT_GEMINI_MODEL
-    assert persisted.get("translation_model") == DEFAULT_GEMINI_MODEL
+    assert resp.json()["model"] == AUTO_MODEL
+    assert persisted.get("translation_model") == AUTO_MODEL
 
 
 def test_config_caches_keyring_read(client, monkeypatch):
@@ -73,7 +73,7 @@ def test_config_caches_keyring_read(client, monkeypatch):
     async def fake_load_config():
         return {
             "translation_provider": "gemini",
-            "translation_model": DEFAULT_GEMINI_MODEL,
+            "translation_model": BUILT_IN_MODEL,
             "translation_target_language": "zh-TW",
         }
 
@@ -109,7 +109,7 @@ async def test_translate_no_key_invalidates_stale_status_cache(monkeypatch):
     async def fake_load_config():
         return {
             "translation_provider": "gemini",
-            "translation_model": DEFAULT_GEMINI_MODEL,
+            "translation_model": BUILT_IN_MODEL,
         }
 
     monkeypatch.setattr(translation, "load_config", fake_load_config)

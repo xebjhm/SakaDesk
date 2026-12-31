@@ -1,15 +1,17 @@
 """
 Transcription service for SakaDesk.
 
-Gemini-only Japanese audio transcription: the Gemini API returns high-quality
-text together with timestamped segments in one structured-output call (no local
-Whisper model and no alignment step). Requires an API key — there is no offline
+Japanese audio transcription with Gemini or with Whisper on Groq: either returns
+the text together with timestamped segments in one call (no model runs on this
+PC and there is no alignment step). Requires an API key — there is no offline
 fallback.
 
 Storage: JSON sidecar files (transcriptions.json) alongside messages.json.
 """
 
+import asyncio
 import json
+import re
 import threading
 import structlog
 from dataclasses import dataclass, field, asdict
@@ -22,11 +24,13 @@ import httpx
 
 from backend.services.ai_errors import (
     EmptyOutputError,
+    FileTooLargeError,
     IncompleteOutputError,
     ProviderError,
     SafetyBlockedError,
     raise_no_candidates,
 )
+from backend.services.ai_models import BUILT_IN_MODEL, ModelCatalog
 from backend.services.quarantine import set_aside
 from backend.services.service_utils import atomic_write_json
 
@@ -130,11 +134,24 @@ class GeminiTranscriptionProvider:
     """Gemini-based transcription with timestamps via multimodal audio input.
 
     Returns timestamped segments directly — no Whisper alignment needed.
+    ``auto`` is the model catalog when the app chose ``model`` itself; a model
+    that Google refuses is then replaced once (:meth:`ModelCatalog.call`).
+    ``model`` is the one that made the transcript.
     """
 
-    def __init__(self, api_key: str, model: str = "gemini-3.1-flash-lite"):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = BUILT_IN_MODEL,
+        auto: Optional[ModelCatalog] = None,
+    ):
         self._api_key = api_key
         self._model = model
+        self._auto = auto
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     # Inline data limit: use File API if audio + prompt exceeds ~15MB
     # (total request limit is 20MB, leaving headroom for prompt/schema)
@@ -215,6 +232,23 @@ class GeminiTranscriptionProvider:
         group_name: Optional[str] = None,
     ) -> tuple[str, list[TranscriptionSegment]]:
         """Send audio to Gemini and return (full_text, segments) with timestamps."""
+        if self._auto is None:
+            return await self._transcribe(
+                self._model, audio_path, member_name, group_name
+            )
+        result, self._model = await self._auto.call(
+            self._model,
+            lambda model: self._transcribe(model, audio_path, member_name, group_name),
+        )
+        return result
+
+    async def _transcribe(
+        self,
+        model: str,
+        audio_path: Path,
+        member_name: Optional[str],
+        group_name: Optional[str],
+    ) -> tuple[str, list[TranscriptionSegment]]:
         import base64
 
         audio_bytes = audio_path.read_bytes()
@@ -242,7 +276,8 @@ class GeminiTranscriptionProvider:
             "- If a speaker talks for 20+ seconds, split into multiple segments.\n"
             "- Cut at natural pauses, sentence boundaries, or clause breaks (て/けど/から/し).\n"
             "- Prefer too many segments over too few. Short segments are better for subtitles.\n"
-            "- start_seconds is the time in seconds when the segment begins."
+            "- start_time is when the segment begins, as minutes:seconds from the "
+            "start of the recording (0:07, 0:58, 1:09, 2:16)."
         )
 
         # Structured output schema — Gemini returns validated JSON directly
@@ -254,23 +289,26 @@ class GeminiTranscriptionProvider:
                     "items": {
                         "type": "object",
                         "properties": {
-                            "start_seconds": {
-                                "type": "number",
-                                "description": "Start time in seconds",
+                            # Not a number of seconds: Gemini counts in
+                            # minutes and seconds, and past the first minute
+                            # it wrote 1:09 as 109.
+                            "start_time": {
+                                "type": "string",
+                                "description": "Start time as minutes:seconds, e.g. 1:09",
                             },
                             "text": {
                                 "type": "string",
                                 "description": "Transcribed text for this segment",
                             },
                         },
-                        "required": ["start_seconds", "text"],
+                        "required": ["start_time", "text"],
                     },
                 },
             },
             "required": ["segments"],
         }
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
         uploaded_file_uri: Optional[str] = None
         async with httpx.AsyncClient(timeout=180.0) as client:
@@ -297,10 +335,9 @@ class GeminiTranscriptionProvider:
                     }
                 ],
                 "generationConfig": {
-                    # Deterministic decoding: transcription should read what was
-                    # said, not creatively fill silence. temperature 1.0 was a
-                    # root cause of fabricated transcripts on audio-less media.
-                    "temperature": 0,
+                    # No temperature: deprecated since Gemini 3.5, and later
+                    # models may refuse it. The system instruction forbids
+                    # inventing speech for silent media.
                     "responseMimeType": "application/json",
                     "responseJsonSchema": response_schema,
                 },
@@ -308,7 +345,7 @@ class GeminiTranscriptionProvider:
 
             logger.debug(
                 "transcription.gemini_request",
-                model=self._model,
+                model=model,
                 audio_bytes=len(audio_bytes),
                 mime_type=mime_type,
             )
@@ -321,7 +358,7 @@ class GeminiTranscriptionProvider:
                 if resp.status_code != 200:
                     logger.error(
                         "transcription.gemini_http_error",
-                        model=self._model,
+                        model=model,
                         status=resp.status_code,
                     )
                 resp.raise_for_status()
@@ -377,6 +414,7 @@ class GeminiTranscriptionProvider:
 
         segments: list[TranscriptionSegment] = []
         full_text_parts: list[str] = []
+        unread_times = 0
 
         for seg in raw_segments:
             text = seg["text"].strip()
@@ -386,7 +424,11 @@ class GeminiTranscriptionProvider:
             # Clean tokenized spaces between CJK characters
             text = _clean_cjk_spaces(text)
 
-            start_time = float(seg.get("start_seconds", 0))
+            start_time = _parse_start_time(seg.get("start_time"))
+            if start_time is None:
+                # The text is still good: keep it with the segment before it.
+                unread_times += 1
+                start_time = segments[-1].start if segments else 0.0
             full_text_parts.append(text)
             segments.append(
                 TranscriptionSegment(
@@ -396,6 +438,9 @@ class GeminiTranscriptionProvider:
                     confidence=1.0,
                 )
             )
+
+        if unread_times:
+            logger.warning("transcription_times_unread", segments=unread_times)
 
         # Fill end times: each segment ends when the next one starts
         for i in range(len(segments) - 1):
@@ -412,14 +457,127 @@ class GeminiTranscriptionProvider:
         return full_text, segments
 
 
+_START_TIME = re.compile(r"(?:(\d+):)?(\d+):([0-5]?\d(?:\.\d+)?)", re.ASCII)
+
+
+def _parse_start_time(value: object) -> Optional[float]:
+    """Seconds for ``minutes:seconds`` (or ``hours:minutes:seconds``), else None."""
+    match = _START_TIME.fullmatch(value.strip()) if isinstance(value, str) else None
+    if match is None:
+        return None
+    hours, minutes, seconds = match.groups()
+    return int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+class GroqTranscriptionProvider:
+    """Transcription with Whisper on Groq, with the timestamps of its segments."""
+
+    MODEL = "whisper-large-v3"
+    _URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+    # Groq's limit for one file on the free plan.
+    _SIZE_LIMIT = 25 * 1024 * 1024
+
+    def __init__(self, api_key: str):
+        self._api_key = api_key
+
+    @property
+    def model(self) -> str:
+        return self.MODEL
+
+    async def transcribe(
+        self,
+        audio_path: Path,
+        member_name: Optional[str] = None,
+        group_name: Optional[str] = None,
+    ) -> tuple[str, list[TranscriptionSegment]]:
+        """Send the recording to Groq and return (full_text, segments).
+
+        A file over the limit raises :class:`FileTooLargeError` before anything
+        is sent.
+        """
+        audio = await asyncio.to_thread(self._read, audio_path)
+        # Whisper takes spelling hints, not instructions.
+        names = "の".join(n for n in (group_name, member_name) if n)
+        form = {
+            "model": self.MODEL,
+            "language": "ja",
+            "response_format": "verbose_json",
+            "timestamp_granularities[]": "segment",
+            "temperature": "0",
+            **({"prompt": f"{names}のトークです。"} if names else {}),
+        }
+        logger.debug(
+            "transcription.groq_request", model=self.MODEL, audio_bytes=len(audio)
+        )
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            resp = await client.post(
+                self._URL,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                data=form,
+                # A neutral name: the file's own name says whose room it is from.
+                files={"file": (f"audio{audio_path.suffix.lower()}", audio)},
+            )
+        if resp.status_code != 200:
+            logger.error(
+                "transcription.groq_http_error",
+                model=self.MODEL,
+                status=resp.status_code,
+            )
+        if resp.status_code == 413:
+            raise FileTooLargeError("The recording is too large.")
+        resp.raise_for_status()
+        return _whisper_result(resp)
+
+    def _read(self, path: Path) -> bytes:
+        if path.stat().st_size > self._SIZE_LIMIT:
+            logger.info("transcription_refused", reason="file_too_large")
+            raise FileTooLargeError("The recording is too large.")
+        return path.read_bytes()
+
+
+def _whisper_result(resp: httpx.Response) -> tuple[str, list[TranscriptionSegment]]:
+    """The segments in a ``verbose_json`` answer, without those that are not speech.
+
+    Whisper can write a phrase over silence. It marks such a segment itself:
+    likely no speech, and little confidence in the words (its own rule and
+    limits). An answer without a segment list is malformed.
+    """
+    segments: list[TranscriptionSegment] = []
+    dropped = 0
+    malformed = False
+    try:
+        answer = resp.json()
+        # Text without its segments is not "no speech".
+        malformed = not answer["segments"] and bool(
+            str(answer.get("text") or "").strip()
+        )
+        for raw in answer["segments"]:
+            text = _clean_cjk_spaces(raw["text"].strip())
+            if not text:
+                continue
+            if raw.get("no_speech_prob", 0) > 0.6 and raw.get("avg_logprob", 0) < -1:
+                dropped += 1
+                continue
+            segments.append(
+                TranscriptionSegment(
+                    start=float(raw["start"]), end=float(raw["end"]), text=text
+                )
+            )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        malformed = True  # raised below: this error can hold the transcript's text
+    if malformed:
+        raise EmptyOutputError("Provider returned invalid JSON for transcription")
+    if dropped:
+        logger.info("transcription_silence_dropped", segments=dropped)
+    return "".join(s.text for s in segments), segments
+
+
 def _clean_cjk_spaces(text: str) -> str:
     """Remove spaces between CJK characters inserted by Gemini's tokenizer.
 
     Keeps spaces between CJK and ASCII (e.g., "日向坂 46" stays),
     only removes spaces where both neighbors are CJK.
     """
-    import re
-
     # Remove space between two CJK characters
     # CJK ranges: \u3000-\u9fff, \uf900-\ufaff, \ufe30-\ufe4f
     text = re.sub(

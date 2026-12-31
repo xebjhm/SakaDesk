@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Download, Repeat, MoreVertical, RotateCcw } from 'lucide-react';
-import { cn, formatDownloadFilename } from '../../utils/classnames';
-import { downloadMedia } from '../../utils/download';
-import { copyVideoToClipboard } from '../../utils/clipboard';
+import { useWindowFullscreen, WINDOW_FULLSCREEN_CLASS } from './useWindowFullscreen';
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Repeat, MoreVertical, RotateCcw } from 'lucide-react';
+import { cn } from '../../utils/classnames';
+import { useMediaActions } from './useMediaActions';
+import { MediaActionMenuItems, MediaActionToast } from './MediaActionControls';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
 import { useOnePlayer } from './onePlayer';
+import { isPointerFocused, leavesKeyToField, markPlayerSlider } from './playerKeys';
 import { FIT_WIDTH_CLASS, VIEWER_FIT_BOX, useFitToBox, type FitBox } from './fitToBox';
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
@@ -17,7 +19,7 @@ import { useJustBecame } from '../../hooks/useJustBecame';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import { TranscriptPanel } from './TranscriptPanel';
 import { TranscribeButton } from './TranscribeButton';
-import { Button, LiveRegion, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
+import { Button, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
 
 const VOLUME_STORAGE_KEY = 'sakadesk_video_amp';
 
@@ -145,7 +147,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setInternalSeek({ time, seq: seekSeqRef.current });
     }, []);
     const { t } = useTranslation();
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -161,7 +162,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [isPlaying, setIsPlaying] = useState(false);
     const [showSubtitles, setShowSubtitles] = useState(true);
     const [currentTime, setCurrentTime] = useState(0);
-    const [isFullscreen, setIsFullscreen] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [playbackRate, setPlaybackRate] = useState(1);
     const [loop, setLoop] = useState(false);
@@ -249,21 +249,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }
     }, [internalSeek]);
 
-    // Track fullscreen changes and restore focus after exit
-    useEffect(() => {
-        const handleFullscreenChange = () => {
-            setIsFullscreen(!!document.fullscreenElement);
-            // After exiting fullscreen, focus drifts to body (VideoPlayer container
-            // has no tabIndex). Re-focus the closest parent modal so keyboard events
-            // bubble through it for navigation (ArrowLeft/Right) and zoom (ArrowUp/Down).
-            if (!document.fullscreenElement && effectiveViewerMode) {
-                const modal = containerRef.current?.closest<HTMLElement>('[tabindex]');
-                if (modal) modal.focus();
-            }
-        };
-        document.addEventListener('fullscreenchange', handleFullscreenChange);
-        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    // Full screen (the window's, or the browser's own where no window takes the request). After
+    // leaving it focus drifts to body (the container has no tabIndex), so re-focus the closest
+    // parent modal: keyboard events then bubble through it for navigation (ArrowLeft/Right) and
+    // zoom (ArrowUp/Down).
+    const refocusModal = useCallback(() => {
+        if (!effectiveViewerMode) return;
+        containerRef.current?.closest<HTMLElement>('[tabindex]')?.focus();
     }, [effectiveViewerMode]);
+    const { isFullscreen, fillsWindow, toggle: toggleFullscreen } = useWindowFullscreen(containerRef, refocusModal);
 
     // Auto-hide controls shortly after the mouse stops moving, but never while keyboard focus is in
     // the player (a focused control must stay visible; UI health #7). Mouse focus does not hold them:
@@ -330,20 +324,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setVolume(parseFloat(e.target.value));
     }, [setVolume]);
 
-    const handleDownload = useCallback(() => {
-        downloadMedia(src, formatDownloadFilename(src, messageTimestamp));
-    }, [src, messageTimestamp]);
-
-    const toggleFullscreen = useCallback(() => {
-        const container = containerRef.current;
-        if (!container) return;
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            container.requestFullscreen();
-        }
-    }, []);
-
     useEffect(() => { showMenuRef.current = showMenu; }, [showMenu]);
 
     const handleMenuToggle = useCallback((e: React.MouseEvent) => {
@@ -372,11 +352,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         });
     }, [isFullscreen]);
 
-    const handleMenuDownload = useCallback(() => {
-        handleDownload();
-        setShowMenu(false);
-    }, [handleDownload]);
-
     const handleMenuPlaybackRate = useCallback((rate: number) => {
         setPlaybackRate(rate);
         if (videoRef.current) videoRef.current.playbackRate = rate;
@@ -388,13 +363,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (!effectiveViewerMode) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            // A menu, field or already-handled key is not a player shortcut.
+            // A menu, field or already-handled key is not a player shortcut; this player's sliders are.
             if (e.defaultPrevented) return;
             const el = e.target instanceof HTMLElement ? e.target : null;
-            if (el?.closest('[role="menu"], input, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+            if (leavesKeyToField(el, e.key, containerRef.current)) return;
             switch (e.key) {
                 case ' ':
-                    if (el?.closest('button')) { // the focused button's own action
+                    // The focused button's own action, except on a button of this player the mouse left focus
+                    // on (a chosen loop or speed returns it to "⋯"): that Space plays or pauses.
+                    if (el?.closest('button') && !(containerRef.current?.contains(el) && isPointerFocused(el))) {
                         if (!loggedSpaceRef.current) {
                             loggedSpaceRef.current = true;
                             clientLog('media_playback', { surface: 'video', phase: 'shortcut', outcome: 'space_left_to_button' });
@@ -422,72 +399,35 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     e.preventDefault();
                     toggleFullscreen();
                     break;
-                case 'd':
-                case 'D':
-                    if (goldenFingerActive) {
-                        e.preventDefault();
-                        handleDownload();
-                    }
-                    break;
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [effectiveViewerMode, togglePlay, toggleMute, volume, setVolume, toggleFullscreen, goldenFingerActive, handleDownload]);
+    }, [effectiveViewerMode, togglePlay, toggleMute, volume, setVolume, toggleFullscreen]);
 
-    // Ctrl+C clipboard copy for inline (non-viewer) video players.
-    // In viewerMode, the parent modal's useClipboardShortcut handles this.
-    // For inline players, we listen on the container when it has focus.
-    const [clipboardToast, setClipboardToast] = useState<string | null>(null);
-    const clipboardToastTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        return () => { if (clipboardToastTimeout.current) clearTimeout(clipboardToastTimeout.current); };
-    }, []);
-
-    const handleClipboardCopy = useCallback(() => {
-        if (!goldenFingerActive || effectiveViewerMode) return;
-        copyVideoToClipboard(src)
-            .then(() => {
-                if (clipboardToastTimeout.current) clearTimeout(clipboardToastTimeout.current);
-                setClipboardToast(t('about.goldenFingerCopied'));
-                clipboardToastTimeout.current = setTimeout(() => setClipboardToast(null), 2000);
-            })
-            .catch(() => {
-                if (clipboardToastTimeout.current) clearTimeout(clipboardToastTimeout.current);
-                setClipboardToast(t('about.goldenFingerCopyFailed'));
-                clipboardToastTimeout.current = setTimeout(() => setClipboardToast(null), 2000);
-            });
-    }, [goldenFingerActive, effectiveViewerMode, src, t]);
-
-    useEffect(() => {
-        if (effectiveViewerMode || !goldenFingerActive) return;
-
-        const handleCtrlC = (e: KeyboardEvent) => {
-            // Only handle Ctrl+C when this video's container is in fullscreen
-            // (inline chat bubble → user pressed F to go fullscreen).
-            // When not fullscreen, don't intercept Ctrl+C (user might be copying text).
-            if (!e.ctrlKey || e.key !== 'c') return;
-            if (document.fullscreenElement !== containerRef.current) return;
-            e.preventDefault();
-            handleClipboardCopy();
-        };
-
-        window.addEventListener('keydown', handleCtrlC);
-        return () => window.removeEventListener('keydown', handleCtrlC);
-    }, [effectiveViewerMode, goldenFingerActive, handleClipboardCopy]);
+    // Copy and download (golden finger), through the shared media actions. D downloads in viewer mode.
+    // Ctrl+C: in viewer mode the parent viewer's own shortcut copies; an inline chat video copies only
+    // while it fills the window or the screen (otherwise Ctrl+C stays free for copying text).
+    const copiesOnCtrlC = useCallback(
+        () => fillsWindow || document.fullscreenElement === containerRef.current,
+        [fillsWindow],
+    );
+    const actions = useMediaActions(
+        { src, type: 'video', timestamp: messageTimestamp },
+        { copyKey: effectiveViewerMode ? false : copiesOnCtrlC, downloadKey: effectiveViewerMode, box: containerRef },
+    );
 
     const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
     const { style: fitStyle, measure: measureFit } = useFitToBox(fitBox ?? VIEWER_FIT_BOX, src);
-    // Fitted only in a viewer and not in browser fullscreen (which fills the screen itself).
+    // Fitted only in a viewer and not in full screen (which fills the screen itself).
     const fitted = Boolean(fitBox) && !isFullscreen;
 
     const playerNode = (
         <div
             ref={containerRef}
-            className={cn("relative group bg-black flex items-center justify-center", className)}
+            className={cn("relative group bg-black flex items-center justify-center", className, fillsWindow && WINDOW_FULLSCREEN_CLASS)}
             onMouseMove={resetControlsTimeout}
             onFocusCapture={handleFocusCapture}
             onBlurCapture={handleBlurCapture}
@@ -585,6 +525,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         step={0.1}
                         value={currentTime}
                         onChange={handleSeek}
+                        ref={markPlayerSlider}
                         aria-label={t('media.seek')}
                         aria-valuetext={t('media.timeOf', { current: formatTime(currentTime), total: formatTime(duration) })}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -623,6 +564,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 step={0.01}
                                 value={volume}
                                 onChange={handleVolumeChange}
+                                ref={markPlayerSlider}
                                 onPointerDown={startVolumeDrag}
                                 onPointerUp={endVolumeDrag}
                                 onPointerCancel={endVolumeDrag}
@@ -671,13 +613,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </div>
 
             {/* Menu portal */}
-            {/* Clipboard toast (inline fullscreen only) */}
-            {clipboardToast && (
-                <div aria-hidden="true" className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 bg-black/80 text-white text-sm rounded-sm z-50">
-                    {clipboardToast}
-                </div>
-            )}
-            <LiveRegion message={clipboardToast ?? ''} />
+            {/* The copy result (the menu's Copy, or Ctrl+C on an inline video in full screen) */}
+            <MediaActionToast message={actions.toastMessage} />
 
             {showMenu && createPortal(
                 <Menu
@@ -700,10 +637,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             {rate}x
                         </MenuItem>
                     ))}
-                    {goldenFingerActive && (
+                    {actions.active && (
                         <>
                             <MenuSeparator />
-                            <MenuItem icon={<Download className="h-4 w-4" />} onClick={handleMenuDownload}>{t('common.download')}</MenuItem>
+                            <MediaActionMenuItems actions={actions} onDone={() => setShowMenu(false)} />
                         </>
                     )}
                 </Menu>,

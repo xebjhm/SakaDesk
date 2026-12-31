@@ -439,7 +439,7 @@ class TestGeminiTranscriptionProvider:
     def test_instantiates_with_api_key(self):
         provider = GeminiTranscriptionProvider(api_key="test-key")
         assert provider._api_key == "test-key"
-        assert provider._model == "gemini-3.1-flash-lite"
+        assert provider.model == "gemini-3.5-flash-lite"
 
     def test_custom_model(self):
         provider = GeminiTranscriptionProvider(
@@ -452,7 +452,7 @@ class TestGeminiPayloadHardening:
     """Guards against Gemini fabricating transcripts for silent/near-silent media."""
 
     @pytest.mark.asyncio
-    async def test_transcribe_uses_deterministic_temperature(self, tmp_path):
+    async def test_transcribe_sends_no_sampling_parameters(self, tmp_path):
         audio = tmp_path / "clip.mp4"
         audio.write_bytes(b"\x00\x00\x00\x08ftyp")
         provider = GeminiTranscriptionProvider(api_key="k", model="m")
@@ -464,9 +464,11 @@ class TestGeminiPayloadHardening:
             await provider.transcribe(audio)
 
         payload = json.loads(route.calls.last.request.content)
-        # temperature 1.0 makes transcription "creative" — a root cause of the
-        # hallucinated transcript on silent audio.
-        assert payload["generationConfig"]["temperature"] == 0
+        # Deprecated since Gemini 3.5; later models may refuse them.
+        assert not {"temperature", "topP", "topK"} & set(payload["generationConfig"])
+        # The guard against a made-up transcript for silent audio.
+        rules = payload["system_instruction"]["parts"][0]["text"]
+        assert "Never invent" in rules
 
     @pytest.mark.asyncio
     async def test_mp4_sent_as_video_mime(self, tmp_path):
@@ -491,7 +493,7 @@ class TestCutOffOutput:
     @staticmethod
     def _answer(**candidate) -> httpx.Response:
         text = json.dumps(
-            {"segments": [{"start_seconds": 0, "text": "おはよう🌸"}]},
+            {"segments": [{"start_time": "0:00", "text": "おはよう🌸"}]},
             ensure_ascii=False,
         )
         return httpx.Response(
@@ -556,7 +558,7 @@ class TestGeminiAnswer:
 
     @classmethod
     def _segments_body(cls, *segments: tuple[float, str]) -> dict:
-        items = [{"start_seconds": s, "text": t} for s, t in segments]
+        items = [{"start_time": f"0:{s:04.1f}", "text": t} for s, t in segments]
         return cls._body(json.dumps({"segments": items}, ensure_ascii=False))
 
     @pytest.mark.asyncio
@@ -577,6 +579,35 @@ class TestGeminiAnswer:
             # The last one gets the average length: (9.5 - 0.5) / 2.
             (9.5, 14.0, "またね"),
         ]
+
+    @pytest.mark.asyncio
+    async def test_times_past_the_first_minute(self, tmp_path):
+        """Asked for seconds, Gemini wrote 1:09 as 109, shown as 1:49."""
+        times = ["0:57", "1:09", " 01:15.5 ", "2:16", "1:00:05"]
+        items = [{"start_time": t, "text": "春"} for t in times]
+        _, segments = await self._transcribe(
+            tmp_path, self._body(json.dumps({"segments": items}))
+        )
+        assert [s.start for s in segments] == [57.0, 69.0, 75.5, 136.0, 3605.0]
+
+    @pytest.mark.asyncio
+    async def test_a_time_that_cannot_be_read_keeps_its_text(self, tmp_path):
+        """A bare number is not guessed at: it could be either notation."""
+        from structlog.testing import capture_logs
+
+        times = ["0:05", "109", 109, "1:75", None, "1:20"]
+        items = [{"start_time": t, "text": "春"} for t in times]
+        with capture_logs() as logs:
+            full_text, segments = await self._transcribe(
+                tmp_path, self._body(json.dumps({"segments": items}))
+            )
+        assert full_text == "春" * 6
+        assert [s.start for s in segments] == [5.0, 5.0, 5.0, 5.0, 5.0, 80.0]
+        assert {
+            "event": "transcription_times_unread",
+            "segments": 4,
+            "log_level": "warning",
+        } in logs
 
     @pytest.mark.asyncio
     async def test_a_single_segment_gets_ten_seconds(self, tmp_path):
@@ -635,9 +666,9 @@ class TestGeminiAnswer:
             "null",
             '{"segments": null}',
             # A segment without its text, alone or among good ones.
-            '{"segments": [{"start_seconds": 0}]}',
-            '{"segments": [{"start_seconds": 0, "text": "おはよう"}, {"start_seconds": 4}]}',
-            '{"segments": [{"start_seconds": 0, "text": null}]}',
+            '{"segments": [{"start_time": "0:00"}]}',
+            '{"segments": [{"start_time": "0:00", "text": "おはよう"}, {"start_time": "0:04"}]}',
+            '{"segments": [{"start_time": "0:00", "text": null}]}',
             '{"segments": ["おはよう"]}',
         ],
     )

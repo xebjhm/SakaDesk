@@ -24,8 +24,8 @@ Completed items have been archived — see git history for details.
 
 | Feature | Notes |
 |---------|-------|
-| **Audio/Video Transcription** (was P3.6) | Implemented via **Gemini API** (structured output → timestamps/segments), not the originally-researched local whisper. Backend `transcription_service.py` + `/api/transcription`; frontend `TranscribeButton`/`TranscriptPanel`/`SubtitleOverlay`; transcripts are searchable. Background job-queue intentionally deferred (see item 8). |
-| **Translation** (new, was untracked) | Uses the Gemini API with the user's own key (an OpenAI provider exists in the backend but is not offered in Settings). Backend `translation_service.py` + `/api/translation`; unified translate button + immersive blog translation. |
+| **Audio/Video Transcription** (was P3.6) | Implemented via the **Gemini API** (structured output → timestamps/segments) or Whisper on **Groq** (on trial), not the originally-researched local whisper. Backend `transcription_service.py` + `/api/transcription`; frontend `TranscribeButton`/`TranscriptPanel`/`SubtitleOverlay`; transcripts are searchable. Background job-queue intentionally deferred (see item 8). |
+| **Translation** (new, was untracked) | Uses Gemini or Groq (on trial) with the user's own key (an OpenAI provider exists in the backend but is not offered in Settings). Backend `translation_service.py` + `/api/translation`; unified translate button + immersive blog translation. |
 | **Two-way Unread Sync** (was item 7) | Opt-in, off by default: opening a chat in SakaDesk clears that room's unread count on the phone, as opening it in the official app does. Background sync never clears it. |
 | **Clipboard Copy** (new, was untracked) | Ctrl+C to copy media (photo/video/voice) from the media viewer. |
 | **Memories and the year recap** (0.5.0) | A Memories page: On This Day, an album by month, favourites, a memoir with milestone cards and a timeline for each member, a voice radio, a photo calendar and Windows reminders. A year recap per member with a savable poster in four styles, and a personal year poster per group. Photos are chosen by fixed rules and faces are found on the PC with two bundled models (OpenCV, numpy); nothing is sent anywhere for it. Thumbnails and video stills are pre-generated in the background (`media_pregen.py`). |
@@ -40,7 +40,7 @@ Completed items have been archived — see git history for details.
 ## P1: High Priority
 
 ### 1. Community Statistics (de-identified, opt-in)
-**Status:** Design proposal written 2026-12, waiting for the owner's decisions. Nothing is built, and the app sends no statistics today.
+**Status:** Set aside on 2026-12-30: too few people use the app for the figures to mean anything, and most of the facts stay on each PC and can still be asked for later. Nothing is built, and the app sends no statistics today. App usage notes are a separate item: built, but switched off, with no receiver deployed (`docs/superpowers/specs/2026-12-30-app-usage-design.md`).
 **Category:** Major Feature
 **Complexity:** Very High
 
@@ -331,6 +331,7 @@ Phase 4: Post-processing (NEW)
 
 | Date | Changes |
 |------|---------|
+| 2026-12-30 | Set P1.1 Community Statistics aside; app usage notes are designed on their own |
 | 2026-12-30 | Added the in-app report (0.6.0) to completed |
 | 2026-12-29 | Added the finished 0.4.0, 0.5.0 and 0.5.2 items to completed |
 | 2026-12-25 | Alignment audit: moved Two-way Unread Sync to completed; corrected the translation provider and route, the website analytics statements, the search-index task and the item references |

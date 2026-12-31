@@ -18,6 +18,8 @@ import { resizedAvatarUrl } from '../mediaUrl';
 import { useAvatarWidth } from '../hooks/useAvatarWidth';
 import { logDialogLoad } from '../../../design/dialog/dialogLog';
 import { Portal } from '../../../core/common/Portal';
+import { InlineToast } from '../../../core/common/InlineToast';
+import { useInlineToast } from '../../../core/common/useInlineToast';
 import { MemberContextMenu } from './MemberContextMenu';
 import { ProfileImageViewer } from './ProfileImageViewer';
 
@@ -140,21 +142,29 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null);
     const [viewer, setViewer] = useState<ProfileImagesByKind | null>(null);
 
-    // Only the latest "View images" request may open the viewer.
+    const imagesToast = useInlineToast();
+    // Only the latest "View images" request may open the viewer (or say that it failed or found none).
     const imagesRequestId = useRef(0);
     const openImages = (path: string) => {
         const requestId = ++imagesRequestId.current;
+        imagesToast.hide();
         fetchProfileImages(path)
             .then(k => {
                 // A newer "View images" request superseded this one.
                 if (requestId !== imagesRequestId.current) { logDialogLoad('profile_images', 'cancelled'); return; }
                 const count = PROFILE_IMAGE_KINDS.reduce((n, kind) => n + (k[kind]?.length ?? 0), 0);
-                if (count === 0) { logDialogLoad('profile_images', 'skipped', undefined, 'empty'); return; }
+                if (count === 0) {
+                    logDialogLoad('profile_images', 'skipped', undefined, 'empty');
+                    imagesToast.show(t('profileImages.none'));
+                    return;
+                }
                 setViewer(k);
                 logDialogLoad('profile_images', 'ok', count);
             })
             .catch(() => {
-                logDialogLoad('profile_images', requestId === imagesRequestId.current ? 'error' : 'cancelled');
+                if (requestId !== imagesRequestId.current) { logDialogLoad('profile_images', 'cancelled'); return; }
+                logDialogLoad('profile_images', 'error');
+                imagesToast.show(t('profileImages.viewFailed'));
             });
     };
 
@@ -515,7 +525,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
 
             {/* Floating sync pill */}
             <div data-testid="sync-pill" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-pill bg-pill py-1 pl-3 pr-1 text-caption text-secondary shadow-pill">
+                <div data-tour="sync" className="pointer-events-auto inline-flex items-center gap-1 rounded-pill bg-pill py-1 pl-3 pr-1 text-caption text-secondary shadow-pill">
                     {isSyncing ? (
                         <span className="flex items-center gap-1 py-1 pr-2 font-semibold text-accent">
                             <Spinner size="sm" tone="current" decorative />
@@ -556,6 +566,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                 </div>
             </div>
 
+            <InlineToast message={imagesToast.message} className="absolute inset-x-4 top-14 z-20 mx-auto text-center" />
             {menu && (
                 <MemberContextMenu x={menu.x} y={menu.y} onViewImages={() => openImages(menu.path)} onClose={() => setMenu(null)} />
             )}

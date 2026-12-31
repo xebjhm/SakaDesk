@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
 import { Layout } from '../core/layout'
 import { LandingPage } from '../pages/LandingPage'
 import { Spinner } from '../design/primitives'
@@ -36,7 +36,18 @@ import { celebrateFirstSync } from './firstSyncCelebration'
 import { getLoginPhase } from './components/loginLock'
 import { SkipLink } from './components/SkipLink'
 import { StartupNotice } from './components/StartupNotice'
+import { UsageInvite } from './components/UsageInvite'
 import { keepHeldChoices } from './heldChoices'
+import { readUsageStatus, usageInviteDue, useUsageStore } from '../core/usage/usageStore'
+import { useOpenDialogCount } from '../design/dialog/useAnyDialogOpen'
+import { useCallShowing } from '../features/incomingCall/callShowing'
+import { useUpdateNoticeDue } from '../core/upgrade/upgradeStore'
+import { Tour } from './tour/Tour'
+import { TourInvite } from './tour/TourInvite'
+import { markTourPending } from './tour/tourMarks'
+import { useTour } from './tour/useTour'
+import { useTourStart } from './tour/useTourStart'
+import { MessageTextMenuHost } from '../features/messages/components/MessageTextMenuHost'
 
 function App() {
     const { t } = useTranslation()
@@ -88,6 +99,17 @@ function App() {
         settingsReadFailed,
         readSettingsAgain,
     } = useSettings(isAuthenticated);
+
+    // App usage notes: whether there is anything to show about them, at start and when Settings opens.
+    const [usageAsked, setUsageAsked] = useState(false); // the first read has ended, answered or not
+    useEffect(() => { void readUsageStatus().finally(() => setUsageAsked(true)); }, []);
+    const usageDue = useUsageStore(usageInviteDue);
+    useEffect(() => { if (showSettingsModal) void readUsageStatus(); }, [showSettingsModal]);
+    const [openPrivacyTab, setOpenPrivacyTab] = useState(false);
+    const seeUsageNote = useCallback(() => {
+        setOpenPrivacyTab(true);
+        openSettingsModal();
+    }, [openSettingsModal]);
 
     // Ctrl + mouse wheel steps the interface zoom setting (the window's only zoom).
     useCtrlWheelZoom(uiZoomOf(appSettings?.ui_zoom), (zoom) => saveSettings({ ui_zoom: zoom }));
@@ -389,12 +411,6 @@ function App() {
         };
     }, []);
 
-    // Desktop toast click: the pywebview host calls window.__sakadeskOpenChat(target).
-    useEffect(() => {
-        window.__sakadeskOpenChat = openChatFromToast;
-        return () => { delete window.__sakadeskOpenChat; };
-    }, []);
-
     // Desktop "log in again" toast click: show that service and its login dialog.
     // The disconnected-service LoginModal only renders when no session-expired
     // modal and no onboarding step is up. Refuse (false) when onboarding or another
@@ -427,19 +443,67 @@ function App() {
         return () => { delete window.__sakadeskOpenLogin; };
     }, []);
 
-    // Desktop Memories toast click: open Memories at the toast's page. Refused during
-    // onboarding, like the login toast (the main view is hidden behind it).
-    useEffect(() => {
-        window.__sakadeskOpenMemories = (payload: unknown) =>
-            openMemoriesFromToast(payload, () => openLoginStateRef.current.onboarding);
-        return () => { delete window.__sakadeskOpenMemories; };
-    }, []);
-
     // Desktop popup answered a voice: the main window (sole writer) marks it heard.
     useEffect(() => {
         window.__sakadeskMarkVoiceHeard = markVoiceHeard;
         return () => { delete window.__sakadeskMarkVoiceHeard; };
     }, []);
+
+    // ── Feature tour ─────────────────────────────────────────────────
+    const isOnboarding = loginCarousel !== null || showSetupWizard;
+    const openDialogs = useOpenDialogCount();
+    const callShowing = useCallShowing();
+    const updateNotice = useUpdateNoticeDue();
+    const tourSearch = useMemo<SearchModalHandle>(() => ({
+        open: (opts) => searchModalRef.current?.open(opts),
+        close: () => searchModalRef.current?.close(),
+        get isOpen() { return searchModalRef.current?.isOpen ?? false; },
+    }), []);
+    const tour = useTour({
+        search: tourSearch,
+        activeService,
+        getFeature: () => (activeService && useAppStore.getState().activeFeatures[activeService]) || 'messages',
+        setFeature: (feature) => { if (activeService) setActiveFeature(activeService, feature); },
+        // The search dialog is the tour's own (nothing else can open it while the tour runs); any other counts.
+        interrupted: isOnboarding || showSyncModal || callShowing || updateNotice || openDialogs > (tourSearch.isOpen ? 1 : 0),
+    });
+    // Desktop toast click: the pywebview host calls window.__sakadeskOpenChat(target). The chat it
+    // opens (here) or the Memories page (below) stays on show: a running tour ends without going
+    // back to the feature from before it, but only when the view was opened.
+    const { giveWay } = tour;
+    useEffect(() => {
+        window.__sakadeskOpenChat = (target) => { if (openChatFromToast(target)) giveWay(); };
+        return () => { delete window.__sakadeskOpenChat; };
+    }, [giveWay]);
+
+    // Desktop Memories toast click: open Memories at the toast's page. Refused during
+    // onboarding, like the login toast (the main view is hidden behind it).
+    useEffect(() => {
+        window.__sakadeskOpenMemories = (payload: unknown) => {
+            const opened = openMemoriesFromToast(payload, () => openLoginStateRef.current.onboarding);
+            if (opened) giveWay();
+            return opened;
+        };
+        return () => { delete window.__sakadeskOpenMemories; };
+    }, [giveWay]);
+
+    // The setup wizard was completed in this launch: the tour waits to start. Its mark is written
+    // once the saved prefs are loaded, and before useTourStart (below) reads the marks.
+    const [setupCompleted, setSetupCompleted] = useState(false);
+    useEffect(() => {
+        if (setupCompleted && prefsLoaded) markTourPending();
+    }, [setupCompleted, prefsLoaded]);
+    // False while an entry screen shows instead of the main view (the early returns below), and
+    // until the settings are read: the setup wizard may still come.
+    const mainViewReady = authCheckComplete && prefsHydrated && tosAccepted && selectedServices.length > 0 && appSettings !== null;
+    const { inviteShown, acceptInvite, declineInvite, replay } = useTourStart({
+        prefsLoaded,
+        idle: mainViewReady && !isOnboarding && !showSyncModal && !showFirstSyncToast && !!activeService
+            && openDialogs === 0 && !callShowing && !updateNotice && settingsErrorKey === null,
+        // One invitation at a time: the one to app usage notes goes first.
+        inviteWaitsFor: usageDue ? 'usage_invite' : usageAsked ? null : 'usage_unread',
+        start: tour.start,
+    });
 
     // === RENDER ===
 
@@ -508,6 +572,7 @@ function App() {
                 clientLog('setup_save_failed', { reason: 'save_refused' });
             } else {
                 setShowSetupWizard(false);
+                setSetupCompleted(true);
                 // Sequential sync: one service at a time with blocking modal
                 const servicesToSync = connectedServices.length > 0
                     ? connectedServices
@@ -530,7 +595,6 @@ function App() {
 
     // Login carousel is active — show LoginModal for current service
     const loginCarouselService = loginCarousel?.[loginCarouselIndex] ?? null;
-    const isOnboarding = loginCarousel !== null || showSetupWizard;
 
     return (
         <div className="flex h-screen flex-col overflow-hidden bg-window font-sans">
@@ -607,7 +671,11 @@ function App() {
                         onSelectFolder={handleSelectFolder}
                         folderErrorKey={folderErrorKey}
                         onSaveSettings={saveSettings}
-                        onClose={() => setShowSettingsModal(false)}
+                        onClose={() => {
+                            setShowSettingsModal(false);
+                            setOpenPrivacyTab(false);
+                        }}
+                        initialTab={openPrivacyTab ? 'privacy' : undefined}
                         activeService={activeService ?? ''}
                         onVerifyAndFix={(service) => {
                             setClosedLoginPrompt(null);
@@ -617,6 +685,7 @@ function App() {
                             setClosedLoginPrompt(null);
                             startSync(true, service, true);
                         }}
+                        onReplayTour={() => replay('settings')}
                     />
                 )}
 
@@ -671,6 +740,7 @@ function App() {
                         onOpenSettings={openSettingsModal}
                         onReportIssue={() => setShowReportModal(true)}
                         onOpenAbout={() => setShowAboutModal(true)}
+                        onStartTour={() => replay('menu')}
                         onOpenSearch={openSearch}
                         initialSyncServices={initialSyncServices}
                         blogBackupEnabled={appSettings?.blogs_full_backup}
@@ -685,6 +755,11 @@ function App() {
                         }
                     />
                 )}
+                {!isOnboarding && !showSyncModal && <UsageInvite onSee={seeUsageNote} held={settingsErrorKey !== null || tour.active || inviteShown} />}
+                {!isOnboarding && !showSyncModal && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} held={settingsErrorKey !== null || updateNotice} />}
+                <Tour tour={tour} />
+                {/* The one copy of message text: its right-click menu and its toast. */}
+                <MessageTextMenuHost />
             </div>
         </div>
     )

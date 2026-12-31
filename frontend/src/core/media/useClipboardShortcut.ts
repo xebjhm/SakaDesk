@@ -1,75 +1,82 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { useFeatureActive } from '../../design/featureActive';
 import { copyImageToClipboard, copyVideoToClipboard } from '../../utils/clipboard';
+import { clientLog, breadcrumbCode } from '../../utils/clientLog';
+import { isShortcutLetter } from '../../utils/shortcutKey';
+import { useInlineToast } from '../common/useInlineToast';
+
+/** The kinds of media that can be copied. */
+export type CopyableMediaType = 'picture' | 'video' | 'voice';
 
 /**
- * Hook that registers a window-level Ctrl+C listener to copy the current
- * media item to the clipboard. Returns toast state for the consuming component.
+ * Whether Ctrl+C copies: `true` / `false`, or a function asked at each key press (an inline chat
+ * video copies only while it fills the window or the screen).
+ */
+export type CopyShortcutGate = boolean | (() => boolean);
+
+/**
+ * The one copy of media to the clipboard: `copy()`, its result toast, and the window-level Ctrl+C
+ * listener. `useMediaActions` builds on it; a viewer that only needs the shortcut uses it directly.
  *
- * Uses window.addEventListener so the shortcut works regardless of which
- * child element has focus (e.g., VideoPlayer controls, VoicePlayer buttons).
+ * A picture is written to the clipboard as PNG by the page; a video or voice file is put there by
+ * the backend. Either result shows a toast (`toastMessage`, drawn by `MediaActionToast`); a failure
+ * also leaves a `media_playback` breadcrumb (`phase: 'copy'`, the kind and the error's class).
  *
- * Only active when goldenFingerActive is true and a media item is provided, and while the
- * feature that owns the viewer is shown (a kept-mounted Messages hidden behind Blogs or Memories
- * must not copy its hidden picture on Ctrl+C).
+ * `copy()` does nothing unless golden finger is on and a media item is given. The listener is on
+ * `window`, so the shortcut works whichever child has focus (player controls, buttons). It acts only
+ * while the feature that owns the viewer is shown (a kept-mounted Messages hidden behind Blogs or
+ * Memories must not copy its hidden picture), while `shortcut` allows it, and while no text is
+ * selected (Ctrl+C then copies that text as usual).
  */
 export function useClipboardShortcut(
     mediaSrc: string | undefined,
-    mediaType: 'picture' | 'video' | 'voice' | undefined,
+    mediaType: CopyableMediaType | undefined,
+    shortcut: CopyShortcutGate = true,
 ) {
     const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
     const featureActive = useFeatureActive();
     const { t } = useTranslation();
+    const { message: toastMessage, show: showToast } = useInlineToast();
 
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
-    const toastTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const copy = useCallback(() => {
+        if (!goldenFingerActive || !mediaSrc || !mediaType) return;
+        const copied = mediaType === 'picture' ? copyImageToClipboard(mediaSrc) : copyVideoToClipboard(mediaSrc);
+        copied
+            .then(() => showToast(t('about.goldenFingerCopied')))
+            .catch((err: unknown) => {
+                // Keep the reason (proxy 403/502, clipboard permission…) for diagnostics.
+                console.warn(`[clipboard] ${mediaType} copy failed`, { error: String(err) });
+                clientLog('media_playback', { phase: 'copy', kind: mediaType, outcome: 'failed', error_type: breadcrumbCode(err) });
+                showToast(t('about.goldenFingerCopyFailed'));
+            });
+    }, [goldenFingerActive, mediaSrc, mediaType, showToast, t]);
 
-    const showToast = useCallback((message: string) => {
-        if (toastTimeout.current) clearTimeout(toastTimeout.current);
-        setToastMessage(message);
-        toastTimeout.current = setTimeout(() => setToastMessage(null), 2000);
-    }, []);
-
-    // Cleanup toast timer on unmount
-    useEffect(() => {
-        return () => {
-            if (toastTimeout.current) clearTimeout(toastTimeout.current);
-        };
-    }, []);
+    // The latest gate, read at each key press.
+    const gateRef = useRef(shortcut);
+    useEffect(() => { gateRef.current = shortcut; }, [shortcut]);
+    const listening = shortcut !== false;
 
     // Window-level Ctrl+C listener
     useEffect(() => {
-        if (!featureActive || !goldenFingerActive || !mediaSrc || !mediaType) return;
+        if (!listening || !featureActive || !goldenFingerActive || !mediaSrc || !mediaType) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.ctrlKey && e.key === 'c') {
-                if (mediaType === 'picture') {
-                    e.preventDefault();
-                    copyImageToClipboard(mediaSrc)
-                        .then(() => showToast(t('about.goldenFingerCopied')))
-                        .catch((err: unknown) => {
-                            // Keep the reason (proxy 403/502, clipboard permission…) for diagnostics.
-                            console.warn('[clipboard] image copy failed', { error: String(err) });
-                            showToast(t('about.goldenFingerCopyFailed'));
-                        });
-                } else if (mediaType === 'video') {
-                    e.preventDefault();
-                    copyVideoToClipboard(mediaSrc)
-                        .then(() => showToast(t('about.goldenFingerCopied')))
-                        .catch((err: unknown) => {
-                            console.warn('[clipboard] video copy failed', { error: String(err) });
-                            showToast(t('about.goldenFingerCopyFailed'));
-                        });
-                }
-                // TODO: add voice clipboard support
+            if (!e.ctrlKey || e.shiftKey || e.altKey || !isShortcutLetter(e, 'c')) return;
+            const gate = gateRef.current;
+            if (typeof gate === 'function' && !gate()) return;
+            if (window.getSelection()?.isCollapsed === false) {
+                clientLog('media_playback', { phase: 'copy', kind: mediaType, outcome: 'left_to_selection' });
+                return;
             }
+            e.preventDefault();
+            copy();
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [featureActive, goldenFingerActive, mediaSrc, mediaType, showToast, t]);
+    }, [listening, featureActive, goldenFingerActive, mediaSrc, mediaType, copy]);
 
-    return { toastMessage };
+    return { toastMessage, copy };
 }
