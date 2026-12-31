@@ -47,6 +47,10 @@ test('the first language of the browser picks the page', () => {
     ['zh', '/zh-cn/'],
     ['zh-SG', '/zh-cn/'],
     ['zh-Hans-CN', '/zh-cn/'],
+    // Language tags are case-insensitive.
+    ['ZH-tw', '/zh-tw/'],
+    ['JA-jp', '/ja/'],
+    ['ZH-cn', '/zh-cn/'],
     ['en-US,en;q=0.9', '/'],
     ['ko-KR,ko;q=0.9', '/'],
     ['*', '/'],
