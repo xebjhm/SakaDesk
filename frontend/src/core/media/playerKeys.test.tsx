@@ -21,8 +21,10 @@ function press(target: Element, key: string): boolean {
 
 const spyPlay = () => vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
 const slider = (name: string) => screen.getByRole('slider', { name }) as HTMLInputElement;
+/** Focus as the user gives it: a mouse press on the control, or Tab onto it. */
 const focusBy = (el: HTMLElement, keyboard: boolean) => {
-    mockFocusVisible(keyboard);
+    if (keyboard) fireEvent.keyDown(document.body, { key: 'Tab' });
+    else fireEvent.pointerDown(el);
     act(() => el.focus());
 };
 
@@ -77,12 +79,13 @@ describe('video player keys with its own sliders focused', () => {
     it.each([['1.5x', 'menuitemradio'], ['Loop', 'menuitem']])('Space plays after %s was chosen with the mouse', (name, role) => {
         const play = spyPlay();
         play.mockClear();
-        mockFocusVisible(false);
         render(<VideoPlayer src="/v.mp4" viewerMode />);
         const more = screen.getByRole('button', { name: 'More options' });
-        act(() => more.focus());
+        focusBy(more, false);
         fireEvent.click(more);
-        fireEvent.click(screen.getByRole(role, { name: new RegExp(name) }));
+        const item = screen.getByRole(role, { name: new RegExp(name) });
+        fireEvent.pointerDown(item);
+        fireEvent.click(item);
         expect(document.activeElement).toBe(more);
         expect(press(more, ' ')).toBe(false);
         expect(play).toHaveBeenCalledTimes(1);
@@ -121,6 +124,65 @@ describe('video player keys with its own sliders focused', () => {
         expect(press(more, ' ')).toBe(true);
         expect(press(more, 'Enter')).toBe(true);
         expect(play).not.toHaveBeenCalled();
+    });
+});
+
+// Chromium turns `:focus-visible` on for the focused element at the first key, however it got focus.
+describe('a clicked slider stays the player\'s after the first key', () => {
+    it('video: Space, then M and Right on the seek slider, Down on the volume slider', () => {
+        const play = spyPlay();
+        play.mockClear();
+        render(<VideoPlayer src="/v.mp4" viewerMode />);
+        const seek = slider('Playback position');
+        focusBy(seek, false);
+        mockFocusVisible(true);
+        expect(press(seek, ' ')).toBe(false);
+        expect(play).toHaveBeenCalledTimes(1);
+        expect(press(seek, 'm')).toBe(false);
+        expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument();
+        expect(leavesKeysToControl(seek, { current: false })).toBe(false);
+        expect(press(seek, 'm')).toBe(false);
+        const volume = slider('Volume');
+        focusBy(volume, false);
+        expect(press(volume, ' ')).toBe(false);
+        const before = Number(volume.value);
+        expect(press(volume, 'ArrowDown')).toBe(false);
+        expect(Number(volume.value)).toBeCloseTo(before - 0.05);
+    });
+
+    it('voice: Space, then M and Right on the seek slider', () => {
+        const { container } = render(<VoicePlayer src="/v.m4a" variant="gallery" viewerMode />);
+        const audio = container.querySelector('audio')!;
+        Object.defineProperty(audio, 'duration', { configurable: true, value: 60 });
+        audio.currentTime = 20;
+        const seek = slider('Playback position');
+        focusBy(seek, false);
+        mockFocusVisible(true);
+        expect(press(seek, ' ')).toBe(false);
+        expect(press(seek, 'm')).toBe(false);
+        expect(press(seek, 'ArrowRight')).toBe(false);
+        expect(audio.currentTime).toBe(25);
+    });
+
+    it('a slider reached with Tab keeps only its own keys; Space, M and F stay the player\'s', () => {
+        const fullscreen = vi.fn(() => Promise.resolve());
+        HTMLElement.prototype.requestFullscreen = fullscreen;
+        render(<VideoPlayer src="/v.mp4" viewerMode />);
+        const seek = slider('Playback position');
+        focusBy(seek, true);
+        for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
+            expect(press(seek, key)).toBe(true);
+        }
+        for (const key of [' ', 'm', 'f']) expect(press(seek, key)).toBe(false);
+        expect(fullscreen).toHaveBeenCalledTimes(1);
+    });
+
+    it('a click on the slider that Tab reached takes it back', () => {
+        render(<VideoPlayer src="/v.mp4" viewerMode />);
+        const seek = slider('Playback position');
+        focusBy(seek, true);
+        fireEvent.pointerDown(seek);
+        expect(press(seek, 'ArrowDown')).toBe(false);
     });
 });
 
