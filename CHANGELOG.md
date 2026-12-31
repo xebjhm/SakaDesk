@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   figures shown before could be out of date without notice.
 
 ### Fixed
+- **Full screen works for videos.** The full-screen button and the F key did
+  nothing in the app. They now fill the whole screen, and Esc or F brings the
+  window back.
+- **The tour's "keep the messages you like" step lights a whole message.** It
+  could light a thin strip of a message at the bottom edge.
 - **Video shortcuts keep working after you use the progress or volume bar.**
   Space, M and the arrow keys used to stop until the picture was clicked again.
   In the voice list, the left and right arrows now skip five seconds as the
