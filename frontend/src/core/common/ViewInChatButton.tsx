@@ -14,6 +14,9 @@ export const ROW_ACTION_REVEAL = 'pointer-events-none opacity-0 transition-opaci
 /** The bare 24 px icon button of a bubble row's trailing column (the favourite button's box). */
 export const ROW_ACTION_BUTTON = 'flex h-6 w-6 items-center justify-center rounded-sm text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
+/** The jump's icon, for a menu item that offers the same jump. */
+export const ViewInChatIcon = MessageCircle;
+
 export interface ViewInChatButtonProps {
     /** Opens the chat at the message (and whatever the surface closes with it). */
     onJump: () => void;

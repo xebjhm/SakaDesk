@@ -481,10 +481,10 @@ describe('MessageBubble read-only and time zone (Memories)', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
-  it('opens no menu when read-only', () => {
+  it('offers no favourite in the menu when read-only', () => {
     render(<MessageBubble {...props} readOnly />)
     fireEvent.contextMenu(screen.getByText('Hello world'))
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /favou?rites/i })).toBeNull()
   })
 
   it.each([

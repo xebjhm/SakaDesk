@@ -26,6 +26,8 @@ import { useDelayedLoading } from '../../../design/loading';
 import { openExternal } from '../../../utils/openExternal';
 import { dateTimeFormat } from '../../../utils/intlCache';
 import { MESSAGE_TEXT } from '../../../core/common/messageText';
+import { markedTextAt, requestCopyText, textToCopy } from '../../../core/common/copyText';
+import { replaceNickname } from '../utils/nickname';
 
 interface MessageBubbleProps {
     message: Message;
@@ -274,12 +276,16 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     const bubbleCorners = cn('rounded-card', runStart && 'rounded-tl-tail');
 
     // Context menu state
-    const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+    const [contextMenu, setContextMenu] = useState<{ x: number; y: number; copy?: { text: string; selection: boolean } } | null>(null);
 
     // Handle right-click to show context menu
     const handleContextMenu = useCallback((e: React.MouseEvent) => {
         e.preventDefault();
-        setContextMenu({ x: e.clientX, y: e.clientY });
+        // What "Copy text" would copy: the text under the pointer (her words, a translation, a
+        // transcript line), else the message's own text. Read now: opening the menu moves focus,
+        // which may drop the selection.
+        const holder = markedTextAt(e.target) ?? e.currentTarget.querySelector('[data-message-text]');
+        setContextMenu({ x: e.clientX, y: e.clientY, copy: holder ? textToCopy(holder) : undefined });
     }, []);
 
     // Handle long press for touch devices (favorites context menu)
@@ -445,6 +451,15 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </button>
     );
     // "View in chat" beside it, revealed the same way (the shared row action).
+    // The row's menu copies her words (the selection, when some of this row is selected) and a
+    // shown translation, for everyone. The app's one host does the copy and the toast.
+    const menuCopy = contextMenu?.copy;
+    const copyText = !isUnread && menuCopy?.text
+        ? () => requestCopyText({ ...menuCopy, surface: 'message' })
+        : undefined;
+    const copyTranslation = canTranslate && translation
+        ? () => requestCopyText({ text: userNickname ? replaceNickname(translation, userNickname) : translation, surface: 'translation', selection: false })
+        : undefined;
     const jumpButton = !isUnread && onJump && <ViewInChatButton display="row" onJump={onJump} />;
     const translateButton = canTranslate && translationState !== 'done' && (
         <div className={cn(
@@ -466,18 +481,21 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             // Feature-tour anchor: chat rows only, not the read-only keepsakes.
             data-tour={readOnly ? undefined : 'favorite'}
             className={cn('group/row relative flex gap-3', runStart ? 'pt-3' : 'pt-1')}
-            onContextMenu={readOnly ? undefined : handleContextMenu}
+            onContextMenu={handleContextMenu}
             onTouchStart={readOnly ? undefined : handleTouchStartFavorite}
             onTouchEnd={readOnly ? undefined : handleTouchEndFavorite}
             onTouchCancel={readOnly ? undefined : handleTouchEndFavorite}
         >
             {/* Context Menu */}
-            {contextMenu && !readOnly && (
+            {contextMenu && (
                 <MessageContextMenu
                     x={contextMenu.x}
                     y={contextMenu.y}
                     isFavorite={starred}
-                    onToggleFavorite={handleToggleFavorite}
+                    onToggleFavorite={readOnly ? undefined : handleToggleFavorite}
+                    onCopyText={copyText}
+                    onCopyTranslation={copyTranslation}
+                    onJump={readOnly && !isUnread ? onJump : undefined}
                     onClose={() => setContextMenu(null)}
                 />
             )}

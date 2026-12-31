@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **You can copy her words.** Message text, translations and voice transcripts
+  can now be selected and copied with Ctrl+C. Or right-click a message and
+  choose "Copy text"; in Memories the same menu also takes you to the chat.
 - **A short tour shows new users where things are**, lighting up each control in
   turn. It can be watched again from Settings or the gear menu, and each media
   viewer shows its keyboard shortcuts the first time it opens.
@@ -23,8 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   you straight to that message in the chat.
 - **Copying and saving work the same everywhere.** Where SakaDesk offers them,
   a voice message can now be copied like a photo or video, the D key saves a
-  photo or voice message as it does a video, and a message's text can be
-  selected. Photos and videos on a gacha card or in a month of the memoir open
+  photo or voice message as it does a video. Photos and videos on a gacha card or in a month of the memoir open
   in the full viewer, and the radio's voice on air can be saved or copied too.
 - **The Gemini model keeps itself up to date.** Settings → AI now offers
   "Automatic", which uses Google's newest Flash-Lite model and names it. You

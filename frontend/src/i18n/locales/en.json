@@ -495,6 +495,8 @@
     "noMessages": "No messages",
     "jumpToOldestUnread": "Jump to oldest unread",
     "messageActions": "Message actions",
+    "copyText": "Copy text",
+    "copyTranslation": "Copy translation",
     "welcomeTitle": "Welcome to SakaDesk",
     "welcomeSubtitle": "Select a conversation from the sidebar to start.",
     "loadingMessages": "Loading messages...",

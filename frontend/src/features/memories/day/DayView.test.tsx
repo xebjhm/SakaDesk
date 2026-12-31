@@ -87,7 +87,7 @@ describe('DayView', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'member_filter', outcome: 'off' });
     });
 
-    it('shows bubble times on the JST clock and opens no favourite menu (read-only)', async () => {
+    it('shows bubble times on the JST clock and offers no favourite in the menu (read-only)', async () => {
         const savedTz = process.env.TZ;
         process.env.TZ = 'Asia/Taipei'; // a UTC+8 viewer
         onTestFinished(() => { restoreTz(savedTz); });
@@ -96,8 +96,10 @@ describe('DayView', () => {
         // 04:02Z is 13:02 JST, 12:52Z is 21:52 JST, whatever the machine zone.
         expect(within(list).getByText('13:02')).toBeInTheDocument();
         expect(within(list).getByText('21:52')).toBeInTheDocument();
+        // Read-only: the message's menu has no favourite item.
         fireEvent.contextMenu(within(list).getByText('リハ終わり！'));
-        expect(screen.queryByRole('menu')).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: i18n.t('favorites.addToFavorites') })).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: i18n.t('favorites.removeFromFavorites') })).toBeNull();
     });
 
     it('puts the zone back as the UTC+8 test does: unset stays unset, a set zone comes back', () => {

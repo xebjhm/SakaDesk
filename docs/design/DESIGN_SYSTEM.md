@@ -276,8 +276,14 @@ group accent says where you are; a meaning colour says what a thing is.
   the optional D and Ctrl+C keys) with the controls of `MediaActionControls` (`MediaDownloadButton`
   in a viewer or footer, `MediaActionMenuItems` in a player's "⋯" menu, `MediaActionIconButtons` on
   a compact bar, `MediaActionToast`). A still in a Memories card opens the shared viewer through
-  `MemoryStill` and `useDayMediaViewer`. Message text is marked with `MESSAGE_TEXT`
-  (`core/common/messageText.ts`) and can be selected only with golden finger. Never hand-write these.
+  `MemoryStill` and `useDayMediaViewer`. Never hand-write these.
+- **Copying text** is for everyone (no golden finger). Message text (a bubble's text, a
+  translation, a transcript line, her words in Memories, a letter, a blog body) is marked with
+  `MESSAGE_TEXT` (`core/common/messageText.ts`): only marked text can be selected. A message's
+  right-click menu is always `MessageContextMenu` (favourite, copy text, copy translation, view in
+  chat: it draws the items it is given). Text is copied only through `requestCopyText`
+  (`core/common/copyText.ts`); the one `MessageTextMenuHost` in the shell writes the clipboard,
+  shows the toast, and gives the menu to marked text no component has claimed.
 - Danger and success stay semantic as above.
 - Not oshi: About's "made with love" heart (`text-heart`, `decor.heart`) and
   anything else that is merely pink.
