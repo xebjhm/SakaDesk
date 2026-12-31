@@ -138,6 +138,7 @@ from call_popup_window import CallPopupWindow  # noqa: E402
 from window_chrome import make_title_bar_handler  # noqa: E402
 from window_diagnostics import attach_window_diagnostics  # noqa: E402
 from window_placement import WindowPlacement, attach_window_placement  # noqa: E402
+from window_fullscreen import apply_fullscreen  # noqa: E402
 from window_zoom import apply_ui_zoom, make_ui_zoom_loader  # noqa: E402
 import nav_guard  # noqa: E402
 from backend.services.desktop_runtime import (  # noqa: E402
@@ -1725,6 +1726,11 @@ def main() -> None:
             )
             desktop_bridge.set_ui_zoom_handler(
                 lambda percent: apply_ui_zoom(window, percent)
+            )
+            # Full screen for the video player (WebView2 refuses the page's
+            # own request); queued on the GUI thread, never raises.
+            desktop_bridge.set_fullscreen_handler(
+                lambda on: apply_fullscreen(window, on)
             )
 
         def save_geometry():

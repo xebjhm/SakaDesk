@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useWindowFullscreen, WINDOW_FULLSCREEN_CLASS } from './useWindowFullscreen';
 import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Download, Repeat, MoreVertical, RotateCcw } from 'lucide-react';
 import { cn, formatDownloadFilename } from '../../utils/classnames';
 import { downloadMedia } from '../../utils/download';
@@ -163,7 +164,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [isPlaying, setIsPlaying] = useState(false);
     const [showSubtitles, setShowSubtitles] = useState(true);
     const [currentTime, setCurrentTime] = useState(0);
-    const [isFullscreen, setIsFullscreen] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [playbackRate, setPlaybackRate] = useState(1);
     const [loop, setLoop] = useState(false);
@@ -251,21 +251,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }
     }, [internalSeek]);
 
-    // Track fullscreen changes and restore focus after exit
-    useEffect(() => {
-        const handleFullscreenChange = () => {
-            setIsFullscreen(!!document.fullscreenElement);
-            // After exiting fullscreen, focus drifts to body (VideoPlayer container
-            // has no tabIndex). Re-focus the closest parent modal so keyboard events
-            // bubble through it for navigation (ArrowLeft/Right) and zoom (ArrowUp/Down).
-            if (!document.fullscreenElement && effectiveViewerMode) {
-                const modal = containerRef.current?.closest<HTMLElement>('[tabindex]');
-                if (modal) modal.focus();
-            }
-        };
-        document.addEventListener('fullscreenchange', handleFullscreenChange);
-        return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    // Full screen (the window's, or the browser's own where no window takes the request). After
+    // leaving it focus drifts to body (the container has no tabIndex), so re-focus the closest
+    // parent modal: keyboard events then bubble through it for navigation (ArrowLeft/Right) and
+    // zoom (ArrowUp/Down).
+    const refocusModal = useCallback(() => {
+        if (!effectiveViewerMode) return;
+        containerRef.current?.closest<HTMLElement>('[tabindex]')?.focus();
     }, [effectiveViewerMode]);
+    const { isFullscreen, fillsWindow, toggle: toggleFullscreen } = useWindowFullscreen(containerRef, refocusModal);
 
     // Auto-hide controls shortly after the mouse stops moving, but never while keyboard focus is in
     // the player (a focused control must stay visible; UI health #7). Mouse focus does not hold them:
@@ -335,16 +329,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const handleDownload = useCallback(() => {
         downloadMedia(src, formatDownloadFilename(src, messageTimestamp));
     }, [src, messageTimestamp]);
-
-    const toggleFullscreen = useCallback(() => {
-        const container = containerRef.current;
-        if (!container) return;
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            container.requestFullscreen();
-        }
-    }, []);
 
     useEffect(() => { showMenuRef.current = showMenu; }, [showMenu]);
 
@@ -473,25 +457,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // (inline chat bubble → user pressed F to go fullscreen).
             // When not fullscreen, don't intercept Ctrl+C (user might be copying text).
             if (!e.ctrlKey || e.shiftKey || e.altKey || !isShortcutLetter(e, 'c')) return;
-            if (document.fullscreenElement !== containerRef.current) return;
+            if (!fillsWindow && document.fullscreenElement !== containerRef.current) return;
             e.preventDefault();
             handleClipboardCopy();
         };
 
         window.addEventListener('keydown', handleCtrlC);
         return () => window.removeEventListener('keydown', handleCtrlC);
-    }, [effectiveViewerMode, goldenFingerActive, handleClipboardCopy]);
+    }, [effectiveViewerMode, goldenFingerActive, handleClipboardCopy, fillsWindow]);
 
     const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
     const { style: fitStyle, measure: measureFit } = useFitToBox(fitBox ?? VIEWER_FIT_BOX, src);
-    // Fitted only in a viewer and not in browser fullscreen (which fills the screen itself).
+    // Fitted only in a viewer and not in full screen (which fills the screen itself).
     const fitted = Boolean(fitBox) && !isFullscreen;
 
     const playerNode = (
         <div
             ref={containerRef}
-            className={cn("relative group bg-black flex items-center justify-center", className)}
+            className={cn("relative group bg-black flex items-center justify-center", className, fillsWindow && WINDOW_FULLSCREEN_CLASS)}
             onMouseMove={resetControlsTimeout}
             onFocusCapture={handleFocusCapture}
             onBlurCapture={handleBlurCapture}
