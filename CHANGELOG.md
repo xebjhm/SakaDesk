@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2027-01-01
+
+### Changed
+- **A maintenance release.** Nothing in the app changes; it only renews the
+  place SakaDesk gets its updates from.
+
 ## [0.6.1] - 2027-01-01
 
 ### Added
@@ -1504,7 +1510,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate limiting on sensitive endpoints
 - Input validation and sanitization
 
-[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/xebjhm/SakaDesk/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/xebjhm/SakaDesk/releases/tag/v0.6.2
 [0.6.1]: https://github.com/xebjhm/SakaDesk/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/xebjhm/SakaDesk/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/xebjhm/SakaDesk/compare/v0.5.1...v0.5.2
