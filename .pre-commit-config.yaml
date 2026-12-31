@@ -61,12 +61,12 @@ repos:
     hooks:
       - id: personal-info
         name: no personal info in files
-        entry: uv run python tooling/ci/check_personal_info.py files
+        entry: uv run --no-project python tooling/ci/check_personal_info.py files
         language: system
         stages: [pre-commit]
       - id: personal-info-push
         name: no personal info in commits
-        entry: uv run python tooling/ci/check_personal_info.py push
+        entry: uv run --no-project python tooling/ci/check_personal_info.py push
         language: system
         pass_filenames: false
         always_run: true
