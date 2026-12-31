@@ -67,6 +67,15 @@ export function getAvailableFeatures(service: string): FeatureDefinition[] {
     return featureIds.map(id => FEATURE_DEFINITIONS[id]);
 }
 
+/** `features` in the user's `order`; those it does not name come last, in their own order. */
+export function inRailOrder(features: readonly FeatureDefinition[], order: readonly FeatureId[]): FeatureDefinition[] {
+    const place = ({ id }: FeatureDefinition) => {
+        const at = order.indexOf(id);
+        return at === -1 ? order.length : at;
+    };
+    return [...features].sort((a, b) => place(a) - place(b));
+}
+
 export function isFeatureFree(featureId: FeatureId): boolean {
     return FEATURE_DEFINITIONS[featureId]?.accessLevel === 'free';
 }

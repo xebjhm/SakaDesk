@@ -29,6 +29,14 @@ function isInWindow(el: HTMLElement): boolean {
     return bottom > 0 && top < window.innerHeight;
 }
 
+/** Whether `el` can be the lit element of step `id`: visible, and for `favorite` also inside the window. */
+export function isTargetFor(id: TourStepId, el: HTMLElement): boolean {
+    return isTargetVisible(el) && (id !== 'favorite' || isInWindow(el));
+}
+
+/** The open chat's messages are still loading (`MessagesFeature` marks its timeline). */
+export const isChatLoading = (): boolean => document.querySelector('[data-chat-loading]') !== null;
+
 /**
  * The element a step lights: its first visible `data-tour` anchor, or for `favorite`, which every
  * message carries, the last visible one inside the window. Null when there is none, and always for
@@ -36,7 +44,6 @@ function isInWindow(el: HTMLElement): boolean {
  */
 export function findTarget(id: TourStepId): HTMLElement | null {
     if (id === 'welcome') return null;
-    const visible = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${id}"]`)).filter(isTargetVisible);
-    if (id === 'favorite') return visible.filter(isInWindow).pop() ?? null;
-    return visible[0] ?? null;
+    const visible = Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${id}"]`)).filter((el) => isTargetFor(id, el));
+    return (id === 'favorite' ? visible[visible.length - 1] : visible[0]) ?? null;
 }

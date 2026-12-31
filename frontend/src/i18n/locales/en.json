@@ -1956,6 +1956,7 @@
     "skip": "Skip",
     "start": "Start",
     "progress": "{{n}} / {{total}}",
+    "listJoin": ", ",
     "menu": "Feature tour",
     "invite": {
       "title": "There is a short tour now",
@@ -1972,8 +1973,8 @@
       "body": "Switch between groups here. Right-click one to move it or take it off the list."
     },
     "features": {
-      "title": "Messages, Blog, Memories",
-      "body": "Three places for each group. Memories gathers what you have kept so far."
+      "body": "Each group keeps its things in these places. Memories gathers what you have kept so far.",
+      "bodyPlain": "Each group keeps its things in these places."
     },
     "search": {
       "title": "Search",

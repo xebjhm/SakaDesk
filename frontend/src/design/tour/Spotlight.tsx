@@ -4,6 +4,7 @@ import { useReducedMotion } from 'framer-motion';
 import { Z_INDEX } from '../../constants/zIndex';
 import { cn } from '../../utils/classnames';
 import { BrandScope } from '../brandScope';
+import { useLoadingStages } from '../loading';
 import { tabbables } from '../dialog/tabbables';
 import { Button } from '../primitives';
 import { placeCard } from './placeCard';
@@ -27,8 +28,15 @@ function useWindowSize(): Size {
     return size;
 }
 
-/** The target's box with its padding, inside the window, on whole px so that the panels meet without a seam. */
-function litArea(target: Rect, view: Size): Rect {
+/**
+ * The target's box with its padding, inside the window, on whole px so that the panels meet without a
+ * seam. Null when there is nothing to light: an empty box (a removed or hidden target) or one outside
+ * the window.
+ */
+function litArea(target: Rect, view: Size): Rect | null {
+    const inWindow = target.left < view.width && target.top < view.height
+        && target.left + target.width > 0 && target.top + target.height > 0;
+    if (target.width <= 0 || target.height <= 0 || !inWindow) return null;
     const within = (value: number, max: number) => Math.max(0, Math.min(value, max));
     const left = within(Math.floor(target.left - LIT_PADDING), view.width);
     const top = within(Math.floor(target.top - LIT_PADDING), view.height);
@@ -51,7 +59,10 @@ function scrims(lit: Rect | null, view: Size): Rect[] {
 }
 
 export interface SpotlightProps {
-    /** The element to light; null lights nothing and centres the card. */
+    /**
+     * The element to light; null lights nothing and centres the card. One that is removed, hidden or
+     * outside the window lights nothing either, and the card stays where it was.
+     */
     target: HTMLElement | null;
     title: string;
     body: string;
@@ -61,6 +72,8 @@ export interface SpotlightProps {
     /** Null hides Back. */
     backLabel: string | null;
     skipLabel: string;
+    /** The next step is being got ready: Next shows it once the wait is long enough to notice. */
+    busy?: boolean;
     onNext: () => void;
     onBack: () => void;
     onSkip: () => void;
@@ -81,7 +94,7 @@ export interface SpotlightProps {
  * the caller's.
  */
 export const Spotlight: React.FC<SpotlightProps> = (props) => {
-    const { target, title, body, stepLabel, nextLabel, backLabel, skipLabel, onNext, onBack, onSkip } = props;
+    const { target, title, body, stepLabel, nextLabel, backLabel, skipLabel, busy = false, onNext, onBack, onSkip } = props;
     const titleId = useId();
     const bodyId = useId();
     const cardRef = useRef<HTMLDivElement>(null);
@@ -92,6 +105,13 @@ export const Spotlight: React.FC<SpotlightProps> = (props) => {
     const view = useWindowSize();
     const rect = useTargetRect(target);
     const lit = rect && litArea(rect, view);
+    // The card keeps its place beside the last lit area while the target has none.
+    const lastLit = useRef<Rect | null>(null);
+    useLayoutEffect(() => {
+        if (lit || !target) lastLit.current = lit;
+    });
+    const beside = lit ?? (target ? lastLit.current : null);
+    const waitShown = useLoadingStages(busy).stage !== 'hidden';
 
     const [cardSize, setCardSize] = useState<Size | null>(null);
     // The card's size follows its text (and the interface zoom, a window resize), so it is read again
@@ -102,7 +122,7 @@ export const Spotlight: React.FC<SpotlightProps> = (props) => {
         const { offsetWidth: width, offsetHeight: height } = card;
         setCardSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
     }, [title, body, stepLabel, nextLabel, backLabel, skipLabel, view]);
-    const place = placeCard(lit, cardSize ?? { width: 0, height: 0 }, view);
+    const place = placeCard(beside, cardSize ?? { width: 0, height: 0 }, view);
 
     // The card glides from step to step, but not from its unmeasured place to its first one: the
     // transition is turned on only once the measured place has been laid out (the read forces it).
@@ -205,7 +225,7 @@ export const Spotlight: React.FC<SpotlightProps> = (props) => {
                         {backLabel !== null && (
                             <Button ref={backRef} variant="secondary" size="sm" className={still} onClick={onBack}>{backLabel}</Button>
                         )}
-                        <Button ref={nextRef} variant="primary" size="sm" className={still} onClick={onNext}>{nextLabel}</Button>
+                        <Button ref={nextRef} variant="primary" size="sm" className={still} loading={waitShown} onClick={onNext}>{nextLabel}</Button>
                     </div>
                 </div>
             </BrandScope>

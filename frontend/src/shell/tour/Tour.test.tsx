@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../__tests__/mocks/server';
+import { SERVICE_FEATURES } from '../../config/features';
 import { SearchModal, type SearchModalHandle } from '../../features/search/SearchModal';
 import i18n from '../../i18n';
+import { useAppStore } from '../../store/appStore';
 import { Tour } from './Tour';
 import type { TourStepId } from './steps';
 import { anchor, stubVisibility } from './tourFixtures';
@@ -15,9 +17,13 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 vi.mock('./tourMarks', () => ({ markTourSeen: vi.fn() }));
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+    vi.restoreAllMocks();
+    delete SERVICE_FEATURES.plain;
+    act(() => useAppStore.setState({ activeService: null, featureOrders: {} }));
+});
 
-const handlers = { start: vi.fn(), next: vi.fn(), back: vi.fn(), skip: vi.fn() };
+const handlers = { start: vi.fn(), next: vi.fn(), back: vi.fn(), skip: vi.fn(), giveWay: vi.fn(), waiting: false };
 const at = (id: TourStepId, index: number, total: number) => ({ active: true, ...handlers, step: { id, target: null, index, total } });
 const buttons = () => screen.getAllByRole('button').map((b) => b.textContent);
 
@@ -41,6 +47,25 @@ describe('Tour', () => {
         rerender(<Tour tour={at('settings', 8, 9)} />);
         expect(screen.getByRole('dialog')).toHaveTextContent('9 / 9');
         expect(buttons()).toEqual(['Skip', 'Back', 'Start']);
+    });
+
+    it.each([
+        ['hinatazaka46', undefined, 'Messages, Blogs, Memories'],
+        ['hinatazaka46', ['blogs', 'messages', 'memories'] as const, 'Blogs, Messages, Memories'],
+        ['yodel', undefined, 'Messages, Memories'],
+    ])('names the features of %s as its rail does (order %s)', (service, order, title) => {
+        useAppStore.setState({ activeService: service, featureOrders: order ? { [service]: [...order] } : {} });
+        render(<Tour tour={at('features', 2, 9)} />);
+        expect(screen.getByRole('dialog', { name: title })).toHaveAccessibleDescription(
+            'Each group keeps its things in these places. Memories gathers what you have kept so far.',
+        );
+    });
+
+    it('does not speak of Memories for a group without them', () => {
+        SERVICE_FEATURES.plain = ['messages'];
+        useAppStore.setState({ activeService: 'plain' });
+        render(<Tour tour={at('features', 2, 9)} />);
+        expect(screen.getByRole('dialog', { name: 'Messages' })).toHaveAccessibleDescription('Each group keeps its things in these places.');
     });
 
     it.each([['Win32', 'Ctrl+K'], ['MacIntel', '\u2318K']])('names the search keys of %s', (platform, keys) => {

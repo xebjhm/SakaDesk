@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { openDialogCount } from '../../design/dialog/dialogStack';
 import { useAnyDialogOpen } from '../../design/dialog/useAnyDialogOpen';
 import { persisted } from '../../core/persistence/persisted';
+import { useUpdateNoticeDue } from '../../core/upgrade/upgradeStore';
 import { useCallShowing } from '../../features/incomingCall/callShowing';
 import { clientLog } from '../../utils/clientLog';
 import {
@@ -26,8 +27,8 @@ const mark = (key: string) => persisted.getPref<string | null>(key, null);
  * holds back the invitation only, not a start. The invitation is recorded as it appears and stays
  * until it is answered or the tour starts another way.
  *
- * `replay` arms the key cards again and starts the tour on the next frame with no dialog and no
- * call on screen. The caller closes its own dialog first. Before the prefs are loaded it does
+ * `replay` arms the key cards again and starts the tour on the next frame with no dialog, call or
+ * unfinished-update notice on screen. The caller closes its own dialog first. Before the prefs are loaded it does
  * nothing: a mark written then could replace a saved one.
  */
 export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
@@ -55,6 +56,7 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
     }, []);
     const dialogOpen = useAnyDialogOpen();
     const callShowing = useCallShowing();
+    const updateNotice = useUpdateNoticeDue();
 
     useEffect(() => {
         // A dialog that opened in this very render is on the stack already, but not yet in `idle`.
@@ -107,7 +109,7 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
     useEffect(() => {
         if (!replayFrom) return;
         // Read from the stack: the dialog the user asked from may have closed in this very render.
-        const reason = openDialogCount() > 0 ? 'dialog_open' : callShowing ? 'call_showing' : null;
+        const reason = openDialogCount() > 0 ? 'dialog_open' : callShowing ? 'call_showing' : updateNotice ? 'update_notice' : null;
         if (reason) {
             logWait({ phase: 'replay', kind: replayFrom, reason });
             return;
@@ -119,7 +121,7 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
             start('replay');
         });
         return () => cancelAnimationFrame(frame);
-    }, [replayFrom, dialogOpen, callShowing, start, logWait]);
+    }, [replayFrom, dialogOpen, callShowing, updateNotice, start, logWait]);
 
     return { inviteShown, acceptInvite, declineInvite, replay };
 }

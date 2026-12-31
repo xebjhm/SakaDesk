@@ -78,7 +78,7 @@ interface MediaViewerModalProps {
  * toggles fit ↔ 2× at the click point. Zoom and pan reset when the item changes.
  *
  * The first photo, video and voice message ever shown each bring up a `KeyCard` with that kind's
- * shortcuts; the keyboard button (top right) shows or hides it at any time.
+ * shortcuts, without those that do nothing for it (a single item, a video without sound); the keyboard button (top right) shows or hides it at any time.
  */
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     mediaItems,
@@ -315,6 +315,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             {cardOpen && (
                 <KeyCard
                     kind={kind}
+                    single={mediaItems.length <= 1}
+                    silent={item.type === 'video' && item.isMuted === true}
                     onDismiss={() => {
                         dismissCard();
                         // The pressed button goes away with the card; without focus in the viewer ← / → would stop.

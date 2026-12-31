@@ -20,6 +20,7 @@ import { SearchFilterBar } from './components/SearchFilterBar';
 import { SearchResultList } from './components/SearchResultList';
 import { snippetMarks } from './snippetHtml';
 import { noteUse } from '../../core/usage/usageStore';
+import { isTourShowing } from '../../shell/tour/tourShowing';
 import { INDEX_WAITING, type SearchResult, type SearchResponse, type SearchStatus, type FilterChip, type DateRangePreset, type ContentTypeFilter } from './types';
 
 /** Whether a refused search says that the index waits for its next build, by the code in its body. */
@@ -113,7 +114,8 @@ export const SearchModal = forwardRef<SearchModalHandle, SearchModalProps>(({ us
 
   const open = useCallback((opts?: { filtersExpanded?: boolean }) => {
     setIsOpen(true);
-    noteUse('search');
+    // Opened by the feature tour, not by the user.
+    if (!isTourShowing()) noteUse('search');
     resetState();
     // After the reset, which closes the filters.
     if (opts?.filtersExpanded) setFiltersExpanded(true);

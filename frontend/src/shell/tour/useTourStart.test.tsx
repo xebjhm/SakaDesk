@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { persisted } from '../../core/persistence/persisted';
 import { popDialog, pushDialog, resetDialogStack } from '../../design/dialog/dialogStack';
+import { useUpgradeStore } from '../../core/upgrade/upgradeStore';
 import { setCallShowing } from '../../features/incomingCall/callShowing';
 import { clientLog } from '../../utils/clientLog';
 import { KEY_CARD_PREFS, TOUR_INVITED_PREF, TOUR_PENDING_PREF, TOUR_SEEN_PREF } from './tourMarks';
@@ -224,4 +225,16 @@ describe('useTourStart: replay', () => {
         expect(start.mock.calls).toEqual([['replay']]);
         expect(prefs[TOUR_INVITED_PREF]).toBeUndefined();
     });
+});
+
+it('a replay waits for the unfinished-update notice to be closed', () => {
+    act(() => useUpgradeStore.setState({ notice: { code: 'install_unfinished', version: '0.6.0' } }));
+    const { result } = mount({ idle: false });
+    act(() => result.current.replay('menu'));
+    frame();
+    expect(start).not.toHaveBeenCalled();
+    expect(logged()).toContainEqual({ phase: 'replay', kind: 'menu', reason: 'update_notice', outcome: 'waiting' });
+    act(() => useUpgradeStore.getState().closeNotice());
+    frame();
+    expect(start.mock.calls).toEqual([['replay']]);
 });

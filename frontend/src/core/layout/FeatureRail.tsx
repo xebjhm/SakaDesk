@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { useAppStore, FeatureId } from '../../store/appStore';
 import { useShallow } from 'zustand/react/shallow';
-import { getAvailableFeatures, isFeaturePaid } from '../../config/features';
+import { getAvailableFeatures, inRailOrder, isFeaturePaid } from '../../config/features';
 import { useAuth } from '../../shell/hooks/useAuth';
 import { LoginModal } from '../../shell/components/LoginModal';
 import { RailItem } from '../../design/primitives';
@@ -46,17 +46,7 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
     const serviceRef = useRef(service);
     serviceRef.current = service;
 
-    const availableFeatures = getAvailableFeatures(service);
-
-    // Sort available features by user preference
-    const sortedFeatures = [...availableFeatures].sort((a, b) => {
-        const aIndex = featureOrder.indexOf(a.id);
-        const bIndex = featureOrder.indexOf(b.id);
-        if (aIndex === -1 && bIndex === -1) return 0;
-        if (aIndex === -1) return 1;
-        if (bIndex === -1) return -1;
-        return aIndex - bIndex;
-    });
+    const sortedFeatures = inRailOrder(getAvailableFeatures(service), featureOrder);
 
     const handleFeatureClick = async (featureId: FeatureId) => {
         const click = ++clickRef.current;
@@ -95,19 +85,22 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
 
     return (
         <>
-            <nav data-tour="features" aria-label={t('featureRail.label')} className="flex w-12 shrink-0 flex-col items-center gap-1 py-3">
-                {sortedFeatures.map(feature => {
-                    const Icon = feature.icon;
-                    return (
-                        <RailItem
-                            key={feature.id}
-                            icon={<Icon className="h-5 w-5" />}
-                            label={t(feature.labelKey)}
-                            selected={activeFeature === feature.id}
-                            onClick={() => { void handleFeatureClick(feature.id); }}
-                        />
-                    );
-                })}
+            <nav aria-label={t('featureRail.label')} className="flex w-12 shrink-0 flex-col items-center py-3">
+                {/* The nav fills the window's height: the feature tour lights only the entries. */}
+                <div data-tour="features" className="flex flex-col items-center gap-1">
+                    {sortedFeatures.map(feature => {
+                        const Icon = feature.icon;
+                        return (
+                            <RailItem
+                                key={feature.id}
+                                icon={<Icon className="h-5 w-5" />}
+                                label={t(feature.labelKey)}
+                                selected={activeFeature === feature.id}
+                                onClick={() => { void handleFeatureClick(feature.id); }}
+                            />
+                        );
+                    })}
+                </div>
             </nav>
 
             {/* Login Modal for paid features */}

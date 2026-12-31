@@ -36,9 +36,13 @@ describe('FeatureRail', () => {
         expect(useAppStore.getState().getActiveFeature('hinatazaka46')).toBe('blogs');
     });
 
-    it('marks its nav for the tour', () => {
-        render(<FeatureRail service="hinatazaka46" />);
-        expect(screen.getByRole('navigation', { name: 'Features' })).toHaveAttribute('data-tour', 'features');
+    it('marks its entries for the tour, not the nav, which fills the window\'s height', () => {
+        const { container } = render(<FeatureRail service="hinatazaka46" />);
+        expect(screen.getByRole('navigation', { name: 'Features' })).not.toHaveAttribute('data-tour');
+        const [entries, ...more] = container.querySelectorAll('[data-tour="features"]');
+        expect(more).toEqual([]);
+        expect(entries.children).toHaveLength(3);
+        expect([...entries.children].every((el) => el.tagName === 'BUTTON')).toBe(true);
     });
 
     it('is icon-only and does not clip its tooltips', () => {

@@ -1007,9 +1007,11 @@ behind it show through); the button's focus shows as the `Highlight` outline. Us
 `Spotlight` (`design/tour/`) shows one step of a guided tour: the window is dimmed with `bg-scrim`
 panels around a lit rectangle (the target plus 6 px, kept inside the window) with a neutral
 `ring-2 ring-surface`, and a level-2 card (`bg-card rounded-card shadow-card`, `w-80`) sits beside
-it. Without a target one panel covers the window and the card is centred. The caller passes the
+it. Without a target one panel covers the window and the card is centred. A target that is removed,
+hidden or outside the window is not lit either, and the card stays where it was. The caller passes the
 element and every string, translated; Next is the one `primary` button, Back `secondary`, Skip
-`ghost`.
+`ghost`. With `busy` (the next step is being got ready) Next shows the button spinner after
+`motion.loading.reveal` and takes no click; Skip and Escape keep working.
 
 - **Layer.** Portaled to `<body>` at `Z_INDEX.TOUR`, in brand scope. It is the exception to "open
   dialogs with `Modal`": it stays off the dialog stack and never makes `#root` inert, so the app,
@@ -1022,6 +1024,8 @@ element and every string, translated; Next is the one `primary` button, Back `se
   the card. The caller gives the focus back when the tour ends.
 - **Placement.** `placeCard` tries right, left, bottom, then top, 12 px from the lit area and from
   the window's edge. Only when no side has room does the card cover part of the lit area.
+- **Following.** The lit area is measured on every frame, so it follows a target that moves for any
+  reason (a dialog's reveal, content loading above it).
 - **Motion.** The panels, ring and card glide between steps (`duration-base ease-standard`); with
   reduced motion they change at once. In forced colours the ring is a 2 px system-colour outline.
 

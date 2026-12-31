@@ -5,6 +5,7 @@ import { clientLog } from '../../utils/clientLog';
 import { TOUR_STEPS, type TourStepId } from './steps';
 import { anchor, stubVisibility } from './tourFixtures';
 import { markTourSeen } from './tourMarks';
+import { isTourShowing } from './tourShowing';
 import { useTour, type TourEnv } from './useTour';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -129,6 +130,120 @@ describe('useTour', () => {
         const late = anchor('chat_menu');
         wait(50);
         expect(result.current.step).toMatchObject({ id: 'chat_menu', target: late });
+    });
+
+    it('looks for the Messages steps together: one wait, then no step without a target waits again', () => {
+        page(['chat_menu', 'favorite', 'sync']);
+        const { result } = mount();
+        goTo(result, 'search_filters');
+        act(() => result.current.next());
+        expect(result.current).toMatchObject({ waiting: true, step: { id: 'search_filters' } });
+        wait(550);
+        expect(result.current.step?.id).toBe('search_filters');
+        wait(100);
+        expect(result.current).toMatchObject({ waiting: false, step: { id: 'settings', index: 5, total: 6 } });
+        expect(logged('step_skipped').map((f) => f?.target)).toEqual(['chat_menu', 'favorite', 'sync']);
+        // Back again: they stay out.
+        act(() => result.current.back());
+        wait(50);
+        expect(result.current.step?.id).toBe('search_filters');
+    });
+
+    it('a target that goes away after the shared wait is not waited for', () => {
+        page();
+        const { result } = mount();
+        goTo(result, 'chat_menu');
+        document.querySelector('[data-tour="favorite"]')!.remove();
+        act(() => result.current.next());
+        expect(result.current.step).toMatchObject({ id: 'sync', index: 6, total: 8 });
+    });
+
+    /** The mark `MessagesFeature` puts on the timeline while the room loads. */
+    const loadingChat = () => {
+        const timeline = document.createElement('div');
+        timeline.dataset.chatLoading = 'true';
+        document.body.append(timeline);
+        return timeline;
+    };
+
+    it('waits longer while the open chat loads, then for its messages to appear', () => {
+        page(['favorite']);
+        const chat = loadingChat();
+        const { result } = mount();
+        goTo(result, 'search_filters');
+        act(() => result.current.next());
+        wait(1200);
+        expect(result.current.step?.id).toBe('search_filters');
+        chat.remove();
+        wait(100);
+        const message = anchor('favorite');
+        wait(50);
+        expect(result.current.step).toMatchObject({ id: 'chat_menu', total: 9 });
+        press(result, 'next');
+        expect(result.current.step).toMatchObject({ id: 'favorite', target: message });
+    });
+
+    it('waits two seconds at most for a chat that keeps loading', () => {
+        page(['favorite']);
+        loadingChat();
+        const { result } = mount();
+        goTo(result, 'search_filters');
+        act(() => result.current.next());
+        wait(1900);
+        expect(result.current.step?.id).toBe('search_filters');
+        wait(150);
+        expect(result.current.step).toMatchObject({ id: 'chat_menu', total: 8 });
+    });
+
+    it('takes another message when the lit one leaves the window', () => {
+        page(['favorite']);
+        anchor('favorite', { top: 20 });
+        const lit = anchor('favorite', { top: 200 });
+        const { result } = mount();
+        goTo(result, 'favorite');
+        expect(result.current.step?.target).toBe(lit);
+        lit.getBoundingClientRect = () => new DOMRect(10, window.innerHeight + 50, 40, 40);
+        wait(500);
+        expect(result.current.step).toMatchObject({ id: 'favorite', index: 6, total: 9 });
+        expect(result.current.step?.target?.getBoundingClientRect().top).toBe(20);
+    });
+
+    it('says that it is showing from the start until every end, after the feature is back', () => {
+        page();
+        const { result, rerender, unmount } = mount();
+        const ends = {
+            skipped: () => act(() => result.current.skip()),
+            interrupted: () => rerender({ ...env, interrupted: true }),
+            gaveWay: () => act(() => result.current.giveWay()),
+        };
+        for (const end of Object.values(ends)) {
+            expect(isTourShowing()).toBe(false);
+            goTo(result, 'chat_menu');
+            expect(isTourShowing()).toBe(true);
+            vi.mocked(env.setFeature).mockImplementation((f) => { expect(isTourShowing()).toBe(true); feature = f; });
+            end();
+            expect(isTourShowing()).toBe(false);
+            rerender({ ...env, interrupted: false });
+        }
+        act(() => result.current.start('replay'));
+        expect(isTourShowing()).toBe(true);
+        unmount();
+        expect(isTourShowing()).toBe(false);
+    });
+
+    it('gives way to a view the user asked for: closes search, keeps the feature, is not marked', () => {
+        page();
+        const { result } = mount();
+        act(() => result.current.giveWay()); // no tour: nothing happens
+        expect(logged('end')).toEqual([]);
+        goTo(result, 'chat_menu');
+        press(result, 'back');
+        act(() => result.current.giveWay());
+        expect(calls).toEqual(['open', 'close', 'feature:messages', 'open', 'close']);
+        expect(feature).toBe('messages');
+        expect(result.current.active).toBe(false);
+        expect(markTourSeen).not.toHaveBeenCalled();
+        expect(logged('end')).toEqual([{ phase: 'end', outcome: 'interrupted', target: 'search_filters' }]);
     });
 
     it('can be skipped while it waits', () => {

@@ -10,6 +10,7 @@ import { persisted } from '../core/persistence/persisted';
 import { readUsageStatus, resetUsageNotes, useUsageStore } from '../core/usage/usageStore';
 import { stubVisibility } from './tour/tourFixtures';
 import { KEY_CARD_PREFS, TOUR_INVITED_PREF, TOUR_PENDING_PREF, TOUR_SEEN_PREF } from './tour/tourMarks';
+import { resetUpgradeStoreForTests, useUpgradeStore } from '../core/upgrade/upgradeStore';
 import { popDialog, pushDialog } from '../design/dialog/dialogStack';
 import { clientLog } from '../utils/clientLog';
 import i18n from '../i18n';
@@ -47,7 +48,8 @@ beforeEach(() => {
     );
 });
 afterEach(() => {
-    act(() => resetUsageNotes());
+    act(() => { resetUsageNotes(); resetUpgradeStoreForTests(); });
+    act(() => useAppStore.setState({ activeFeatures: {}, selectedConversations: {} }));
     vi.restoreAllMocks();
 });
 
@@ -137,6 +139,89 @@ describe('App feature tour', () => {
         act(() => popDialog(dialog));
         // The search it opened is closed as well.
         expect(document.querySelector('[data-tour="search_filters"]')).toBeNull();
+    });
+
+    const ends = () => vi.mocked(clientLog).mock.calls.filter(([event, fields]) => event === 'tour' && fields?.phase === 'end').map(([, fields]) => fields);
+    const feature = () => useAppStore.getState().getActiveFeature(SERVICE);
+    /** Walks a tour that started on Blogs to its first Messages step. */
+    async function tourInMessages() {
+        prefs[TOUR_PENDING_PREF] = 'x';
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 40, 40));
+        useAppStore.setState({ activeFeatures: { [SERVICE]: 'blogs' } });
+        server.use(
+            http.get('*/api/blogs/recent', () => HttpResponse.json({ posts: [] })),
+            http.post('*/api/blogs/sync', () => HttpResponse.json({})),
+            http.get('*/api/chat/letters_local', () => HttpResponse.json({ letters: [] })),
+        );
+        renderApp();
+        await tourCard();
+        for (let i = 0; i < 4; i += 1) await userEvent.click(screen.getByRole('button', { name: i18n.t('tour.next') }));
+        await screen.findByRole('dialog', { name: i18n.t('tour.search_filters.title') });
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('tour.next') }));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: i18n.t('tour.search_filters.title') })).toBeNull(), { timeout: 3000 });
+        expect(feature()).toBe('messages');
+        expect(ends()).toEqual([]);
+    }
+
+    it.each([
+        ['a chat', 'messages', () => { window.__sakadeskOpenChat!({ service: SERVICE, path: '日向坂46/messages/34 a/58 a', name: 'a', is_group_chat: false }); }],
+        ['Memories', 'memories', () => { window.__sakadeskOpenMemories!({ service: SERVICE, route: { page: 'recap', year: 2026 } }); }],
+    ])('a notification that opens %s ends the tour there, not where it began', async (_name, shown, click) => {
+        await tourInMessages();
+        act(() => click());
+        expect(ends()).toEqual([expect.objectContaining({ outcome: 'interrupted' })]);
+        await settle();
+        expect(feature()).toBe(shown);
+        expect(screen.queryByTestId('tour-spotlight')).toBeNull();
+        expect(prefs[TOUR_SEEN_PREF]).toBeUndefined();
+    });
+
+    it('a notification that opens nothing leaves the tour alone', async () => {
+        prefs[TOUR_PENDING_PREF] = 'x';
+        renderApp();
+        const card = await tourCard();
+        act(() => {
+            window.__sakadeskOpenChat!({} as never);
+            window.__sakadeskOpenMemories!({});
+        });
+        expect(card).toBeInTheDocument();
+        expect(ends()).toEqual([]);
+    });
+
+    const NOTICE = { code: 'install_unfinished', version: '0.6.0' };
+    it('a pending tour waits for the unfinished-update card to be closed', async () => {
+        prefs[TOUR_PENDING_PREF] = 'x';
+        useUpgradeStore.setState({ notice: NOTICE });
+        renderApp();
+        const notice = await screen.findByTestId('update-notice');
+        await settle();
+        expect(screen.queryByTestId('tour-spotlight')).toBeNull();
+        await userEvent.click(within(notice).getByRole('button', { name: i18n.t('common.close') }));
+        await tourCard();
+    });
+
+    it('the invitation waits for the unfinished-update card, and is hidden by one that comes later', async () => {
+        server.use(http.get('*/api/usage-notes/status', () => HttpResponse.json({ ...USAGE_DUE, invite: false })));
+        useUpgradeStore.setState({ notice: NOTICE });
+        renderApp();
+        await screen.findByTestId('update-notice');
+        await settle();
+        expect(invite()).toBeNull();
+        expect(prefs[TOUR_INVITED_PREF]).toBeUndefined();
+        act(() => useUpgradeStore.getState().closeNotice());
+        expect(await screen.findByTestId('tour-invite')).toBeVisible();
+        act(() => useUpgradeStore.setState({ notice: NOTICE }));
+        expect(invite()).not.toBeVisible();
+    });
+
+    it('the unfinished-update card ends a running tour', async () => {
+        prefs[TOUR_PENDING_PREF] = 'x';
+        renderApp();
+        await tourCard();
+        act(() => useUpgradeStore.setState({ notice: NOTICE }));
+        expect(screen.queryByTestId('tour-spotlight')).toBeNull();
+        expect(ends()).toEqual([{ phase: 'end', outcome: 'interrupted', target: 'welcome' }]);
+        expect(prefs[TOUR_SEEN_PREF]).toBeUndefined();
     });
 
     it('the invitation gives way to the settings error toast', async () => {

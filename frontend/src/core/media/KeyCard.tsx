@@ -10,7 +10,7 @@ interface KeyCardRow {
     labelKey: string;
 }
 
-/** What each viewer's keys do, in the order the card lists them. */
+/** What each viewer's keys do, in the order the card lists them (`KeyCard` leaves out what has no use). */
 export const KEY_CARD_ROWS: Record<KeyCardKind, readonly KeyCardRow[]> = {
     photo: [
         { keys: ['← →'], labelKey: 'keyCard.otherPhoto' },
@@ -34,8 +34,17 @@ export const KEY_CARD_ROWS: Record<KeyCardKind, readonly KeyCardRow[]> = {
     ],
 };
 
+/** Rows that step to another item. */
+const STEP_ROWS: ReadonlySet<string> = new Set(['keyCard.otherPhoto', 'keyCard.otherItem']);
+/** Rows that act on the sound. */
+const SOUND_ROWS: ReadonlySet<string> = new Set(['keyCard.volume', 'keyCard.mute']);
+
 interface KeyCardProps {
     kind: KeyCardKind;
+    /** The viewer holds only this item: the ← → row is left out. */
+    single: boolean;
+    /** The item is known to have no sound: the volume and mute rows are left out. */
+    silent: boolean;
     onDismiss: () => void;
 }
 
@@ -43,11 +52,14 @@ interface KeyCardProps {
  * The media viewer's keyboard shortcuts for one kind of media, at the bottom centre of the viewer.
  *
  * Not a dialog: it takes no focus and handles no keys. A click on the card itself does nothing (it
- * neither closes the viewer nor drags the photo); only its "Got it" button acts. It sits higher over a video, whose own control bar is below it.
+ * neither closes the viewer nor drags the photo); only its "Got it" button acts. It sits higher over a
+ * video, whose own control bar is below it.
  */
-export const KeyCard: React.FC<KeyCardProps> = ({ kind, onDismiss }) => {
+export const KeyCard: React.FC<KeyCardProps> = ({ kind, single, silent, onDismiss }) => {
     const { t } = useTranslation();
     const titleId = useId();
+    const rows = KEY_CARD_ROWS[kind].filter(({ labelKey }) =>
+        !(single && STEP_ROWS.has(labelKey)) && !(silent && SOUND_ROWS.has(labelKey)));
     return (
         <div
             role="group"
@@ -62,7 +74,7 @@ export const KeyCard: React.FC<KeyCardProps> = ({ kind, onDismiss }) => {
                 <Button variant="overlay" size="sm" className="shrink-0" onClick={onDismiss}>{t('keyCard.gotIt')}</Button>
             </div>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2">
-                {KEY_CARD_ROWS[kind].map(({ keys, labelKey }) => (
+                {rows.map(({ keys, labelKey }) => (
                     <div key={labelKey} className="flex items-center gap-2">
                         <dt className="flex shrink-0 items-center gap-1">
                             {keys.map((key, i) => (

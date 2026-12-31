@@ -46,6 +46,7 @@ import { resizedAvatarUrl } from './mediaUrl';
 import { useAvatarWidth } from './hooks/useAvatarWidth';
 import { useIncomingCall } from '../incomingCall/useIncomingCall';
 import { CallOverlay } from '../incomingCall/CallOverlay';
+import { useTourShowing } from '../../shell/tour/tourShowing';
 import { isCallPopupActive } from '../callPopup/callPopupApi';
 import { useTimelineKeyNav } from './hooks/useTimelineKeyNav';
 import { useTimelineJump } from './hooks/useTimelineJump';
@@ -176,6 +177,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     const { t } = useTranslation();
     // False while Messages is kept mounted behind another feature (ContentArea, Decision 7 of plan F).
     const featureActive = useFeatureActive();
+    // The feature tour shows Messages by itself: until it is over, the room on screen was not opened
+    // by the user, so it does not ring and is not marked read on the phone.
+    const touring = useTourShowing();
     // A boolean slice: progress ticks re-render only SyncStatusPill, not this component.
     const isSyncing = useSyncProgressStore(selectIsSyncing);
 
@@ -684,6 +688,15 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             syncReadPrevRef.current = { ...prev, active: false };
             return;
         }
+        if (touring) {
+            // As if hidden, unless the user had this room open already: when the tour is over and they
+            // stay, it counts as shown again.
+            if (selectedGroupDir && (selectedGroupDir !== prev.dir || !prev.active)) {
+                if (on) clientLog('chat_load', { outcome: 'deferred', reason: 'tour_read_sync' });
+                syncReadPrevRef.current = { ...prev, active: false };
+            }
+            return;
+        }
         syncReadPrevRef.current = { dir: selectedGroupDir, on, active: true };
         if (!selectedGroupDir || !on) return;
         // Shown together with another room (openChat): the room as last shown is not opened (the show
@@ -703,7 +716,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ service: parsedOpen.service, group_id: parsedOpen.groupId }),
         }).catch(() => {});
-    }, [selectedGroupDir, appSettings?.sync_read_to_phone, featureActive, opensAnotherRoom]);
+    }, [selectedGroupDir, appSettings?.sync_read_to_phone, featureActive, touring, opensAnotherRoom]);
 
     // Unread navigation state logic
     const isUnread = useCallback((msgId: number) => {
@@ -974,9 +987,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         messages,
         member: callMember,
         name: formatName(callMember?.name || selectedName || ''),
-        // Hidden: off (a ringing call ends, as when the feature unmounted); undefined until settings
+        // Hidden, or shown by the feature tour: off (a ringing call ends, as when the feature unmounted); undefined until settings
         // load → no ring; a loaded value without the field defaults on.
-        enabled: !featureActive ? false : appSettings ? (appSettings.incoming_call_enabled ?? true) : undefined,
+        enabled: !featureActive || touring ? false : appSettings ? (appSettings.incoming_call_enabled ?? true) : undefined,
         isUnread,
         freshFetch,
         revealMessage,
@@ -984,6 +997,16 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         logContext: selectedGroupDir ? parseReadStatePath(selectedGroupDir) : null,
         isCallElsewhere,
     });
+    // The tour is over and the user stays in the room: the call it held back may ring now. A room
+    // still loading evaluates by itself, and one being left (openChat) does not count.
+    const wasTouringRef = useRef(touring);
+    useEffect(() => {
+        const was = wasTouringRef.current;
+        wasTouringRef.current = touring;
+        if (!was || touring || !featureActive || opensAnotherRoom()) return;
+        setFreshFetch(prev => (prev && prev.dir === selectedGroupDir ? { ...prev, seq: prev.seq + 1 } : prev));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the tour ends only
+    }, [touring]);
     // Hidden: no chat is reported as viewed, so its notifications come through.
     useUiStateReporter(featureActive ? selectedGroupDir : undefined);
     const callActive = incomingCall.phase !== 'idle';
@@ -1170,6 +1193,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                 <div
                     ref={timelineRef}
                     data-testid="chat-timeline"
+                    data-chat-loading={showWait || undefined}
                     className="flex-1 overflow-hidden relative isolate"
                     role="region"
                     aria-label={t('messageList.timeline')}

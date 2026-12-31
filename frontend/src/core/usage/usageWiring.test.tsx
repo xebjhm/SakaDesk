@@ -12,6 +12,7 @@ import type { IncomingCall } from '../../features/incomingCall/useIncomingCall';
 import { useCallShowing } from '../../features/incomingCall/callShowing';
 import { RecapEntry } from '../../features/memories/recap/RecapEntry';
 import { SearchModal, type SearchModalHandle } from '../../features/search/SearchModal';
+import { setTourShowing } from '../../shell/tour/tourShowing';
 import { useMessageTranslation } from '../../hooks/useMessageTranslation';
 import { useTranscription } from '../../hooks/useTranscription';
 import { resetUsageNotes, useUsageStore } from './usageStore';
@@ -118,6 +119,31 @@ describe('what is asked for is noted, not that it could be', () => {
         expect(told).toEqual([]);
         await act(async () => { await use(); });
         await waitFor(() => expect(told).toEqual([{ feature }]));
+    });
+});
+
+describe('what the feature tour opens is not noted', () => {
+    afterEach(() => act(() => setTourShowing(false)));
+
+    it('the search', async () => {
+        const ref = createRef<SearchModalHandle>();
+        render(<SearchModal ref={ref} />);
+        setTourShowing(true);
+        await act(async () => ref.current!.open({ filtersExpanded: true }));
+        act(() => ref.current!.close());
+        expect(told).toEqual([]);
+        setTourShowing(false);
+        await act(async () => ref.current!.open());
+        expect(told).toEqual([{ feature: 'search' }]);
+    });
+
+    it('the chats, until the tour is over and they are still on screen', async () => {
+        setTourShowing(true);
+        await showArea('messages');
+        act(() => { window.dispatchEvent(new Event('focus')); });
+        expect(told).toEqual([]);
+        act(() => setTourShowing(false));
+        expect(told).toEqual([{ feature: 'chats' }]);
     });
 });
 

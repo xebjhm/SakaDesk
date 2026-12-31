@@ -41,6 +41,7 @@ import { keepHeldChoices } from './heldChoices'
 import { readUsageStatus, usageInviteDue, useUsageStore } from '../core/usage/usageStore'
 import { useOpenDialogCount } from '../design/dialog/useAnyDialogOpen'
 import { useCallShowing } from '../features/incomingCall/callShowing'
+import { useUpdateNoticeDue } from '../core/upgrade/upgradeStore'
 import { Tour } from './tour/Tour'
 import { TourInvite } from './tour/TourInvite'
 import { markTourPending } from './tour/tourMarks'
@@ -409,12 +410,6 @@ function App() {
         };
     }, []);
 
-    // Desktop toast click: the pywebview host calls window.__sakadeskOpenChat(target).
-    useEffect(() => {
-        window.__sakadeskOpenChat = openChatFromToast;
-        return () => { delete window.__sakadeskOpenChat; };
-    }, []);
-
     // Desktop "log in again" toast click: show that service and its login dialog.
     // The disconnected-service LoginModal only renders when no session-expired
     // modal and no onboarding step is up. Refuse (false) when onboarding or another
@@ -447,14 +442,6 @@ function App() {
         return () => { delete window.__sakadeskOpenLogin; };
     }, []);
 
-    // Desktop Memories toast click: open Memories at the toast's page. Refused during
-    // onboarding, like the login toast (the main view is hidden behind it).
-    useEffect(() => {
-        window.__sakadeskOpenMemories = (payload: unknown) =>
-            openMemoriesFromToast(payload, () => openLoginStateRef.current.onboarding);
-        return () => { delete window.__sakadeskOpenMemories; };
-    }, []);
-
     // Desktop popup answered a voice: the main window (sole writer) marks it heard.
     useEffect(() => {
         window.__sakadeskMarkVoiceHeard = markVoiceHeard;
@@ -465,6 +452,7 @@ function App() {
     const isOnboarding = loginCarousel !== null || showSetupWizard;
     const openDialogs = useOpenDialogCount();
     const callShowing = useCallShowing();
+    const updateNotice = useUpdateNoticeDue();
     const tourSearch = useMemo<SearchModalHandle>(() => ({
         open: (opts) => searchModalRef.current?.open(opts),
         close: () => searchModalRef.current?.close(),
@@ -476,8 +464,28 @@ function App() {
         getFeature: () => (activeService && useAppStore.getState().activeFeatures[activeService]) || 'messages',
         setFeature: (feature) => { if (activeService) setActiveFeature(activeService, feature); },
         // The search dialog is the tour's own (nothing else can open it while the tour runs); any other counts.
-        interrupted: isOnboarding || showSyncModal || callShowing || openDialogs > (tourSearch.isOpen ? 1 : 0),
+        interrupted: isOnboarding || showSyncModal || callShowing || updateNotice || openDialogs > (tourSearch.isOpen ? 1 : 0),
     });
+    // Desktop toast click: the pywebview host calls window.__sakadeskOpenChat(target). The chat it
+    // opens (here) or the Memories page (below) stays on show: a running tour ends without going
+    // back to the feature from before it, but only when the view was opened.
+    const { giveWay } = tour;
+    useEffect(() => {
+        window.__sakadeskOpenChat = (target) => { if (openChatFromToast(target)) giveWay(); };
+        return () => { delete window.__sakadeskOpenChat; };
+    }, [giveWay]);
+
+    // Desktop Memories toast click: open Memories at the toast's page. Refused during
+    // onboarding, like the login toast (the main view is hidden behind it).
+    useEffect(() => {
+        window.__sakadeskOpenMemories = (payload: unknown) => {
+            const opened = openMemoriesFromToast(payload, () => openLoginStateRef.current.onboarding);
+            if (opened) giveWay();
+            return opened;
+        };
+        return () => { delete window.__sakadeskOpenMemories; };
+    }, [giveWay]);
+
     // The setup wizard was completed in this launch: the tour waits to start. Its mark is written
     // once the saved prefs are loaded, and before useTourStart (below) reads the marks.
     const [setupCompleted, setSetupCompleted] = useState(false);
@@ -490,7 +498,7 @@ function App() {
     const { inviteShown, acceptInvite, declineInvite, replay } = useTourStart({
         prefsLoaded,
         idle: mainViewReady && !isOnboarding && !showSyncModal && !showFirstSyncToast && !!activeService
-            && openDialogs === 0 && !callShowing && settingsErrorKey === null,
+            && openDialogs === 0 && !callShowing && !updateNotice && settingsErrorKey === null,
         // One invitation at a time: the one to app usage notes goes first.
         inviteWaitsFor: usageDue ? 'usage_invite' : usageAsked ? null : 'usage_unread',
         start: tour.start,
@@ -747,7 +755,7 @@ function App() {
                     />
                 )}
                 {!isOnboarding && !showSyncModal && <UsageInvite onSee={seeUsageNote} held={settingsErrorKey !== null || tour.active || inviteShown} />}
-                {!isOnboarding && !showSyncModal && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} held={settingsErrorKey !== null} />}
+                {!isOnboarding && !showSyncModal && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} held={settingsErrorKey !== null || updateNotice} />}
                 <Tour tour={tour} />
             </div>
         </div>

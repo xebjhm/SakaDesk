@@ -3,11 +3,14 @@ import { useTargetRect } from '../../design/tour';
 import type { SearchModalHandle } from '../../features/search/SearchModal';
 import type { FeatureId } from '../../store/appStore';
 import { clientLog } from '../../utils/clientLog';
-import { TOUR_STEPS, findTarget, isTargetVisible, type TourStepId, type TourStepNeed } from './steps';
+import { TOUR_STEPS, findTarget, isChatLoading, isTargetFor, type TourStepId, type TourStepNeed } from './steps';
 import { markTourSeen } from './tourMarks';
+import { setTourShowing } from './tourShowing';
 
-/** How long a step waits for its target to appear once what it needs was opened. */
+/** How long a step waits for its target to appear once what it needs was opened, or the open chat loaded. */
 const TARGET_WAIT_MS = 600;
+/** The longest wait for the Messages steps, while the open chat loads. */
+const CHAT_WAIT_MS = 2000;
 /** How often the target of the step on show is checked. */
 const TARGET_CHECK_MS = 500;
 
@@ -40,6 +43,8 @@ interface Run {
     skipped: Set<number>;
     /** The next step waits for its target; the one on show stays until then. */
     waiting: boolean;
+    /** The one wait after switching to Messages is over: its steps have their target or were left out. */
+    messagesSettled: boolean;
     frame: number;
     searchOpened: boolean;
     /** What was showing before the tour switched to Messages. */
@@ -61,10 +66,11 @@ function prepare(run: Run, env: TourEnv, needs: TourStepNeed): void {
     }
 }
 
-function undo(run: Run, env: TourEnv): void {
+/** Closes the search the tour opened and, with `restoreView`, shows the feature from before it. */
+function undo(run: Run, env: TourEnv, restoreView: boolean): void {
     if (run.searchOpened) env.search.close();
     // `setFeature` acts on the active service: another one keeps its own feature.
-    if (run.before && run.before.service === env.activeService) env.setFeature(run.before.feature);
+    if (restoreView && run.before && run.before.service === env.activeService) env.setFeature(run.before.feature);
 }
 
 /** Leaves the step at `at` out of the run and its count. */
@@ -76,35 +82,47 @@ function leaveOut(run: Run, at: number): void {
 /**
  * Runs the feature tour: which step is on show, what it lights, and what each step opens and
  * undoes. A step whose target is not found within `TARGET_WAIT_MS`, or goes away while it is on
- * show, is left out for the rest of the run. While a step waits, the one before it stays on show
- * and only `skip` acts. `total` counts every step not left out so far, so it never grows, and
- * `index` is the step's place among them.
+ * show, is left out for the rest of the run. The Messages steps share one wait, after the switch to
+ * Messages: until all have a target, for `TARGET_WAIT_MS` at most, counted anew from the end of the
+ * open chat's loading and never beyond `CHAT_WAIT_MS`; those without one are then left out together.
+ * While a step waits (`waiting`), the one before it stays on show and only `skip` acts. `total` counts
+ * every step not left out so far, so it never grows, and `index` is the step's place among them.
  *
  * The tour ends when it runs out of steps or is skipped (both mark it as seen), or when
- * `env.interrupted` turns true (it does not). Every end closes the search it opened, restores the
- * feature that was showing and gives the focus to the main content, unless something else has it.
+ * `env.interrupted` turns true or `giveWay` is called (these do not). Every end closes the search it
+ * opened, restores the feature that was showing (not `giveWay`: the user just asked for another view)
+ * and gives the focus to the main content, unless something else has it. `isTourShowing` is true for
+ * the whole run.
  */
 export function useTour(env: TourEnv): {
     active: boolean;
     start: (trigger: TourTrigger) => void;
     step: TourStep | null;
+    /** The next step waits for its target. */
+    waiting: boolean;
     next: () => void;
     back: () => void;
     skip: () => void;
+    /** Ends a running tour for a view the user asked for meanwhile, which stays on show. */
+    giveWay: () => void;
 } {
     const [step, setStep] = useState<TourStep | null>(null);
+    const [waiting, setWaiting] = useState(false);
     const runRef = useRef<Run | null>(null);
     const envRef = useRef(env);
     useLayoutEffect(() => { envRef.current = env; });
 
-    const end = useCallback((outcome: TourEnd) => {
+    const end = useCallback((outcome: TourEnd, restoreView = true) => {
         const run = runRef.current;
         if (!run) return;
         runRef.current = null;
         cancelAnimationFrame(run.frame);
         clientLog('tour', { phase: 'end', outcome, target: TOUR_STEPS[run.at].id });
         if (outcome !== 'interrupted') markTourSeen();
-        undo(run, envRef.current);
+        undo(run, envRef.current, restoreView);
+        // After the feature is back: a chat that only the tour showed must not count as opened now.
+        setTourShowing(false);
+        setWaiting(false);
         setStep(null);
     }, []);
 
@@ -113,6 +131,7 @@ export function useTour(env: TourEnv): {
         const show = (target: HTMLElement | null) => {
             run.at = at;
             run.waiting = false;
+            setWaiting(false);
             const index = at - [...run.skipped].filter((i) => i < at).length;
             clientLog('tour', { phase: 'step', target: TOUR_STEPS[at].id, index });
             setStep({ id: TOUR_STEPS[at].id, target, index, total: TOUR_STEPS.length - run.skipped.size });
@@ -128,25 +147,43 @@ export function useTour(env: TourEnv): {
         const { id, needs } = TOUR_STEPS[at];
         run.waiting = true;
         prepare(run, envRef.current, needs);
+        if (id === 'welcome') {
+            show(null);
+            return;
+        }
+        // The Messages steps are looked for together, once; any other step alone, each time.
+        const together = needs === 'messages';
+        const wanted = together
+            ? TOUR_STEPS.flatMap((s, i) => (s.needs === 'messages' && !run.skipped.has(i) ? [i] : []))
+            : [at];
         const since = performance.now();
+        let limit = together && run.messagesSettled ? 0 : TARGET_WAIT_MS;
         const look = () => {
-            const target = findTarget(id);
-            if (target || id === 'welcome') {
-                show(target);
-            } else if (performance.now() - since < TARGET_WAIT_MS) {
+            const waited = performance.now() - since;
+            if (together && !run.messagesSettled && isChatLoading()) limit = Math.min(waited + TARGET_WAIT_MS, CHAT_WAIT_MS);
+            if (waited < limit && wanted.some((i) => !findTarget(TOUR_STEPS[i].id))) {
+                setWaiting(true);
                 run.frame = requestAnimationFrame(look);
-            } else {
-                leaveOut(run, at);
-                enter(run, at + by, by);
+                return;
             }
+            if (together && !run.messagesSettled) {
+                run.messagesSettled = true;
+                for (const i of wanted) if (!findTarget(TOUR_STEPS[i].id)) leaveOut(run, i);
+            } else if (!findTarget(id)) {
+                leaveOut(run, at);
+            }
+            const target = findTarget(id);
+            if (target) show(target);
+            else enter(run, at + by, by);
         };
         look();
     }, [end]);
 
     const start = useCallback((trigger: TourTrigger) => {
         if (runRef.current) return;
-        const run: Run = { at: 0, skipped: new Set(), waiting: false, frame: 0, searchOpened: false, before: null };
+        const run: Run = { at: 0, skipped: new Set(), waiting: false, messagesSettled: false, frame: 0, searchOpened: false, before: null };
         runRef.current = run;
+        setTourShowing(true);
         clientLog('tour', { phase: 'start', kind: trigger });
         enter(run, 0, 1);
     }, [enter]);
@@ -161,6 +198,7 @@ export function useTour(env: TourEnv): {
         if (run && !run.waiting && run.at > 0) enter(run, run.at - 1, -1);
     }, [enter]);
     const skip = useCallback(() => end('skipped'), [end]);
+    const giveWay = useCallback(() => end('interrupted', false), [end]);
 
     // The target may go away while its step is on show (a chat that unloads, a group removed).
     const rect = useTargetRect(step?.target ?? null);
@@ -170,7 +208,7 @@ export function useTour(env: TourEnv): {
         const check = () => {
             const run = runRef.current;
             // The run may have moved on already, before this step's render was replaced.
-            if (!run || run.waiting || TOUR_STEPS[run.at].id !== id || isTargetVisible(target)) return;
+            if (!run || run.waiting || TOUR_STEPS[run.at].id !== id || isTargetFor(id, target)) return;
             const redrawn = findTarget(id);
             if (redrawn) {
                 setStep({ ...step, target: redrawn });
@@ -202,8 +240,11 @@ export function useTour(env: TourEnv): {
     }, [active]);
 
     useEffect(() => () => {
-        if (runRef.current) cancelAnimationFrame(runRef.current.frame);
+        if (!runRef.current) return;
+        cancelAnimationFrame(runRef.current.frame);
+        runRef.current = null;
+        setTourShowing(false);
     }, []);
 
-    return { active, start, step, next, back, skip };
+    return { active, start, step, waiting, next, back, skip, giveWay };
 }

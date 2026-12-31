@@ -28,6 +28,7 @@ beforeEach(() => {
     vi.stubGlobal('ResizeObserver', StubResizeObserver);
 });
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     StubResizeObserver.live.clear();
     document.body.replaceChildren();
@@ -78,6 +79,23 @@ describe('useTargetRect', () => {
         window.dispatchEvent(new Event('resize'));
         window.dispatchEvent(new Event('scroll'));
         expect(b.el.getBoundingClientRect).toHaveBeenCalledTimes(calls);
+    });
+
+    it('follows a move that no event reports, on the next frame, and stops with the target', () => {
+        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+        const { el, box } = element({ top: 9, left: 2, width: 3, height: 4 });
+        let renders = 0;
+        const { result, rerender } = renderHook(({ target }: { target: HTMLElement | null }) => { renders += 1; return useTargetRect(target); }, {
+            initialProps: { target: el as HTMLElement | null },
+        });
+        box.top = 1; // an ancestor's reveal animation ends
+        act(() => { vi.advanceTimersToNextFrame(); });
+        expect(result.current?.top).toBe(1);
+        const settled = renders;
+        act(() => { for (let i = 0; i < 5; i += 1) vi.advanceTimersToNextFrame(); });
+        expect(renders).toBe(settled); // an unchanged box renders nothing
+        rerender({ target: null });
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('works without ResizeObserver', () => {

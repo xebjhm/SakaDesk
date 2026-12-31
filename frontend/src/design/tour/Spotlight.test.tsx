@@ -42,6 +42,7 @@ beforeEach(() => {
     vi.stubGlobal('innerHeight', 700);
 });
 afterEach(() => {
+    vi.useRealTimers();
     cleanup(); // before the body is emptied: the portal's nodes are React's to remove
     vi.unstubAllGlobals();
     vi.clearAllMocks();
@@ -82,6 +83,29 @@ describe('Spotlight layer', () => {
     it('clamps the lit area to the window', () => {
         render(<Spotlight {...base} target={targetAt(-20, 2, 60, 800)} />);
         expect(box(screen.getByTestId('tour-ring'))).toEqual([0, 0, 46, 700]);
+    });
+
+    it.each([
+        ['removed', { left: 0, top: 0, width: 0, height: 0 }],
+        ['scrolled out below', { left: 100, top: 703, width: 50, height: 40 }],
+        ['scrolled out above', { left: 100, top: -300, width: 50, height: 40 }],
+    ])('lights nothing and leaves the card in place when the target is %s', (_name, gone) => {
+        const target = targetAt(100, 200, 50, 40);
+        render(<Spotlight {...base} target={target} />);
+        const card = screen.getByRole('dialog');
+        const place = [card.style.left, card.style.top];
+        vi.mocked(target.getBoundingClientRect).mockReturnValue(gone as DOMRect);
+        act(() => { window.dispatchEvent(new Event('resize')); });
+        expect(panels().map(box)).toEqual([[0, 0, 1000, 700]]);
+        expect(screen.queryByTestId('tour-ring')).toBeNull();
+        expect([card.style.left, card.style.top]).toEqual(place);
+    });
+
+    it('centres the card again on a step without a target', () => {
+        const { rerender } = render(<Spotlight {...base} target={targetAt(100, 200, 50, 40)} />);
+        rerender(<Spotlight {...base} target={null} />);
+        const card = screen.getByRole('dialog');
+        expect([card.style.left, card.style.top]).toEqual(['500px', '350px']);
     });
 
     it('follows the window size', () => {
@@ -132,6 +156,19 @@ describe('Spotlight card', () => {
         expect(handlers.onNext).toHaveBeenCalledTimes(1);
         expect(handlers.onBack).toHaveBeenCalledTimes(1);
         expect(handlers.onSkip).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a wait on Next once it is long enough to notice, and stops at once', () => {
+        vi.useFakeTimers();
+        const { rerender } = render(<Spotlight {...base} busy />);
+        expect(button('Next')).not.toHaveAttribute('aria-busy');
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(button('Next')).toHaveAttribute('aria-busy', 'true');
+        expect(button('Next')).toHaveFocus();
+        fireEvent.click(button('Skip'));
+        expect(handlers.onSkip).toHaveBeenCalledTimes(1);
+        rerender(<Spotlight {...base} />);
+        expect(button('Next')).not.toHaveAttribute('aria-busy');
     });
 
     it('has no Back without a backLabel, and ArrowLeft does nothing', () => {

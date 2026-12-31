@@ -9,8 +9,6 @@ export interface RailItemProps {
     selected?: boolean;
     onClick?: () => void;
     className?: string;
-    /** Feature-tour anchor, set on the button. */
-    'data-tour'?: string;
 }
 
 /**
@@ -19,12 +17,11 @@ export interface RailItemProps {
  * on hover and keyboard focus after a short delay; the tooltip is `aria-hidden` because the name is
  * already on the button. Selected: a white card with the accent icon and left bar.
  */
-export const RailItem: React.FC<RailItemProps> = ({ icon, label, selected = false, onClick, className, 'data-tour': dataTour }) => (
+export const RailItem: React.FC<RailItemProps> = ({ icon, label, selected = false, onClick, className }) => (
     <button
         type="button"
         onClick={onClick}
         aria-label={label}
-        data-tour={dataTour}
         aria-current={selected ? 'page' : undefined}
         className={cn(
             'group relative flex h-10 w-10 items-center justify-center rounded-lg',

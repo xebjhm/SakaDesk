@@ -69,13 +69,26 @@ describe('the key card in the viewer', () => {
         render(viewer([photo]));
         const shown = card()!;
         expect(shown).toBeInTheDocument();
-        expect(within(shown).getAllByRole('term').map((el) => el.textContent)).toEqual(['← →', '↑ ↓ / Wheel', 'Double-click', 'Drag', 'Esc']);
+        expect(within(shown).getAllByRole('term').map((el) => el.textContent)).toEqual(['↑ ↓ / Wheel', 'Double-click', 'Drag', 'Esc']);
         expect(within(shown).getAllByRole('definition').map((el) => el.textContent)).toEqual([
-            'Previous / next photo', 'Zoom in or out', 'Zoom in, or back to fit', 'Move around when zoomed in', 'Close',
+            'Zoom in or out', 'Zoom in, or back to fit', 'Move around when zoomed in', 'Close',
         ]);
         expect(keyCardSeen('photo')).toBe(true);
         expect(keyCardSeen('video')).toBe(false);
         expect(cardLogs()).toEqual([{ phase: 'shown', kind: 'photo' }]);
+    });
+
+    it.each<[string, MediaViewerItem[], string[]]>([
+        ['photos', [photo, photo2], ['← →', '↑ ↓ / Wheel', 'Double-click', 'Drag', 'Esc']],
+        ['a video', [video], ['Space', '↑ ↓', 'M', 'F']],
+        ['videos', [video, photo], ['Space', '↑ ↓', 'M', 'F', '← →']],
+        ['a video without sound', [{ ...video, isMuted: true }], ['Space', 'F']],
+        ['a video without sound among others', [{ ...video, isMuted: true }, photo], ['Space', 'F', '← →']],
+        ['a voice message', [voice], ['Space', '↑ ↓', 'M']],
+        ['voice messages', [voice, photo], ['Space', '↑ ↓', 'M', '← →']],
+    ])('lists only the keys that do something for %s', (_name, items, keys) => {
+        render(viewer(items));
+        expect(within(card()!).getAllByRole('term').map((el) => el.textContent)).toEqual(keys);
     });
 
     it('stays visible when effects run twice', () => {
