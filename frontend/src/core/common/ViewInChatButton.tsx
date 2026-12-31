@@ -34,6 +34,9 @@ export interface ViewInChatButtonProps {
     className?: string;
     /** What the button belongs to (a card's date), when several share the name. */
     'aria-describedby'?: string;
+    /** When the control opens a list of messages to choose from (the recap's slides with several). */
+    'aria-haspopup'?: 'menu';
+    'aria-expanded'?: boolean;
     'data-testid'?: string;
 }
 

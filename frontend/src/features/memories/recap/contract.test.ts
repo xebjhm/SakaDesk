@@ -26,7 +26,7 @@ import personalFixture from './__fixtures__/contract/personal_v1.json';
 import type { PersonalEntry, PersonalKind, PersonalMember, PersonalNote, RecapPersonal } from './personal/api';
 import type {
     CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
-    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapPosterFact, RecapPosterFactKey, RecapSentence, RecapSlideKey,
+    RecapDatedText, RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapPosterFact, RecapPosterFactKey, RecapSentence, RecapSlideKey,
     RecapYears,
     RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
@@ -121,23 +121,23 @@ const phrase = obj<RecapPhrase>({
 /** A poster sentence is either one of her lines or (phrase mode) her signature phrase. */
 const sentenceOrPhrase: Check = (v, p, e) =>
     ((v as { message_id?: unknown } | null)?.message_id === null ? phrase : sentence)(v, p, e);
-const dated = obj<{ text: string; date: string }>({ text: str, date: day });
+const dated = obj<RecapDatedText>({ text: str, date: day, message_id: int, member_path: str } satisfies Shape<RecapDatedText>);
 
 type Pin<K extends YearMapPin['kind']> = Extract<YearMapPin, { kind: K }>;
 const pin = tagged('kind', {
-    top_day: obj<Pin<'top_day'>>({ date: day, kind: str, quote: nullable(str), n: int } satisfies Shape<Pin<'top_day'>>),
-    latest: obj<Pin<'latest'>>({ date: day, kind: str, quote: nullable(str), time: clock } satisfies Shape<Pin<'latest'>>),
-    letter: obj<Pin<'letter'>>({ date: day, kind: str, quote: isNull, chars: int } satisfies Shape<Pin<'letter'>>),
-    thousandth: obj<Pin<'thousandth'>>({ date: day, kind: str, quote: nullable(str) } satisfies Shape<Pin<'thousandth'>>),
-    birthday: obj<Pin<'birthday'>>({ date: day, kind: str, quote: nullable(str) } satisfies Shape<Pin<'birthday'>>),
-    quiet: obj<Pin<'quiet'>>({ date: day, kind: str, quote: isNull } satisfies Shape<Pin<'quiet'>>),
-    first: obj<Pin<'first'>>({ date: day, kind: str, quote: isNull } satisfies Shape<Pin<'first'>>),
+    top_day: obj<Pin<'top_day'>>({ date: day, kind: str, quote: nullable(str), n: int, message_id: nullable(int), member_path: nullable(str) } satisfies Shape<Pin<'top_day'>>),
+    latest: obj<Pin<'latest'>>({ date: day, kind: str, quote: nullable(str), time: clock, message_id: int, member_path: str } satisfies Shape<Pin<'latest'>>),
+    letter: obj<Pin<'letter'>>({ date: day, kind: str, quote: isNull, chars: int, message_id: int, member_path: str } satisfies Shape<Pin<'letter'>>),
+    thousandth: obj<Pin<'thousandth'>>({ date: day, kind: str, quote: nullable(str), message_id: int, member_path: str } satisfies Shape<Pin<'thousandth'>>),
+    birthday: obj<Pin<'birthday'>>({ date: day, kind: str, quote: nullable(str), message_id: nullable(int), member_path: nullable(str) } satisfies Shape<Pin<'birthday'>>),
+    quiet: obj<Pin<'quiet'>>({ date: day, kind: str, quote: isNull, message_id: isNull, member_path: isNull } satisfies Shape<Pin<'quiet'>>),
+    first: obj<Pin<'first'>>({ date: day, kind: str, quote: isNull, message_id: int, member_path: str } satisfies Shape<Pin<'first'>>),
 });
 
 const bubble = tagged('kind', {
-    form: obj<Extract<YouBubble, { kind: 'form' }>>({ text: str, date: day, kind: str, form: str }),
-    ask: obj<Extract<YouBubble, { kind: 'ask' | 'note' }>>({ text: str, date: day, kind: str, form: isNull }),
-    note: obj<Extract<YouBubble, { kind: 'ask' | 'note' }>>({ text: str, date: day, kind: str, form: isNull }),
+    form: obj<Extract<YouBubble, { kind: 'form' }>>({ text: str, date: day, kind: str, form: str, message_id: int, member_path: str }),
+    ask: obj<Extract<YouBubble, { kind: 'ask' | 'note' }>>({ text: str, date: day, kind: str, form: isNull, message_id: int, member_path: str }),
+    note: obj<Extract<YouBubble, { kind: 'ask' | 'note' }>>({ text: str, date: day, kind: str, form: isNull, message_id: int, member_path: str }),
 });
 const ASK_TOPICS = ['eat', 'day', 'doing', 'sleep', 'watch', 'like'] as const;
 const CARE_TOPICS = ['umbrella', 'warm', 'water', 'sleep', 'easy', 'monday', 'side', 'health'] as const;
@@ -147,7 +147,7 @@ const youCommon = {
         n: int,
         topics: arrayOf(obj<NonNullable<YouData['asks']>['topics'][number]>({ key: oneOf(...ASK_TOPICS), n: int })),
     })),
-    only_name: nullable(obj<NonNullable<YouData['only_name']>>({ n: int, text: nullable(str), date: nullable(day) })),
+    only_name: nullable(obj<NonNullable<YouData['only_name']>>({ n: int, text: nullable(str), date: nullable(day), message_id: nullable(int), member_path: nullable(str) })),
     bubbles: arrayOf(bubble),
 };
 type YouShift = Extract<YouData, { mode: 'shift' }>;
@@ -166,12 +166,12 @@ const SLIDE_DATA: Record<RecapSlideKey, Check> = {
         photo: nullable(photo),
         video: nullable(obj<NonNullable<CoverData['video']>>({
             media_url: str, start: num, end: num,
-            focus: obj<NonNullable<CoverData['video']>['focus']>({ x: num, y: num }),
+            focus: obj<NonNullable<CoverData['video']>['focus']>({ x: num, y: num }), message_id: int, member_path: str,
         })),
         film: arrayOf(obj<CoverData['film'][number]>({ month: int, photo })),
     } satisfies Shape<CoverData>),
     first_words: obj<FirstWordsData>({
-        text: str, date: day, time: clock, new_year: bool, count_from: int,
+        text: str, date: day, time: clock, new_year: bool, count_from: int, message_id: int, member_path: str,
     } satisfies Shape<FirstWordsData>),
     her_day: obj<HerDayData>({
         hours: arrayOf(int, 24), peak_hour: int, first_median_min: nullable(int), last_median_min: nullable(int),
@@ -187,7 +187,7 @@ const SLIDE_DATA: Record<RecapSlideKey, Check> = {
     } satisfies Shape<MonthsData>),
     you,
     reminders: obj<RemindersData>({
-        cards: arrayOf(obj<RemindersData['cards'][number]>({ topic: oneOf(...CARE_TOPICS), n: int, text: str, date: day })),
+        cards: arrayOf(obj<RemindersData['cards'][number]>({ topic: oneOf(...CARE_TOPICS), n: int, text: str, date: day, message_id: int, member_path: str })),
     } satisfies Shape<RemindersData>),
     for_you: obj<ForYouData>({
         items: arrayOf(obj<ForYouData['items'][number]>({ photo, caption: str, date: day })), total: int,
@@ -203,7 +203,7 @@ const SLIDE_DATA: Record<RecapSlideKey, Check> = {
     letter: tagged('mode', {
         letter: obj<LetterMode<'letter'>>({
             mode: str, text: str, date: day, chars: int, highlights: arrayOf(arrayOf(int, 2)), favorited: bool,
-            photo: nullable(photo),
+            photo: nullable(photo), message_id: int, member_path: str,
         } satisfies Shape<LetterMode<'letter'>>),
         notes: obj<LetterMode<'notes'>>({ mode: str, notes: arrayOf(dated) } satisfies Shape<LetterMode<'notes'>>),
     }),

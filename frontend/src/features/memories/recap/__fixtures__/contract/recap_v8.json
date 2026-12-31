@@ -465,6 +465,8 @@
         "y": 0.375
        },
        "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/video/4000.mp4",
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 4000,
        "start": 0.0
       }
      },
@@ -474,6 +476,8 @@
      "data": {
       "count_from": 225,
       "date": "2026-01-01",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "00:00"
@@ -741,11 +745,15 @@
        {
         "date": "2026-01-01",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-05-05",
         "kind": "top_day",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3301,
         "n": 3,
         "quote": null
        },
@@ -753,6 +761,8 @@
         "chars": 164,
         "date": "2026-09-15",
         "kind": "letter",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3001,
         "quote": null
        }
       ],
@@ -1022,36 +1032,48 @@
         "date": "2026-03-14",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3201,
         "text": "%%%も折りたたみ傘を忘れないでね☂️"
        },
        {
         "date": "2026-04-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3600,
         "text": "%%%と話せる時間がいちばん好き🫶"
        },
        {
         "date": "2026-06-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3601,
         "text": "%%%のおかげで今日も笑えたよ😊"
        },
        {
         "date": "2026-07-17",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3204,
         "text": "%%%も風邪ひかないように温かくしてね"
        },
        {
         "date": "2026-07-18",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3205,
         "text": "%%%、寒いからあったかくして寝てね⛄"
        },
        {
         "date": "2026-09-20",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3207,
         "text": "%%%も熱中症に気をつけてね🌻"
        }
       ],
@@ -1073,18 +1095,24 @@
       "cards": [
        {
         "date": "2026-03-13",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3200,
         "n": 3,
         "text": "%%%、明日は雨だから傘を持って行ってね☔",
         "topic": "umbrella"
        },
        {
         "date": "2026-09-19",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3206,
         "n": 3,
         "text": "%%%、暑いから水分しっかりとってね🥤",
         "topic": "water"
        },
        {
         "date": "2026-05-16",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3203,
         "n": 3,
         "text": "%%%、今夜は冷えるから暖かくしてね🧣",
         "topic": "warm"
@@ -1178,6 +1206,8 @@
         154
        ]
       ],
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
       "mode": "letter",
       "photo": {
        "date": "2026-03-08",
@@ -1415,6 +1445,8 @@
      "data": {
       "count_from": 61,
       "date": "2026-01-02",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "08:00"
@@ -1545,11 +1577,15 @@
        {
         "date": "2026-01-02",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-03-05",
         "kind": "top_day",
+        "member_path": null,
+        "message_id": null,
         "n": 2,
         "quote": null
        }
@@ -1712,36 +1748,48 @@
         "date": "2026-03-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 30,
         "text": "%%%、明日は雨だから傘を持って行ってね☔"
        },
        {
         "date": "2026-04-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 31,
         "text": "%%%も折りたたみ傘を忘れないでね☂️"
        },
        {
         "date": "2026-06-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 33,
         "text": "%%%、今夜は冷えるから暖かくしてね🧣"
        },
        {
         "date": "2026-07-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 34,
         "text": "%%%も風邪ひかないように温かくしてね"
        },
        {
         "date": "2026-08-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 35,
         "text": "%%%、寒いからあったかくして寝てね⛄"
        },
        {
         "date": "2026-10-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 37,
         "text": "%%%も熱中症に気をつけてね🌻"
        }
       ],
@@ -2182,6 +2230,8 @@
      "data": {
       "count_from": 224,
       "date": "2026-01-01",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "00:00"
@@ -2448,11 +2498,15 @@
        {
         "date": "2026-01-01",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-05-05",
         "kind": "top_day",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3301,
         "n": 3,
         "quote": null
        },
@@ -2460,6 +2514,8 @@
         "chars": 164,
         "date": "2026-09-15",
         "kind": "letter",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3001,
         "quote": null
        }
       ],
@@ -2698,36 +2754,48 @@
         "date": "2026-03-14",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3201,
         "text": "%%%も折りたたみ傘を忘れないでね☂️"
        },
        {
         "date": "2026-04-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3600,
         "text": "%%%と話せる時間がいちばん好き🫶"
        },
        {
         "date": "2026-06-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3601,
         "text": "%%%のおかげで今日も笑えたよ😊"
        },
        {
         "date": "2026-07-17",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3204,
         "text": "%%%も風邪ひかないように温かくしてね"
        },
        {
         "date": "2026-07-18",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3205,
         "text": "%%%、寒いからあったかくして寝てね⛄"
        },
        {
         "date": "2026-09-20",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3207,
         "text": "%%%も熱中症に気をつけてね🌻"
        }
       ],
@@ -2749,18 +2817,24 @@
       "cards": [
        {
         "date": "2026-03-13",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3200,
         "n": 3,
         "text": "%%%、明日は雨だから傘を持って行ってね☔",
         "topic": "umbrella"
        },
        {
         "date": "2026-09-19",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3206,
         "n": 3,
         "text": "%%%、暑いから水分しっかりとってね🥤",
         "topic": "water"
        },
        {
         "date": "2026-05-16",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3203,
         "n": 3,
         "text": "%%%、今夜は冷えるから暖かくしてね🧣",
         "topic": "warm"
@@ -2844,6 +2918,8 @@
         154
        ]
       ],
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
       "mode": "letter",
       "photo": {
        "date": "2026-10-14",
@@ -3366,6 +3442,8 @@
      "data": {
       "count_from": 224,
       "date": "2026-01-01",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "00:00"
@@ -3632,11 +3710,15 @@
        {
         "date": "2026-01-01",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-05-05",
         "kind": "top_day",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3301,
         "n": 3,
         "quote": null
        },
@@ -3644,6 +3726,8 @@
         "chars": 164,
         "date": "2026-09-15",
         "kind": "letter",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3001,
         "quote": null
        }
       ],
@@ -3882,36 +3966,48 @@
         "date": "2026-03-14",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3201,
         "text": "%%%も折りたたみ傘を忘れないでね☂️"
        },
        {
         "date": "2026-04-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3600,
         "text": "%%%と話せる時間がいちばん好き🫶"
        },
        {
         "date": "2026-06-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3601,
         "text": "%%%のおかげで今日も笑えたよ😊"
        },
        {
         "date": "2026-07-17",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3204,
         "text": "%%%も風邪ひかないように温かくしてね"
        },
        {
         "date": "2026-07-18",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3205,
         "text": "%%%、寒いからあったかくして寝てね⛄"
        },
        {
         "date": "2026-09-20",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3207,
         "text": "%%%も熱中症に気をつけてね🌻"
        }
       ],
@@ -3933,18 +4029,24 @@
       "cards": [
        {
         "date": "2026-03-13",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3200,
         "n": 3,
         "text": "%%%、明日は雨だから傘を持って行ってね☔",
         "topic": "umbrella"
        },
        {
         "date": "2026-09-19",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3206,
         "n": 3,
         "text": "%%%、暑いから水分しっかりとってね🥤",
         "topic": "water"
        },
        {
         "date": "2026-05-16",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3203,
         "n": 3,
         "text": "%%%、今夜は冷えるから暖かくしてね🧣",
         "topic": "warm"
@@ -4028,6 +4130,8 @@
         154
        ]
       ],
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
       "mode": "letter",
       "photo": {
        "date": "2026-10-14",
@@ -4550,6 +4654,8 @@
      "data": {
       "count_from": 224,
       "date": "2026-01-01",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "00:00"
@@ -4816,11 +4922,15 @@
        {
         "date": "2026-01-01",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-05-05",
         "kind": "top_day",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3301,
         "n": 3,
         "quote": null
        },
@@ -4828,6 +4938,8 @@
         "chars": 164,
         "date": "2026-09-15",
         "kind": "letter",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3001,
         "quote": null
        }
       ],
@@ -5066,36 +5178,48 @@
         "date": "2026-03-14",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3201,
         "text": "%%%も折りたたみ傘を忘れないでね☂️"
        },
        {
         "date": "2026-04-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3600,
         "text": "%%%と話せる時間がいちばん好き🫶"
        },
        {
         "date": "2026-06-25",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3601,
         "text": "%%%のおかげで今日も笑えたよ😊"
        },
        {
         "date": "2026-07-17",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3204,
         "text": "%%%も風邪ひかないように温かくしてね"
        },
        {
         "date": "2026-07-18",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3205,
         "text": "%%%、寒いからあったかくして寝てね⛄"
        },
        {
         "date": "2026-09-20",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3207,
         "text": "%%%も熱中症に気をつけてね🌻"
        }
       ],
@@ -5117,18 +5241,24 @@
       "cards": [
        {
         "date": "2026-03-13",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3200,
         "n": 3,
         "text": "%%%、明日は雨だから傘を持って行ってね☔",
         "topic": "umbrella"
        },
        {
         "date": "2026-09-19",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3206,
         "n": 3,
         "text": "%%%、暑いから水分しっかりとってね🥤",
         "topic": "water"
        },
        {
         "date": "2026-05-16",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3203,
         "n": 3,
         "text": "%%%、今夜は冷えるから暖かくしてね🧣",
         "topic": "warm"
@@ -5212,6 +5342,8 @@
         154
        ]
       ],
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
       "mode": "letter",
       "photo": {
        "date": "2026-10-14",
@@ -5618,6 +5750,8 @@
      "data": {
       "count_from": 185,
       "date": "2026-01-01",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "00:00"
@@ -5865,11 +5999,15 @@
        {
         "date": "2026-01-01",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-01-16",
         "kind": "top_day",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3011,
         "n": 2,
         "quote": null
        }
@@ -5891,36 +6029,48 @@
         "date": "2026-01-15",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3000,
         "text": "%%%、いつもそばにいてくれてありがとう🌷"
        },
        {
         "date": "2026-02-15",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3001,
         "text": "%%%に会えて本当に嬉しかったよ🎀"
        },
        {
         "date": "2026-03-15",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3002,
         "text": "%%%のおかげで頑張れる気がする✨"
        },
        {
         "date": "2026-07-15",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3006,
         "text": "%%%と出会えて幸せだなって思う🌼"
        },
        {
         "date": "2026-08-15",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3007,
         "text": "%%%がいてくれて心強いよ🌈"
        },
        {
         "date": "2026-11-15",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3010,
         "text": "%%%に届けたい歌がまだまだあるよ🎶"
        }
       ],
@@ -5943,10 +6093,14 @@
       "notes": [
        {
         "date": "2026-06-15",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3005,
         "text": "%%%の言葉にいつも救われてるよ🕊️"
        },
        {
         "date": "2026-04-15",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3003,
         "text": "%%%がいるから毎日楽しいよ🎈"
        }
       ]
@@ -6212,6 +6366,8 @@
      "data": {
       "count_from": 41,
       "date": "2026-01-02",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "今年もよろしくお願いします",
       "time": "08:00"
@@ -6314,6 +6470,8 @@
        {
         "date": "2026-01-02",
         "kind": "top_day",
+        "member_path": null,
+        "message_id": null,
         "n": 1,
         "quote": null
        }
@@ -6661,6 +6819,8 @@
      "data": {
       "count_from": 44,
       "date": "2026-01-03",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "今年もたくさんお話ししようね🎍",
       "time": "09:00"
@@ -6775,6 +6935,8 @@
        {
         "date": "2026-01-03",
         "kind": "top_day",
+        "member_path": null,
+        "message_id": null,
         "n": 1,
         "quote": null
        }
@@ -6796,36 +6958,48 @@
         "date": "2026-02-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 20,
         "text": "きみと散歩するのが楽しみ🐾"
        },
        {
         "date": "2026-04-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 21,
         "text": "料理を作ったらきみに食べてほしい"
        },
        {
         "date": "2026-06-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 22,
         "text": "きみの好きな本を読み始めたよ📚"
        },
        {
         "date": "2026-06-15",
         "form": null,
         "kind": "note",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 31,
         "text": "%%%がいてくれて心強いよ🌈"
        },
        {
         "date": "2026-08-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 23,
         "text": "映画館できみを思い出した🎬"
        },
        {
         "date": "2026-10-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 24,
         "text": "旅行の写真をきみに見せたい"
        }
       ],
@@ -7261,6 +7435,8 @@
      "data": {
       "count_from": 1215,
       "date": "2026-02-01",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 10000,
       "new_year": false,
       "text": "おはよう☀️今日はレッスンの日だったよ😊",
       "time": "07:10"
@@ -7643,23 +7819,31 @@
        {
         "date": "2026-07-28",
         "kind": "quiet",
+        "member_path": null,
+        "message_id": null,
         "quote": null
        },
        {
         "date": "2026-08-08",
         "kind": "top_day",
+        "member_path": null,
+        "message_id": null,
         "n": 10,
         "quote": null
        },
        {
         "date": "2026-10-17",
         "kind": "thousandth",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 10947,
         "quote": null
        },
        {
         "chars": 619,
         "date": "2026-10-20",
         "kind": "letter",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9502,
         "quote": null
        }
       ],
@@ -7885,36 +8069,48 @@
         "date": "2026-02-06",
         "form": null,
         "kind": "ask",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9303,
         "text": "きみは昨日ちゃんと寝れた？😴"
        },
        {
         "date": "2026-02-19",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9109,
         "text": "きみが笑ってくれるとうれしい😊"
        },
        {
         "date": "2026-03-04",
         "form": null,
         "kind": "ask",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9301,
         "text": "きみはお昼ごはん何にした？"
        },
        {
         "date": "2026-06-04",
         "form": null,
         "kind": "ask",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9400,
         "text": "あなたはランチどこで食べた？"
        },
        {
         "date": "2026-07-04",
         "form": null,
         "kind": "ask",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9401,
         "text": "あなたは今日ちゃんと寝れそう？"
        },
        {
         "date": "2026-08-18",
         "form": "あなた",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9208,
         "text": "あなたに会えて本当によかった💐"
        }
       ],
@@ -7930,6 +8126,8 @@
       "nickname_count": 3,
       "only_name": {
        "date": "2026-03-03",
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 9500,
        "n": 2,
        "text": "%%%ー！"
       },
@@ -7971,6 +8169,8 @@
         438
        ]
       ],
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 9502,
       "mode": "letter",
       "photo": {
        "date": "2026-10-12",
@@ -8021,14 +8221,20 @@
       "texts": [
        {
         "date": "2026-04-21",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9700,
         "text": "新しいカフェで季節のケーキを食べたよ🍰"
        },
        {
         "date": "2026-07-21",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9701,
         "text": "今日は雲がとってもきれいだった☁️"
        },
        {
         "date": "2026-10-21",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 9702,
         "text": "レッスンで新しい振りを覚えたよ💃"
        }
       ],
@@ -8174,6 +8380,8 @@
      "data": {
       "count_from": 60,
       "date": "2026-01-02",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 1,
       "new_year": true,
       "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
       "time": "08:00"
@@ -8303,11 +8511,15 @@
        {
         "date": "2026-01-02",
         "kind": "first",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 1,
         "quote": null
        },
        {
         "date": "2026-03-05",
         "kind": "top_day",
+        "member_path": null,
+        "message_id": null,
         "n": 2,
         "quote": null
        }
@@ -8470,36 +8682,48 @@
         "date": "2026-03-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 30,
         "text": "%%%、明日は雨だから傘を持って行ってね☔"
        },
        {
         "date": "2026-04-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 31,
         "text": "%%%も折りたたみ傘を忘れないでね☂️"
        },
        {
         "date": "2026-06-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 33,
         "text": "%%%、今夜は冷えるから暖かくしてね🧣"
        },
        {
         "date": "2026-07-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 34,
         "text": "%%%も風邪ひかないように温かくしてね"
        },
        {
         "date": "2026-08-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 35,
         "text": "%%%、寒いからあったかくして寝てね⛄"
        },
        {
         "date": "2026-10-13",
         "form": "%%%",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 37,
         "text": "%%%も熱中症に気をつけてね🌻"
        }
       ],
@@ -8872,6 +9096,8 @@
      "data": {
       "count_from": 59,
       "date": "2026-01-02",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 2,
       "new_year": true,
       "text": "%%%ー！",
       "time": "08:00"
@@ -8984,17 +9210,23 @@
        {
         "date": "2026-03-18",
         "kind": "top_day",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 42,
         "n": 2,
         "quote": "街の灯りがあなたみたいに優しい"
        },
        {
         "date": "2026-04-15",
         "kind": "birthday",
+        "member_path": null,
+        "message_id": null,
         "quote": null
        },
        {
         "date": "2026-09-03",
         "kind": "latest",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 65,
         "quote": "眠れなくて星を数えてたよ🌌",
         "time": "03:15"
        }
@@ -9155,36 +9387,48 @@
         "date": "2026-01-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 20,
         "text": "きみと散歩するのが楽しみ🐾"
        },
        {
         "date": "2026-01-18",
         "form": "あなた",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 40,
         "text": "あなたと海に行きたいな🌊"
        },
        {
         "date": "2026-02-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 21,
         "text": "料理を作ったらきみに食べてほしい"
        },
        {
         "date": "2026-05-18",
         "form": "あなた",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 44,
         "text": "あなたに届けたい歌がたくさんある🎶"
        },
        {
         "date": "2026-09-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 28,
         "text": "きみの声が聞けたら元気が出るのに"
        },
        {
         "date": "2026-10-08",
         "form": "きみ",
         "kind": "form",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 29,
         "text": "きみが笑ってくれるとうれしい😊"
        }
       ],
@@ -9200,6 +9444,8 @@
       "nickname_count": 4,
       "only_name": {
        "date": null,
+       "member_path": null,
+       "message_id": null,
        "n": 3,
        "text": null
       },

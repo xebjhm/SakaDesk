@@ -1,7 +1,7 @@
 import type React from 'react';
 import { DAY_NIGHT_FROM } from '../../../design/tokens/recap';
 import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './api';
-import { letterDurationMs } from './recapCopy';
+import { letterDurationMs, letterNotes } from './recapCopy';
 import type { SlideProps } from './slides/common';
 import { Cover } from './slides/Cover';
 import { FirstWords } from './slides/FirstWords';
@@ -47,18 +47,28 @@ export interface SlideEntry<D> {
      */
     gate?: boolean;
     /**
-     * The one message the slide is about (her closing line, the voice pick, the cover photo when no clip plays over it), or
-     * `null` when its data names none: the player then offers "View in chat" for it. A slide that
-     * shows several messages, or text the payload gives no id for, has no `jump`.
+     * The messages the slide shows, in the order it shows them (one for her closing line, the
+     * voice pick or the cover; several for the months, her words to the fan, the ★ wall): the
+     * player offers "View in chat" for them, straight to the message when there is one, through
+     * a list when there are several. A slide of counts alone (her day) has no `jump`.
      */
-    jump?: (data: D) => SlideJump | null;
+    jump?: (data: D) => SlideJump | readonly (SlideJump | null)[] | null;
 }
 
-/** A message a slide can open in her chat: its id in the room at `member_path` (the chat path). */
+/**
+ * A message a slide can open in her chat: its id in the room at `member_path` (the chat path).
+ * `date` (served `YYYY-MM-DD`) and `text` (her words, with the nickname placeholder; null or
+ * absent for a photo, a clip or a voice message) name it in the list of a slide with several.
+ */
 export interface SlideJump {
-    message_id: number;
-    member_path: string;
+    message_id: number | null;
+    member_path: string | null;
+    date?: string | null;
+    text?: string | null;
 }
+
+/** A jump the chat can open: `SlideJump` with its message. */
+export type SlideJumpTarget = SlideJump & { message_id: number; member_path: string };
 
 /** The multi-member opening's slides (`Opening.tsx`): each renders the members overview. */
 export type OpeningSlideKey = 'o1_stars' | 'o2_titles';
@@ -122,10 +132,24 @@ export function slideDarkSpan(slide: PlayerSlide, registry: SlideRegistry): read
     return entryOf(slide, registry)?.darkSpan ?? null;
 }
 
-/** The message the player's "View in chat" opens for `slide`, or `null` when the slide has none. */
-export function slideJump(slide: PlayerSlide, registry: SlideRegistry): SlideJump | null {
-    const target = entryOf(slide, registry)?.jump?.(slide.data) ?? null;
-    return target && target.message_id > 0 && target.member_path !== '' ? target : null;
+const isTarget = (j: SlideJump | null): j is SlideJumpTarget =>
+    j !== null && typeof j.message_id === 'number' && j.message_id > 0 && typeof j.member_path === 'string' && j.member_path !== '';
+
+/**
+ * The messages the player's "View in chat" offers for `slide`, in the slide's order: every entry
+ * of the registry's `jump` that names a message (a piece without one is left out), each message
+ * once. Empty when the slide has none.
+ */
+export function slideJumps(slide: PlayerSlide, registry: SlideRegistry): SlideJumpTarget[] {
+    const named = entryOf(slide, registry)?.jump?.(slide.data) ?? null;
+    const list: readonly (SlideJump | null)[] = named === null ? [] : Array.isArray(named) ? named : [named as SlideJump];
+    const seen = new Set<string>();
+    return list.filter(isTarget).filter((j) => {
+        const key = `${j.member_path}\u0000${j.message_id}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
 }
 
 /** Every recap 2.0 slide key, in the order the backend serves them (spec §7). */
@@ -136,25 +160,31 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
 
 /**
  * The recap slides' renderers. A slide with no entry is skipped (and logged) by the player.
- * It holds every slide key of the payload, with its component, its duration, whether it is dark (`dark`, `darkSpan`), whether it is the gate and the one message it is about (`jump`).
+ * It holds every slide key of the payload, with its component, its duration, whether it is dark (`dark`, `darkSpan`), whether it is the gate and the messages it shows (`jump`).
  */
 export const SLIDE_REGISTRY: SlideRegistry = {
-    // The cover's photo; with a ★ clip playing over it (the payload gives the clip no message) there is no jump.
-    cover: { component: Cover, gate: true, jump: (d) => (d.video ? null : d.photo) },
-    first_words: { component: FirstWords },
+    // What the cover shows: the ★ clip when one plays over the photo, else the photo.
+    cover: { component: Cover, gate: true, jump: (d) => d.video ?? d.photo },
+    first_words: { component: FirstWords, jump: (d) => d },
     // The day sky turns to night from DAY_NIGHT_FROM: the chrome over that side takes its light form.
     her_day: { component: HerDay, darkSpan: [DAY_NIGHT_FROM, 1] },
-    year_map: { component: YearMap },
+    year_map: { component: YearMap, jump: (d) => d.pins.map((p) => ({ ...p, text: p.quote })) },
     // Each month in turn (at most twelve), then the grid: the slide's own clock reads the same constants.
-    months: { component: Months, durationMs: (d) => monthsDurationMs(d.cells.length) },
-    you: { component: You },
-    reminders: { component: Reminders },
-    for_you: { component: ForYou },
+    months: {
+        component: Months,
+        durationMs: (d) => monthsDurationMs(d.cells.length),
+        // A month's line, or its photo when it has no line.
+        jump: (d) => d.cells.map((c) => c.line ?? c.photo),
+    },
+    you: { component: You, jump: (d) => [...d.bubbles, d.only_name] },
+    reminders: { component: Reminders, jump: (d) => d.cards },
+    for_you: { component: ForYou, jump: (d) => d.items.map((i) => ({ ...i.photo, text: i.caption || null })) },
     // Eight seconds unless the reader answers the call; then it waits for the audio (onHoldForMedia).
     voice: { component: Voice, dark: true, jump: (d) => d.pick },
     // Fourteen seconds to read a letter; the default eight for two or three short notes.
-    letter: { component: Letter, durationMs: letterDurationMs },
-    stars: { component: Stars },
+    // The letter itself; without one, the notes the slide shows.
+    letter: { component: Letter, durationMs: letterDurationMs, jump: (d) => (d.mode === 'letter' ? d : letterNotes(d).notes) },
+    stars: { component: Stars, jump: (d) => [...d.photos, ...d.texts] },
     // The closing picture: white text on her photo, so the player's chrome takes its light form.
     // Her line when the slide shows one; in phrase mode (no single message) the picture behind it.
     sentence: { component: Sentence, dark: true, jump: (d) => (d.mode === 'sentence' ? d.sentence : d.photo) },

@@ -158,7 +158,7 @@ describe('YearMap', () => {
     });
 
     it('keeps the ★ of a pinned day, and the pin of a day not subscribed', () => {
-        mapWith({ pins: [{ date: '2026-02-06', kind: 'birthday', quote: null }, { date: '2026-03-10', kind: 'first', quote: null }], off: ['2026-03-10'] });
+        mapWith({ pins: [{ date: '2026-02-06', kind: 'birthday', quote: null, message_id: null, member_path: null }, { date: '2026-03-10', kind: 'first', quote: null, message_id: 1, member_path: 'svc/messages/1 room' }], off: ['2026-03-10'] });
         expect(cell('2026-02-06')).toHaveAttribute('data-pin', '1');
         expect(within(cell('2026-02-06')).getByTestId('map-star')).toBeInTheDocument();
         expect(cell('2026-03-10')).toHaveAttribute('data-state', 'off');
@@ -265,8 +265,8 @@ describe('YearMap', () => {
     it('never starts a wrapped date line with a joiner: each joiner leads its detail in a slot the row edge clips', () => {
         mapWith({
             pins: [
-                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
-                { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15' },
+                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3, message_id: null, member_path: null },
+                { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15', message_id: 1, member_path: 'svc/messages/1 room' },
             ],
         });
         const card = cards()[0];
@@ -296,8 +296,8 @@ describe('YearMap', () => {
     it('shows both details, in label order, when the busiest day is also the latest', () => {
         mapWith({
             pins: [
-                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
-                { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15' },
+                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3, message_id: null, member_path: null },
+                { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15', message_id: 1, member_path: 'svc/messages/1 room' },
             ],
         });
         const card = cards()[0];
@@ -345,7 +345,7 @@ describe('YearMap', () => {
         expect(within(birthday).getByTestId('map-pin-label').textContent).toBe('她的生日');
         expect(within(birthday).queryByTestId('memory-text')).toBeNull();
         expect(within(birthday).queryByTestId('map-pin-note')).toBeNull();
-        mapWith({ pins: [{ date: '2026-05-05', kind: 'top_day', quote: 'またね%%%', n: 3 }] });
+        mapWith({ pins: [{ date: '2026-05-05', kind: 'top_day', quote: 'またね%%%', n: 3, message_id: null, member_path: null }] });
         expect(within(cards()[3]).getByTestId('memory-text')).toHaveTextContent('またねゆき🌙');
         expect(within(cards()[3]).getByTestId('memory-text').querySelector('.underline')).toHaveTextContent('ゆき🌙');
     });
@@ -353,9 +353,9 @@ describe('YearMap', () => {
     it('merges pins of one date into one card and one number', () => {
         mapWith({
             pins: [
-                { date: '2026-01-01', kind: 'first', quote: null },
-                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
-                { date: '2026-05-05', kind: 'birthday', quote: 'おめでとう🎂' },
+                { date: '2026-01-01', kind: 'first', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
+                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3, message_id: null, member_path: null },
+                { date: '2026-05-05', kind: 'birthday', quote: 'おめでとう🎂', message_id: null, member_path: null },
             ],
         });
         expect(cards()).toHaveLength(2);
@@ -432,7 +432,7 @@ describe('YearMap', () => {
     });
 
     it('keeps a pin it cannot place on the map as a card, and leaves a breadcrumb', () => {
-        mapWith({ pins: [{ date: '2026-13-40', kind: 'birthday', quote: null }] });
+        mapWith({ pins: [{ date: '2026-13-40', kind: 'birthday', quote: null, message_id: null, member_path: null }] });
         expect(cards()).toHaveLength(1);
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'year_map', reason: 'bad_date' });
     });

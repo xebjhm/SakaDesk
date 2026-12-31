@@ -272,8 +272,10 @@ group accent says where you are; a meaning colour says what a thing is.
   items, name moments, the radio's track on air) or `row` (a read-only bubble's trailing column,
   neutral, shown on row hover and keyboard focus like the favourite button). Never hand-write it.
   The album's month cover has the `label` form under the polaroid; the recap player has the `icon`
-  form beside Pause on a slide whose registry entry names one message (`jump`: the cover photo, the
-  voice pick, the closing line), `overlay` where the controls are. A sent letter's jump carries
+  form beside Pause (`RecapJump`) on every slide whose registry entry names messages (`jump`),
+  `overlay` where the controls are dark: one message jumps straight, several open a `Menu` of rows
+  (date and her words, nickname applied) and the slide holds while it is open. The recap payload
+  names the message of every piece it shows (`message_id` / `member_path`). A sent letter's jump carries
   `letter_id` (`jumpToChat` → `openChat`), and the chat scrolls to the letter's row.
 - **Copy and download** (offered only with golden finger) come from one module everywhere media
   is shown: `useMediaActions` (`core/media/`: `active`, `download()`, `copy()`, the result toast,

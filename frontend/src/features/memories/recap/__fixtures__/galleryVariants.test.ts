@@ -192,7 +192,7 @@ describe('gallery variants', () => {
         expect(data('v-you-asks-one-topic').asks?.topics).toHaveLength(1);
         expect(data('v-you-asks-topics').asks?.topics).toHaveLength(6);
         expect(youBubbles(data('v-you-only-name')).items.map((b) => b.kind)).toContain('only');
-        expect(data('v-you-only-name-no-text').only_name).toEqual({ n: 3, text: null, date: null });
+        expect(data('v-you-only-name-no-text').only_name).toEqual({ n: 3, text: null, date: null, message_id: null, member_path: null });
         expect(data('v-you-one-bubble').bubbles).toHaveLength(1);
         expect(data('v-you-six-bubbles').bubbles).toHaveLength(6);
         // The widest: every line within two columns of the served 26, with the gallery's nickname.

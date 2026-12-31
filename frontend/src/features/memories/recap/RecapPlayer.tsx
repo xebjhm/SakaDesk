@@ -3,14 +3,14 @@ import { Pause, Play, X } from 'lucide-react';
 import { Trans, useTranslation } from '../../../i18n';
 import { Atmosphere, IconButton } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
-import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { logRecapPlay, type RecapHoldReason, type RecapStepReason } from '../memoriesLog';
 import { jumpToChat } from '../shared/jumpToChat';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
 import { keyIsOurs } from './recapKeys';
 import { RecapStage } from './RecapStage';
-import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDarkSpan, slideDurationMs, slideIsDark, slideJump, type PlayerSlide, type SlideRegistry } from './slideRegistry';
+import { RecapJump } from './RecapJump';
+import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDarkSpan, slideDurationMs, slideIsDark, slideJumps, type PlayerSlide, type SlideJumpTarget, type SlideRegistry } from './slideRegistry';
 import { BAR_INSET, STAGE_W } from './slides/kit/stage';
 
 /** Why the player stepped (`RECAP_STEP_REASONS`): `start` a gate's own ▶, `error` a slide threw and was skipped. */
@@ -131,7 +131,7 @@ class SlideBoundary extends React.Component<{ onError: () => void; children: Rea
 /**
  * The year recap story player: the landscape `RecapStage` centred in the pane on the context's
  * orbs, progress segments over the stage (app chrome that follows the scale), → / click right
- * for the next slide, ← / click left for the previous one, Space to pause, Esc to close. A slide about one message (the registry's `jump`) has the shared "View in chat" beside Pause, which opens her chat at it (`memories_jump` from `recap`). Each slide shows for its registry
+ * for the next slide, ← / click left for the previous one, Space to pause, Esc to close. A slide that shows messages (the registry's `jump`) has the shared "View in chat" beside Pause (`RecapJump`): it opens her chat at the message, or at the one picked from a list when the slide shows several, and the list holds the slide while it is open (`memories_jump` from `recap`). Each slide shows for its registry
  * duration (`slideDurationMs`). A gate slide (the cover) waits for its ▶, Space or → and has no
  * timer, progress bar or step zones; it is handed the show's time (`showMs`) for its length
  * hint and, when given, `onPoster` (the cover's Poster). A slide that calls `onHoldForMedia` stops its timer and moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
@@ -258,6 +258,24 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         if (!next && mediaHeld.current === index) go(1, 'media');
     }, [index, memberId, go]);
 
+    // The messages the slide shows (the registry's `jump`); a slide without any offers no jump.
+    const jumpTargets = useMemo(() => (slide ? slideJumps(slide, registry) : []), [slide, registry]);
+    const jumpTo = useCallback((target: SlideJumpTarget) => {
+        jumpToChat({ service: serviceId, member_path: target.member_path, id: target.message_id }, recap.member.name, 'recap');
+    }, [serviceId, recap.member.name]);
+    // The list of a slide with several messages holds the slide while it is open: it pauses a
+    // playing slide and resumes it on close (a slide the fan paused stays paused).
+    const pausedByList = useRef(false);
+    const onJumpList = useCallback((open: boolean) => {
+        if (open && !pausedRef.current && !gate) {
+            pausedByList.current = true;
+            togglePause();
+        } else if (!open && pausedByList.current) {
+            pausedByList.current = false;
+            if (pausedRef.current) togglePause();
+        }
+    }, [gate, togglePause]);
+
     const close = useCallback(() => {
         logRecapPlay('close', { index, member_id: memberId });
         onClose();
@@ -371,9 +389,6 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         if (active instanceof HTMLElement && active.hasAttribute('data-recap-zone')) active.blur();
     };
 
-    // The one message the slide is about (the registry's `jump`); a slide without one offers no jump.
-    const jumpTarget = slideJump(slide, registry);
-
     const chrome = (
         <>
             {!gate && (
@@ -461,17 +476,8 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                         onClick={togglePause}
                     />
                 )}
-                {jumpTarget && (
-                    <ViewInChatButton
-                        display="icon"
-                        variant={controlsDark ? 'overlay' : 'ghost'}
-                        data-testid="recap-jump"
-                        onJump={() => jumpToChat(
-                            { service: serviceId, member_path: jumpTarget.member_path, id: jumpTarget.message_id },
-                            recap.member.name,
-                            'recap',
-                        )}
-                    />
+                {jumpTargets.length > 0 && (
+                    <RecapJump key={index} targets={jumpTargets} nickname={nickname} dark={controlsDark} onJump={jumpTo} onListOpen={onJumpList} />
                 )}
                 <IconButton size="sm" variant={controlsDark ? 'overlay' : 'ghost'} aria-label={t('common.close')} icon={<X />} onClick={close} />
             </div>

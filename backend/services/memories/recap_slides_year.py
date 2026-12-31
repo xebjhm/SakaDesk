@@ -28,6 +28,7 @@ from backend.services.memories.recap_slides_base import (
     month_range,
     own_chars,
     photo_json,
+    ref_json,
     photo_of,
     reserved_drop,
     select,
@@ -65,7 +66,8 @@ def slide_cover(
     """§7 cover: the cover photo, the best ★ video and a film strip of month-best photos.
 
     ``video`` is ``pick_video(inp.videos)`` as ``{media_url, start, end,
-    focus: {x, y}}`` (each number rounded to 4 places, as the face box), or
+    focus: {x, y}, message_id, member_path}`` (each number rounded to 4
+    places, as the face box; the last two name the clip's message), or
     ``None`` when no video scores at least 0.3; it is
     logged as ``cover_video`` (rule ``video`` or ``none``). A cover without
     a photo is logged as rule ``no_photo``. The film is in month order.
@@ -88,6 +90,7 @@ def slide_cover(
             "start": round(video.start, 4),
             "end": round(video.end, 4),
             "focus": {"x": round(video.focus[0], 4), "y": round(video.focus[1], 4)},
+            **ref_json(inp, video.key),
         },
         "film": [
             {"month": m, "photo": photo_json(inp, months[m])} for m in sorted(months)
@@ -101,7 +104,7 @@ def slide_first_words(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | 
     Always shown when it exists, whatever ``reserved`` holds (§5.4); the
     shown text and each sentence in it are reserved. ``count_from`` is the
     number of counted messages (``period.messages``) from this one on,
-    inclusive.
+    inclusive. ``message_id`` / ``member_path`` name the message.
     """
     for item in inp.items:
         f = item[1]
@@ -117,6 +120,7 @@ def slide_first_words(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | 
             "time": hhmm(f),
             "new_year": f.jst_date.month == 1 and f.jst_date.day <= 3,
             "count_from": len(inp.items) - inp.items.index(item),
+            **ref_json(inp, (item[0], f.id)),
         }
     skip("first_words", "no_text")
     return None
@@ -217,6 +221,12 @@ def _pins(
     ``reserved`` has taken becomes ``None`` (the two-line ``latest`` quote
     also when it holds a picked line whole, ``Reserved.holds``); a quote that
     is shown is reserved (date order).
+
+    Every pin names the message it stands for (``message_id`` /
+    ``member_path``, kept when its quote is dropped): the day's best line for
+    ``top_day`` and ``birthday`` (``None`` on a day without one), her letter,
+    the late message, the thousandth message, her first message; a ``quiet``
+    pin has none.
     """
     yt = inp.year_text
     pins: dict[date, dict[str, Any]] = {}
@@ -225,19 +235,35 @@ def _pins(
         ln = yt.day_best.get(day)
         return None if ln is None else ln.text
 
-    def pin(day: date, kind: str, quote: str | None, **extra: Any) -> None:
+    def best_key(day: date) -> tuple[str, int] | None:
+        ln = yt.day_best.get(day)
+        return None if ln is None else ln.key
+
+    def pin(
+        day: date,
+        kind: str,
+        quote: str | None,
+        key: tuple[str, int] | None,
+        **extra: Any,
+    ) -> None:
         if day in pins:
             return
-        pins[day] = {"date": day.isoformat(), "kind": kind, "quote": quote, **extra}
+        pins[day] = {
+            "date": day.isoformat(),
+            "kind": kind,
+            "quote": quote,
+            **extra,
+            **ref_json(inp, key),
+        }
         select("year_map", kind)
 
     if counts:
         top = max(sorted(counts), key=lambda d: counts[d])  # ties: the earliest
-        pin(top, "top_day", best_quote(top), n=counts[top])
+        pin(top, "top_day", best_quote(top), best_key(top), n=counts[top])
     if inp.birthday is not None and counts.get(inp.birthday):
-        pin(inp.birthday, "birthday", best_quote(inp.birthday))
+        pin(inp.birthday, "birthday", best_quote(inp.birthday), best_key(inp.birthday))
     if letter_day is not None and yt.letter is not None:
-        pin(letter_day, "letter", None, chars=own_chars(yt.letter.text))
+        pin(letter_day, "letter", None, yt.letter.key, chars=own_chars(yt.letter.text))
     late = _latest(inp)
     if late is not None:
         item, text = late
@@ -245,6 +271,7 @@ def _pins(
             item[1].jst_date,
             "latest",
             clip_text(text, limit=40, lines=2).replace("\n", " "),
+            (item[0], item[1].id),
             time=hhmm(item[1]),
         )
     quiet = sorted(
@@ -255,12 +282,18 @@ def _pins(
         and d not in inp.period.off
     )
     if quiet:
-        pin(quiet[0], "quiet", None)
+        pin(quiet[0], "quiet", None, None)
     if len(pins) < 4 and len(inp.items) >= THOUSANDTH:
-        day = inp.items[THOUSANDTH - 1][1].jst_date
-        pin(day, "thousandth", best_quote(day))
+        thousandth = inp.items[THOUSANDTH - 1]
+        day = thousandth[1].jst_date
+        pin(day, "thousandth", best_quote(day), (thousandth[0], thousandth[1].id))
     if len(pins) < 3 and inp.items:
-        pin(inp.items[0][1].jst_date, "first", None)
+        pin(
+            inp.items[0][1].jst_date,
+            "first",
+            None,
+            (inp.items[0][0], inp.items[0][1].id),
+        )
     shown = [pins[d] for d in sorted(pins)][:MAX_PINS]
     for p in shown:
         quote = p["quote"]
@@ -415,7 +448,7 @@ def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     lines, skipping a tile whose clip ``reserved`` has taken or that holds a
     picked line whole (``Reserved.holds``, §5.4); shown tiles are reserved.
     ``total`` and ``by_type`` count every ★. Shown from five ★ and three
-    tiles.
+    tiles. A text tile names its message (``message_id`` / ``member_path``).
     """
     starred = [it for it in inp.items if it[1].favorited]
     photos: list[Photo] = []
@@ -442,7 +475,13 @@ def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         if reserved.taken(clipped) or reserved.holds(clipped):
             reserved_drop("stars", "text", f.id)
         else:
-            texts.append({"text": clipped, "date": f.jst_date.isoformat()})
+            texts.append(
+                {
+                    "text": clipped,
+                    "date": f.jst_date.isoformat(),
+                    **ref_json(inp, (member_dir, f.id)),
+                }
+            )
     if len(starred) < STARS_MIN:
         skip("stars", "too_few_stars")
         return None

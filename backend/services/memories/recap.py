@@ -128,9 +128,11 @@ JST day or phase changes the date and phase; any face-store write or a
 change of the faces' model or availability changes the faces token; a
 changed word list changes the lexicon fingerprint; a stored or cleared
 poster choice changes the choice token; a change in her standing with the
-server changes the standing token; a changed contract bumps
-``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
-order) must bump ``RULES_VERSION``, which the ratchet test
+server changes the standing token; a contract change that an older
+frontend could not read bumps ``PAYLOAD_VERSION`` (fields added beside the
+existing ones, as the ``message_id`` / ``member_path`` of the text pieces,
+keep it and reach cached recaps through ``RULES_VERSION``); and any change
+to a rule module (thresholds, picks, order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
 sixteen rule modules' sources. Each room's ``letters.json`` is part of the
 hash (its stat): the Title page counts the fan's letters.
@@ -315,7 +317,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the sixteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 36
+RULES_VERSION = 37
 
 TIER_FULL = 150
 TIER_STANDARD = 30

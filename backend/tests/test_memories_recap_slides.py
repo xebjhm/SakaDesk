@@ -33,6 +33,14 @@ JST = timezone(timedelta(hours=9))
 SERVICE = "svc-test"
 MEMBER = "77 テスト 星子"
 PATH = "svc-test/messages/2 テスト/77 テスト 星子"
+NO_REF: dict = {"message_id": None, "member_path": None}
+
+
+def ref(message_id: int) -> dict:
+    """The message a shown piece names (``recap_slides_base.ref_json``)."""
+    return {"message_id": message_id, "member_path": PATH}
+
+
 MEDIA = "/api/content/media/svc-test/"
 
 
@@ -336,6 +344,7 @@ def test_first_words_skips_a_leading_picture() -> None:
         "time": "07:07",
         "new_year": True,
         "count_from": 1,  # the last of the three: only itself
+        **ref(3),
     }
 
 
@@ -500,20 +509,29 @@ def test_year_map_full() -> None:
                 "kind": "top_day",
                 "quote": "今日もありがとう%%%😊",
                 "n": 3,
+                **ref(4),
             },
             {
                 "date": "2026-04-02",
                 "kind": "latest",
                 "quote": "まだ起きてる？🌙 眠れないなぁ…",
                 "time": "03:10",
+                **ref(5),
             },
             {
                 "date": "2026-04-08",
                 "kind": "birthday",
                 "quote": "誕生日を一緒に過ごせて嬉しい🎂",
+                **ref(7),
             },
-            {"date": "2026-04-25", "kind": "quiet", "quote": None},
-            {"date": "2026-05-05", "kind": "letter", "quote": None, "chars": 11},
+            {"date": "2026-04-25", "kind": "quiet", "quote": None, **NO_REF},
+            {
+                "date": "2026-05-05",
+                "kind": "letter",
+                "quote": None,
+                "chars": 11,
+                **ref(8),
+            },
         ],
     }
 
@@ -550,8 +568,9 @@ def test_year_map_one_pin_per_date_and_first_when_few() -> None:
     assert out["month_to"] == 12  # not ended
     assert out["month_from"] == 6
     assert out["pins"] == [
-        {"date": "2026-06-01", "kind": "first", "quote": None},
-        {"date": "2026-06-06", "kind": "top_day", "quote": None, "n": 2},
+        {"date": "2026-06-01", "kind": "first", "quote": None, **ref(1)},
+        # a day without a best line names no message
+        {"date": "2026-06-06", "kind": "top_day", "quote": None, "n": 2, **NO_REF},
     ]
 
 
@@ -575,8 +594,9 @@ def _many(n: int) -> list[Fact]:
 def test_year_map_thousandth_from_a_thousand() -> None:
     out = rs.slide_year_map(inputs(_many(1000)), None, rs.Reserved())
     assert out["pins"] == [
-        {"date": "2026-01-01", "kind": "top_day", "quote": None, "n": 10},
-        {"date": "2026-04-10", "kind": "thousandth", "quote": None},
+        {"date": "2026-01-01", "kind": "top_day", "quote": None, "n": 10, **NO_REF},
+        # the thousandth message itself, not the day's best line
+        {"date": "2026-04-10", "kind": "thousandth", "quote": None, **ref(1000)},
     ]
     below = rs.slide_year_map(inputs(_many(999)), None, rs.Reserved())
     assert [p["kind"] for p in below["pins"]] == ["top_day"]
@@ -607,7 +627,12 @@ def test_year_map_no_thousandth_with_four_pins() -> None:
 def test_year_map_quiet_pin_only_where_she_was_silent_too() -> None:
     quiet = date(2026, 4, 25)
     silent = rs.slide_year_map(_map_case(), None, rs.Reserved())
-    assert {"date": "2026-04-25", "kind": "quiet", "quote": None} in silent["pins"]
+    assert {
+        "date": "2026-04-25",
+        "kind": "quiet",
+        "quote": None,
+        **NO_REF,
+    } in silent["pins"]
     # She posted that day: no quiet pin for her (the next quiet day is pinned).
     posted = _map_case()
     posted = replace(
@@ -733,13 +758,21 @@ def test_you_nickname_mode() -> None:
                 "date": "2026-03-01",
                 "kind": "form",
                 "form": "%%%ちゃん",
+                **ref(21),
             },
-            {"text": n3.text, "date": "2026-04-02", "kind": "note", "form": None},
+            {
+                "text": n3.text,
+                "date": "2026-04-02",
+                "kind": "note",
+                "form": None,
+                **ref(23),
+            },
             {
                 "text": c1.text,
                 "date": "2026-05-03",
                 "kind": "form",
                 "form": "%%%ちゃん",
+                **ref(24),
             },
         ],
     }
@@ -794,8 +827,20 @@ def test_you_pronoun_mode_folds_kanji_and_retries_at_forty() -> None:
     assert out["forms"] == ["きみ"]
     assert "shift_month" not in out
     assert out["bubbles"] == [
-        {"text": wide, "date": "2026-08-01", "kind": "form", "form": "きみ"},
-        {"text": c2.text, "date": "2026-09-01", "kind": "form", "form": "きみ"},
+        {
+            "text": wide,
+            "date": "2026-08-01",
+            "kind": "form",
+            "form": "きみ",
+            **ref(31),
+        },
+        {
+            "text": c2.text,
+            "date": "2026-09-01",
+            "kind": "form",
+            "form": "きみ",
+            **ref(32),
+        },
     ]
 
 
@@ -976,7 +1021,12 @@ def test_you_only_name_needs_two() -> None:
     yt.only_name.append(b)
     out = rs.slide_you(inputs(yt=yt), rs.Reserved())
     assert out is not None
-    assert out["only_name"] == {"n": 2, "text": "%%%〜！", "date": "2026-02-02"}
+    assert out["only_name"] == {
+        "n": 2,
+        "text": "%%%〜！",
+        "date": "2026-02-02",
+        **ref(301),
+    }
 
 
 # --- reminders ---------------------------------------------------------------------------
@@ -1010,19 +1060,28 @@ def test_reminders_four_cards() -> None:
                 "n": 5,
                 "text": ex["umbrella"][0].text,
                 "date": "2026-06-01",
+                **ref(401),
             },
             {
                 "topic": "water",
                 "n": 4,
                 "text": ex["water"][0].text,
                 "date": "2026-07-01",
+                **ref(403),
             },
-            {"topic": "warm", "n": 3, "text": ex["warm"][0].text, "date": "2026-12-01"},
+            {
+                "topic": "warm",
+                "n": 3,
+                "text": ex["warm"][0].text,
+                "date": "2026-12-01",
+                **ref(404),
+            },
             {
                 "topic": "sleep",
                 "n": 3,
                 "text": ex["sleep"][0].text,
                 "date": "2026-09-01",
+                **ref(405),
             },
         ]
     }
@@ -1239,6 +1298,7 @@ def test_letter_mode_with_a_nearby_photo_that_is_not_the_hero() -> None:
         "highlights": [[0, 6]],
         "favorited": True,
         "photo": pic_json(near),
+        **ref(900),
     }
 
 
@@ -1327,9 +1387,9 @@ def test_letter_notes_mode_three_lines_from_different_days() -> None:
     assert out == {
         "mode": "notes",
         "notes": [
-            {"text": a.text, "date": "2026-03-01"},
-            {"text": d.text, "date": "2026-05-03"},
-            {"text": f.text, "date": "2026-07-05"},
+            {"text": a.text, "date": "2026-03-01", **ref(1)},
+            {"text": d.text, "date": "2026-05-03", **ref(4)},
+            {"text": f.text, "date": "2026-07-05", **ref(6)},
         ],
     }
     assert reserved.taken(f.text)
@@ -1371,10 +1431,11 @@ def test_stars_tiles_photos_first_then_texts() -> None:
         "by_type": {"picture": 3, "text": 2, "voice": 1},
         "photos": [pic_json(pool[0]), pic_json(pool[1]), pic_json(pool[2])],
         "texts": [
-            {"text": "★をつけてくれてうれしい💕", "date": "2026-04-01"},
+            {"text": "★をつけてくれてうれしい💕", "date": "2026-04-01", **ref(4)},
             {
                 "text": "ね、聞いて🎵\n今日のライブ最高だった\nありがとう…",
                 "date": "2026-04-01",
+                **ref(5),
             },
         ],
     }
@@ -2092,7 +2153,12 @@ def test_the_name_only_example_is_not_one_shown_already() -> None:
     with capture_logs() as logs:
         out = rs.slide_you(inputs(yt=yt), reserved)
     assert out is not None
-    assert out["only_name"] == {"n": 2, "text": "%%%ちゃーん", "date": "2026-02-09"}
+    assert out["only_name"] == {
+        "n": 2,
+        "text": "%%%ちゃーん",
+        "date": "2026-02-09",
+        **ref(302),
+    }
     drops = [
         (e["slide"], e["item"], e["message_id"])
         for e in _events(logs, "recap.reserved_drop")
@@ -2103,7 +2169,7 @@ def test_the_name_only_example_is_not_one_shown_already() -> None:
     both.take("%%%ちゃーん")
     out = rs.slide_you(inputs(yt=yt), both)
     assert out is not None
-    assert out["only_name"] == {"n": 2, "text": None, "date": None}
+    assert out["only_name"] == {"n": 2, "text": None, "date": None, **NO_REF}
 
 
 def test_a_month_whose_first_four_lines_are_shown_keeps_its_fifth() -> None:
@@ -2246,12 +2312,17 @@ def test_a_bare_name_sentence_in_first_words_keeps_the_name_only_example() -> No
     reserved.take_all("%%%！\nあけましておめでとう🎍")  # the name is one sentence
     out = rs.slide_you(inputs(yt=yt), reserved)
     assert out is not None
-    assert out["only_name"] == {"n": 2, "text": "%%%〜！", "date": "2026-02-02"}
+    assert out["only_name"] == {
+        "n": 2,
+        "text": "%%%〜！",
+        "date": "2026-02-02",
+        **ref(301),
+    }
     whole = rs.Reserved()
     whole.take_all("%%%〜！！")  # first words that are nothing but the name
     out = rs.slide_you(inputs(yt=yt), whole)
     assert out is not None
-    assert out["only_name"] == {"n": 2, "text": None, "date": None}
+    assert out["only_name"] == {"n": 2, "text": None, "date": None, **NO_REF}
 
 
 def test_a_month_without_a_line_says_why() -> None:
@@ -2476,6 +2547,7 @@ def test_cover_plays_the_best_video() -> None:
         "start": 1.5,
         "end": 6.0,
         "focus": {"x": 0.4, "y": 0.3},
+        **ref(70),
     }
     assert {
         "event": "recap.select",

@@ -110,11 +110,11 @@ const firstQuiet = (start: string, end: string) => datesBetween(start, end).find
 
 /** Five pins, as many as the map shows: quotes long and short, the nickname, one without a quote. */
 const FIVE_PINS: YearMapPin[] = [
-    { date: '2026-01-01', kind: 'first', quote: null },
-    { date: '2026-02-06', kind: 'birthday', quote: 'みんなお祝いありがとう%%%🎂 またひとつ大人になりました、これからもよろしくね' },
-    { date: '2026-05-05', kind: 'top_day', quote: 'きょうは一日じゅう%%%とお話しできてうれしかったよ☀️', n: 3 },
-    { date: '2026-09-15', kind: 'letter', quote: null, chars: 1640 },
-    { date: '2026-10-14', kind: 'latest', quote: 'ねむれなくて星をかぞえてたよ🌌 もうすぐ朝だね', time: '03:15' },
+    { date: '2026-01-01', kind: 'first', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
+    { date: '2026-02-06', kind: 'birthday', quote: 'みんなお祝いありがとう%%%🎂 またひとつ大人になりました、これからもよろしくね', message_id: null, member_path: null },
+    { date: '2026-05-05', kind: 'top_day', quote: 'きょうは一日じゅう%%%とお話しできてうれしかったよ☀️', n: 3, message_id: null, member_path: null },
+    { date: '2026-09-15', kind: 'letter', quote: null, chars: 1640, message_id: 1, member_path: 'svc/messages/1 room' },
+    { date: '2026-10-14', kind: 'latest', quote: 'ねむれなくて星をかぞえてたよ🌌 もうすぐ朝だね', time: '03:15', message_id: 1, member_path: 'svc/messages/1 room' },
 ];
 
 /** Synthetic pin quotes long enough to reach the card's three-line clamp. */
@@ -195,7 +195,7 @@ function youBubblesOf(n: number, form: string, kinds: Array<YouBubble['kind']> =
         const date = `2026-${String(2 * i + 1).padStart(2, '0')}-1${i}`;
         const text = lines[i % lines.length].replace('{f}', form);
         const kind = kinds[i] ?? 'form';
-        return kind === 'form' ? { text, date, kind, form } : { text, date, kind, form: null };
+        return kind === 'form' ? { text, date, kind, form, message_id: 1, member_path: 'svc/messages/1 room' } : { text, date, kind, form: null, message_id: 1, member_path: 'svc/messages/1 room' };
     });
 }
 
@@ -228,7 +228,7 @@ type CareCard = RemindersData['cards'][number];
 
 /** Reminder cards for `topics`, in that order, with the lines given (the short one by default). */
 const careCards = (topics: CareCard['topic'][], lines: string[] = []): CareCard[] =>
-    topics.map((topic, i) => ({ topic, n: 12 - i * 2, text: lines[i] ?? CARE_LINES.short, date: `2026-0${i + 2}-1${i}` }));
+    topics.map((topic, i) => ({ topic, n: 12 - i * 2, text: lines[i] ?? CARE_LINES.short, date: `2026-0${i + 2}-1${i}`, message_id: 1, member_path: 'svc/messages/1 room' }));
 
 const reminders = (cards: CareCard[]) => withSlide(base(), 'reminders', { cards });
 
@@ -265,19 +265,20 @@ const THREE_GIFTS = [GIFT_CAPTIONS.short, GIFT_CAPTIONS.sunset, GIFT_CAPTIONS.sk
 
 /** Synthetic ★ lines (a served one is clipped to 60 characters or three lines), the placeholder in one. */
 const STAR_TEXTS: RecapDatedText[] = [
-    { text: 'あしたもがんばろうね☀️', date: '2026-02-14' },
-    { text: '新しいふりつけ、やっと覚えたよ💃\nはやく見てほしいな', date: '2026-04-02' },
-    { text: 'おやつはプリンにしました🍮', date: '2026-06-21' },
-    { text: 'きょうは雨だったけど、帰りに虹が出たよ🌈', date: '2026-07-09' },
-    { text: 'さむくなってきたから、あったかくしてね🧣', date: '2026-11-18' },
-    { text: 'ことしもありがとう、またね', date: '2026-12-24' },
+    { text: 'あしたもがんばろうね☀️', date: '2026-02-14', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: '新しいふりつけ、やっと覚えたよ💃\nはやく見てほしいな', date: '2026-04-02', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: 'おやつはプリンにしました🍮', date: '2026-06-21', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: 'きょうは雨だったけど、帰りに虹が出たよ🌈', date: '2026-07-09', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: 'さむくなってきたから、あったかくしてね🧣', date: '2026-11-18', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: 'ことしもありがとう、またね', date: '2026-12-24', message_id: 1, member_path: 'svc/messages/1 room' },
 ];
 /** As long as a served ★ line gets: three lines, 60 characters. */
 const LONG_STAR_TEXT: RecapDatedText = {
     text: 'きょうはロケでとおくの海まで行ってきたよ。\n波の音がずっときこえていて、ねむくなっちゃった🌊\nまたゆっくり行けたらいいな',
     date: '2026-09-12',
+    message_id: 1, member_path: 'svc/messages/1 room',
 };
-const NICKNAME_STAR_TEXT: RecapDatedText = { text: '%%%、きょうもおつかれさま🌙 ゆっくり休んでね', date: '2026-10-05' };
+const NICKNAME_STAR_TEXT: RecapDatedText = { text: '%%%、きょうもおつかれさま🌙 ゆっくり休んでね', date: '2026-10-05', message_id: 1, member_path: 'svc/messages/1 room' };
 
 /**
  * The base with its stars slide: `photos` ★ photos (portrait every third), then `texts`, and the
@@ -303,17 +304,17 @@ const starsTotal = (total: number) => stars(4, STAR_TEXTS.slice(0, 2), { picture
  * 22 (7 ems a line), 18 (9), 16 (11, the short line 「あしたもがんばろうね☀️」), 15 (as long as served).
  */
 const STAR_TEXTS_22: RecapDatedText[] = [
-    { text: 'おやすみなさい', date: '2026-03-03' },
-    { text: 'ただいま\nおなかすいた', date: '2026-05-10' },
+    { text: 'おやすみなさい', date: '2026-03-03', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: 'ただいま\nおなかすいた', date: '2026-05-10', message_id: 1, member_path: 'svc/messages/1 room' },
 ];
 const STAR_TEXTS_18: RecapDatedText[] = [
-    { text: 'きょうもありがとう', date: '2026-06-01' },
-    { text: 'ねむくなってきた\nおやすみ🌙', date: '2026-08-20' },
+    { text: 'きょうもありがとう', date: '2026-06-01', message_id: 1, member_path: 'svc/messages/1 room' },
+    { text: 'ねむくなってきた\nおやすみ🌙', date: '2026-08-20', message_id: 1, member_path: 'svc/messages/1 room' },
 ];
-const STAR_TEXTS_16: RecapDatedText[] = [STAR_TEXTS[0], { text: 'おやつはプリンにした🍮', date: '2026-06-21' }];
+const STAR_TEXTS_16: RecapDatedText[] = [STAR_TEXTS[0], { text: 'おやつはプリンにした🍮', date: '2026-06-21', message_id: 1, member_path: 'svc/messages/1 room' }];
 const STAR_TEXTS_15: RecapDatedText[] = [
     LONG_STAR_TEXT,
-    { text: 'さむくなってきたから、あったかくしてね。わたしはきょう、マフラーをあたらしくしたよ🧣ふわふわでうれしい。あしたも寒そう', date: '2026-11-18' },
+    { text: 'さむくなってきたから、あったかくしてね。わたしはきょう、マフラーをあたらしくしたよ🧣ふわふわでうれしい。あしたも寒そう', date: '2026-11-18', message_id: 1, member_path: 'svc/messages/1 room' },
 ];
 
 /** A stand-in avatar (no file): the gallery's generated picture, square, as the member's face. */
@@ -466,7 +467,7 @@ const notes = (list: ReadonlyArray<{ text: string; date: string }>): RecapPayloa
     const recap = base();
     const slide = recap.slides.find((s) => s.key === 'letter')!;
     // The whole data is replaced: a notes slide carries none of the letter's fields.
-    slide.data = { mode: 'notes', notes: structuredClone([...list]) } satisfies LetterData;
+    slide.data = { mode: 'notes', notes: list.map((note) => ({ ...note, message_id: 1, member_path: 'svc/messages/1 room' })) } satisfies LetterData;
     return recap;
 };
 
@@ -525,7 +526,7 @@ const phraseSlide = (text: string, count: number): RecapPayload => {
 };
 
 /** A ★ clip with an empty URL: the element makes no request, as with `v-sentence-photo-fails`. */
-const COVER_VIDEO: RecapCoverVideo = { media_url: '', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 } };
+const COVER_VIDEO: RecapCoverVideo = { media_url: '', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 }, message_id: 1, member_path: 'svc/messages/1 room' };
 
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
@@ -589,14 +590,14 @@ export const GALLERY_VARIANTS = {
     },
     'v-year-map-shared-date': () => withSlide(base(), 'year_map', {
         pins: [
-            { date: '2026-01-01', kind: 'first', quote: null },
-            { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
-            { date: '2026-05-05', kind: 'birthday', quote: 'おめでとうって言ってくれてありがとう%%%🎂' },
-            { date: '2026-09-15', kind: 'letter', quote: null, chars: 164 },
+            { date: '2026-01-01', kind: 'first', quote: null, message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: '2026-05-05', kind: 'top_day', quote: null, n: 3, message_id: null, member_path: null },
+            { date: '2026-05-05', kind: 'birthday', quote: 'おめでとうって言ってくれてありがとう%%%🎂', message_id: null, member_path: null },
+            { date: '2026-09-15', kind: 'letter', quote: null, chars: 164, message_id: 1, member_path: 'svc/messages/1 room' },
         ],
     }),
     'v-year-map-quiet': () => withSlide(base(), 'year_map', {
-        pins: [...yearMapOf(base()).pins, { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null }]
+        pins: [...yearMapOf(base()).pins, { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null, message_id: null, member_path: null }]
             .sort((a, b) => a.date.localeCompare(b.date)),
     }),
     'v-year-map-quotes': () => withSlide(base(), 'year_map', { pins: FIVE_PINS }),
@@ -605,30 +606,30 @@ export const GALLERY_VARIANTS = {
     // every quote long enough to reach the three-line clamp.
     'v-year-map-five-quiet': () => withSlide(base(), 'year_map', {
         pins: [
-            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
-            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0] },
-            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 3 },
-            { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null },
-            { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15' },
+            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1], message_id: null, member_path: null },
+            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0], message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 3, message_id: null, member_path: null },
+            { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null, message_id: null, member_path: null },
+            { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15', message_id: 1, member_path: 'svc/messages/1 room' },
         ],
     }),
     // One day that is both her busiest and her latest: its card carries two details on the date line.
     'v-year-map-five-both': () => withSlide(base(), 'year_map', {
         pins: [
-            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
-            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0] },
-            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 12 },
-            { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15' },
-            { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null },
-            { date: '2026-09-15', kind: 'letter', quote: null, chars: 1640 },
+            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1], message_id: null, member_path: null },
+            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0], message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 12, message_id: null, member_path: null },
+            { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15', message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null, message_id: null, member_path: null },
+            { date: '2026-09-15', kind: 'letter', quote: null, chars: 1640, message_id: 1, member_path: 'svc/messages/1 room' },
         ],
     }),
     'v-year-map-four': () => withSlide(base(), 'year_map', {
         pins: [
-            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
-            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0] },
-            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 3 },
-            { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15' },
+            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1], message_id: null, member_path: null },
+            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0], message_id: 1, member_path: 'svc/messages/1 room' },
+            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 3, message_id: null, member_path: null },
+            { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15', message_id: 1, member_path: 'svc/messages/1 room' },
         ],
     }),
     // Ref §B.4: one month; one row (six); the second row beginning (seven); the whole year; a month
@@ -664,8 +665,8 @@ export const GALLERY_VARIANTS = {
     'v-you-nickname-blank': () => you({ forms: ['%%%'], form_counts: [32], bubbles: youBubblesOf(6, '%%%') }),
     'v-you-asks-one-topic': () => you({ asks: { n: 11, topics: [{ key: 'eat', n: 6 }] }, bubbles: youBubblesOf(4, '%%%', ['form', 'ask']) }),
     'v-you-asks-topics': () => you({ asks: { n: 34, topics: SIX_TOPICS }, bubbles: youBubblesOf(6, '%%%', ['form', 'ask', 'note', 'ask']) }),
-    'v-you-only-name': () => you({ only_name: { n: 5, text: '%%%ー！', date: '2026-04-02' }, bubbles: youBubblesOf(5, '%%%') }),
-    'v-you-only-name-no-text': () => you({ only_name: { n: 3, text: null, date: null }, bubbles: youBubblesOf(5, '%%%') }),
+    'v-you-only-name': () => you({ only_name: { n: 5, text: '%%%ー！', date: '2026-04-02', message_id: 1, member_path: 'svc/messages/1 room' }, bubbles: youBubblesOf(5, '%%%') }),
+    'v-you-only-name-no-text': () => you({ only_name: { n: 3, text: null, date: null, message_id: null, member_path: null }, bubbles: youBubblesOf(5, '%%%') }),
     'v-you-one-bubble': () => you({ bubbles: youBubblesOf(1, '%%%') }),
     'v-you-six-bubbles': () => you({ bubbles: youBubblesOf(6, '%%%', [], WIDE_YOU_LINES) }),
     // Four of her longest lines: two lines each at 22; the third (the indent slot) stays in the column.
@@ -673,7 +674,7 @@ export const GALLERY_VARIANTS = {
     // The fullest: the honorific title, every topic as a pill, the name-only count, six bubbles.
     'v-you-fullest': () => you({
         forms: ['%%%さん'], form_counts: [31], asks: { n: 34, topics: SIX_TOPICS },
-        only_name: { n: 4, text: null, date: null }, bubbles: youBubblesOf(6, '%%%さん', ['form', 'ask', 'form', 'note'], WIDE_YOU_LINES),
+        only_name: { n: 4, text: null, date: null, message_id: null, member_path: null }, bubbles: youBubblesOf(6, '%%%さん', ['form', 'ask', 'form', 'note'], WIDE_YOU_LINES),
     }),
     // Ref §B.6: one, two, three (the third spans) and four cards (the most served); her line at
     // each size and at its longest; the longest labels (English).

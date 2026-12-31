@@ -275,7 +275,7 @@ describe('You', () => {
             expect(screen.getByTestId('you-bubbles')).toHaveAttribute('data-size', '22');
             const long = 'あ'.repeat(30);
             renderYou(withYou('full_final', {
-                bubbles: Array.from({ length: 6 }, (_, i) => ({ text: long, date: `2026-0${i + 1}-01`, kind: 'note' as const, form: null })),
+                bubbles: Array.from({ length: 6 }, (_, i) => ({ text: long, date: `2026-0${i + 1}-01`, kind: 'note' as const, form: null, message_id: 1, member_path: 'svc/messages/1 room' })),
             }));
             const tall = screen.getAllByTestId('you-bubbles')[1];
             expect(tall).toHaveAttribute('data-size', '18');
