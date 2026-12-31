@@ -9,16 +9,16 @@ import { useTranslation } from '../../i18n';
 /**
  * The one-time invitation to the feature tour, for a user who had the app before it: a quiet card
  * in the place of `UsageInvite` (never both: see `useTourStart`). It lives in #root, blocks nothing, and is
- * hidden, still mounted, while a dialog or a call is on screen. Either button moves the focus to
+ * hidden, still mounted, while a dialog, a call or another message (`held`) is on screen. Either button moves the focus to
  * the page's main content, as the card goes away.
  */
-export const TourInvite: React.FC<{ onAccept: () => void; onDecline: () => void }> = ({ onAccept, onDecline }) => {
+export const TourInvite: React.FC<{ onAccept: () => void; onDecline: () => void; held?: boolean }> = ({ onAccept, onDecline, held = false }) => {
     const { t } = useTranslation();
     const dialogOpen = useAnyDialogOpen();
     const callShowing = useCallShowing();
     const titleId = useId();
     const announced = useRef(false);
-    const shown = !dialogOpen && !callShowing;
+    const shown = !held && !dialogOpen && !callShowing;
     const title = t('tour.invite.title');
     const body = t('tour.invite.body');
     // Once, not each time it comes back from behind a dialog.

@@ -46,6 +46,13 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
     const [replayFrom, setReplayFrom] = useState<ReplaySource | null>(null);
     // The tour started by itself, or was asked for, in this launch.
     const startedRef = useRef(false);
+    // Each reason for waiting leaves one breadcrumb per launch.
+    const waitsLogged = useRef(new Set<string>());
+    const logWait = useCallback((fields: { phase: 'invite' | 'replay'; kind?: ReplaySource; reason: string }) => {
+        if (waitsLogged.current.has(fields.reason)) return;
+        waitsLogged.current.add(fields.reason);
+        clientLog('tour', { ...fields, outcome: 'waiting' });
+    }, []);
     const dialogOpen = useAnyDialogOpen();
     const callShowing = useCallShowing();
 
@@ -65,14 +72,14 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
             start('first_run');
         } else if (decision === 'invite' && !startedRef.current) {
             if (inviteWaitsFor) {
-                clientLog('tour', { phase: 'invite', outcome: 'waiting', reason: inviteWaitsFor });
+                logWait({ phase: 'invite', reason: inviteWaitsFor });
                 return;
             }
             markTourInvited();
             setInviteShown(true);
             clientLog('tour', { phase: 'invite', outcome: 'shown' });
         }
-    }, [prefsLoaded, idle, inviteWaitsFor, start]);
+    }, [prefsLoaded, idle, inviteWaitsFor, start, logWait]);
 
     const acceptInvite = useCallback(() => {
         clientLog('tour', { phase: 'invite', outcome: 'accepted' });
@@ -102,7 +109,7 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
         // Read from the stack: the dialog the user asked from may have closed in this very render.
         const reason = openDialogCount() > 0 ? 'dialog_open' : callShowing ? 'call_showing' : null;
         if (reason) {
-            clientLog('tour', { phase: 'replay', kind: replayFrom, outcome: 'waiting', reason });
+            logWait({ phase: 'replay', kind: replayFrom, reason });
             return;
         }
         const frame = requestAnimationFrame(() => {
@@ -112,7 +119,7 @@ export function useTourStart({ prefsLoaded, idle, inviteWaitsFor, start }: {
             start('replay');
         });
         return () => cancelAnimationFrame(frame);
-    }, [replayFrom, dialogOpen, callShowing, start]);
+    }, [replayFrom, dialogOpen, callShowing, start, logWait]);
 
     return { inviteShown, acceptInvite, declineInvite, replay };
 }

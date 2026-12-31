@@ -10,7 +10,11 @@ import { persisted } from '../core/persistence/persisted';
 import { readUsageStatus, resetUsageNotes, useUsageStore } from '../core/usage/usageStore';
 import { stubVisibility } from './tour/tourFixtures';
 import { KEY_CARD_PREFS, TOUR_INVITED_PREF, TOUR_PENDING_PREF, TOUR_SEEN_PREF } from './tour/tourMarks';
+import { popDialog, pushDialog } from '../design/dialog/dialogStack';
+import { clientLog } from '../utils/clientLog';
 import i18n from '../i18n';
+
+vi.mock('../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../utils/clientLog')>()), clientLog: vi.fn() }));
 
 const SERVICE = 'hinatazaka46';
 const SETTINGS = {
@@ -24,6 +28,7 @@ let prefs: Record<string, unknown>;
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 beforeEach(() => {
     stubVisibility();
+    vi.mocked(clientLog).mockClear();
     prefs = { tos_accepted_at: '2024-01-01T00:00:00Z', language: 'en' };
     vi.spyOn(persisted, 'getPref').mockImplementation(<T,>(key: string, fallback: T): T => (key in prefs ? prefs[key] as T : fallback));
     vi.spyOn(persisted, 'setPref').mockImplementation((key, value) => { prefs[key] = value; });
@@ -34,6 +39,9 @@ beforeEach(() => {
         http.get('*/api/app-state/conversation-all', () => HttpResponse.json({})),
         http.get('*/api/settings', () => HttpResponse.json(SETTINGS)),
         http.get('*/api/settings/fresh', () => HttpResponse.json({ is_fresh: false })),
+        http.get('*/api/sync/queue', () => HttpResponse.json({ running: null, queued: [], sequence: null })),
+        http.post('*/api/sync/start-all', () => new HttpResponse(null, { status: 503 })),
+        http.get('*/api/search/members', () => HttpResponse.json({ members: [], services: [] })),
         http.get('*/api/usage-notes/status', () => HttpResponse.json(USAGE_DUE)),
         http.post('*/api/usage-notes/invite', () => HttpResponse.json({ ...USAGE_DUE, invite: false })),
     );
@@ -106,6 +114,50 @@ describe('App feature tour', () => {
         expect(screen.getByTestId('usage-invite')).toBeVisible();
     });
 
+    it('the tour goes on over the search it opened, and ends when another dialog opens on top', async () => {
+        prefs[TOUR_PENDING_PREF] = 'x';
+        // jsdom lays nothing out: every element gets a box, so that the steps find their targets.
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 40, 40));
+        renderApp();
+        await tourCard();
+        const filters = { name: i18n.t('tour.search_filters.title') };
+        for (let i = 0; i < 4; i += 1) {
+            await userEvent.click(screen.getByRole('button', { name: i18n.t('tour.next') }));
+        }
+        await screen.findByRole('dialog', filters);
+        await settle();
+        const ended = () => vi.mocked(clientLog).mock.calls.filter(([event, fields]) => event === 'tour' && fields?.phase === 'end').map(([, fields]) => fields);
+        expect(screen.getByRole('dialog', filters)).toBeInTheDocument();
+        expect(ended()).toEqual([]);
+        let dialog!: ReturnType<typeof pushDialog>;
+        act(() => { dialog = pushDialog({ node: () => null, dismissible: true }); });
+        expect(screen.queryByRole('dialog', filters)).toBeNull();
+        expect(ended()).toEqual([{ phase: 'end', outcome: 'interrupted', target: 'search_filters' }]);
+        expect(prefs[TOUR_SEEN_PREF]).toBeUndefined();
+        act(() => popDialog(dialog));
+        // The search it opened is closed as well.
+        expect(document.querySelector('[data-tour="search_filters"]')).toBeNull();
+    });
+
+    it('the invitation gives way to the settings error toast', async () => {
+        server.use(
+            http.get('*/api/usage-notes/status', () => HttpResponse.json({ ...USAGE_DUE, invite: false })),
+            http.post('*/api/settings', () => new HttpResponse(null, { status: 500 })),
+        );
+        const user = userEvent.setup();
+        renderApp();
+        expect(await screen.findByTestId('tour-invite')).toBeVisible();
+        await user.click(screen.getByRole('button', { name: i18n.t('common.settings') }));
+        await user.click(await screen.findByRole('menuitem', { name: i18n.t('common.settings') }));
+        await user.click(await screen.findByRole('switch', { name: i18n.t('settings.closeToTray') }));
+        await screen.findByText(i18n.t('settings.saveFailed'));
+        await user.keyboard('{Escape}');
+        const toast = await screen.findByTestId('settings-error-toast');
+        expect(invite()).not.toBeVisible();
+        await user.click(within(toast).getByRole('button', { name: i18n.t('common.close') }));
+        expect(invite()).toBeVisible();
+    });
+
     it('starts a pending tour by itself, with a usage invitation that is due held meanwhile', async () => {
         prefs[TOUR_PENDING_PREF] = 'x';
         renderApp();
@@ -158,7 +210,6 @@ describe('App feature tour', () => {
             http.get('*/api/settings', () => HttpResponse.json({ ...SETTINGS, output_dir: '', is_configured: false })),
             http.post('*/api/settings', () => HttpResponse.json(configured)),
             http.post('*/api/settings/select-folder', () => HttpResponse.json({ path: '/out' })),
-            http.post('*/api/sync/start-all', () => new HttpResponse(null, { status: 503 })),
         );
         const user = userEvent.setup();
         renderApp();

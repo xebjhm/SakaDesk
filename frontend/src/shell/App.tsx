@@ -39,7 +39,7 @@ import { StartupNotice } from './components/StartupNotice'
 import { UsageInvite } from './components/UsageInvite'
 import { keepHeldChoices } from './heldChoices'
 import { readUsageStatus, usageInviteDue, useUsageStore } from '../core/usage/usageStore'
-import { useAnyDialogOpen } from '../design/dialog/useAnyDialogOpen'
+import { useOpenDialogCount } from '../design/dialog/useAnyDialogOpen'
 import { useCallShowing } from '../features/incomingCall/callShowing'
 import { Tour } from './tour/Tour'
 import { TourInvite } from './tour/TourInvite'
@@ -463,7 +463,7 @@ function App() {
 
     // ── Feature tour ─────────────────────────────────────────────────
     const isOnboarding = loginCarousel !== null || showSetupWizard;
-    const anyDialogOpen = useAnyDialogOpen();
+    const openDialogs = useOpenDialogCount();
     const callShowing = useCallShowing();
     const tourSearch = useMemo<SearchModalHandle>(() => ({
         open: (opts) => searchModalRef.current?.open(opts),
@@ -475,8 +475,8 @@ function App() {
         activeService,
         getFeature: () => (activeService && useAppStore.getState().activeFeatures[activeService]) || 'messages',
         setFeature: (feature) => { if (activeService) setActiveFeature(activeService, feature); },
-        // The search dialog is the tour's own: nothing else can open it while the tour runs.
-        interrupted: isOnboarding || showSyncModal || callShowing || (anyDialogOpen && !tourSearch.isOpen),
+        // The search dialog is the tour's own (nothing else can open it while the tour runs); any other counts.
+        interrupted: isOnboarding || showSyncModal || callShowing || openDialogs > (tourSearch.isOpen ? 1 : 0),
     });
     // The setup wizard was completed in this launch: the tour waits to start. Its mark is written
     // once the saved prefs are loaded, and before useTourStart (below) reads the marks.
@@ -490,7 +490,7 @@ function App() {
     const { inviteShown, acceptInvite, declineInvite, replay } = useTourStart({
         prefsLoaded,
         idle: mainViewReady && !isOnboarding && !showSyncModal && !showFirstSyncToast && !!activeService
-            && !anyDialogOpen && !callShowing && settingsErrorKey === null,
+            && openDialogs === 0 && !callShowing && settingsErrorKey === null,
         // One invitation at a time: the one to app usage notes goes first.
         inviteWaitsFor: usageDue ? 'usage_invite' : usageAsked ? null : 'usage_unread',
         start: tour.start,
@@ -747,7 +747,7 @@ function App() {
                     />
                 )}
                 {!isOnboarding && !showSyncModal && <UsageInvite onSee={seeUsageNote} held={settingsErrorKey !== null || tour.active || inviteShown} />}
-                {!isOnboarding && !showSyncModal && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} />}
+                {!isOnboarding && !showSyncModal && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} held={settingsErrorKey !== null} />}
                 <Tour tour={tour} />
             </div>
         </div>

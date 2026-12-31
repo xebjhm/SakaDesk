@@ -7,3 +7,8 @@ const anyOpen = () => openDialogCount() > 0;
 export function useAnyDialogOpen(): boolean {
     return useSyncExternalStore(subscribeDialogStack, anyOpen, () => false);
 }
+
+/** How many dialogs are open, read the same way. */
+export function useOpenDialogCount(): number {
+    return useSyncExternalStore(subscribeDialogStack, openDialogCount, () => 0);
+}

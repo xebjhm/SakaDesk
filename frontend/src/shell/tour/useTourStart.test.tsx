@@ -105,6 +105,15 @@ describe('useTourStart: the invitation', () => {
         expect(prefs[TOUR_INVITED_PREF]).toEqual(expect.any(String));
     });
 
+    it('says once per reason that it waits, however often the app is idle again', () => {
+        const { rerender } = mount({ inviteWaitsFor: 'usage_unread' });
+        for (const inviteWaitsFor of ['usage_invite', 'usage_unread', 'usage_invite'] as const) {
+            rerender({ prefsLoaded: true, idle: false, inviteWaitsFor });
+            rerender({ prefsLoaded: true, idle: true, inviteWaitsFor });
+        }
+        expect(logged().map((fields) => fields?.reason)).toEqual(['usage_unread', 'usage_invite']);
+    });
+
     it('stays when the usage invitation becomes due after it', () => {
         const { result, rerender } = mount();
         rerender({ prefsLoaded: true, idle: true, inviteWaitsFor: 'usage_invite' });
@@ -155,6 +164,18 @@ describe('useTourStart: replay', () => {
             { phase: 'replay', kind: 'settings' },
             { phase: 'replay', kind: 'settings', outcome: 'waiting', reason: 'dialog_open' },
         ]);
+    });
+
+    it('says once that it waits for a dialog, however many open', () => {
+        const { result } = mount();
+        let first!: ReturnType<typeof openDialog>;
+        act(() => { first = openDialog(); });
+        act(() => result.current.replay('settings'));
+        act(() => popDialog(first));
+        act(() => { openDialog(); });
+        frame();
+        expect(start).not.toHaveBeenCalled();
+        expect(logged().filter((fields) => fields?.outcome === 'waiting')).toHaveLength(1);
     });
 
     it('waits for a call to end', () => {
