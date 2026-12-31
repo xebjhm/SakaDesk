@@ -4,6 +4,7 @@ import { maskedNickname, shownNickname } from './nicknameMask';
 import { cn } from '../../../utils/classnames';
 import { useNickname } from './useNickname';
 import { splitNickname } from '../../messages/utils/nickname';
+import { MESSAGE_TEXT } from '../../../core/common/messageText';
 
 /** The nickname underline (the names view). */
 const UNDERLINE = 'underline decoration-accent underline-offset-4';
@@ -30,7 +31,8 @@ function push(out: React.ReactNode[], node: React.ReactNode): void {
  * Her words as she wrote them: `lang="ja"`, line breaks kept (`whitespace-pre-wrap`) and long
  * runs wrapped (`break-words`), the nickname placeholder replaced with the fan's nickname
  * (`replaceNickname` semantics), each replacement optionally underlined (an underlined one is a
- * span marked `data-fan-nickname`). Without a nickname the placeholder shows 『＊＊＊』.
+ * span marked `data-fan-nickname`). Without a nickname the placeholder shows 『＊＊＊』. Marked as
+ * message text (`MESSAGE_TEXT`): selectable while golden finger is on.
  */
 export const MemoryText: React.FC<MemoryTextProps> = ({
     text, nickname, underlineNickname = false, className, as = 'p',
@@ -49,7 +51,7 @@ export const MemoryText: React.FC<MemoryTextProps> = ({
         push(body, part.text);
     }
     return (
-        <Tag data-testid="memory-text" lang="ja" className={cn('whitespace-pre-wrap break-words', className)}>
+        <Tag data-testid="memory-text" lang="ja" {...MESSAGE_TEXT} className={cn('whitespace-pre-wrap break-words', className)}>
             {body}
         </Tag>
     );

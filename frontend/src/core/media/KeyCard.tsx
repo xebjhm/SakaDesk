@@ -3,6 +3,7 @@ import { useTranslation } from '../../i18n';
 import { cn } from '../../utils/classnames';
 import { Button } from '../../design/primitives';
 import type { KeyCardKind } from '../../shell/tour/tourMarks';
+import { useMediaActionsActive } from './useMediaActions';
 
 interface KeyCardRow {
     /** Key caps: a literal key (`Esc`), or an i18n key (`keyCard.wheel`) for a mouse action. */
@@ -34,6 +35,12 @@ export const KEY_CARD_ROWS: Record<KeyCardKind, readonly KeyCardRow[]> = {
     ],
 };
 
+/** The copy and download rows, after a kind's own: listed only while golden finger is on (`useMediaActionsActive`). */
+const MEDIA_ACTION_ROWS: readonly KeyCardRow[] = [
+    { keys: ['D'], labelKey: 'common.download' },
+    { keys: ['Ctrl+C'], labelKey: 'common.copy' },
+];
+
 /** Rows that step to another item. */
 const STEP_ROWS: ReadonlySet<string> = new Set(['keyCard.otherPhoto', 'keyCard.otherItem']);
 /** Rows that act on the sound. */
@@ -52,6 +59,7 @@ interface KeyCardProps {
 
 /**
  * The media viewer's keyboard shortcuts for one kind of media, at the bottom centre of the viewer.
+ * With golden finger on, the D (download) and Ctrl+C (copy) rows follow.
  *
  * Not a dialog: it takes no focus and handles no keys. A click on the card itself does nothing (it
  * neither closes the viewer nor drags the photo); only its "Got it" button acts. It sits higher over a
@@ -60,7 +68,8 @@ interface KeyCardProps {
 export const KeyCard: React.FC<KeyCardProps> = ({ kind, single, silent, captioned = false, onDismiss }) => {
     const { t } = useTranslation();
     const titleId = useId();
-    const rows = KEY_CARD_ROWS[kind].filter(({ labelKey }) =>
+    const actionsActive = useMediaActionsActive();
+    const rows = [...KEY_CARD_ROWS[kind], ...(actionsActive ? MEDIA_ACTION_ROWS : [])].filter(({ labelKey }) =>
         !(single && STEP_ROWS.has(labelKey)) && !(silent && SOUND_ROWS.has(labelKey)));
     return (
         <div

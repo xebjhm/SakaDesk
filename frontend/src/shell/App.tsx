@@ -47,6 +47,7 @@ import { TourInvite } from './tour/TourInvite'
 import { markTourPending } from './tour/tourMarks'
 import { useTour } from './tour/useTour'
 import { useTourStart } from './tour/useTourStart'
+import { useSelectableMessageText } from '../core/common/messageText'
 
 function App() {
     const { t } = useTranslation()
@@ -392,6 +393,8 @@ function App() {
     // Mirror the oshi list to backend settings, only once the saved state has
     // loaded (never overwrite the backend with the empty startup map).
     useOshiMirror(prefsLoaded);
+    // Golden finger on: message text can be selected (and copied) everywhere it is marked.
+    useSelectableMessageText();
 
     // SD-FE-STATE-03: flush any pending debounced prefs writes when the window
     // is being hidden/closed. pywebview tears down the JS context on close, so a

@@ -29,6 +29,12 @@
     user-select: none;
     cursor: default;
   }
+
+  /* Golden finger on (core/common/messageText.ts sets the root attribute): message text, and only
+     the elements marked as message text, can be selected and so copied. */
+  :root[data-copy-text] [data-message-text] {
+    user-select: text;
+  }
 }
 
 @layer base {

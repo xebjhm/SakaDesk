@@ -10,11 +10,12 @@ import type { GetMessageSender } from '../media/messageSender';
 import { useHeldLoading } from '../media/grid/galleryStatus';
 import { SafeImage } from '../common';
 import { ViewInChatButton } from '../common/ViewInChatButton';
+import { MESSAGE_TEXT } from '../common/messageText';
 import type { BaseModalProps } from '../../types/modal';
 import { Modal, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
 import { useTranslation } from '../../i18n';
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
-import { thumbnailUrl, thumbWidthFor } from '../../features/messages/mediaUrl';
+import { buildRoomMediaUrl, thumbnailUrl, thumbWidthFor } from '../../features/messages/mediaUrl';
 import { clientLog } from '../../utils/clientLog';
 import { sortNewestFirst } from '../../utils/timeOrder';
 
@@ -123,15 +124,15 @@ const FavoriteVideoThumb: React.FC<{ src: string; root: HTMLElement | null }> = 
 };
 
 /**
- * Voice card. The player (and so its `<audio>` and metadata request) mounts
+ * Voice card (`timestamp`: the message's, for the download filename's date). The player (and so its `<audio>` and metadata request) mounts
  * only once the card nears the viewport ({@link useInViewOnce}); until then a
  * same-height placeholder holds the layout and no request is made.
  */
-const FavoriteVoice: React.FC<{ src: string; root: HTMLElement | null }> = ({ src, root }) => {
+const FavoriteVoice: React.FC<{ src: string; timestamp: string; root: HTMLElement | null }> = ({ src, timestamp, root }) => {
     const { holderRef, inView } = useInViewOnce(root);
     return (
         <div ref={holderRef} className="max-w-md">
-            {inView ? <VoicePlayer src={src} /> : <div data-testid="voice-placeholder" aria-hidden="true" className="h-14" />}
+            {inView ? <VoicePlayer src={src} messageTimestamp={timestamp} /> : <div data-testid="voice-placeholder" aria-hidden="true" className="h-14" />}
         </div>
     );
 };
@@ -199,14 +200,7 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     const listLoading = useHeldLoading(isOpen && listStatus === 'loading');
     const listReady = !listLoading && listStatus === 'ready';
 
-    const getMediaUrl = (mediaFile: string) => {
-        // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../picture/123.jpg")
-        // API expects full path from output dir with service prefix
-        const encodedPath = mediaFile.split('/').map(encodeURIComponent).join('/');
-        return serviceId
-            ? `/api/content/media/${encodeURIComponent(serviceId)}/${encodedPath}`
-            : `/api/content/media/${encodedPath}`;
-    };
+    const getMediaUrl = (mediaFile: string) => buildRoomMediaUrl(serviceId, mediaFile);
 
     const senderOf = (message: Message) => getSender?.(message) ?? { name: memberName, avatar: memberAvatar };
 
@@ -299,12 +293,13 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                         </button>
                     )}
                     {message.type === 'voice' && mediaUrl && (
-                        <FavoriteVoice key={mediaUrl} src={mediaUrl} root={bodyEl} />
+                        <FavoriteVoice key={mediaUrl} src={mediaUrl} timestamp={message.timestamp} root={bodyEl} />
                     )}
                     {/* The text of any kind of message: a photo, video or voice can carry some too, as in the chat. */}
                     {message.content && (
                         <p
                             lang="ja"
+                            {...MESSAGE_TEXT}
                             onClick={jumpFromText}
                             className={cn('whitespace-pre-wrap break-words text-body text-primary', mediaUrl && 'mt-2', jumpFromText && 'cursor-pointer')}
                         >

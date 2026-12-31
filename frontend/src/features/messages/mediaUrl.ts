@@ -9,6 +9,15 @@ export function buildMediaUrl(service: string, mediaFile: string, apiBase: strin
     return `${apiBase}/${encodeURIComponent(service)}/${mediaFile.split('/').map(encodeURIComponent).join('/')}`;
 }
 
+/**
+ * `buildMediaUrl` for a caller whose service may be unknown: without one the URL has no service
+ * segment (`/api/content/media/<file>`), as the media and favourites dialogs always built it.
+ */
+export function buildRoomMediaUrl(service: string | undefined, mediaFile: string): string {
+    if (service) return buildMediaUrl(service, mediaFile);
+    return `${MEDIA_API_BASE}/${mediaFile.split('/').map(encodeURIComponent).join('/')}`;
+}
+
 export const AVATAR_API_BASE = '/api/content/avatar';
 
 /**

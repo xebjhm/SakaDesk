@@ -25,6 +25,7 @@ import { Avatar, SKELETON_PULSE, Spinner } from '../../../design/primitives';
 import { useDelayedLoading } from '../../../design/loading';
 import { openExternal } from '../../../utils/openExternal';
 import { dateTimeFormat } from '../../../utils/intlCache';
+import { MESSAGE_TEXT } from '../../../core/common/messageText';
 
 interface MessageBubbleProps {
     message: Message;
@@ -596,7 +597,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
                         {/* Text */}
                         {message.content && (
-                            <div lang="ja" className={cn(
+                            <div lang="ja" {...MESSAGE_TEXT} className={cn(
                                 'whitespace-pre-wrap break-words text-body text-primary',
                                 message.type === 'voice' && 'p-3 pt-2',
                             )}>

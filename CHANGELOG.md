@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Memories (day pages, favourites, cards, the radio, today's pull and more)
   and every photo or video opened from a chat or from Favourites can now take
   you straight to that message in the chat.
+- **Copying and saving work the same everywhere.** Where SakaDesk offers them,
+  a voice message can now be copied like a photo or video, the D key saves a
+  photo or voice message as it does a video, and a message's text can be
+  selected. Photos and videos on a gacha card or in a month of the memoir open
+  in the full viewer, and the radio's voice on air can be saved or copied too.
 - **The Gemini model keeps itself up to date.** Settings → AI now offers
   "Automatic", which uses Google's newest Flash-Lite model and names it. You
   can still pick a model yourself from the list, which now comes from Google.
@@ -29,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   figures shown before could be out of date without notice.
 
 ### Fixed
+- **"View in chat" stays on the message it opened.** In a chat opened for the
+  jump, photos loading above could push the message out of view.
 - **Full screen works for videos.** The full-screen button and the F key did
   nothing in the app. They now fill the whole screen, and Esc or F brings the
   window back.

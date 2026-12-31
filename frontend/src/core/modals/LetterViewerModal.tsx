@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Mail } from 'lucide-react';
-import { Button, IconButton, Modal } from '../../design/primitives';
+import { ChevronLeft, ChevronRight, Mail } from 'lucide-react';
+import { IconButton, Modal } from '../../design/primitives';
 import { useTranslation } from '../../i18n';
 import type { Letter } from '../../features/messages/letters';
-import { useAppStore } from '../../store/appStore';
 import { PhotoFallback, PhotoPlayer } from '../media/PhotoPlayer';
 import { MediaViewerModal } from '../media/PhotoDetailModal';
+import { useMediaActions } from '../media/useMediaActions';
+import { MediaDownloadButton } from '../media/MediaActionControls';
 import { timeNeighbours } from '../../utils/timeOrder';
 import { clientLog } from '../../utils/clientLog';
-import { downloadMedia } from '../../utils/download';
-import { formatDateTime, formatDownloadFilename } from '../../utils/classnames';
+import { formatDateTime } from '../../utils/classnames';
 import { toValidDate } from '../../utils/dateFormatters';
+import { MESSAGE_TEXT } from '../common/messageText';
 
 /** Where the viewer was opened from (breadcrumb `surface`). */
 export type LetterViewerSource = 'sent_letters' | 'timeline' | 'memories';
@@ -78,11 +79,12 @@ const OpenLetterViewer: React.FC<LetterViewerModalProps & { index: number }> = (
     const sentLabel = sent ? formatDateTime(sent) : '';
     const stageRef = useRef<HTMLDivElement>(null);
     const textRef = useRef<HTMLDivElement>(null);
-    const goldenFingerActive = useAppStore((s) => s.goldenFingerActive);
     // Per letter, so moving to another letter neither keeps the media viewer open nor the failure.
     const [zoomedId, setZoomedId] = useState<number | null>(null);
     const [failedId, setFailedId] = useState<number | null>(null);
     const image = letter.image_url && failedId !== letter.id ? letter.image_url : null;
+    // Download of the letter's image (golden finger); it is copied from the viewer a click on it opens.
+    const actions = useMediaActions(image ? { src: image, type: 'picture', timestamp: letter.created_at } : null);
 
     useEffect(() => {
         clientLog('letter_viewer', { phase: 'open', surface: source });
@@ -122,10 +124,6 @@ const OpenLetterViewer: React.FC<LetterViewerModalProps & { index: number }> = (
         onJump(letter.id);
     };
 
-    const download = () => {
-        if (image) downloadMedia(image, formatDownloadFilename(image, letter.created_at));
-    };
-
     const footer = (
         <div className="flex w-full items-center justify-between gap-4 text-small text-secondary">
             <div className="flex min-w-0 items-center">
@@ -145,14 +143,9 @@ const OpenLetterViewer: React.FC<LetterViewerModalProps & { index: number }> = (
                     </>
                 )}
             </div>
-            {(total > 1 || (goldenFingerActive && image)) && (
+            {(total > 1 || (actions.active && image)) && (
                 <div className="flex shrink-0 items-center gap-1">
-                    {goldenFingerActive && image && (
-                        <Button variant="ghost" size="sm" onClick={download}>
-                            <Download className="h-4 w-4" />
-                            {t('common.download')}
-                        </Button>
-                    )}
+                    {actions.active && image && <MediaDownloadButton variant="ghost" onDownload={actions.download} />}
                     {total > 1 && (
                         <>
                             <IconButton size="sm" aria-label={t('letterViewer.older')} icon={<ChevronLeft />} disabled={!hasPrev} onClick={() => go(olderIndex)} />
@@ -207,6 +200,7 @@ const OpenLetterViewer: React.FC<LetterViewerModalProps & { index: number }> = (
                     aria-label={t('letterViewer.fullText')}
                     tabIndex={0}
                     lang={letter.text ? 'ja' : undefined}
+                    {...MESSAGE_TEXT}
                     className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-card px-1 pb-4 text-body text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent min-[900px]:basis-2/5"
                 >
                     {letter.text || t('sentLetters.noTextContent')}

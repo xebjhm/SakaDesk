@@ -42,7 +42,7 @@ import { LetterViewerModal } from '../../core/modals/LetterViewerModal';
 import { ConfirmDialog } from '../../shell/components/ConfirmDialog';
 import type { MediaViewerItem } from '../../core/media/PhotoDetailModal';
 import { memberImageUrl } from './profileImages';
-import { resizedAvatarUrl } from './mediaUrl';
+import { buildMediaUrl, resizedAvatarUrl } from './mediaUrl';
 import { useAvatarWidth } from './hooks/useAvatarWidth';
 import { useIncomingCall } from '../incomingCall/useIncomingCall';
 import { CallOverlay } from '../incomingCall/CallOverlay';
@@ -1043,7 +1043,7 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
             .map(m => {
                 const sender = getSenderInfo(m);
                 return {
-                    src: `/api/content/media/${encodeURIComponent(messagesService)}/${m.media_file!.split('/').map(encodeURIComponent).join('/')}`,
+                    src: buildMediaUrl(messagesService, m.media_file!),
                     type: m.type as 'picture' | 'video' | 'voice',
                     timestamp: m.timestamp,
                     avatarUrl: sender.avatar,

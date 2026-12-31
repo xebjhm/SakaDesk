@@ -271,6 +271,13 @@ group accent says where you are; a meaning colour says what a thing is.
   lists, `secondary` in a dialog footer), `icon` (beside a card that is itself a button: cork board
   items, name moments, the radio's track on air) or `row` (a read-only bubble's trailing column,
   neutral, shown on row hover and keyboard focus like the favourite button). Never hand-write it.
+- **Copy and download** (offered only with golden finger) come from one module everywhere media
+  is shown: `useMediaActions` (`core/media/`: `active`, `download()`, `copy()`, the result toast,
+  the optional D and Ctrl+C keys) with the controls of `MediaActionControls` (`MediaDownloadButton`
+  in a viewer or footer, `MediaActionMenuItems` in a player's "⋯" menu, `MediaActionIconButtons` on
+  a compact bar, `MediaActionToast`). A still in a Memories card opens the shared viewer through
+  `MemoryStill` and `useDayMediaViewer`. Message text is marked with `MESSAGE_TEXT`
+  (`core/common/messageText.ts`) and can be selected only with golden finger. Never hand-write these.
 - Danger and success stay semantic as above.
 - Not oshi: About's "made with love" heart (`text-heart`, `decor.heart`) and
   anything else that is merely pink.
@@ -1894,6 +1901,8 @@ replayed. Errors that need a decision stay `role="alert"` (the settings error to
 A short result shown beside the control that was pressed (search's load more and rebuild, "View
 images", a saved output folder, a poster handed to the save window) uses `InlineToast` with
 `useInlineToast` (`core/common/`): 4 s, announced by the hook, gone when the action is tried again.
+A media copy's result is the same toast (`MediaActionToast`): a larger pill at the top centre of a
+viewer or video, inline under a voice card.
 `SettingRow` links its control to the row's description and error (`aria-describedby`;
 `aria-invalid` on an error, for fields and switches only, not a plain button). Real screen-reader
 behaviour (NVDA / Narrator on WebView2) has to be checked by hand on Windows.

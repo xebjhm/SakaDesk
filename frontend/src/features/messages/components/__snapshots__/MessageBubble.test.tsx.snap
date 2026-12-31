@@ -70,6 +70,7 @@ exports[`MessageBubble component > Snapshots > should match snapshot for picture
         </div>
         <div
           class="whitespace-pre-wrap break-words text-body text-primary"
+          data-message-text=""
           lang="ja"
         >
           <span>
@@ -133,6 +134,7 @@ exports[`MessageBubble component > Snapshots > should match snapshot for text me
       >
         <div
           class="whitespace-pre-wrap break-words text-body text-primary"
+          data-message-text=""
           lang="ja"
         >
           <span>
@@ -221,6 +223,7 @@ exports[`MessageBubble component > Snapshots > should match snapshot for unread 
       >
         <div
           class="whitespace-pre-wrap break-words text-body text-primary"
+          data-message-text=""
           lang="ja"
         >
           <span>

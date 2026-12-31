@@ -1,13 +1,12 @@
 import React, { useEffect, useCallback, useRef } from 'react';
-import { X, Download, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
-import { useAppStore } from '../../store/appStore';
+import { X, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { cn, formatDateTime, formatDownloadFilename } from '../../utils/classnames';
-import { downloadMedia } from '../../utils/download';
+import { cn, formatDateTime } from '../../utils/classnames';
 import { timeNeighbours, type ListOrder } from '../../utils/timeOrder';
-import { Modal, IconButton, Button, LiveRegion } from '../../design/primitives';
+import { Modal, IconButton } from '../../design/primitives';
 import type { KeyCardKind } from '../../shell/tour/tourMarks';
-import { useClipboardShortcut } from './useClipboardShortcut';
+import { useMediaActions } from './useMediaActions';
+import { MediaActionToast, MediaDownloadButton } from './MediaActionControls';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
 import { PhotoPlayer } from './PhotoPlayer';
@@ -80,6 +79,8 @@ interface MediaViewerModalProps {
  * - Left/Right: Older/newer media, whichever way `order` sorts the list (never pan, even zoomed)
  * - Up/Down: Zoom in/out (photos) or volume up/down (video/voice)
  * - Escape: Close (handled by the dialog layer, which respects fullscreen)
+ * - With golden finger on (`useMediaActions`): Ctrl+C copies the item, D downloads it (a photo
+ *   here; a video or voice message in its player, which also has both in its "⋯" menu)
  *
  * Photos and videos fill the window (90 %, videos a little shorter for the transcript below; or
  * `fitBox`), enlarged when small (see `fitToBox`). `showSender` adds the sender and time under them.
@@ -105,8 +106,6 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     photoAlt,
 }) => {
     const { t } = useTranslation();
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
-
     const stageRef = useRef<HTMLDivElement>(null);
 
     const item = mediaItems[currentIndex];
@@ -115,8 +114,9 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     // state is owned by the player components themselves via messageId.)
     const { view, dragging, step, reset, stageHandlers } = useZoomPan(stageRef, isPicture, `${currentIndex}:${item?.src}`);
 
-    // Clipboard shortcut — window-level Ctrl+C listener
-    const { toastMessage } = useClipboardShortcut(item?.src, item?.type);
+    // Copy and download of the item on screen: Ctrl+C for every kind, D and the Download button for
+    // a photo (the video and voice players own their D key and menu items).
+    const actions = useMediaActions(item, { copyKey: true, downloadKey: isPicture, box: stageRef });
 
     const { older, newer, ordinal } = timeNeighbours(currentIndex, mediaItems.length, order);
 
@@ -126,11 +126,6 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
         const frame = stageRef.current?.closest<HTMLElement>('[role="dialog"]');
         if (frame && !frame.contains(document.activeElement)) frame.focus({ preventScroll: true });
     }, [currentIndex]);
-
-    const handleDownload = useCallback(() => {
-        if (!item) return;
-        downloadMedia(item.src, formatDownloadFilename(item.src, item.timestamp));
-    }, [item]);
 
     // Logged once per viewer (by leavesKeysToControl): a range, tab list or menu kept the arrow keys.
     const loggedKeysRef = useRef(false);
@@ -261,11 +256,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 )}
             </div>
 
-            {goldenFingerActive && item.type === 'picture' && (
-                <Button variant="overlay" size="sm" className={cn('absolute right-6', lifted)} onClick={handleDownload}>
-                    <Download className="h-4 w-4" />
-                    {t('common.download')}
-                </Button>
+            {actions.active && isPicture && (
+                <MediaDownloadButton onDownload={actions.download} className={cn('absolute right-6', lifted)} />
             )}
 
             {mediaItems.length > 1 && (
@@ -294,12 +286,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 <div className="absolute bottom-6 left-1/2 max-w-[60vw] -translate-x-1/2 truncate text-small text-viewer-muted">{item.sourceLabel}</div>
             )}
 
-            <LiveRegion message={toastMessage ?? ''} />
-            {toastMessage && (
-                <div aria-hidden="true" className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-pill bg-toast px-4 py-2 text-small text-viewer animate-reveal motion-reduce:animate-none">
-                    {toastMessage}
-                </div>
-            )}
+            <MediaActionToast message={actions.toastMessage} />
         </Modal>
     );
 };

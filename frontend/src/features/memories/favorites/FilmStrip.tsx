@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Mic, Play, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Mic, Star } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { IconButton, Modal } from '../../../design/primitives';
 import { cn, formatDuration } from '../../../utils/classnames';
@@ -12,7 +12,7 @@ import { LazyVoice } from '../shared/LazyVoice';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { memoryMediaSrc } from '../shared/mediaSrc';
 import { MemoryText } from '../shared/MemoryText';
-import { MemoryThumb } from '../shared/MemoryThumb';
+import { MemoryStill } from '../shared/MemoryStill';
 import { contextCaption, shownTexts } from '../shared/captions';
 import { jumpToChat } from '../shared/jumpToChat';
 import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
@@ -42,7 +42,7 @@ export interface FilmStripProps {
 
 /**
  * One frame's content, a compact film frame rather than a chat bubble: the JST time
- * (`formatJstClock`), then the still (`MemoryThumb`), the voice (the one-at-a-time `LazyVoice` on
+ * (`formatJstClock`), then the still (`MemoryStill`), the voice (the one-at-a-time `LazyVoice` on
  * the focused frame, a label with the duration on the others) and her words (`MemoryText`). A
  * paired caption whose own message is one of the visible frames (`shown`) is left to that frame.
  * With `onOpen` (the focused frame, a picture or video that has a file) the still is a button.
@@ -52,31 +52,12 @@ const FrameBody: React.FC<{ m: DayMessage; focused: boolean; shown: ReadonlySet<
     const words = m.type === 'text' ? m.text : (contextCaption(m, shown) ?? m.text);
     const src = memoryMediaSrc(m);
     const stillClass = 'relative mt-1 block aspect-square w-full overflow-hidden rounded-sm bg-sunken';
-    const still = (
-        <>
-            <MemoryThumb message={m} px={focused ? FOCUS_PX : SIDE_PX} large className="h-full w-full" />
-            {m.type === 'video' && (
-                <Play aria-hidden="true" className="absolute left-2 top-2 h-4 w-4 fill-current text-inverse drop-shadow-sm" />
-            )}
-        </>
-    );
     return (
         <>
             <span className="block text-caption tabular-nums text-muted">{formatJstClock(m.ts)}</span>
-            {(m.type === 'picture' || m.type === 'video') && (onOpen ? (
-                <button
-                    type="button"
-                    aria-label={t(m.type === 'video' ? 'memories.filmStrip.openVideo' : 'messageList.openPhoto')}
-                    onClick={onOpen}
-                    className={cn(
-                        stillClass,
-                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                        m.type === 'picture' && 'cursor-zoom-in',
-                    )}
-                >
-                    {still}
-                </button>
-            ) : <span className={stillClass}>{still}</span>)}
+            {(m.type === 'picture' || m.type === 'video') && (
+                <MemoryStill message={m} px={focused ? FOCUS_PX : SIDE_PX} large className={stillClass} onOpen={onOpen} />
+            )}
             {m.type === 'voice' && (focused && src
                 ? <LazyVoice playKey={`strip|${frameKey(m)}`} src={src} durationS={m.duration_s} ts={m.ts} className="mt-1" />
                 : (

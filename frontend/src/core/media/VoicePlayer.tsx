@@ -1,9 +1,10 @@
 import React, { useState, useContext, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Spinner, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../design/primitives';
-import { Volume2, VolumeX, Play, Pause, MoreVertical, Download, RotateCcw, RotateCw } from 'lucide-react';
-import { cn, formatDownloadFilename } from '../../utils/classnames';
-import { downloadMedia } from '../../utils/download';
+import { Volume2, VolumeX, Play, Pause, MoreVertical, RotateCcw, RotateCw } from 'lucide-react';
+import { cn } from '../../utils/classnames';
+import { useMediaActions } from './useMediaActions';
+import { MediaActionMenuItems, MediaActionToast } from './MediaActionControls';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
@@ -60,6 +61,7 @@ interface VoicePlayerProps {
      * Enable keyboard shortcuts at window level (skip focus check). Only for viewer/modal, not chat bubbles.
      * Up / Down change the volume, except in the `gallery` variant: there they scroll the voice list above.
      * Left / Right skip 5 s in the `gallery` variant; in the others the viewer steps between items.
+     * With golden finger on, D downloads the voice (`useMediaActions`).
      * No key is taken while another dialog is above the player's.
      */
     viewerMode?: boolean;
@@ -148,10 +150,15 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
     memberPath,
 }) => {
     const { t } = useTranslation();
-    const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
     // The element this player controls: its own <audio>, or the one it took back from the keeper.
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    // Copy and download (golden finger): the "⋯" menu's items, and D in a viewer (`viewerMode`).
+    // Ctrl+C belongs to the viewer the player is shown in.
+    const actions = useMediaActions(
+        { src, type: 'voice', timestamp: messageTimestamp },
+        { downloadKey: viewerMode === true, box: containerRef },
+    );
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const volumeHideTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
     // Keyboard focus is inside the volume control (set only for :focus-visible focus).
@@ -499,11 +506,6 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         setVolume(parseFloat(e.target.value));
     };
 
-    const handleDownload = () => {
-        downloadMedia(src, formatDownloadFilename(src, messageTimestamp));
-        setShowMenu(false);
-    };
-
     const handlePlaybackRateChange = (rate: number) => {
         setPlaybackRate(rate);
         setShowMenu(false);
@@ -744,6 +746,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                     <div className="flex-1" />
                 </div>
                 {errorRow}
+                <MediaActionToast message={actions.toastMessage} placement="inline" />
 
                 {/* Menu portal */}
                 {showMenu && createPortal(
@@ -756,9 +759,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                         returnFocusRef={menuButtonRef}
                         className="w-max whitespace-nowrap"
                     >
-                        {goldenFingerActive && (
+                        {actions.active && (
                             <>
-                                <MenuItem icon={<Download className="h-4 w-4" />} onClick={handleDownload}>{t('common.download')}</MenuItem>
+                                <MediaActionMenuItems actions={actions} onDone={() => setShowMenu(false)} />
                                 <MenuSeparator />
                             </>
                         )}
@@ -947,6 +950,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                 </div>
             </div>
             {errorRow}
+            <MediaActionToast message={actions.toastMessage} placement="inline" />
 
             {/* Menu portal */}
             {showMenu && createPortal(
@@ -959,9 +963,9 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                     returnFocusRef={menuButtonRef}
                     className="w-max whitespace-nowrap"
                 >
-                    {goldenFingerActive && (
+                    {actions.active && (
                         <>
-                            <MenuItem icon={<Download className="h-4 w-4" />} onClick={handleDownload}>{t('common.download')}</MenuItem>
+                            <MediaActionMenuItems actions={actions} onDone={() => setShowMenu(false)} />
                             <MenuSeparator />
                         </>
                     )}
