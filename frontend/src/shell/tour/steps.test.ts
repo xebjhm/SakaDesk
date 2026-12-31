@@ -37,4 +37,12 @@ describe('findTarget', () => {
         anchor('favorite', { hidden: true });
         expect(findTarget('favorite')).toBe(last);
     });
+
+    it('prefers the message that shows most of itself over one peeking in at the bottom edge', () => {
+        const whole = anchor('favorite', { top: 100 });
+        whole.getBoundingClientRect = () => new DOMRect(10, 100, 40, 300);
+        const peeking = anchor('favorite');
+        peeking.getBoundingClientRect = () => new DOMRect(10, window.innerHeight - 20, 40, 300);
+        expect(findTarget('favorite')).toBe(whole);
+    });
 });
