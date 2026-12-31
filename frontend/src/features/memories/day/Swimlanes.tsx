@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon, Video, Volume2 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../utils/classnames';
-import { Avatar, Button, Card } from '../../../design/primitives';
+import { Avatar, Card } from '../../../design/primitives';
 import { MessageBubble } from '../../messages/components/MessageBubble';
 import { resizedAvatarUrl } from '../../messages/mediaUrl';
 import { useAvatarWidth } from '../../messages/hooks/useAvatarWidth';
@@ -12,6 +12,7 @@ import { contextCaption, shownTexts } from '../shared/captions';
 import { useNickname } from '../shared/useNickname';
 import { toChatMessage } from '../shared/toMessage';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { useBubbleVoices } from '../shared/useBubbleVoices';
 import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { logMemoriesToggle } from '../memoriesLog';
@@ -118,9 +119,7 @@ export const LaneCard: React.FC<LaneCardProps> = ({ message: m, person, top, exp
                         />
                     )}
                     {words && <MemoryText text={words} className="text-small text-primary" />}
-                    <Button variant="ghost" size="sm" className="self-start" onClick={() => jumpToChat(m, person.name, 'day')}>
-                        {t('memories.common.jumpToChat')}
-                    </Button>
+                    <ViewInChatButton className="self-start" onJump={() => jumpToChat(m, person.name, 'day')} />
                 </div>
             )}
         </Card>

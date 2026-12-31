@@ -265,6 +265,12 @@ group accent says where you are; a meaning colour says what a thing is.
   layer over the Favourites dialog too): added, removed, or not saved, with the star put back.
 - **Favourites cards** each carry a neutral remove button (`StarOff`) and a ghost "View in chat",
   which closes the dialog and jumps to the message; clicking the text of a text message does the same.
+  A photo or video opens the shared media viewer (`MediaViewerModal`), whose link does the same jump.
+- **"View in chat"** is one control everywhere a message is shown: `ViewInChatButton`
+  (`core/common/`, label `memories.common.jumpToChat`, `MessageCircle`). `label` (ghost in cards and
+  lists, `secondary` in a dialog footer), `icon` (beside a card that is itself a button: cork board
+  items, name moments, the radio's track on air) or `row` (a read-only bubble's trailing column,
+  neutral, shown on row hover and keyboard focus like the favourite button). Never hand-write it.
 - Danger and success stay semantic as above.
 - Not oshi: About's "made with love" heart (`text-heart`, `decor.heart`) and
   anything else that is merely pink.

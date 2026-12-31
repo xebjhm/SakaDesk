@@ -2,7 +2,7 @@ import React, { useEffect, useCallback, useRef } from 'react';
 import { X, Download, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
-import { cn, formatDownloadFilename } from '../../utils/classnames';
+import { cn, formatDateTime, formatDownloadFilename } from '../../utils/classnames';
 import { downloadMedia } from '../../utils/download';
 import { timeNeighbours, type ListOrder } from '../../utils/timeOrder';
 import { Modal, IconButton, Button, LiveRegion } from '../../design/primitives';
@@ -14,7 +14,7 @@ import { PhotoPlayer } from './PhotoPlayer';
 import { leavesKeysToControl } from './keyGuard';
 import { StepButtons } from './StepButtons';
 import { useZoomPan, MIN_ZOOM, MAX_ZOOM } from './useZoomPan';
-import { VIEWER_VIDEO_FIT_BOX } from './fitToBox';
+import { VIEWER_VIDEO_FIT_BOX, type FitBox } from './fitToBox';
 import { KeyCardControls } from './KeyCardControls';
 
 /** The key card for each type of item. */
@@ -57,6 +57,20 @@ interface MediaViewerModalProps {
      * images of one post in reading order (not a timeline), the buttons say previous / next photo.
      */
     sequence?: 'time' | 'reading';
+    /**
+     * Show the item's sender (`memberName`, Japanese text) and its date and time under a photo or
+     * video (the favourites list, where the items come from several days and, in a group room,
+     * several senders). Default: not shown.
+     */
+    showSender?: boolean;
+    /**
+     * The box photos and videos are fitted into. Default: the viewer's own (`VIEWER_FIT_BOX` for a
+     * photo, `VIEWER_VIDEO_FIT_BOX` for a video); the favourites list passes `DETAIL_FIT_BOX`,
+     * which leaves room for the sender row.
+     */
+    fitBox?: FitBox;
+    /** The photo's alt text. Default: `common.mediaViewer`. */
+    photoAlt?: string;
 }
 
 /**
@@ -67,8 +81,8 @@ interface MediaViewerModalProps {
  * - Up/Down: Zoom in/out (photos) or volume up/down (video/voice)
  * - Escape: Close (handled by the dialog layer, which respects fullscreen)
  *
- * Photos and videos fill the window (90 %, videos a little shorter for the transcript below),
- * enlarged when small (see `fitToBox`).
+ * Photos and videos fill the window (90 %, videos a little shorter for the transcript below; or
+ * `fitBox`), enlarged when small (see `fitToBox`). `showSender` adds the sender and time under them.
  *
  * Photo zoom (1–4×, see `useZoomPan`): the mouse wheel zooms around the cursor anywhere in the
  * viewer (and never scrolls the page behind); the top-left − / fit / + buttons step out, back to
@@ -86,6 +100,9 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     headerSlot,
     order = 'oldest_first',
     sequence = 'time',
+    showSender = false,
+    fitBox,
+    photoAlt,
 }) => {
     const { t } = useTranslation();
     const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
@@ -200,7 +217,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                     <PhotoPlayer
                         variant="fullscreen"
                         src={item.src}
-                        alt={t('common.mediaViewer')}
+                        alt={photoAlt ?? t('common.mediaViewer')}
+                        fitBox={fitBox}
                         zoom={view.scale}
                         pan={view}
                         className={dragging ? 'transition-none' : undefined}
@@ -217,7 +235,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                             messageTimestamp={item.timestamp}
                             noAudio={item.isMuted}
                             videoClassName="max-w-[90vw] max-h-[90vh]"
-                            fitBox={VIEWER_VIDEO_FIT_BOX}
+                            fitBox={fitBox ?? VIEWER_VIDEO_FIT_BOX}
                             messageId={item.messageId}
                             service={item.service}
                             memberPath={item.memberPath}
@@ -264,6 +282,13 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 >
                     {item.sourceLabel}
                 </button>
+            )}
+            {showSender && item.type !== 'voice' && item.memberName && (
+                <p data-testid="viewer-sender" className={cn('absolute left-1/2 max-w-[60vw] -translate-x-1/2 truncate text-small text-viewer-muted', lifted)}>
+                    <span lang="ja">{item.memberName}</span>
+                    <span aria-hidden="true" className="mx-2">•</span>
+                    <span>{formatDateTime(item.timestamp)}</span>
+                </p>
             )}
             {item.sourceLabel && !item.onSourceJump && (
                 <div className="absolute bottom-6 left-1/2 max-w-[60vw] -translate-x-1/2 truncate text-small text-viewer-muted">{item.sourceLabel}</div>

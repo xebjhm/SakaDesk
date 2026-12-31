@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stores a key for each, so you can switch in Settings without typing it again.
 
 ### Changed
+- **"View in chat" is everywhere a message is shown.** Every message in
+  Memories (day pages, favourites, cards, the radio, today's pull and more)
+  and every photo or video opened from a chat or from Favourites can now take
+  you straight to that message in the chat.
 - **The Gemini model keeps itself up to date.** Settings → AI now offers
   "Automatic", which uses Google's newest Flash-Lite model and names it. You
   can still pick a model yourself from the list, which now comes from Google.

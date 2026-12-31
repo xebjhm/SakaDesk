@@ -11,6 +11,8 @@ import { memoryMediaSrc } from '../shared/mediaSrc';
 import { MemoryText } from '../shared/MemoryText';
 import { MemoryThumb } from '../shared/MemoryThumb';
 import { nameFromRoom } from '../shared/nameFromRoom';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
+import { jumpToChat } from '../shared/jumpToChat';
 import type { GachaPull } from '../types';
 import { RARITY_FILL, rarityKey, reasonKey } from './rarityCopy';
 
@@ -52,10 +54,10 @@ const Content: React.FC<{ pull: GachaPull }> = ({ pull }) => {
  * semantic rarity fill) with its reason line, her words (`MemoryText`), photo (`MemoryThumb`)
  * or voice (`LazyVoice`, the one voice coordinator), her name and the message's real JST date and
  * time (metadata, never framed as chosen for the fan), the context link (her day in the film
- * strip) and the ★ (yellow `text-semantic-star` when set). SR wears the still foil sheen with one
+ * strip), "View in chat" (her chat at the message; `memories_jump` from `gacha`) and the ★ (yellow `text-semantic-star` when set). SR wears the still foil sheen with one
  * shimmer sweep; under reduced motion only the still sheen stays and the card fades in instead of
  * opening. A pull whose message left the archive is a date-only card: the missing line and the
- * pull's JST date, with no name, ★ or context.
+ * pull's JST date, with no name, ★, context or jump.
  */
 export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleFavorite, onContext, reducedMotion }) => {
     const { t, i18n } = useTranslation();
@@ -108,6 +110,7 @@ export const GachaCard: React.FC<GachaCardProps> = ({ pull, favorited, onToggleF
                                 <CalendarDays aria-hidden="true" className="h-4 w-4" />
                                 {t('memories.gacha.context')}
                             </Button>
+                            <ViewInChatButton onJump={() => jumpToChat(m, nameFromRoom(m.room), 'gacha')} />
                         </div>
                     </>
                 )}

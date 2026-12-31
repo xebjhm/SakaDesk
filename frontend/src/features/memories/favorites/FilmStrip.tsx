@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageCircle, Mic, Play, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Mic, Play, Star } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Button, IconButton, Modal } from '../../../design/primitives';
+import { IconButton, Modal } from '../../../design/primitives';
 import { cn, formatDuration } from '../../../utils/classnames';
 import { fetchDay } from '../api';
 import { logMemoriesSkip, type MemoriesView } from '../memoriesLog';
@@ -15,6 +15,7 @@ import { MemoryText } from '../shared/MemoryText';
 import { MemoryThumb } from '../shared/MemoryThumb';
 import { contextCaption, shownTexts } from '../shared/captions';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { messageName } from '../shared/nameFromRoom';
 import { useDayMediaViewer } from '../shared/useDayMediaViewer';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
@@ -204,10 +205,7 @@ const Strip: React.FC<StripProps> = ({ day, index, setIndex, from, onClose }) =>
                     onClick={() => setIndex(index + 1)}
                 />
                 <span className="flex-1" />
-                <Button variant="secondary" size="sm" onClick={() => { jumpToChat(focus, nameOf(focus), from); onClose(); }}>
-                    <MessageCircle aria-hidden="true" className="h-4 w-4" />
-                    {t('memories.common.jumpToChat')}
-                </Button>
+                <ViewInChatButton variant="secondary" onJump={() => { jumpToChat(focus, nameOf(focus), from); onClose(); }} />
             </div>
             {viewer}
         </div>

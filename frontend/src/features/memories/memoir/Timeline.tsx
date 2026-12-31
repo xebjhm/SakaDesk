@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Play } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Avatar, BusyContent, Button, Card, EmptyState, Pill } from '../../../design/primitives';
+import { Avatar, BusyContent, Card, EmptyState, Pill } from '../../../design/primitives';
 import { MediaViewerModal } from '../../../core/media/PhotoDetailModal';
 import { cn } from '../../../utils/classnames';
 import { fetchTimelineMonth, fetchTimelineMonths } from '../api';
@@ -9,6 +9,7 @@ import { albumViewerItems, formatMonth, viewerIndexOf } from '../album/albumView
 import { logMemoriesSkip, logMemoriesToggle } from '../memoriesLog';
 import { formatJstDate } from '../shared/jst';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { LazyVoice } from '../shared/LazyVoice';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { memoryMediaSrc } from '../shared/mediaSrc';
@@ -63,7 +64,7 @@ const SlotCard: React.FC<{ slot: Slot; label: string; message: MemoryMessage; na
             {words && <MemoryText text={words} className="line-clamp-6 text-small text-primary" />}
             <div className="mt-auto flex items-center justify-between gap-2">
                 <span className="text-caption tabular-nums text-muted">{formatCardDate(formatJstDate(m.ts), i18n.language)}</span>
-                <Button variant="ghost" size="sm" onClick={() => jumpToChat(m, name, 'timeline')}>{t('memories.common.jumpToChat')}</Button>
+                <ViewInChatButton onJump={() => jumpToChat(m, name, 'timeline')} />
             </div>
         </Card>
     );

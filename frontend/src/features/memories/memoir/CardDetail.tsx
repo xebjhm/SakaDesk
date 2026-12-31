@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { MessageCircle } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Avatar, Button, Modal } from '../../../design/primitives';
+import { Avatar, Modal } from '../../../design/primitives';
 import { resizedAvatarUrl } from '../../messages/mediaUrl';
 import { useAvatarWidth } from '../../messages/hooks/useAvatarWidth';
 import { CapsuleStrip } from '../capsule/CapsuleStrip';
@@ -9,6 +8,7 @@ import { formatDayHeading } from '../day/format';
 import { MemberDayColumn } from '../day/MemberDay';
 import { formatJstClock, formatJstDate } from '../shared/jst';
 import { jumpToChat } from '../shared/jumpToChat';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { MemoryText } from '../shared/MemoryText';
 import { cn } from '../../../utils/classnames';
 import type { BinderCard, MemoryMessage } from '../types';
@@ -40,9 +40,12 @@ const PaperBody: React.FC<{ message: MemoryMessage; label?: string }> = ({ messa
     );
 };
 
-/** One of her messages on paper with its JST date and time. */
-const PaperMessage: React.FC<{ message: MemoryMessage; label?: string }> = ({ message, label }) => (
-    <div className={PAPER}><PaperBody message={message} label={label} /></div>
+/** One of her messages on paper with its JST date and time, and "View in chat" at it when `onJump` is given. */
+const PaperMessage: React.FC<{ message: MemoryMessage; label?: string; onJump?: (message: MemoryMessage) => void }> = ({ message, label, onJump }) => (
+    <div className={cn(PAPER, 'flex flex-col')}>
+        <PaperBody message={message} label={label} />
+        {onJump && <ViewInChatButton className="mt-1 self-end" onJump={() => onJump(message)} />}
+    </div>
 );
 
 type PairSide = 'face' | 'pair';
@@ -86,8 +89,8 @@ const PairFace: React.FC<{ card: BinderCard; title: string; selected: PairSide; 
     );
 };
 
-/** An avatar change: the old and new icon, her days with the new one, the last and first messages. */
-const ChangeSection: React.FC<{ card: BinderCard }> = ({ card }) => {
+/** An avatar change: the old and new icon, her days with the new one, the last and first messages (each with its own jump). */
+const ChangeSection: React.FC<{ card: BinderCard; onJump: (message: MemoryMessage) => void }> = ({ card, onJump }) => {
     const { t } = useTranslation();
     const width = useAvatarWidth(AVATAR_PX);
     const url = (v: number | string | undefined) => (typeof v === 'string' ? v : null);
@@ -103,8 +106,8 @@ const ChangeSection: React.FC<{ card: BinderCard }> = ({ card }) => {
             {typeof days === 'number' && days > 0 && (
                 <p className="text-center font-display text-title text-primary">{t('memories.cards.avatarDays', { days })}</p>
             )}
-            {card.refs.old_last && <PaperMessage message={card.refs.old_last} label={t('memories.cardDetail.oldLast')} />}
-            {card.refs.new_first && <PaperMessage message={card.refs.new_first} label={t('memories.cardDetail.newFirst')} />}
+            {card.refs.old_last && <PaperMessage message={card.refs.old_last} label={t('memories.cardDetail.oldLast')} onJump={onJump} />}
+            {card.refs.new_first && <PaperMessage message={card.refs.new_first} label={t('memories.cardDetail.newFirst')} onJump={onJump} />}
         </div>
     );
 };
@@ -151,8 +154,9 @@ export interface CardDetailProps {
  * - Pair cards show both messages as pressable papers; the selected one (the first by default)
  *   drives the day column and the jump, and is tinted and scrolled to in the day.
  * - The day column is `MemberDayColumn` (shared with the 24h tab's member-day dialog).
+ * - Every row of the day column offers its own jump (`MergedTimeline`), which closes the dialog too.
  * - Avatar changes show the old and new icon, 「この写真と、N 日」 and the last message with the
- *   old icon and the first with the new, instead of the large card (the message count is not
+ *   old icon and the first with the new (each paper with its own jump), instead of the large card (the message count is not
  *   shown: one number).
  * - Graduation shows 「最後のメッセージ」, her words and 「ずっと、ここに。」, without a shimmer.
  * - A 特別な日 card shows its postcard backs, one per year, newest first (`PostcardRack`); the
@@ -176,12 +180,17 @@ export const CardDetail: React.FC<CardDetailProps> = ({ service, memberPath, nam
     const title = copy ? copyText(copy.title) : '';
     const isChangeCard = card.key.startsWith('change.avatar.');
 
+    const jumpTo = (m: MemoryMessage) => {
+        jumpToChat(m, name, 'binder');
+        onClose();
+    };
+
     let face: React.ReactNode;
     if (postcard) {
         face = <PostcardRack card={card} sender={{ name, oshi }} selected={postcard.year} onSelect={setPickedYear} />;
     } else if (card.key === 'grad.last') face = <GraduationFace card={card} />;
     else if (card.refs.pair) face = <PairFace card={card} title={title} selected={side} onSelect={setSide} />;
-    else if (isChangeCard) face = <ChangeSection card={card} />;
+    else if (isChangeCard) face = <ChangeSection card={card} onJump={jumpTo} />;
     else face = <CardTile card={card} large />;
 
     let dayLabel: string | null = null;
@@ -204,10 +213,7 @@ export const CardDetail: React.FC<CardDetailProps> = ({ service, memberPath, nam
             // their own, so focusing the day's message never moves the card face
             bodyClassName="md:flex md:flex-col md:overflow-hidden"
             footer={message ? (
-                <Button variant="secondary" size="sm" onClick={() => { jumpToChat(message, name, 'binder'); onClose(); }}>
-                    <MessageCircle aria-hidden="true" className="h-4 w-4" />
-                    {t('memories.common.jumpToChat')}
-                </Button>
+                <ViewInChatButton variant="secondary" onJump={() => jumpTo(message)} />
             ) : undefined}
         >
             <div data-testid="card-detail-columns" className="flex min-h-0 flex-col gap-6 md:flex-1 md:flex-row">
@@ -228,6 +234,8 @@ export const CardDetail: React.FC<CardDetailProps> = ({ service, memberPath, nam
                         label={dayLabel}
                         focus={{ room: message.room, id: message.id }}
                         testId="card-detail-day"
+                        from="binder"
+                        onJump={onClose}
                     />
                 )}
             </div>

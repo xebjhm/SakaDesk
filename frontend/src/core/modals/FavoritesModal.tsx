@@ -1,16 +1,17 @@
 import React, { useState, useMemo, useRef, useEffect, useId } from 'react';
-import { Star, StarOff, Play, X, Film } from 'lucide-react';
+import { Star, StarOff, Play, Film } from 'lucide-react';
 import type { Message } from '../../types';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { VoicePlayer } from '../media/VoicePlayer';
-import { VideoPlayer } from '../media/VideoPlayer';
+import { MediaViewerModal, type MediaViewerItem } from '../media/PhotoDetailModal';
+import { DETAIL_FIT_BOX } from '../media/fitToBox';
 import { useMediaSource } from '../media/mediaElement';
 import type { GetMessageSender } from '../media/messageSender';
 import { useHeldLoading } from '../media/grid/galleryStatus';
-import { DETAIL_FIT_BOX, FIT_WIDTH_CLASS, useFitToBox } from '../media/fitToBox';
 import { SafeImage } from '../common';
+import { ViewInChatButton } from '../common/ViewInChatButton';
 import type { BaseModalProps } from '../../types/modal';
-import { Modal, Button, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
+import { Modal, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
 import { useTranslation } from '../../i18n';
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
 import { thumbnailUrl, thumbWidthFor } from '../../features/messages/mediaUrl';
@@ -160,12 +161,6 @@ const FavoritePhotoThumb: React.FC<{ src: string }> = ({ src }) => {
     return <SafeImage src={thumb} {...PHOTO_CARD_IMAGE} fallbackContent={thumb === src ? undefined : <FavoriteFullPhoto src={src} />} />;
 };
 
-/** The viewer's photo, fitted to the window (see `fitToBox`). */
-const FavoritePhotoDetail: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
-    const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
-    return <SafeImage src={src} alt={alt} className={cn('max-h-[80vh] max-w-full object-contain', FIT_WIDTH_CLASS)} style={style} onLoad={measure} />;
-};
-
 export const FavoritesModal: React.FC<FavoritesModalProps> = ({
     isOpen,
     onClose,
@@ -225,51 +220,28 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
         onRemoveFavorite?.(id);
     };
 
-    // Detail view for media (photos/videos): the dark viewer
-    const renderDetailView = () => {
-        if (!selectedMedia) return null;
-        const mediaUrl = selectedMedia.media_file ? getMediaUrl(selectedMedia.media_file) : null;
-        return (
-            <Modal
-                isOpen
-                onClose={() => setSelectedMedia(null)}
-                tone="viewer"
-                layout="bare"
-                aria-label={t('common.mediaViewer')}
-                logId="media_viewer"
-            >
-                <IconButton variant="overlay" className="absolute right-4 top-4" aria-label={t('common.close')} icon={<X />} onClick={() => setSelectedMedia(null)} />
-                <div className="flex max-h-[90vh] w-full max-w-[90vw] flex-col items-center gap-4 p-4">
-                    <div className="flex flex-1 items-center justify-center overflow-hidden rounded-card bg-viewer-stage">
-                        {selectedMedia.type === 'picture' && mediaUrl && (
-                            <FavoritePhotoDetail src={mediaUrl} alt={t('favorites.title')} />
-                        )}
-                        {selectedMedia.type === 'video' && mediaUrl && (
-                            // The app's own player, as in the media gallery's detail view.
-                            <VideoPlayer
-                                key={mediaUrl}
-                                src={mediaUrl}
-                                variant="gallery"
-                                autoPlay
-                                messageTimestamp={selectedMedia.timestamp}
-                                noAudio={selectedMedia.is_muted}
-                                videoClassName="max-w-full max-h-[80vh]"
-                                fitBox={DETAIL_FIT_BOX}
-                                messageId={selectedMedia.id}
-                                service={serviceId}
-                                memberPath={getMemberPath?.(selectedMedia)}
-                            />
-                        )}
-                    </div>
-                    <p className="text-small text-viewer-muted">
-                        <span lang="ja">{senderOf(selectedMedia).name}</span>
-                        <span aria-hidden="true" className="mx-2">•</span>
-                        <span>{formatDateTime(selectedMedia.timestamp)}</span>
-                    </p>
-                </div>
-            </Modal>
-        );
-    };
+    // The dark viewer over the favourite photos and videos (the shared media viewer): the app's own
+    // video player with its subtitles, the sender and time under the media, and, with
+    // `onJumpToMessage`, a "View in chat" link that closes the viewer and then the dialog.
+    const viewable = favoriteMessages.filter((m) => (m.type === 'picture' || m.type === 'video') && m.media_file);
+    const viewerItems = viewable.map((m): MediaViewerItem => ({
+        src: getMediaUrl(m.media_file!),
+        type: m.type as 'picture' | 'video',
+        timestamp: m.timestamp,
+        memberName: senderOf(m).name,
+        isMuted: m.is_muted,
+        messageId: m.id,
+        service: serviceId,
+        memberPath: getMemberPath?.(m),
+        ...(onJumpToMessage ? {
+            sourceLabel: t('memories.common.jumpToChat'),
+            onSourceJump: () => {
+                setSelectedMedia(null);
+                onJumpToMessage(m.id);
+            },
+        } : {}),
+    }));
+    const viewerIndex = selectedMedia ? viewable.findIndex((m) => m.id === selectedMedia.id) : -1;
 
     const renderMessageCard = (message: Message) => {
         const mediaUrl = message.media_file ? getMediaUrl(message.media_file) : null;
@@ -341,9 +313,7 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                     )}
                 </div>
                 {onJumpToMessage && (
-                    <Button variant="ghost" size="sm" className="self-end" aria-describedby={dateId} onClick={() => onJumpToMessage(message.id)}>
-                        {t('memories.common.jumpToChat')}
-                    </Button>
+                    <ViewInChatButton className="self-end" aria-describedby={dateId} onJump={() => onJumpToMessage(message.id)} />
                 )}
             </Card>
         );
@@ -373,7 +343,18 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                     <div className="flex flex-col gap-3">{favoriteMessages.map(renderMessageCard)}</div>
                 )}
             </Modal>
-            {renderDetailView()}
+            {viewerIndex >= 0 && (
+                <MediaViewerModal
+                    mediaItems={viewerItems}
+                    currentIndex={viewerIndex}
+                    order="newest_first"
+                    showSender
+                    fitBox={DETAIL_FIT_BOX}
+                    photoAlt={t('favorites.title')}
+                    onClose={() => setSelectedMedia(null)}
+                    onNavigate={(i) => setSelectedMedia(viewable[i] ?? null)}
+                />
+            )}
         </>
     );
 };

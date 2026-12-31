@@ -1033,7 +1033,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         void jumpTo({ kind: 'date', date: dateStr });
     }, [jumpTo]);
 
-    // Build media items list for the viewer (all photos/videos/voices sorted by timestamp)
+    // Build media items list for the viewer (all photos/videos/voices sorted by timestamp). Each
+    // item's source link closes the viewer and shows its message in the open chat, through the
+    // same target the favourites and media dialogs set (`targetMessageId`, consumed by the list).
     const mediaItems = useMemo((): MediaViewerItem[] => {
         if (!messagesService) return [];
         return messages
@@ -1050,9 +1052,14 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     messageId: m.id,
                     service: messagesService,
                     memberPath: getMemberPath(m),
+                    sourceLabel: t('memories.common.jumpToChat'),
+                    onSourceJump: () => {
+                        setMediaViewerIndex(null);
+                        setTargetMessageId(m.id);
+                    },
                 };
             });
-    }, [messages, messagesService, getSenderInfo, getMemberPath]);
+    }, [messages, messagesService, getSenderInfo, getMemberPath, t, setTargetMessageId]);
 
     const handleMediaClick = useCallback((mediaUrl: string, _type: string, _timestamp?: string) => {
         const idx = mediaItems.findIndex(item => item.src === mediaUrl);

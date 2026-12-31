@@ -3,8 +3,8 @@ import { MediaViewerModal, type MediaViewerItem } from '../../../core/media/Phot
 import { useTranslation } from '../../../i18n';
 import type { MemoriesView } from '../memoriesLog';
 import type { DayMessage } from '../types';
-import { jumpToChat } from './jumpToChat';
-import { isViewableMedia, viewerSrc } from './mediaSrc';
+import { isViewableMedia } from './mediaSrc';
+import { memoryViewerItem } from './viewerItem';
 
 interface DayMediaViewerOptions {
     /** Her name, for the viewer and the jump to her chat. */
@@ -35,19 +35,12 @@ export function useDayMediaViewer(messages: DayMessage[], { nameOf, from = 'day'
         return at === undefined ? undefined : () => setIndex(at);
     };
 
-    const itemOf = (m: DayMessage): MediaViewerItem => ({
-        src: viewerSrc(m),
-        type: m.type as 'picture' | 'video',
-        timestamp: m.ts,
-        memberName: nameOf(m),
+    const itemOf = (m: DayMessage): MediaViewerItem => memoryViewerItem(m, {
+        name: nameOf(m),
         sourceLabel: t('memories.common.jumpToChat'),
-        onSourceJump: () => {
-            setIndex(null);
-            jumpToChat(m, nameOf(m), from);
-            onJump?.();
-        },
-        messageId: m.id,
-        service: m.service,
+        from,
+        onBeforeJump: () => setIndex(null),
+        onAfterJump: onJump,
     });
 
     const viewer = index !== null && media[index] ? (

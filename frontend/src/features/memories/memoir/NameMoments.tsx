@@ -10,6 +10,8 @@ import { formatJstDate } from '../shared/jst';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { MemoryText } from '../shared/MemoryText';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
+import { ViewInChatButton } from '../../../core/common/ViewInChatButton';
+import { jumpToChat } from '../shared/jumpToChat';
 import type { NameMoment } from '../types';
 import { formatCardDate } from './binderModel';
 import { resizedAvatarUrl } from '../../messages/mediaUrl';
@@ -24,18 +26,22 @@ const MomentRow = React.memo<{ moment: NameMoment; name: string; onOpen: (moment
     const avatarWidth = useAvatarWidth(ROW_AVATAR_PX);
     const m = moment.message;
     return (
-        <button
-            type="button"
-            data-testid="name-moment"
-            onClick={() => onOpen(moment)}
-            className="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-reduce:transition-none"
-        >
-            <Avatar src={resizedAvatarUrl(m.avatar_url, avatarWidth)} name={name} size="sm" className="shrink-0" />
-            <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-caption tabular-nums text-muted">{formatCardDate(formatJstDate(m.ts), i18n.language)}</span>
-                <MemoryText as="span" text={moment.sentence} underlineNickname className="text-body text-primary" />
-            </span>
-        </button>
+        <div className="flex items-start gap-1">
+            <button
+                type="button"
+                data-testid="name-moment"
+                onClick={() => onOpen(moment)}
+                className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-3 py-2 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-reduce:transition-none"
+            >
+                <Avatar src={resizedAvatarUrl(m.avatar_url, avatarWidth)} name={name} size="sm" className="shrink-0" />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-caption tabular-nums text-muted">{formatCardDate(formatJstDate(m.ts), i18n.language)}</span>
+                    <MemoryText as="span" text={moment.sentence} underlineNickname className="text-body text-primary" />
+                </span>
+            </button>
+            {/* Beside the row's own button (a button cannot hold another). */}
+            <ViewInChatButton display="icon" className="mt-1 shrink-0" onJump={() => jumpToChat(m, name, 'names')} />
+        </div>
     );
 });
 MomentRow.displayName = 'MomentRow';
@@ -67,7 +73,8 @@ interface NameMomentsProps {
  * first, each with its JST date, her avatar at the time and the sentence (`MemoryText` with the
  * nickname underlined). Year `Pill`s (「すべて」 then newest first) refetch with `year`; the pills
  * come from the unfiltered `years` and stay while a filtered list loads. A row opens the film strip
- * of that day at the message (`FilmStrip`, logged as `names`). The list scrolls inside the pane and
+ * of that day at the message (`FilmStrip`, logged as `names`); the button beside it opens her chat
+ * at the message (`memories_jump` from `names`). The list scrolls inside the pane and
  * is windowed (`react-virtuoso`, memoised rows): a heavy user has about 1,500 moments. Without any
  * moment a gentle `EmptyState` (no number) replaces the list and the pills.
  */

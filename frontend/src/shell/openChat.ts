@@ -47,8 +47,8 @@ function isOpenChatTarget(value: unknown): value is OpenChatTarget {
  * valid id), select the conversation, show the messages feature and switch
  * service (or re-trigger navigation when already on it). The target message
  * is set first so the destination view sees it on mount. Without a
- * `message_id` the current target is left alone: search sets its own before
- * calling. Shared by the search modal and the desktop toast click
+ * `message_id` the current target is left alone. Shared by the search modal,
+ * Memories' jumps (`jumpToChat`) and the desktop toast click
  * (window.__sakadeskOpenChat).
  */
 export function openChat(target: OpenChatTarget): void {

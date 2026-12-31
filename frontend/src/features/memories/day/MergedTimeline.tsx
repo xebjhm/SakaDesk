@@ -18,6 +18,8 @@ import { JST_TIME_ZONE } from '../shared/jst';
 import { useBubbleVoices } from '../shared/useBubbleVoices';
 import type { DayPerson } from './people';
 import type { DayMessage } from '../types';
+import type { MemoriesView } from '../memoriesLog';
+import { jumpToChat } from '../shared/jumpToChat';
 
 interface MergedTimelineProps {
     /** The day's messages in time order (already filtered). */
@@ -42,6 +44,10 @@ interface MergedTimelineProps {
      * unwindowed list (no `scrollParent`), where every row is in the DOM.
      */
     focus?: { room: string; id: number } | null;
+    /** The view the jumps are logged for (`memories_jump` `target`); default `day`. */
+    from?: MemoriesView;
+    /** Called after a row or the viewer jumped to the chat (a dialog around the list closes itself). */
+    onJump?: () => void;
 }
 
 /** Same sender within this long continues a run (the chat's rule). */
@@ -72,11 +78,12 @@ const Indented: React.FC<{ children: React.ReactNode }> = ({ children }) => (
  * mode (no context menu, long-press or favourite actions; translate and the transcript work
  * through `memberPath`; pictures from 640-px thumbnails, loaded lazily), times on the JST clock, her words through the nickname (or the mask), a
  * picture's paired words under it with `MemoryText` (unless their own message is in the list, so
- * they show once). Pictures and videos open the media viewer
- * over the day's media, whose source link opens her chat at that message. Bubble voices join the
+ * they show once). Every row offers "View in chat" on hover and on keyboard focus (the bubble's
+ * `onJump`: `jumpToChat` logged from `from`, then `onJump`), whatever its kind. Pictures and videos
+ * also open the media viewer over the day's media, whose source link does the same jump. Bubble voices join the
  * Memories voice coordinator (`useBubbleVoices`), so only one voice plays.
  */
-export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people, service, scrollParent, focus }) => {
+export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people, service, scrollParent, focus, from = 'day', onJump }) => {
     const { t } = useTranslation();
     const ownNickname = useNickname();
     const nickname = ownNickname ?? maskedNickname(t);
@@ -86,7 +93,7 @@ export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people
 
     const nameOf = (m: DayMessage) => people.get(m.person_key)?.name ?? '';
     const shown = useMemo(() => shownTexts(messages), [messages]);
-    const { opener, viewer } = useDayMediaViewer(messages, { nameOf });
+    const { opener, viewer } = useDayMediaViewer(messages, { nameOf, from, onJump });
 
     const renderRow = (i: number, m: DayMessage) => {
         const prev = messages[i - 1];
@@ -117,6 +124,10 @@ export const MergedTimeline: React.FC<MergedTimelineProps> = ({ messages, people
                     mediaThumbWidth={BUBBLE_THUMB}
                     runStart={runStart}
                     onMediaClick={opener(m)}
+                    onJump={() => {
+                        jumpToChat(m, nameOf(m), from);
+                        onJump?.();
+                    }}
                 />
                 {caption && (
                     <Indented>

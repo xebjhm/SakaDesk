@@ -64,7 +64,7 @@ describe('CardDetail', () => {
         expect(await within(dialog).findByTestId('day-merged')).toHaveTextContent('おやすみ');
         expect(within(dialog).getByTestId('card-tile')).toHaveTextContent('最初のメッセージ');
 
-        await userEvent.click(within(dialog).getByRole('button', { name: /トークで見る/ }));
+        await userEvent.click(within(within(dialog).getByTestId('modal-footer')).getByRole('button', { name: /トークで見る/ }));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ path: MEMBER_PATH, message_id: 1, name: '空野 ひかり' }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'binder', has_target: true });
         expect(onClose).toHaveBeenCalled();
@@ -95,7 +95,7 @@ describe('CardDetail', () => {
         expect(screen.getByTestId('card-detail-day-label')).toHaveTextContent('2024');
         expect(screen.getByTestId('card-detail-day-label')).toHaveTextContent('12');
 
-        await userEvent.click(screen.getByRole('button', { name: /トークで見る/ }));
+        await userEvent.click(within(screen.getByTestId('modal-footer')).getByRole('button', { name: /トークで見る/ }));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 6 }));
         expect(onClose).toHaveBeenCalled();
     });
@@ -233,7 +233,7 @@ describe('CardDetail postcards (特別な日)', () => {
         await userEvent.keyboard('{Home}');
         expect(backs[0]).toHaveFocus();
         await userEvent.keyboard('{ArrowRight}');
-        await userEvent.click(screen.getByRole('button', { name: /トークで見る/ }));
+        await userEvent.click(within(screen.getByTestId('modal-footer')).getByRole('button', { name: /トークで見る/ }));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 20 }));
         expect(onClose).toHaveBeenCalled();
     });

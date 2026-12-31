@@ -14,6 +14,7 @@ import { useMessageTranslation } from '../../../hooks/useMessageTranslation';
 import { logTranslationHidden, useFormerTranslationTarget, useTranslationTarget } from '../../../hooks/useTranslationTarget';
 import { TranslateButton } from '../../../core/common/TranslateButton';
 import { InlineTranslation } from '../../../core/common/InlineTranslation';
+import { ROW_ACTION_BUTTON, ROW_ACTION_REVEAL, ViewInChatButton } from '../../../core/common/ViewInChatButton';
 import { useAppStore } from '../../../store/appStore';
 import { useJustBecame } from '../../../hooks/useJustBecame';
 import { useInert } from '../../../hooks/useInert';
@@ -65,6 +66,12 @@ interface MessageBubbleProps {
      * the chat column). Default: the narrow 320 x 500 box.
      */
     mediaBox?: ChatMediaBox;
+    /**
+     * Given, the row offers "View in chat" (`ViewInChatButton`) in its trailing column, shown on
+     * hover and on keyboard focus like the favourite button, for every kind of message. Not on a
+     * sheltered bubble. Memories' read-only lists pass it; the chat itself does not.
+     */
+    onJump?: () => void;
 }
 
 /** `HH:MM` of `date` on the local clock, or in `timeZone` when given. */
@@ -257,6 +264,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     mediaLoading,
     mediaThumbWidth,
     mediaBox = CHAT_MEDIA_BOX,
+    onJump,
 }) => {
     const { t } = useTranslation();
     const starred = isFavorite ?? message.is_favorite;
@@ -430,11 +438,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             aria-label={t('messageList.favorite')}
             title={starred ? t('favorites.removeFromFavorites') : t('favorites.addToFavorites')}
             onClick={handleToggleFavorite}
-            className="pointer-events-none flex h-6 w-6 items-center justify-center rounded-sm text-secondary opacity-0 transition-opacity duration-fast ease-standard hover:text-primary group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100"
+            className={cn(ROW_ACTION_BUTTON, ROW_ACTION_REVEAL)}
         >
             <Star aria-hidden="true" className={cn('h-3.5 w-3.5', starred && 'fill-current text-semantic-star')} />
         </button>
     );
+    // "View in chat" beside it, revealed the same way (the shared row action).
+    const jumpButton = !isUnread && onJump && <ViewInChatButton display="row" onJump={onJump} />;
     const translateButton = canTranslate && translationState !== 'done' && (
         <div className={cn(
             'transition-opacity duration-fast ease-standard',
@@ -647,10 +657,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 )}
                 {/* Trailing column at the bubble's bottom-right, for every message, absolutely positioned
                     so it reserves no flow width (the bubble never reflows when the translate button unmounts): the one translate
-                    icon; the favourite button (on hover) sits beside it, so on a one-line message it does not reach up
+                    icon; the favourite button and "View in chat" (on hover or focus) sit beside it, so on a one-line message it does not reach up
                     to the message above; later bubbles of a run also get the star and the time (on hover). A run
                     start keeps star and time in its header. */}
-                {(translateButton || !runStart || starToggle) && (
+                {(translateButton || !runStart || starToggle || jumpButton) && (
                     <div data-testid="message-trailing" className="absolute bottom-0 left-full ml-3 flex flex-col items-start justify-end gap-1 whitespace-nowrap pb-1">
                         <div className="flex items-center gap-1">
                             {starToggle ? (
@@ -667,6 +677,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                                     )}
                                 </span>
                             ) : !runStart && favoriteStar}
+                            {jumpButton}
                             {translateButton}
                         </div>
                         {!runStart && (

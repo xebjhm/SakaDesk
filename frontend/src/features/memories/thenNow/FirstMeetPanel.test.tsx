@@ -111,7 +111,7 @@ describe('FirstMeetPanel (初見と今)', () => {
         await userEvent.click(then);
         const dialog = await screen.findByRole('dialog');
         await waitFor(() => expect(vi.mocked(fetchDay).mock.calls[0]?.[1]).toEqual({ date: '2025-11-02', member: MEMBER_PATH }));
-        await userEvent.click(within(dialog).getByRole('button', { name: /在聊天室查看|トークで見る|聊天/ }));
+        await userEvent.click(within(within(dialog).getByTestId('modal-footer')).getByRole('button', { name: /在聊天室查看|トークで見る|聊天/ }));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 13 }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'timeline', has_target: true });
     });
