@@ -2,9 +2,9 @@
  * Remembers the language a visitor picked by hand.
  *
  * The address without a language (`/`) sends a browser set to Japanese or Chinese to that
- * language's page (the `redirects` in vercel.json). A visitor who then picks another
- * language, English included, must stay there: a click on a language link stores the choice
- * in a cookie, and the redirects leave alone any request that carries it.
+ * language's page (the `redirects` in vercel.json). A language picked by hand wins over the
+ * browser's: a click on a language link stores the choice in a cookie, and from then on `/`
+ * leads to the chosen language's page (English stays on `/`), whatever the browser is set to.
  *
  * The cookie holds only the language code. It is first-party and lasts a year.
  */

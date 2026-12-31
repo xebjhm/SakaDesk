@@ -21,14 +21,27 @@ interface Redirect {
 
 const redirects: Redirect[] = JSON.parse(readFileSync(new URL('vercel.json', website), 'utf8')).redirects;
 
-/** Where `/` leads for a browser language header: the first rule that matches, as Vercel applies them. */
-function landing(acceptLanguage: string | undefined, cookie = false): string {
+function condition(list: Condition[] | undefined, type: string, key: string): Condition | undefined {
+  return list?.find((c) => c.type === type && c.key === key);
+}
+
+/** Vercel matches a condition's value against the whole text; anchoring keeps the test as strict. */
+function matches(pattern: string, text: string): boolean {
+  return new RegExp(`^(?:${pattern})$`).test(text);
+}
+
+/**
+ * Where `/` leads for a browser language header and a stored choice: the first rule whose
+ * conditions all hold, as Vercel applies them.
+ */
+function landing(acceptLanguage: string | undefined, chosen?: string): string {
   for (const rule of redirects) {
-    const header = rule.has?.find((c) => c.type === 'header' && c.key === 'accept-language');
-    if (!header?.value || acceptLanguage === undefined) continue;
-    if (cookie && rule.missing?.some((c) => c.type === 'cookie' && c.key === LANGUAGE_COOKIE)) continue;
-    // Vercel matches the whole header value; anchoring here keeps the test at least as strict.
-    if (new RegExp(`^(?:${header.value})$`).test(acceptLanguage)) return rule.destination;
+    const header = condition(rule.has, 'header', 'accept-language');
+    const cookie = condition(rule.has, 'cookie', LANGUAGE_COOKIE);
+    if (header?.value && (acceptLanguage === undefined || !matches(header.value, acceptLanguage))) continue;
+    if (cookie?.value && (chosen === undefined || !matches(cookie.value, chosen))) continue;
+    if (chosen !== undefined && condition(rule.missing, 'cookie', LANGUAGE_COOKIE)) continue;
+    return rule.destination;
   }
   return '/';
 }
@@ -71,17 +84,36 @@ test('a language further down the list does not redirect', () => {
   assert.equal(landing('zha'), '/');
 });
 
-test('a visitor who picked a language is never redirected', () => {
-  for (const header of ['zh-TW', 'ja', 'zh-CN']) {
-    assert.equal(landing(header, true), '/', header);
+test('a language picked by hand wins over the browser language', () => {
+  for (const header of ['zh-TW', 'ja', 'zh-CN', 'en-US', undefined]) {
+    assert.equal(landing(header, 'en'), '/', `en with ${header}`);
+    assert.equal(landing(header, 'zh-tw'), '/zh-tw/', `zh-tw with ${header}`);
+    assert.equal(landing(header, 'ja'), '/ja/', `ja with ${header}`);
+    assert.equal(landing(header, 'zh-cn'), '/zh-cn/', `zh-cn with ${header}`);
+  }
+});
+
+test('a stored value that is no page language redirects nowhere', () => {
+  for (const chosen of ['', 'fr', 'ja/../x', 'JA', 'zh-tw2']) {
+    assert.equal(landing('ja', chosen), '/', chosen);
   }
 });
 
 test('only the address without a language redirects, and never for good', () => {
-  assert.equal(redirects.length, 3);
   for (const rule of redirects) {
     assert.equal(rule.source, '/');
     assert.equal(rule.permanent, false);
+  }
+});
+
+test('every rule either reads the stored choice or steps aside for it', () => {
+  const byChoice = redirects.filter((rule) => condition(rule.has, 'cookie', LANGUAGE_COOKIE));
+  const byBrowser = redirects.filter((rule) => condition(rule.has, 'header', 'accept-language'));
+  assert.equal(byChoice.length + byBrowser.length, redirects.length);
+  for (const rule of byChoice) {
+    assert.equal(rule.destination, `/${condition(rule.has, 'cookie', LANGUAGE_COOKIE)?.value}/`);
+  }
+  for (const rule of byBrowser) {
     assert.deepEqual(rule.missing, [{ type: 'cookie', key: LANGUAGE_COOKIE }]);
   }
 });

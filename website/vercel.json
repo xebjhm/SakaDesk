@@ -8,6 +8,42 @@
       "source": "/",
       "has": [
         {
+          "type": "cookie",
+          "key": "lang",
+          "value": "zh-tw"
+        }
+      ],
+      "destination": "/zh-tw/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "cookie",
+          "key": "lang",
+          "value": "ja"
+        }
+      ],
+      "destination": "/ja/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "cookie",
+          "key": "lang",
+          "value": "zh-cn"
+        }
+      ],
+      "destination": "/zh-cn/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
           "type": "header",
           "key": "accept-language",
           "value": "^[zZ][hH]-(?:[tT][wW]|[hH][kK]|[mM][oO]|[hH][aA][nN][tT]).*"
