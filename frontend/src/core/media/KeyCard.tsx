@@ -45,6 +45,8 @@ interface KeyCardProps {
     single: boolean;
     /** The item is known to have no sound: the volume and mute rows are left out. */
     silent: boolean;
+    /** The viewer has a caption row under a photo: the card sits above it (over a video it is higher anyway). */
+    captioned?: boolean;
     onDismiss: () => void;
 }
 
@@ -55,7 +57,7 @@ interface KeyCardProps {
  * neither closes the viewer nor drags the photo); only its "Got it" button acts. It sits higher over a
  * video, whose own control bar is below it.
  */
-export const KeyCard: React.FC<KeyCardProps> = ({ kind, single, silent, onDismiss }) => {
+export const KeyCard: React.FC<KeyCardProps> = ({ kind, single, silent, captioned = false, onDismiss }) => {
     const { t } = useTranslation();
     const titleId = useId();
     const rows = KEY_CARD_ROWS[kind].filter(({ labelKey }) =>
@@ -66,7 +68,7 @@ export const KeyCard: React.FC<KeyCardProps> = ({ kind, single, silent, onDismis
             aria-labelledby={titleId}
             className={cn(
                 'absolute left-1/2 z-10 flex w-max max-w-[90vw] -translate-x-1/2 flex-col gap-3 rounded-lg bg-toast p-4 text-small text-viewer animate-reveal motion-reduce:animate-none',
-                kind === 'video' ? 'bottom-48' : 'bottom-14',
+                kind === 'video' ? 'bottom-48' : captioned ? 'bottom-28' : 'bottom-14',
             )}
         >
             <div className="flex items-center justify-between gap-6">

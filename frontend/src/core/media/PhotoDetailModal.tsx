@@ -1,14 +1,12 @@
-import React, { useEffect, useCallback, useRef, useState } from 'react';
-import { X, Download, Keyboard, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
+import React, { useEffect, useCallback, useRef } from 'react';
+import { X, Download, ZoomIn, ZoomOut, Shrink } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { cn, formatDownloadFilename } from '../../utils/classnames';
 import { downloadMedia } from '../../utils/download';
-import { clientLog } from '../../utils/clientLog';
 import { timeNeighbours, type ListOrder } from '../../utils/timeOrder';
 import { Modal, IconButton, Button, LiveRegion } from '../../design/primitives';
-import { keyCardSeen, markKeyCardSeen, type KeyCardKind } from '../../shell/tour/tourMarks';
-import { persisted } from '../persistence/persisted';
+import type { KeyCardKind } from '../../shell/tour/tourMarks';
 import { useClipboardShortcut } from './useClipboardShortcut';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
@@ -17,7 +15,7 @@ import { leavesKeysToControl } from './keyGuard';
 import { StepButtons } from './StepButtons';
 import { useZoomPan, MIN_ZOOM, MAX_ZOOM } from './useZoomPan';
 import { VIEWER_VIDEO_FIT_BOX } from './fitToBox';
-import { KeyCard } from './KeyCard';
+import { KeyCardControls } from './KeyCardControls';
 
 /** The key card for each type of item. */
 const KEY_CARD_KIND: Record<MediaViewerItem['type'], KeyCardKind> = { picture: 'photo', video: 'video', voice: 'voice' };
@@ -105,49 +103,12 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
     const { older, newer, ordinal } = timeNeighbours(currentIndex, mediaItems.length, order);
 
-    const dialogFrame = () => stageRef.current?.closest<HTMLElement>('[role="dialog"]');
-
     // Navigating can unmount the focused control (Download, a play button), which drops focus to
     // the body and silences ← / →: put it back on the dialog frame.
     useEffect(() => {
-        const frame = dialogFrame();
+        const frame = stageRef.current?.closest<HTMLElement>('[role="dialog"]');
         if (frame && !frame.contains(document.activeElement)) frame.focus({ preventScroll: true });
     }, [currentIndex]);
-
-    const kind = item ? KEY_CARD_KIND[item.type] : null;
-    // The kind whose key card is open; it shows only while an item of that kind does.
-    const [cardKind, setCardKind] = useState<KeyCardKind | null>(null);
-    const cardOpen = kind !== null && cardKind === kind;
-    useEffect(() => {
-        if (!kind) return;
-        // A card left open for another kind does not come back with it.
-        setCardKind(open => (open === kind ? open : null));
-        if (!persisted.prefsReady()) {
-            // A mark cannot be told from a missing one yet, and writing one could replace a saved one.
-            clientLog('key_card', { phase: 'skipped', kind, reason: 'prefs_not_loaded' });
-            return;
-        }
-        if (keyCardSeen(kind)) return;
-        markKeyCardSeen(kind);
-        setCardKind(kind);
-        clientLog('key_card', { phase: 'shown', kind });
-    }, [kind]);
-
-    const dismissCard = () => {
-        if (!kind) return;
-        setCardKind(null);
-        clientLog('key_card', { phase: 'dismissed', kind });
-    };
-    const toggleCard = (e: React.MouseEvent) => {
-        if (!kind) return;
-        if (cardOpen) dismissCard();
-        else {
-            setCardKind(kind);
-            clientLog('key_card', { phase: 'reopened', kind });
-        }
-        // After a mouse click (detail > 0) the button would keep Space, which the card gives to the player.
-        if (e.detail > 0) dialogFrame()?.focus({ preventScroll: true });
-    };
 
     const handleDownload = useCallback(() => {
         if (!item) return;
@@ -197,14 +158,10 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             logId="media_viewer"
             onKeyDown={handleKeyDown}
         >
-            <IconButton
-                variant="overlay"
-                className="absolute right-16 top-4 z-10"
-                aria-label={t('keyCard.show')}
-                title={t('keyCard.show')}
-                aria-expanded={cardOpen}
-                icon={<Keyboard />}
-                onClick={toggleCard}
+            <KeyCardControls
+                kind={KEY_CARD_KIND[item.type]}
+                single={mediaItems.length <= 1}
+                silent={item.type === 'video' && item.isMuted === true}
             />
             <IconButton variant="overlay" className="absolute right-4 top-4 z-10" aria-label={t('common.close')} icon={<X />} onClick={onClose} />
             {/* A single item has nothing to step to (the gallery hides them too). */}
@@ -310,19 +267,6 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             )}
             {item.sourceLabel && !item.onSourceJump && (
                 <div className="absolute bottom-6 left-1/2 max-w-[60vw] -translate-x-1/2 truncate text-small text-viewer-muted">{item.sourceLabel}</div>
-            )}
-
-            {cardOpen && (
-                <KeyCard
-                    kind={kind}
-                    single={mediaItems.length <= 1}
-                    silent={item.type === 'video' && item.isMuted === true}
-                    onDismiss={() => {
-                        dismissCard();
-                        // The pressed button goes away with the card; without focus in the viewer ← / → would stop.
-                        dialogFrame()?.focus({ preventScroll: true });
-                    }}
-                />
             )}
 
             <LiveRegion message={toastMessage ?? ''} />
