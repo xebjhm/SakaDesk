@@ -575,9 +575,11 @@ class SyncService:
         sync that left nothing out. It keeps its value here, and the key is left
         out (never written as ``None``) when there is none. Skipped
         (``sync_metadata_early_save_skipped``) when the stored file exists but
-        could not be read: only a completed sync may replace it. Never fails
-        the sync (``sync_metadata_early_save_failed``); the save at the end of
-        the run writes everything again. True when it saved.
+        could not be read: only a completed sync may replace it. A failure is
+        logged (``sync_metadata_early_save_failed``) and does not fail the
+        sync, as the save at the end of the run writes everything again; except
+        a full drive (``failure_code`` ``storage``), which is raised so the run
+        ends before any timeline is fetched. True when it saved.
         """
         early = dict(metadata)
         try:
@@ -597,6 +599,8 @@ class SyncService:
                 service=self._service,
                 error_type=type(e).__name__,
             )
+            if failure_code(e) == "storage":
+                raise
             return False
         logger.debug(
             "sync_metadata_saved_early",
@@ -1159,7 +1163,9 @@ class SyncService:
         A full output drive (``StorageFullError``, from any write) ends the run
         with error code ``storage`` (``sync_stopped``): no room is counted as
         left out, and neither ``last_sync``, ``last_partial_sync`` nor the
-        first-sync marker moves unless the run's end had already saved them.
+        first-sync marker moves. The exception is the length / mute fill after
+        those are saved: it only stops (``media_data_fill_stopped``) and the
+        run ends as it would have.
         """
         if self.running:
             # The coordinator runs one job at a time, so this means a stale flag:
@@ -1603,7 +1609,8 @@ class SyncService:
                 # still write, so each stops itself at its next checkpoint.
                 disk_full: StorageFullError | None = None
 
-                def stop_if_disk_full() -> None:
+                # Also the timeline fetches' per-page progress_callback.
+                def stop_if_disk_full(*_page: object) -> None:
                     if disk_full is not None:
                         raise StorageFullError() from disk_full
 
@@ -1939,8 +1946,14 @@ class SyncService:
                             try:
                                 # Paced by timeline_min_interval, not page_delay.
                                 all_messages = await self.manager.client.get_messages(
-                                    session, gid, since_ts=None, page_delay=0
+                                    session,
+                                    gid,
+                                    since_ts=None,
+                                    page_delay=0,
+                                    progress_callback=stop_if_disk_full,
                                 )
+                            except StorageFullError:
+                                raise  # a stop, not a failed fetch
                             except Exception as e:
                                 # The room stays unmarked; the next sync scans
                                 # it again. The group fails as a whole below.
@@ -1955,7 +1968,10 @@ class SyncService:
                                 progress.set_detail_code(None)
                     else:
                         all_messages = await self.manager.client.get_messages(
-                            session, gid, since_ts=min_since_ts
+                            session,
+                            gid,
+                            since_ts=min_since_ts,
+                            progress_callback=stop_if_disk_full,
                         )
                     stop_if_disk_full()
                     all_messages = _int_id_rows(
@@ -2147,6 +2163,7 @@ class SyncService:
                         # after the first success (flag in sync_state); only a
                         # lost session or a full drive ends the sync.
                         queued_before = len(media_queue)
+                        stop_if_disk_full()
                         try:
                             backfilled = await self.manager.backfill_past_messages(
                                 session,
@@ -2177,6 +2194,7 @@ class SyncService:
                             )
                         # pysaka 0.4.5: archive the account's sent letters to
                         # this member (shown inline in the chat later).
+                        stop_if_disk_full()
                         try:
                             await self.manager.sync_letters(
                                 session,
@@ -2649,9 +2667,16 @@ class SyncService:
                 )
 
                 # Off the critical path too: the sync's own results are saved.
-                phase = "media_metadata"
-                for media_dir in sorted(media_dirs):
-                    await self._fill_media_metadata(media_dir)
+                # Best-effort here, a full drive included: the run is recorded.
+                try:
+                    for media_dir in sorted(media_dirs):
+                        await self._fill_media_metadata(media_dir)
+                except StorageFullError:
+                    logger.warning(
+                        "media_data_fill_stopped",
+                        service=self._service,
+                        reason="storage",
+                    )
 
                 logger.info(
                     "sync_complete",
