@@ -324,6 +324,7 @@
     "filesFailed": "· {{count}} 個失敗",
     "preparing": "準備緊同步…",
     "preparingVerySlow": "檢查緊新訊息。訊息多會耐少少。",
+    "stallHint": "有一陣冇進展喇，可能係網絡比較慢，會自己繼續落去。如果一直都冇變化，可以回報俾我哋。",
     "stoppedTitle": "已停止同步",
     "stoppedDetail": "到而家儲存咗嘅都會保留。",
     "failedTitle": "同步未完成",

@@ -5,6 +5,7 @@ import { useTranslation } from '../../i18n';
 import { cn } from '../../utils/classnames';
 import { ProgressBar, Spinner } from '../../design/primitives';
 import { useLoadingStages } from '../../design/loading';
+import { useSyncStall } from '../../shell/hooks/useSyncStall';
 import { formatSyncEta, formatSyncTime, formatSyncSpeedParts, getSyncDetail } from '../../utils/syncFormatters';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 
@@ -31,6 +32,8 @@ export interface SyncProgressPanelProps {
  * indeterminate; after 10 s of a running scan a line explains why (a queued sync's detail row
  * already explains its wait). Cancel already sits in the dialog footer and the inline view. A
  * running phase whose total stays 0 (verifying) shows its count alone over an indeterminate bar.
+ *
+ * A running sync that has not moved for a while (`useSyncStall`) adds a quiet line below the bar.
  */
 export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }) => {
     const { t, i18n } = useTranslation();
@@ -42,6 +45,7 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
     // A queued sync waits for another one: the detail row already says so (place in line), so
     // the "checking for new messages" explanation would be wrong there.
     const showScanExplanation = scanning && progress.state !== 'queued' && scanStage === 'verySlow';
+    const stalled = useSyncStall(progress);
     // A running phase with no total (verifying counts members with total 0): the count alone
     // over an indeterminate bar, never "N / 0 · 0 %".
     const unknownTotal = !scanning && progress.state === 'running' && total === 0;
@@ -65,32 +69,38 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
 
     return (
         <div className="flex flex-col gap-5">
-            <div className="flex flex-col gap-2">
-                {scanning ? (
-                    <p className="text-small font-semibold text-secondary">{t('sync.preparing')}</p>
-                ) : unknownTotal ? (
-                    <p data-testid="sync-count" className="text-small font-semibold tabular-nums text-secondary">{countText}</p>
-                ) : (
-                    <div className="flex justify-between text-small font-semibold tabular-nums">
-                        <span className="text-secondary">
-                            {progress.completed?.toLocaleString(i18n.language) || 0} / {progress.total?.toLocaleString(i18n.language) || 0}
-                        </span>
-                        <span className="text-primary">{`${percent}%`}</span>
-                    </div>
-                )}
-                {/* e4e4118: a 16 px light-grey track; fill = the pastel (dialog) or the title gradient (inline). */}
-                <ProgressBar
-                    value={scanning || unknownTotal ? null : ratio}
-                    size="md"
-                    label={t('sync.progress')}
-                    valueText={scanning
-                        ? undefined
-                        : unknownTotal ? countText : `${progress.completed?.toLocaleString(i18n.language) || 0} / ${progress.total?.toLocaleString(i18n.language) || 0}`}
-                    fillTestId="sync-progress-fill"
-                />
-                {showScanExplanation && (
-                    <p className="text-small text-secondary">{t('sync.preparingVerySlow')}</p>
-                )}
+            <div>
+                <div className="flex flex-col gap-2">
+                    {scanning ? (
+                        <p className="text-small font-semibold text-secondary">{t('sync.preparing')}</p>
+                    ) : unknownTotal ? (
+                        <p data-testid="sync-count" className="text-small font-semibold tabular-nums text-secondary">{countText}</p>
+                    ) : (
+                        <div className="flex justify-between text-small font-semibold tabular-nums">
+                            <span className="text-secondary">
+                                {progress.completed?.toLocaleString(i18n.language) || 0} / {progress.total?.toLocaleString(i18n.language) || 0}
+                            </span>
+                            <span className="text-primary">{`${percent}%`}</span>
+                        </div>
+                    )}
+                    {/* e4e4118: a 16 px light-grey track; fill = the pastel (dialog) or the title gradient (inline). */}
+                    <ProgressBar
+                        value={scanning || unknownTotal ? null : ratio}
+                        size="md"
+                        label={t('sync.progress')}
+                        valueText={scanning
+                            ? undefined
+                            : unknownTotal ? countText : `${progress.completed?.toLocaleString(i18n.language) || 0} / ${progress.total?.toLocaleString(i18n.language) || 0}`}
+                        fillTestId="sync-progress-fill"
+                    />
+                    {showScanExplanation && (
+                        <p className="text-small text-secondary">{t('sync.preparingVerySlow')}</p>
+                    )}
+                </div>
+                {/* Always there, so a screen reader announces the text when it arrives; no gap while empty. */}
+                <div aria-live="polite">
+                    {stalled && <p className="pt-2 text-small text-secondary">{t('sync.stallHint')}</p>}
+                </div>
             </div>
 
             <div className="grid grid-cols-3 gap-4">

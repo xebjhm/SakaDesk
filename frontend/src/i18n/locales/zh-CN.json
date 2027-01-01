@@ -324,6 +324,7 @@
     "filesFailed": "· {{count}} 个失败",
     "preparing": "正在准备同步…",
     "preparingVerySlow": "正在检查新消息。消息多时会花一点时间。",
+    "stallHint": "有一阵子没有进展了，可能是网络比较慢，会自己继续进行。如果一直没有变化，可以向我们报告。",
     "stoppedTitle": "已停止同步",
     "stoppedDetail": "到目前为止保存下来的都会保留。",
     "failedTitle": "同步没有完成",

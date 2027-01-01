@@ -324,6 +324,7 @@
     "filesFailed": "· {{count}} failed",
     "preparing": "Getting ready to sync…",
     "preparingVerySlow": "Checking for new messages. A large archive takes a little longer.",
+    "stallHint": "It has been quiet for a moment. The connection may be slow; it will carry on by itself. If it stays like this, you can report it.",
     "stoppedTitle": "Sync stopped",
     "stoppedDetail": "Everything saved so far is kept.",
     "failedTitle": "Sync didn't finish",

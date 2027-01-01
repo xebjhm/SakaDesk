@@ -217,3 +217,16 @@ describe('SyncProgressPanel scanning', () => {
         expect(screen.getByText('Waiting for another sync to finish (#2 in line)')).toBeInTheDocument();
     });
 });
+
+describe('SyncProgressPanel stall hint', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('says so politely below the bar once a running sync has been quiet', () => {
+        vi.useFakeTimers();
+        const { container } = render(<SyncProgressPanel progress={RUNNING} />);
+        const region = container.querySelector('[aria-live="polite"]');
+        expect(region).toBeEmptyDOMElement();
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(region).toHaveTextContent(i18n.t('sync.stallHint'));
+    });
+});
