@@ -49,6 +49,7 @@ export type ClientLogEvent =
     | 'auth_recheck_failed'
     | 'startup_notice'
     | 'tour' | 'key_card'
+    | 'js_error' | 'js_rejection'
     | 'first_sync_gate';
 
 export type ClientLogFieldKey =
@@ -62,6 +63,7 @@ export type ClientLogFieldKey =
     | 'grid' | 'first_tile_ms' | 'visible'
     | 'soft' | 'nickname_shown' | 'style'
     | 'attempt'
+    | 'name' | 'script' | 'line' | 'col'
     | 'state' | 'services';
 
 export type ClientLogFields = Partial<Record<ClientLogFieldKey, number | boolean | string>>;
