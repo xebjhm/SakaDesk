@@ -23,6 +23,22 @@
 - Only the handle `xebjhm` may appear in anything public. No logins from WSL: Windows checks reuse the owner's signed-in install.
 - Filesystem safety on this machine: never run a recursive search from `/` or under `/mnt/<drive>`.
 
+## Amendments after plan 2 (binding; they replace the task text where they differ)
+
+The backend of plan 2 is on this branch. What it really provides:
+
+- **`GET /api/sync/first-status`** → `{configured, folder_missing, services: {id: {status, left_out_rooms}}}`. `services` lists every known service (never-connected ones read `pending`; everything reads `pending` when not configured), so the gate intersects with the signed-in ones. `left_out_rooms` is meaningful only for `complete`. A run can end `state: complete` (with `left_out`) while the status stays `pending`: rooms that failed on the network or a rate limit do not count, and a run in which no room was read counts only when 10 minutes lie between such runs, three of them being needed. So: **after every run end the gate asks the status again; if a gated group is still `pending` the sync screen shows its failure state with Retry (and the other gate actions); it never restarts by itself in a loop.** The one automatic start is the first one after the gate locks (start-up, a sign-in, a refresh that newly lists the group).
+- **`unknown` during a session.** The status can answer `unknown` for one poll. At boot `unknown` does not lock (Review Focus 2). Once the gate is `locked` in this session, a later `unknown` or a failed request keeps the previous decision; it opens only on a `complete` answer or when the group is no longer signed in.
+- **Progress.** New phase `resuming` (`phase_number` 1, like scanning and discovering; label key `sync.phaseResuming`; unit: files) and the key `resumed` (files already on disk when the phase started; part of `completed`, never added to it; 0 in every other phase). `failed` stays 0 in that phase by design, so a full bar is never worded as "all earlier files finished". `SyncProgressPanel`'s phase order list and unit-label helper need the new phase; the media notice must not depend on `phase_number === 3` alone.
+- **Error codes** on a failed run: `storage` (drive full), `network`, `rate_limited`, `server_error`, `sync_failed`, `session_expired`, `refresh_failed`, and the new `folder_missing` (also answered as 409 `{code: "folder_missing"}` by `POST /api/sync/start` and `/start-all`; Verify reports it only through progress). Each needs words.
+- **Login.** `GET /api/auth/browser` → `{chrome: true | false | null}`. A failed login answers 401 with `code`: `login_closed | login_timeout | login_offline | login_failed`. Chrome missing at login time and a cancelled login keep their existing answers (503 / 409 with the reason in `detail`): read both shapes.
+- **`POST /api/app/quit`** → 202, or 503 `{code: "quit_unavailable"}` outside the desktop shell (browser dev session, e2e): the e2e fixture mocks it; on 503 the button shows `sync.gate.quitUnavailable` (draft: "Please close SakaDesk from the tray icon." / 「請從系統匣圖示結束 SakaDesk。」).
+- **`GET /api/settings/free-space?path=`** → `{path, free_bytes, total_bytes, low}`; figures are null when the drive cannot be read; a path that was not picked answers 400. `low` comes from a threshold nobody measured: Task 4 shows the free figure only and does **not** use `low` (drop `setup.before.lowSpace` and its test).
+- **Client-log events** accepted by the backend: `first_sync_gate`, `sync_stall`, `gate_action`, `js_error`, `js_rejection`, `chrome_preflight`, `login_failure`. Field names and allowed values are in `backend/api/client_log.py` (read it; do not guess). Task 8 sends **`script`**, not `source`; `name` is one of the backend's fixed list of error class slugs, anything else `unknown`.
+- **Task 2** — `/api/settings/fresh` no longer exists: every use and every mock of it goes.
+- **Task 3** — a group whose room keeps failing on the network stays `pending`; the gate's failure state is the way on (Retry, Report, Sign out of this group, Quit), so these four must always be reachable.
+- **Task 10, step 3** — the pull request is opened only after the owner says so.
+
 ## Review Focus
 
 1. **The app is closed and opened again in the middle of the first sync:** the sync screen comes back, not the lobby, whether or not a sync is running at that moment. Pinned in Tasks 2 and 9.
