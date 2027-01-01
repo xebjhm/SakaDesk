@@ -1756,20 +1756,29 @@ class SyncService:
                 # at a time, each with the queue as it is at its turn, so an older
                 # and shorter list never lands last.
                 owed_lock = asyncio.Lock()
-                # Length of the queue in the last successful save. Nothing leaves
-                # the queue in phase 2, so the same length is the same files.
-                owed_saved_items = 0
+                # Rooms whose member loop finished after queueing media. The list
+                # also stores each member's cursor hold, which sync_member sets
+                # only after an await that follows the queueing: another room can
+                # save her files with her old hold meanwhile, and the next run
+                # would then take the whole list as incomplete.
+                owed_rooms_done = 0
+                # Queue length and owed_rooms_done at the last successful save.
+                # Nothing leaves the queue in phase 2, so the same pair is the
+                # same files with the same holds.
+                owed_saved = (0, 0)
 
                 async def save_owed_after_room() -> None:
-                    nonlocal owed_saved_items
+                    nonlocal owed_saved
                     async with owed_lock:
-                        # Nothing queued since then, or a full drive: the run is
-                        # stopping and saves once more at its end.
-                        items = len(media_queue)
-                        if items == owed_saved_items or disk_full is not None:
+                        # Nothing to add to the last save, or a full drive: the
+                        # run is stopping and saves once more at its end. Taken
+                        # before the save: a room that finishes during it counts
+                        # as not saved.
+                        current = (len(media_queue), owed_rooms_done)
+                        if current == owed_saved or disk_full is not None:
                             return
                         if await self._save_owed_media(media_queue):
-                            owed_saved_items = items
+                            owed_saved = current
 
                 def defer_room(
                     gid: int, scan: bool, n_tasks: int
@@ -2022,6 +2031,7 @@ class SyncService:
                 async def sync_room(
                     gid: int, group_tasks: list[dict[str, Any]]
                 ) -> list[tuple[dict[str, Any], int]]:
+                    nonlocal owed_rooms_done
                     if self.manager is None:
                         raise RuntimeError("SyncManager not initialized")
 
@@ -2223,7 +2233,7 @@ class SyncService:
                     # API members' sync_member results, for SVC-I2 below.
                     api_counts: dict[int, Any] = {}
                     scan_new = 0
-                    extra_queued_media = False
+                    room_queued_media = extra_queued_media = False
                     for idx, (task, member_ts) in enumerate(run_list):
                         stop_if_disk_full()
                         is_extra = idx >= n_api
@@ -2405,9 +2415,11 @@ class SyncService:
                         # Messages, past messages and letter cards alike. The
                         # queue is shared and only grows here, so a file of
                         # another room may count too (the mark is then only
-                        # later than needed), but hers is never missed.
-                        if is_extra and len(media_queue) > member_queue_start:
-                            extra_queued_media = True
+                        # later than needed, or the owed list saved once more),
+                        # but hers is never missed.
+                        if len(media_queue) > member_queue_start:
+                            room_queued_media = True
+                            extra_queued_media = extra_queued_media or is_extra
                         members_in_progress.pop((gid, member_id), None)
                         m_name = task["member"]["name"]
                         if scan_holder[0] is None:
@@ -2417,6 +2429,9 @@ class SyncService:
                         else:
                             progress.update(1)
                         group_results.append((task, count))
+
+                    if room_queued_media:
+                        owed_rooms_done += 1
 
                     # The one-time scan counts as done only once every
                     # author's messages in the fetched timeline are on disk;

@@ -386,6 +386,38 @@ async def test_a_room_that_queued_nothing_saves_only_what_is_not_saved_yet(
     assert manager.save_owed_media.call_count == (2 if first_save else 3)
 
 
+async def test_a_save_between_queueing_and_the_new_hold_is_repeated(tmp_path):
+    """Room 8 saves room 7's file with the hold 7's member had before. Room 7 then
+    adds no file, but its member's hold is a new one."""
+    manager, _ = _recording(tmp_path, [7, 8])
+    hold = "old"
+    saved_holds: list[str] = []
+    queued = asyncio.Event()
+
+    async def sync_member(_session, group, _member, queue, **_kwargs):
+        nonlocal hold
+        if group["id"] == 8:
+            await queued.wait()
+            return 1
+        queue.append(_item(tmp_path, 7, 7000))
+        queued.set()
+        while not saved_holds:
+            await asyncio.sleep(0.001)
+        hold = "new"
+        return 1
+
+    def save(queue: list[dict[str, Any]]) -> bool:
+        assert [i["message_id"] for i in queue] == [7000]
+        saved_holds.append(hold)
+        return True
+
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    manager.save_owed_media = MagicMock(side_effect=save)
+    await _sync(tmp_path, manager, [_room(7), _room(8)])
+    # Room 8, room 7, and before the downloads.
+    assert saved_holds == ["old", "new", "new"]
+
+
 async def test_a_run_without_media_saves_no_list(tmp_path):
     manager, _ = _recording(tmp_path, [7], files=0)
     await _sync(tmp_path, manager, [_room(7)])
