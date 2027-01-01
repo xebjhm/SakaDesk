@@ -61,6 +61,11 @@ def stamp_existing(output_dir: Path, now_iso: str) -> list[str]: ...
 - `stamp_existing` is the one-time recognition of installs older than the marker: for every service folder directly under `output_dir` whose metadata has a truthy `last_sync` or `last_partial_sync`, or whose `sync_state.json` holds any `room_*` entry with `history_scanned_at`, write `MARKER_KEY = now_iso` into its metadata (atomic write, other keys untouched). Returns the services stamped. Unreadable files are skipped with a log line.
 - Log lines: `first_sync_marked service= left_out_rooms=`, `first_sync_left_out_run service= rooms= runs=`, `first_sync_existing_stamped services=<count>`, `first_sync_metadata_unreadable service= error_type=`.
 
+**Amendments after the Task 1 review (binding; they replace the text above where they differ):**
+- `OPENED_WITH_KEY` is the number of rooms left out **by the latest full run**, not the number the gate opened with. A run with no rooms left out removes it. A run with rooms left out while the marker is set writes `len(left_out_gids)`. (The screen says "N conversations are not saved yet"; a stale count would be untrue.)
+- `record_run(metadata, left_out_gids, now_iso, *, service=None)`: `service` is only for the log lines.
+- `stamp_existing(output_dir, now_iso) -> tuple[list[str], list[str]]`: the services stamped, and the services skipped because a file that exists could not be read (a locked or damaged file). The caller decides what a skip means (Task 2).
+
 - [ ] **Step 1: Write the failing tests:**
 
 ```python
@@ -123,6 +128,8 @@ def test_existing_install_is_stamped_from_any_old_signal(tmp_path):
 `services` holds every service the auth layer knows (the same list `/api/auth/status` answers for). When not configured, every status is `pending` and `folder_missing` is false. When `folder_missing`, every status is `folder_missing`.
 - Guard in `backend/api/sync.py` (`/start`, `/start-all`) and in the automatic sync trigger: when the status is `folder_missing`, no sync starts; the endpoints answer 409 `{"detail": "output folder missing", "code": "folder_missing"}` through `CodedHTTPException`, and the automatic trigger logs `sync_skipped reason=folder_missing`. The folder is not created.
 
+**Amendment after the Task 1 review (binding):** `stamp_existing` returns `(stamped, skipped)`. When `skipped` is not empty, `recognise_existing_installs` keeps the stamps it wrote but does **not** write `first_sync_gate`: the outcome is `deferred` (log `first_sync_gate_migration outcome=deferred skipped=<count>`), and the next start tries again, so a file that was only locked for a moment cannot leave an established user reading `pending`. Test: `test_a_locked_metadata_file_defers_the_one_time_key`.
+
 - [ ] **Step 1: Write the failing tests:**
 
 ```python
@@ -167,6 +174,10 @@ def test_fresh_endpoint_is_gone(client):
 **Interfaces:**
 - Consumes: `first_sync.record_run(metadata, left_out_gids, now_iso)`.
 - The call sits next to where `last_sync` / `last_partial_sync` are set, before `save_metadata`. Files left out do not matter to it (owner decision 1); rooms do. The branch that ends a run early because the account has no groups also calls it with an empty set and saves.
+
+**Amendments after the Task 1 review (binding):**
+- Pass `service=self._service` (the service id the run is for) to `record_run`.
+- **A damaged metadata file of an established archive must not end in `pending`.** Today `load_metadata` answers a default dict for an unreadable file and the end-of-run save replaces it; if that run left a room out, no marker would be written and an established user would be locked. When the stored `sync_metadata.json` existed at the start of the run and could not be read, the end-of-run block sets `MARKER_KEY` whatever was left out (log `first_sync_marked service= reason=metadata_unreadable`). Test: `test_unreadable_metadata_of_an_existing_archive_is_marked_complete`.
 
 - [ ] **Step 1: Write the failing tests:** `test_clean_first_run_sets_the_marker`, `test_files_left_out_still_set_the_marker` (`failed[0] > 0`, no room left out), `test_room_left_out_does_not_set_it_on_the_first_run`, `test_second_run_with_the_same_room_left_out_sets_it` (two `_run_start_sync` calls; assert `first_sync_left_out_rooms == 1`), `test_account_without_groups_sets_it`, `test_cancelled_run_sets_nothing`, `test_session_expired_run_sets_nothing`. Each asserts on the metadata passed to `save_metadata`.
 - [ ] **Step 2: Run** `uv run pytest backend/tests/test_sync_outcome.py -q` — expected: the new tests FAIL.
