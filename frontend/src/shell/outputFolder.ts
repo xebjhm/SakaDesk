@@ -86,3 +86,12 @@ export function shortenPath(path: string): string {
 export function setupFolderErrorKey(folderErrorKey: string | null, settingsErrorKey: string | null): string | null {
     return folderErrorKey ?? (settingsErrorKey === 'settings.saveFailed' ? settingsErrorKey : null);
 }
+
+/** Picker problems whose Settings text names the Browse button, which the missing-folder screen does not have. */
+const NAMES_BROWSE: readonly OutputDirErrorCode[] = ['not_picked', 'timeout', 'busy', 'cooldown'];
+
+/** The key that screen shows instead: the same problem, with its own button (`{{button}}`). Any other key stays. */
+export function missingFolderErrorKey(errorKey: string): string {
+    const code = NAMES_BROWSE.find((c) => errorKey === outputDirErrorKey(c));
+    return code ? `folderMissing.pickError.${code}` : errorKey;
+}

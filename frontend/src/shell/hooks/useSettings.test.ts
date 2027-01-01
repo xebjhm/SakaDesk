@@ -468,6 +468,16 @@ describe('useSettings – output folder picker (security audit 2026-11-13)', () 
         expect(result.current.folderErrorKey).toBeNull()
     })
 
+    it('clearFolderErrors dismisses the picker error', async () => {
+        withPicker({ path: null, error: 'busy' })
+        const { result } = renderHook(() => useSettings(true))
+        await waitForMount(result)
+        await act(async () => { await result.current.changeOutputFolder() })
+        expect(result.current.folderErrorKey).toBe('settings.outputDirError.busy')
+        act(() => { result.current.clearFolderErrors() })
+        expect(result.current.folderErrorKey).toBeNull()
+    })
+
     it('a generic failed save replaces an older picker error', async () => {
         const { impl } = buildFetch()
         let pick = true

@@ -383,8 +383,17 @@
     "title": "搵唔到儲存資料夾",
     "body": "而家用唔到 {{folder}}。如果佢喺外置硬碟入面，請接返之後再試一次。SakaDesk 冇刪除任何資料。",
     "change": "改用第二個資料夾",
-    "changeHint": "已經儲存咗嘅內容會留喺原本嘅資料夾；換咗新資料夾就會由頭開始。",
-    "stillMissing": "好似仲未搵到個資料夾，請遲啲再試一次。"
+    "changeHint": "已經儲存咗嘅內容會留喺原本嘅資料夾。如果揀嘅資料夾入面已經有 SakaDesk 嘅備份，會接住繼續；空嘅資料夾就會由頭開始。",
+    "stillMissing": "好似仲未搵到個資料夾，請遲啲再試一次。",
+    "chosenTitle": "你揀嘅資料夾",
+    "checking": "確認緊個資料夾，請等一陣。",
+    "checkFailed": "頭先確認唔到個資料夾，請遲啲再試一次。",
+    "pickError": {
+      "not_picked": "請再撳「{{button}}」揀資料夾。",
+      "timeout": "等咗一陣，仲未揀到資料夾。請閂咗資料夾選擇視窗，再撳多次「{{button}}」。",
+      "busy": "資料夾選擇視窗已經開咗。請先閂咗佢，再撳多次「{{button}}」。",
+      "cooldown": "請等一陣，再撳多次「{{button}}」。"
+    }
   },
   "about": {
     "title": "關於",
@@ -514,9 +523,13 @@
     "title": "Talk",
     "loadingConversations": "載入緊對話...",
     "noConversations": "搵唔到對話。",
-    "emptySignedOut": "登入之後，就睇到你訂閱嘅成員嘅訊息。",
-    "emptySyncing": "訊息儲存緊，遲啲就會喺呢度出現。",
-    "emptyNoSubscription": "呢個帳戶暫時未搵到訊息。如果啱啱先訂閱，請遲啲再同步一次。",
+    "emptySignedOutTitle": "而家未登入",
+    "emptySignedOutBody": "登入之後，就睇到你訂閱嘅成員嘅訊息。",
+    "emptySyncingTitle": "同步緊",
+    "emptySyncingBody": "訊息儲存好之後就會喺呢度出現。",
+    "emptyNoSubscriptionTitle": "呢個帳戶暫時未搵到訊息",
+    "emptyNoSubscriptionBody": "如果啱啱先訂閱，請遲啲再同步一次。",
+    "emptyRoomsOwedTitle": "仲未儲存晒",
     "roomsOwed_other": "仲有 {{count}} 個對話未儲存到，每次同步都會再試一次。",
     "loadFailedTitle": "載入唔到對話",
     "loadFailedBody": "儲存咗嘅訊息冇事，遲啲再試下啦。",

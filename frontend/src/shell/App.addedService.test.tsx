@@ -23,11 +23,11 @@ vi.mock('../core/layout', async (importOriginal) => {
   const { useAppStore: store } = await import('../store/appStore')
   return {
     ...actual,
-    Layout: ({ messagesContent }: { messagesContent: ReactElement<{ onSyncNow: () => void }> }) => {
+    Layout: ({ messagesContent }: { messagesContent: ReactElement<{ onSyncNow: () => void; signedIn?: boolean }> }) => {
       const [picking, setPicking] = useState(false)
       const selected = store((s) => s.selectedServices)
       return (
-        <div data-testid="layout-stub">
+        <div data-testid="layout-stub" data-signed-in={String(messagesContent.props.signedIn)}>
           <button onClick={() => setPicking(true)}>stub-add</button>
           <button onClick={() => messagesContent.props.onSyncNow()}>stub-sync</button>
           {picking && <actual.AddServiceModal selectedServices={selected} onClose={() => setPicking(false)} />}
@@ -63,6 +63,8 @@ let saved: string
 let stored: Record<string, Record<string, unknown>>
 let statusCalls: number
 let statusFails: boolean
+/** While set, the sign-in status waits for it before it answers. */
+let statusHeld: Promise<void> | null
 let refusedSaves: number
 /** Every group a sync was asked for, alone or with others (a group that turns connected also starts by itself). */
 let syncs: string[]
@@ -75,6 +77,7 @@ beforeEach(async () => {
   stored = { [SVC]: signedIn() }
   statusCalls = 0
   statusFails = false
+  statusHeld = null
   refusedSaves = 0
   syncs = []
   vi.spyOn(persisted, 'getPref').mockImplementation(<T,>(key: string, fallback: T): T =>
@@ -85,8 +88,9 @@ beforeEach(async () => {
   })
   server.use(
     // Like the real one: a group outside the saved selection reads as not signed in (all count while none is selected).
-    http.get('*/api/auth/status', () => {
+    http.get('*/api/auth/status', async () => {
       statusCalls += 1
+      if (statusHeld) await statusHeld
       if (statusFails) return new HttpResponse(null, { status: 503 })
       const { selectedServices } = (JSON.parse(saved) as { state: { selectedServices: string[] } }).state
       const services = Object.fromEntries([SVC, ADDED].map((s) =>
@@ -166,6 +170,26 @@ describe('a group added while the app runs', () => {
     await reads('connected')
     await settle()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('reads as unknown, not as signed out, until a status has told', async () => {
+    await start()
+    let release = () => {}
+    statusHeld = new Promise<void>((resolve) => { release = resolve })
+    addFromSearch()
+    await waitFor(() => expect(statusCalls).toBe(2))
+    expect(screen.getByTestId('layout-stub')).toHaveAttribute('data-signed-in', 'undefined')
+    release()
+    await waitFor(() => expect(screen.getByTestId('layout-stub')).toHaveAttribute('data-signed-in', 'false'))
+  })
+
+  it('stays unknown when that status cannot be read', async () => {
+    await start()
+    statusFails = true
+    addFromSearch()
+    await waitFor(() => expect(statusCalls).toBe(2))
+    await settle()
+    expect(screen.getByTestId('layout-stub')).toHaveAttribute('data-signed-in', 'undefined')
   })
 
   it('whose token is being renewed is not asked to sign in', async () => {

@@ -8,6 +8,7 @@ import { useAppStore } from '../../store/appStore';
 import { clientLog } from '../../utils/clientLog';
 import { MessagesFeature } from './MessagesFeature';
 import { FeatureActiveContext } from '../../design/featureActive';
+import { resetSyncProgressStore, setActiveProgress, setServiceProgress } from '../../shell/syncProgressStore';
 import { popDialog, pushDialog, resetDialogStack } from '../../design/dialog/dialogStack';
 
 vi.mock('react-virtuoso', async () => (await import('../../__tests__/virtuosoMock')).virtuosoMock);
@@ -17,14 +18,17 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../utils/clientLog')>()),
     clientLog: vi.fn(),
 }));
-// The list is not under test: two rooms, the first one selected, and the sign-in prop it was given.
+/** The props the last render gave the list. */
+const { given } = vi.hoisted(() => ({ given: { current: {} as Record<string, unknown> } }));
+// The list is not under test: two rooms, the first one selected, and the props it was given.
 vi.mock('./components/MemberList', () => ({
-    MemberList: ({ onSelectGroup, signInUnreadable }: { onSelectGroup: (d: string, g: boolean, n: string) => void; signInUnreadable?: boolean }) => (
-        <div data-testid="member-list-stub" data-sign-in-unreadable={String(signInUnreadable ?? false)}>
+    MemberList: ({ onSelectGroup, signInUnreadable, ...rest }: { onSelectGroup: (d: string, g: boolean, n: string) => void; signInUnreadable?: boolean }) => {
+        given.current = rest;
+        return <div data-testid="member-list-stub" data-sign-in-unreadable={String(signInUnreadable ?? false)}>
             <button onClick={() => onSelectGroup('日向坂46/messages/34 空野 ひかり/58 空野 ひかり', false, '空野 ひかり')}>current room</button>
             <button onClick={() => onSelectGroup('日向坂46/messages/35 海辺 しずく/59 海辺 しずく', false, '海辺 しずく')}>other room</button>
-        </div>
-    ),
+        </div>;
+    },
 }));
 
 const SERVICE = 'hinatazaka46';
@@ -148,5 +152,28 @@ describe('MessagesFeature narrow member sidebar, keyboard (UI health A-D6)', () 
         expect(list()).toHaveAttribute('data-sign-in-unreadable', 'true');
         rerender(view(false));
         expect(list()).toHaveAttribute('data-sign-in-unreadable', 'false');
+    });
+
+    it('hands on what an empty list needs; a sync counts as its own only when it is of this group', () => {
+        resetSyncProgressStore();
+        const onSignIn = vi.fn();
+        render(<MessagesFeature appSettings={null} syncVersion={0} signedIn={false} onSignIn={onSignIn} roomsOwed={2} />);
+        expect(given.current).toMatchObject({ signedIn: false, roomsOwed: 2, groupSyncing: false });
+        (given.current.onSignIn as () => void)();
+        expect(onSignIn).toHaveBeenCalledTimes(1);
+
+        // The progress on show is that of another group.
+        act(() => {
+            setActiveProgress({ state: 'running' });
+            setServiceProgress({ sakurazaka46: { state: 'running' } });
+        });
+        expect(given.current).toMatchObject({ isSyncing: true, groupSyncing: false });
+        // This group waits in the queue.
+        act(() => {
+            setActiveProgress({ state: 'idle' });
+            setServiceProgress({ [SERVICE]: { state: 'queued' } });
+        });
+        expect(given.current).toMatchObject({ isSyncing: false, groupSyncing: true });
+        act(() => resetSyncProgressStore());
     });
 });

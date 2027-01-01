@@ -19,6 +19,9 @@ import { clientLog } from '../../utils/clientLog';
 import { pollJson, SIDEBAR_POLL_TIMEOUT_MS, useUnmountSignal } from '../../utils/pollJson';
 import { decideGate, type FirstStatusResponse, type GateDecision } from '../firstSyncGate';
 
+/** How a `refresh()` ended: `failed` when the status could not be read (or may not be asked for yet). */
+export type StatusRead = 'answered' | 'failed';
+
 interface Answer {
     /** The last successful response; null when none has arrived or the last request failed. */
     status: FirstStatusResponse | null;
@@ -38,7 +41,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = 
     outputDir?: string | null;
     /** The signed-in groups, also those that cannot sync just now. */
     connectedServices: string[];
-}): GateDecision & { refresh: () => Promise<void> } {
+}): GateDecision & { refresh: () => Promise<StatusRead> } {
     const [answer, setAnswer] = useState<Answer | null>(null);
     const unmountSignal = useUnmountSignal();
     // By content, not identity: a new array with the same groups asks nothing.
@@ -54,15 +57,16 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = 
 
     /** Counts the calls to `refresh`; the loop runs until it has served the latest. */
     const wantedRef = useRef(0);
-    const runningRef = useRef<Promise<void> | null>(null);
+    const runningRef = useRef<Promise<StatusRead> | null>(null);
 
-    const refresh = useCallback((): Promise<void> => {
-        if (!readyRef.current) return Promise.resolve();
+    const refresh = useCallback((): Promise<StatusRead> => {
+        if (!readyRef.current) return Promise.resolve('failed');
         wantedRef.current += 1;
         if (runningRef.current) return runningRef.current;
 
-        const run = async () => {
+        const run = async (): Promise<StatusRead> => {
             let served: number;
+            let read: StatusRead;
             do {
                 served = wantedRef.current;
                 const askedAs = isConfiguredRef.current === true;
@@ -75,6 +79,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = 
                     // Never `skipped`: this hook does not overlap its own requests.
                     replace: true,
                 });
+                read = result.status === 'ok' ? 'answered' : 'failed';
                 if (result.status === 'ok') {
                     setAnswer({ status: result.data, failed: false, askedAs, askedFor });
                 } else if (result.status !== 'aborted') {
@@ -82,6 +87,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = 
                 }
             } while (served !== wantedRef.current);
             runningRef.current = null;
+            return read;
         };
         runningRef.current = run();
         return runningRef.current;

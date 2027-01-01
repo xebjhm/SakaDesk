@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -17,13 +18,14 @@ vi.mock('../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('.
 // Every render of App renders the layout too. A render loop never gives the test its turn back, so
 // the stub itself ends it: the error fails the test.
 const MAX_RENDERS = 300;
-const { layout } = vi.hoisted(() => ({ layout: { renders: 0 } }));
+/** `messages`: the stub shows the real Messages too. */
+const { layout } = vi.hoisted(() => ({ layout: { renders: 0, messages: false } }));
 vi.mock('../core/layout', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../core/layout')>()),
-    Layout: ({ onOpenSettings }: { onOpenSettings: () => void }) => {
+    Layout: ({ onOpenSettings, messagesContent }: { onOpenSettings: () => void; messagesContent: ReactNode }) => {
         layout.renders += 1;
         if (layout.renders > MAX_RENDERS) throw new Error('App renders in a loop');
-        return <div data-testid="layout"><button onClick={onOpenSettings}>stub-settings</button></div>;
+        return <div data-testid="layout"><button onClick={onOpenSettings}>stub-settings</button>{layout.messages && messagesContent}</div>;
     },
 }));
 
@@ -56,6 +58,8 @@ let picked: string;
 let status: Record<string, FirstSyncStatus>;
 let statusFails: boolean;
 let folderMissing: boolean;
+/** Rooms the latest full sync of a complete group could not save. */
+let leftOutRooms: number;
 /** The folder goes away just before the next start. */
 let folderVanishes: boolean;
 /** While set, the status waits for it before it answers. */
@@ -115,6 +119,7 @@ beforeEach(async () => {
     // One store for the page: the last test's run would show here as an earlier run.
     resetSyncProgressStore();
     layout.renders = 0;
+    layout.messages = false;
     signedIn = new Set([SVC]);
     authAnswers = {};
     authFails = false;
@@ -123,6 +128,7 @@ beforeEach(async () => {
     status = { [SVC]: 'pending', [ADDED]: 'pending' };
     statusFails = false;
     folderMissing = false;
+    leftOutRooms = 0;
     folderVanishes = false;
     statusHeld = null;
     statusCalls = 0;
@@ -211,7 +217,7 @@ beforeEach(async () => {
                 configured,
                 folder_missing: folderMissing,
                 services: Object.fromEntries(Object.entries(status).map(([id, value]) =>
-                    [id, { status: folderMissing ? 'folder_missing' : value, left_out_rooms: 0 }])),
+                    [id, { status: folderMissing ? 'folder_missing' : value, left_out_rooms: leftOutRooms }])),
             });
         }),
         http.post('*/api/sync/start-all', async ({ request }) => {
@@ -324,6 +330,27 @@ describe('the first-sync gate at start-up', () => {
         await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: false }]));
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(feature(SVC)).toBe('blogs');
+    });
+
+    it('a complete group with rooms still owed says so above its rooms', async () => {
+        status[SVC] = 'complete';
+        leftOutRooms = 2;
+        layout.messages = true;
+        useAppStore.setState({ selectedConversations: {} });
+        server.use(
+            http.get('*/api/content/groups', () => HttpResponse.json({
+                groups: [{
+                    id: '1', name: '花子🌸', service: SVC, dir_name: '1 花子', group_path: 'g/1 花子',
+                    member_count: 1, is_group_chat: false, is_active: true,
+                    members: [{ id: '1', name: '花子🌸', path: 'g/1 花子/1 花子' }],
+                }],
+                last_sync: {},
+            })),
+            http.post('*/api/content/unread_counts', () => HttpResponse.json({})),
+            http.post('*/api/ui-state', () => new HttpResponse(null, { status: 204 })),
+        );
+        start();
+        expect(await screen.findByTestId('rooms-owed', undefined, SLOW)).toHaveTextContent(i18n.t('memberList.roomsOwed', { count: 2 }));
     });
 
     it('shows the boot screen, and starts nothing, until the status has answered', async () => {
@@ -809,6 +836,37 @@ describe('the output folder', () => {
         expect(folderSaves()).toEqual([{ output_dir: picked }]);
         await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: true }]), SLOW);
         expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'change_folder', outcome: 'saved' });
+    }, 15_000);
+
+    it('a folder just chosen is being checked until the status answers, and then named if it is missing too', async () => {
+        folderMissing = true;
+        start();
+        const dialog = await folderDialog();
+        picked = 'D:\\別のフォルダ🌸';
+        let answer = () => {};
+        statusHeld = new Promise<void>((resolve) => { answer = resolve; });
+        await press(dialog, CHANGE);
+        expect(await screen.findByText(i18n.t('folderMissing.checking'), undefined, SLOW)).toBeInTheDocument();
+        const named = i18n.t('folderMissing.body', { folder: picked });
+        expect(screen.queryByText(named)).toBeNull();
+        statusHeld = null;
+        answer();
+        expect(await screen.findByText(named, undefined, SLOW)).toBeInTheDocument();
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'change_folder', outcome: 'still_missing' });
+    }, 15_000);
+
+    it('Retry takes away the reason of the last choice', async () => {
+        server.use(http.post('*/api/settings/select-folder', () => HttpResponse.json({ path: null, error: 'busy' })));
+        folderMissing = true;
+        start();
+        const dialog = await folderDialog();
+        await press(dialog, CHANGE);
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(CHANGE);
+        statusFails = true;
+        await press(dialog, RETRY);
+        expect(await within(dialog).findByText(i18n.t('folderMissing.checkFailed'), undefined, SLOW)).toBeInTheDocument();
+        expect(within(dialog).queryByRole('alert')).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'retry', outcome: 'status_failed' });
     }, 15_000);
 
     it('a folder that cannot be used says why, saves nothing and keeps the screen', async () => {

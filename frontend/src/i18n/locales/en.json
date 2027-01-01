@@ -384,8 +384,17 @@
     "title": "The save folder can't be found",
     "body": "{{folder}} is not available right now. If it is on an external drive, connect it and try again. SakaDesk has not deleted anything.",
     "change": "Choose another folder",
-    "changeHint": "What is already saved stays in the old folder; a new folder starts from the beginning.",
-    "stillMissing": "The folder doesn't seem to be available yet. Please try again in a moment."
+    "changeHint": "What is already saved stays in the old folder. A folder that already holds a SakaDesk backup carries on from there; an empty one starts from the beginning.",
+    "stillMissing": "The folder doesn't seem to be available yet. Please try again in a moment.",
+    "chosenTitle": "The folder you chose",
+    "checking": "Checking the folder. One moment, please.",
+    "checkFailed": "The folder could not be checked just now. Please try again in a moment.",
+    "pickError": {
+      "not_picked": "Please choose the folder again with \"{{button}}\".",
+      "timeout": "No folder was chosen in time. Close the folder picker, then click \"{{button}}\" again.",
+      "busy": "A folder picker is already open. Close it, then click \"{{button}}\" again.",
+      "cooldown": "Wait a moment, then click \"{{button}}\" again."
+    }
   },
   "about": {
     "title": "About",
@@ -515,9 +524,13 @@
     "title": "Talk",
     "loadingConversations": "Loading conversations...",
     "noConversations": "No conversations found.",
-    "emptySignedOut": "Sign in to see the messages of the members you subscribe to.",
-    "emptySyncing": "Your messages are being saved. They will appear here shortly.",
-    "emptyNoSubscription": "No messages were found for this account. If you have just subscribed, try syncing again in a moment.",
+    "emptySignedOutTitle": "You're not signed in",
+    "emptySignedOutBody": "Sign in to see the messages of the members you subscribe to.",
+    "emptySyncingTitle": "Syncing now",
+    "emptySyncingBody": "Messages will appear here as they are saved.",
+    "emptyNoSubscriptionTitle": "No messages were found for this account",
+    "emptyNoSubscriptionBody": "If you have just subscribed, try syncing again in a moment.",
+    "emptyRoomsOwedTitle": "Not everything is saved yet",
     "roomsOwed_one": "{{count}} conversation is not saved yet. It is tried again at every sync.",
     "roomsOwed_other": "{{count}} conversations are not saved yet. They are tried again at every sync.",
     "loadFailedTitle": "Could not load conversations",

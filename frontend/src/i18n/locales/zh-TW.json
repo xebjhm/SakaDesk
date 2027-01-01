@@ -383,8 +383,17 @@
     "title": "找不到儲存資料夾",
     "body": "目前無法使用 {{folder}}。如果它在外接硬碟上，請接上後再試一次。SakaDesk 沒有刪除任何資料。",
     "change": "改用其他資料夾",
-    "changeHint": "已經存下來的內容會留在原本的資料夾；換到新資料夾會從頭開始。",
-    "stillMissing": "好像還是找不到資料夾，請過一會兒再試一次。"
+    "changeHint": "已經存下來的內容會留在原本的資料夾。如果選的資料夾裡已經有 SakaDesk 的備份，會接著繼續；空的資料夾則會從頭開始。",
+    "stillMissing": "好像還是找不到資料夾，請過一會兒再試一次。",
+    "chosenTitle": "你選的資料夾",
+    "checking": "正在確認資料夾，請稍候。",
+    "checkFailed": "剛才沒能確認資料夾的狀態，請過一會兒再試一次。",
+    "pickError": {
+      "not_picked": "請再按一次「{{button}}」選擇資料夾。",
+      "timeout": "等了一段時間，還沒有選擇資料夾。請關閉資料夾選擇視窗，再按一次「{{button}}」。",
+      "busy": "資料夾選擇視窗已經開啟。請先將其關閉，再按一次「{{button}}」。",
+      "cooldown": "請稍候，再按一次「{{button}}」。"
+    }
   },
   "about": {
     "title": "關於",
@@ -514,9 +523,13 @@
     "title": "聊天",
     "loadingConversations": "正在載入對話...",
     "noConversations": "找不到對話。",
-    "emptySignedOut": "登入後，就能看到你訂閱的成員的訊息。",
-    "emptySyncing": "訊息正在儲存中，稍後就會出現在這裡。",
-    "emptyNoSubscription": "這個帳號目前沒有找到訊息。如果剛訂閱不久，請稍後再同步一次。",
+    "emptySignedOutTitle": "目前沒有登入",
+    "emptySignedOutBody": "登入後，就能看到你訂閱的成員的訊息。",
+    "emptySyncingTitle": "正在同步",
+    "emptySyncingBody": "訊息存好之後就會出現在這裡。",
+    "emptyNoSubscriptionTitle": "這個帳號目前沒有找到訊息",
+    "emptyNoSubscriptionBody": "如果剛訂閱不久，請稍後再同步一次。",
+    "emptyRoomsOwedTitle": "還沒有全部存好",
     "roomsOwed_other": "還有 {{count}} 個對話沒有存到，每次同步都會再試一次。",
     "loadFailedTitle": "無法載入對話",
     "loadFailedBody": "已儲存的訊息沒有遺失，請稍後再試。",

@@ -95,6 +95,7 @@ function App() {
         outputDirInput,
         settingsErrorKey,
         clearSettingsError,
+        clearFolderErrors,
         showSettingsModal,
         setShowSettingsModal,
         showSetupWizard,
@@ -390,7 +391,7 @@ function App() {
     }, []);
 
     // Groups added while the app runs: their sign-in state, and the prompt to connect one.
-    const { connectPromptService, closeConnectPrompt, checkAfterSave } =
+    const { connectPromptService, closeConnectPrompt, checkAfterSave, isSignInChecked } =
         useAddedServices({ ready: prefsHydrated, prefsLoaded, checkAuth });
 
     /** Opens the sign-in dialog of a service; `expired`: it had a sign-in before. */
@@ -404,10 +405,13 @@ function App() {
         const service = useAppStore.getState().activeService;
         if (service) askSignIn(service, isServiceDisconnected(service));
     }, [askSignIn, isServiceDisconnected]);
-    // Unknown while no status has been read, and while the stored sign-in cannot be read.
-    const activeSignedIn = !activeService || !authStatus || isStoreUnavailable(activeService)
-        ? undefined
-        : signedInServices.includes(activeService) && !activeDisconnected;
+    // Unknown while no status has been read, while the stored sign-in cannot be read, and for a group
+    // just added until the status covers it: before that it reads as not signed in whatever is stored.
+    let activeSignedIn: boolean | undefined;
+    if (activeService && authStatus && !isStoreUnavailable(activeService)) {
+        if (signedInServices.includes(activeService) && !activeDisconnected) activeSignedIn = true;
+        else if (isSignInChecked(activeService)) activeSignedIn = false;
+    }
 
     // A sync the user starts may ask to sign in again, also after they closed that dialog. On a
     // service that reads neither connected nor renewing, the status is read again first: without a
@@ -545,8 +549,8 @@ function App() {
     useEffect(() => {
         if (gate.state !== 'folder_missing') return;
         setShowSyncModal(false);
-        return clearSettingsError;
-    }, [gate.state, setShowSyncModal, clearSettingsError]);
+        return clearFolderErrors;
+    }, [gate.state, setShowSyncModal, clearFolderErrors]);
 
     const firstSyncActions = useFirstSyncActions({
         lockedServices: firstSyncLocked ? gate.services : [],
@@ -789,12 +793,11 @@ function App() {
                     <FolderMissingScreen
                         folder={appSettings?.output_dir ?? ''}
                         errorKey={setupFolderErrorKey(folderErrorKey, settingsErrorKey)}
-                        onRetry={refreshGate}
-                        onChangeFolder={async () => {
-                            const outcome = await changeOutputFolder();
-                            if (outcome === 'saved') await refreshGate();
-                            return outcome;
+                        onRetry={() => {
+                            clearFolderErrors();
+                            return refreshGate();
                         }}
+                        onChangeFolder={changeOutputFolder}
                         onReport={firstSyncActions.onReport}
                         quit={firstSyncActions.quit}
                         onQuit={firstSyncActions.onQuit}

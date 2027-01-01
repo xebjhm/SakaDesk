@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import en from '../i18n/locales/en.json';
 import { clientLog } from '../utils/clientLog';
-import { OUTPUT_DIR_ERROR_CODES, outputDirErrorKey, pickOutputFolder, saveErrorKey, setupFolderErrorKey, shortenPath } from './outputFolder';
+import { OUTPUT_DIR_ERROR_CODES, missingFolderErrorKey, outputDirErrorKey, pickOutputFolder, saveErrorKey, setupFolderErrorKey, shortenPath } from './outputFolder';
 
 vi.mock('../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../utils/clientLog')>()), clientLog: vi.fn() }));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(clientLog).mockClear(); });
@@ -75,5 +76,20 @@ describe('setupFolderErrorKey', () => {
         expect(setupFolderErrorKey(null, 'settings.saveFailed')).toBe('settings.saveFailed');
         expect(setupFolderErrorKey(null, 'settings.somethingElse')).toBeNull();
         expect(setupFolderErrorKey(null, null)).toBeNull();
+    });
+});
+
+describe('missingFolderErrorKey', () => {
+    it('has its own text where the Settings one names Browse, and keeps every other key', () => {
+        expect(missingFolderErrorKey('settings.outputDirError.busy')).toBe('folderMissing.pickError.busy');
+        expect(missingFolderErrorKey('settings.outputDirError.root')).toBe('settings.outputDirError.root');
+        expect(missingFolderErrorKey('settings.saveFailed')).toBe('settings.saveFailed');
+    });
+
+    it('covers every English text that names Browse', () => {
+        for (const [code, text] of Object.entries(en.settings.outputDirError)) {
+            const key = `settings.outputDirError.${code}`;
+            expect(missingFolderErrorKey(key) !== key, code).toBe(text.includes('Browse'));
+        }
     });
 });

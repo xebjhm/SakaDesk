@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../__tests__/mocks/server';
 import { clientLog } from '../../utils/clientLog';
 import type { FirstSyncStatus } from '../firstSyncGate';
-import { useFirstSyncGate } from './useFirstSyncGate';
+import { useFirstSyncGate, type StatusRead } from './useFirstSyncGate';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
@@ -75,12 +75,24 @@ describe('useFirstSyncGate', () => {
         await waitFor(() => expect(requests).toBe(1));
 
         statuses = { a: 'complete' };
-        let refreshed!: Promise<void>;
+        let refreshed!: Promise<StatusRead>;
         act(() => { refreshed = result.current.refresh(); });
         await act(async () => { release(); await refreshed; });
 
         expect(requests).toBe(2);
         expect(result.current.state).toBe('open');
+    });
+
+    it('refresh() tells a status that could not be read from an answer', async () => {
+        const { result } = mount();
+        await waitFor(() => expect(result.current.state).toBe('locked'));
+        fail = true;
+        let read: StatusRead | undefined;
+        await act(async () => { read = await result.current.refresh(); });
+        expect(read).toBe('failed');
+        fail = false;
+        await act(async () => { read = await result.current.refresh(); });
+        expect(read).toBe('answered');
     });
 
     it('stays locked when a request fails and opens on complete', async () => {

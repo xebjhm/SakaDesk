@@ -99,6 +99,8 @@ export interface UseSettingsReturn {
     folderErrorKey: string | null;
     /** Dismiss the save error */
     clearSettingsError: () => void;
+    /** Dismiss the save error and the folder problem (the missing-folder screen: on Retry and when it goes) */
+    clearFolderErrors: () => void;
     /** Whether settings modal is visible */
     showSettingsModal: boolean;
     /** Toggle settings modal */
@@ -144,6 +146,10 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
     const settingsReadRef = useRef<object | null>(null);
     const settingsRetryRef = useRef<{ timer?: ReturnType<typeof setTimeout>; count: number }>({ count: 0 });
     const clearSettingsError = useCallback(() => setSettingsErrorKey(null), []);
+    const clearFolderErrors = useCallback(() => {
+        setSettingsErrorKey(null);
+        setFolderErrorKey(null);
+    }, []);
     const [showSettingsModal, setShowSettingsModal] = useState(false);
     const [showSetupWizard, setShowSetupWizard] = useState(false);
     const [setupBlogFullBackup, setSetupBlogFullBackup] = useState(false);
@@ -284,11 +290,11 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
     const handleSelectFolder = useCallback(async (): Promise<void> => { await pickFolder(); }, [pickFolder]);
 
     const changeOutputFolder = useCallback(async (): Promise<FolderChange> => {
-        setSettingsErrorKey(null);
+        clearFolderErrors();
         const path = await pickFolder();
         if (path === null) return 'not_picked';
         return await saveSettings({ output_dir: path }) ? 'saved' : 'refused';
-    }, [pickFolder, saveSettings]);
+    }, [clearFolderErrors, pickFolder, saveSettings]);
 
     // Settings opens or closes: a picked but unsaved folder must not linger (its grant
     // expires anyway), so the field shows the saved folder again and a pick in flight is dropped.
@@ -330,6 +336,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         outputDirInput,
         settingsErrorKey,
         clearSettingsError,
+        clearFolderErrors,
         folderErrorKey,
         showSettingsModal,
         setShowSettingsModal,
