@@ -134,6 +134,16 @@ ClientEvent = Literal[
     # `kind`, `index` and `outcome` codes
     "tour",
     "key_card",
+    # the first-run screens: the first-sync gate and the buttons on it, a sync that
+    # stops moving, script errors (class name and position, never the message),
+    # the Chrome check and a failed sign-in
+    "first_sync_gate",
+    "sync_stall",
+    "gate_action",
+    "js_error",
+    "js_rejection",
+    "chrome_preflight",
+    "login_failure",
 ]
 
 ALLOWED_FIELDS = frozenset(
@@ -187,6 +197,21 @@ ALLOWED_FIELDS = frozenset(
         # recap_load: which read of the home's recap years or the hero's personal poster
         # (0 the first, 1 the quiet re-read after a failure that can heal by itself)
         "attempt",
+        # first_sync_gate: what the gate shows and for how many services
+        "state",
+        "services",
+        # sync_stall: how long the sync has not moved
+        "seconds",
+        # gate_action: the button pressed
+        "action",
+        # js_error / js_rejection: the error's class name and where it was thrown
+        # (``script`` is the script file's base name; ``source`` is the log's own key)
+        "name",
+        "script",
+        "line",
+        "col",
+        # chrome_preflight
+        "result",
     }
 )
 WARNING_EVENTS = frozenset(
@@ -205,6 +230,9 @@ WARNING_EVENTS = frozenset(
         "conv_write_failed",
         "read_state_sync_failed",
         "auth_recheck_failed",
+        "sync_stall",
+        "js_error",
+        "js_rejection",
     }
 )
 
@@ -215,8 +243,35 @@ UI_WAIT_FIELDS = frozenset({"surface", "phase", "wait_ms"})
 
 # Measured numbers: a non-negative integer on every event, never a code string such as "180".
 # ``wait_ms`` is the loading-UX wait; ``first_tile_ms`` and ``visible`` are the media grid's
-# first-paint breadcrumb (``media_grid``, media pipeline 0.5.0); ``attempt`` numbers a recap read.
-NON_NEGATIVE_INT_FIELDS = frozenset({"wait_ms", "first_tile_ms", "visible", "attempt"})
+# first-paint breadcrumb (``media_grid``, media pipeline 0.5.0); ``attempt`` numbers a recap read;
+# ``services``, ``seconds``, ``line`` and ``col`` belong to the first-run screens.
+NON_NEGATIVE_INT_FIELDS = frozenset(
+    {
+        "wait_ms",
+        "first_tile_ms",
+        "visible",
+        "attempt",
+        "services",
+        "seconds",
+        "line",
+        "col",
+    }
+)
+
+# Fields that take only the listed codes on one event. The same key may carry other codes on
+# other events (``reason``), so each set is tied to its event; an omitted field is not checked.
+EVENT_FIELD_VALUES: dict[tuple[str, str], frozenset[str]] = {
+    ("first_sync_gate", "state"): frozenset(
+        {"locked", "opened", "folder_missing", "unknown"}
+    ),
+    ("gate_action", "action"): frozenset(
+        {"retry", "sign_in", "sign_out", "report", "quit", "change_folder"}
+    ),
+    ("chrome_preflight", "result"): frozenset({"present", "missing", "unknown"}),
+    ("login_failure", "reason"): frozenset(
+        {"closed", "timeout", "offline", "failed", "chrome_not_found"}
+    ),
+}
 
 CodeStr = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 FieldValue = Union[StrictBool, StrictInt, CodeStr]
@@ -237,6 +292,15 @@ class ClientLogEntry(BaseModel):
             if isinstance(number, bool) or not isinstance(number, int) or number < 0:
                 raise ValueError(f"{key} must be a non-negative integer")
         return value
+
+    @model_validator(mode="after")
+    def _enumerated_values(self) -> "ClientLogEntry":
+        # Do not echo the value back: it is client-supplied text.
+        for (event, key), allowed in EVENT_FIELD_VALUES.items():
+            if self.event == event and key in self.fields:
+                if self.fields[key] not in allowed:
+                    raise ValueError(f"unknown {event} {key}")
+        return self
 
     @model_validator(mode="after")
     def _ui_wait_is_complete(self) -> "ClientLogEntry":
