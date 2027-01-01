@@ -25,6 +25,8 @@ import { useOshiMirror } from './useOshiMirror'
 
 import { useAuth } from './hooks/useAuth'
 import { useSync } from './hooks/useSync'
+import { useFirstSyncGate } from './hooks/useFirstSyncGate'
+import { useFirstSyncStart } from './hooks/useFirstSyncStart'
 import { needsSignIn, useAddedServices } from './hooks/useAddedServices'
 import { useBackendSyncWatcher } from './hooks/useBackendSyncWatcher'
 import { useSettings } from './hooks/useSettings'
@@ -32,7 +34,6 @@ import { useCtrlWheelZoom, uiZoomOf } from './uiZoom'
 import { LiveSyncModal, SetupWizard, SettingsModal, LoginModal, TosDialog, EntryBackdrop, FirstSyncToast, SettingsErrorToast } from './components'
 import { BrandScope } from '../design/brandScope'
 import { setupFolderErrorKey } from './outputFolder'
-import { celebrateFirstSync } from './firstSyncCelebration'
 import { getLoginPhase } from './components/loginLock'
 import { SkipLink } from './components/SkipLink'
 import { StartupNotice } from './components/StartupNotice'
@@ -114,6 +115,14 @@ function App() {
     // Ctrl + mouse wheel steps the interface zoom setting (the window's only zoom).
     useCtrlWheelZoom(uiZoomOf(appSettings?.ui_zoom), (zoom) => saveSettings({ ui_zoom: zoom }));
 
+    // First-sync gate: a signed-in group whose first sync is not complete never shows the main view.
+    const gate = useFirstSyncGate({
+        authCheckComplete,
+        isConfigured: appSettings ? !!appSettings.is_configured : null,
+        connectedServices,
+    });
+    const { refresh: refreshGate } = gate;
+
     // Sync hook - now syncs ALL connected services independently
     const {
         showSyncModal,
@@ -125,7 +134,8 @@ function App() {
         retrySync,
         startSequentialSync,
         sequentialSyncInfo,
-        hasStartedSyncRef,
+        followedSequence,
+        resumeChecked,
         sessionExpiredService,
         clearSessionExpired,
         isPolling,
@@ -135,12 +145,11 @@ function App() {
         isAuthenticated,
         appSettings,
         connectedServices,
+        gatedServices: gate.services,
+        // Undecided, or no folder to save to: no group is synced in the background yet.
+        holdAutomaticStarts: gate.state === 'checking' || gate.state === 'folder_missing' ? gate.state : null,
         setAuthError,
-        setIsAuthenticated: (auth: boolean) => {
-            if (!auth) {
-                hasStartedSyncRef.current = false;
-            }
-        },
+        setIsAuthenticated: () => {},
         onSyncComplete: () => {
             // Refresh profile on sync complete
             if (activeService) {
@@ -449,8 +458,85 @@ function App() {
         return () => { delete window.__sakadeskMarkVoiceHeard; };
     }, []);
 
-    // ── Feature tour ─────────────────────────────────────────────────
+    // ── First-sync gate ──────────────────────────────────────────────
     const isOnboarding = loginCarousel !== null || showSetupWizard;
+    // The first-sync screen: shown for as long as a group is locked, whatever `showSyncModal` says.
+    const firstSyncLocked = gate.state === 'locked' && !isOnboarding;
+    // Settings that could not be read keep the gate `checking` with no end. The main view shows
+    // then (Settings offers the re-read), until the first decision after they have been read.
+    const settingsUnreadRef = useRef(false);
+    if (settingsReadFailed) settingsUnreadRef.current = true;
+    else if (gate.state !== 'checking') settingsUnreadRef.current = false;
+    const gateOpen = gate.state === 'open' || (gate.state === 'checking' && settingsUnreadRef.current);
+    const showMainView = !isOnboarding && gateOpen && !showSyncModal;
+
+    const { allowStart } = useFirstSyncStart({
+        gate,
+        // Nor behind the terms or the landing screen.
+        held: !tosAccepted || selectedServices.length === 0 || isOnboarding || !resumeChecked,
+        followedSequence,
+        start: startSequentialSync,
+    });
+    // A run ended: the status may have changed. A followed sequence also ends without a new
+    // `syncVersion` (it failed, was refused or was lost), e.g. because the folder is gone.
+    useEffect(() => {
+        if (syncVersion > 0) void refreshGate();
+    }, [syncVersion, refreshGate]);
+    const wasFollowingRef = useRef(false);
+    useEffect(() => {
+        if (wasFollowingRef.current && !followedSequence) void refreshGate();
+        wasFollowingRef.current = followedSequence !== null;
+    }, [followedSequence, refreshGate]);
+
+    // What happens after every successful sign-in. The prompt closes before the status is read.
+    const [signedIn, setSignedIn] = useState<{ service: string; added: boolean } | null>(null);
+    const handleLoginSuccess = async (service: string): Promise<void> => {
+        const added = service === connectPromptService;
+        allowStart(service);
+        await checkAuth();
+        if (service === loginPromptService) clearLoginPrompt(service, true);
+        if (added) closeConnectPrompt();
+        await refreshGate();
+        setSignedIn({ service, added });
+    };
+    // Its second half, in an effect: here `gate` holds the decision made after that sign-in.
+    // A group the gate holds is started by it, and a first-launch step starts nothing.
+    // Each sign-in is handled once, by its identity. The effect sets no state and does not depend
+    // on `startSync`, which is a new function on every render: it could run again and again.
+    const startSyncRef = useRef(startSync);
+    useEffect(() => { startSyncRef.current = startSync; }, [startSync]);
+    const handledSignInRef = useRef<typeof signedIn>(null);
+    useEffect(() => {
+        if (!signedIn || handledSignInRef.current === signedIn || gate.state === 'checking') return;
+        handledSignInRef.current = signedIn;
+        const { service, added } = signedIn;
+        if (isOnboarding || gate.state === 'folder_missing' || gate.services.includes(service)) return;
+        if (added) useAppStore.getState().addInitialSyncService(service);
+        void startSyncRef.current(false, service);
+    }, [signedIn, gate, isOnboarding]);
+
+    // The setup wizard was completed in this launch.
+    const [setupCompleted, setSetupCompleted] = useState(false);
+    // The gate opens: the groups whose first sync completed open on Messages, and the one of the
+    // setup is celebrated. A group that left because its login is gone completed nothing.
+    const gatePassRef = useRef<{ locked: string[]; completed: string[]; celebrated: boolean }>({ locked: [], completed: [], celebrated: false });
+    useEffect(() => {
+        const pass = gatePassRef.current;
+        for (const service of pass.locked) {
+            if (!gate.services.includes(service) && connectedServices.includes(service)) pass.completed.push(service);
+        }
+        pass.locked = gate.services;
+        if (gate.state !== 'open' || pass.completed.length === 0) return;
+        for (const service of pass.completed) setActiveFeature(service, 'messages');
+        pass.completed = [];
+        if (setupCompleted && !pass.celebrated) {
+            pass.celebrated = true;
+            setShowFirstSyncToast(true);
+            clientLog('celebration', { target: 'first_sync', outcome: 'shown' });
+        }
+    }, [gate, connectedServices, setupCompleted, setActiveFeature]);
+
+    // ── Feature tour ─────────────────────────────────────────────────
     const openDialogs = useOpenDialogCount();
     const callShowing = useCallShowing();
     const updateNotice = useUpdateNoticeDue();
@@ -465,7 +551,7 @@ function App() {
         getFeature: () => (activeService && useAppStore.getState().activeFeatures[activeService]) || 'messages',
         setFeature: (feature) => { if (activeService) setActiveFeature(activeService, feature); },
         // The search dialog is the tour's own (nothing else can open it while the tour runs); any other counts.
-        interrupted: isOnboarding || showSyncModal || callShowing || updateNotice || openDialogs > (tourSearch.isOpen ? 1 : 0),
+        interrupted: isOnboarding || !gateOpen || showSyncModal || callShowing || updateNotice || openDialogs > (tourSearch.isOpen ? 1 : 0),
     });
     // Desktop toast click: the pywebview host calls window.__sakadeskOpenChat(target). The chat it
     // opens (here) or the Memories page (below) stays on show: a running tour ends without going
@@ -487,9 +573,8 @@ function App() {
         return () => { delete window.__sakadeskOpenMemories; };
     }, [giveWay]);
 
-    // The setup wizard was completed in this launch: the tour waits to start. Its mark is written
-    // once the saved prefs are loaded, and before useTourStart (below) reads the marks.
-    const [setupCompleted, setSetupCompleted] = useState(false);
+    // After the setup the tour waits to start. Its mark is written once the saved prefs are
+    // loaded, and before useTourStart (below) reads the marks.
     useEffect(() => {
         if (setupCompleted && prefsLoaded) markTourPending();
     }, [setupCompleted, prefsLoaded]);
@@ -498,7 +583,7 @@ function App() {
     const mainViewReady = authCheckComplete && prefsHydrated && tosAccepted && selectedServices.length > 0 && appSettings !== null;
     const { inviteShown, acceptInvite, declineInvite, replay } = useTourStart({
         prefsLoaded,
-        idle: mainViewReady && !isOnboarding && !showSyncModal && !showFirstSyncToast && !!activeService
+        idle: mainViewReady && showMainView && !showFirstSyncToast && !!activeService
             && openDialogs === 0 && !callShowing && !updateNotice && settingsErrorKey === null,
         // One invitation at a time: the one to app usage notes goes first.
         inviteWaitsFor: usageDue ? 'usage_invite' : usageAsked ? null : 'usage_unread',
@@ -512,16 +597,15 @@ function App() {
     // prefs cache is hydrated (a returning/upgrading user's acceptance lives in
     // the backend, not the empty mount-time cache). Gating on ToS before
     // hydration would bounce those users back into the dialog.
-    if (!authCheckComplete || !prefsHydrated) {
-        return (
-            <BrandScope className="flex h-screen items-center justify-center bg-window">
-                {/* The Spinner is the status (named by its label, shown under reduced motion). */}
-                <span data-testid="boot-screen">
-                    <Spinner size="md" label={t('common.loading')} labelVisibility="auto" />
-                </span>
-            </BrandScope>
-        );
-    }
+    const bootScreen = (
+        <BrandScope className="flex h-screen items-center justify-center bg-window">
+            {/* The Spinner is the status (named by its label, shown under reduced motion). */}
+            <span data-testid="boot-screen">
+                <Spinner size="md" label={t('common.loading')} labelVisibility="auto" />
+            </span>
+        </BrandScope>
+    );
+    if (!authCheckComplete || !prefsHydrated) return bootScreen;
 
     // Show ToS dialog on first launch (blocks all other content until accepted)
     if (!tosAccepted) {
@@ -560,37 +644,25 @@ function App() {
         );
     }
 
+    // The first-sync gate has not decided yet (the first-launch steps do not wait for it).
+    if (!isOnboarding && gate.state === 'checking' && !gateOpen) return bootScreen;
+
     const handleSetupComplete = async () => {
-        if (outputDirInput.trim()) {
-            // Save output_dir only — blogs_full_backup is deferred until after
-            // sync completes so blog downloads don't compete for bandwidth.
-            const success = await saveSettings({
-                output_dir: outputDirInput.trim(),
-            });
-            if (!success) {
-                // The wizard stays; the reason shows by its folder field (the toast waits for the dialogs to close).
-                clientLog('setup_save_failed', { reason: 'save_refused' });
-            } else {
-                setShowSetupWizard(false);
-                setSetupCompleted(true);
-                // Sequential sync: one service at a time with blocking modal
-                const servicesToSync = connectedServices.length > 0
-                    ? connectedServices
-                    : [];
-                if (servicesToSync.length > 0) {
-                    const outcome = await startSequentialSync(servicesToSync);
-                    // Tier-B celebration of the first complete sync (spec §9, decision D11).
-                    if (celebrateFirstSync(outcome)) setShowFirstSyncToast(true);
-                }
-                // Now save blogs_full_backup — the useSettings hook will
-                // auto-start blog backup via /api/blogs/backup/start. Saved after a
-                // cancelled sync too: Cancel stops the message sync, it does not undo
-                // the blog backup the user chose in the wizard.
-                if (setupBlogFullBackup) {
-                    await saveSettings({ blogs_full_backup: true });
-                }
-            }
+        if (!outputDirInput.trim()) return;
+        // Both choices in one save: nothing is left to store after the first sync.
+        const success = await saveSettings({
+            output_dir: outputDirInput.trim(),
+            blogs_full_backup: setupBlogFullBackup,
+        });
+        if (!success) {
+            // The wizard stays; the reason shows by its folder field (the toast waits for the dialogs to close).
+            clientLog('setup_save_failed', { reason: 'save_refused' });
+            return;
         }
+        setShowSetupWizard(false);
+        setSetupCompleted(true);
+        // The gate starts the first sync of the groups it locks.
+        await refreshGate();
     };
 
     // Login carousel is active — show LoginModal for current service
@@ -599,13 +671,20 @@ function App() {
     return (
         <div className="flex h-screen flex-col overflow-hidden bg-window font-sans">
             {/* The layout (and with it <main id="sd-main">) renders only when none of these hold back. */}
-            {!isOnboarding && !showSyncModal && activeService && <SkipLink targetId="sd-main" />}
+            {showMainView && activeService && <SkipLink targetId="sd-main" />}
 
             <div className="flex flex-1 overflow-hidden">
-                {/* First launch (login carousel, setup, first sync) and blocking syncs: the brand orbs behind the dialogs (spec §9). The layout is hidden meanwhile. */}
-                {(isOnboarding || showSyncModal) && <EntryBackdrop />}
-                {/* Sync Modal — pass sequentialSyncInfo for multi-service progress */}
-                {showSyncModal && <LiveSyncModal sequentialSyncInfo={sequentialSyncInfo} onClose={() => setShowSyncModal(false)} onCancel={() => cancelSync()} onRetry={() => void retrySync()} />}
+                {/* First launch (login carousel, setup), the first-sync gate and blocking syncs: the brand orbs behind the dialogs (spec §9). The layout is hidden meanwhile. */}
+                {(isOnboarding || showSyncModal || gate.state === 'locked' || gate.state === 'folder_missing') && <EntryBackdrop />}
+                {/* Sync Modal — pass sequentialSyncInfo for multi-service progress. While the gate is locked it stays, and "try again" starts the locked groups. */}
+                {(showSyncModal || firstSyncLocked) && (
+                    <LiveSyncModal
+                        sequentialSyncInfo={sequentialSyncInfo}
+                        onClose={() => setShowSyncModal(false)}
+                        onCancel={() => cancelSync()}
+                        onRetry={() => void retrySync(firstSyncLocked ? gate.services : undefined)}
+                    />
+                )}
 
                 {/* Login Carousel (first-launch only) — shown BEFORE SetupWizard */}
                 {loginCarouselService && (
@@ -614,7 +693,7 @@ function App() {
                         featureId="messages"
                         onClose={advanceLoginCarousel}
                         onSuccess={async () => {
-                            await checkAuth();
+                            await handleLoginSuccess(loginCarouselService);
                             advanceLoginCarousel();
                         }}
                         isFreshPrompt={true}
@@ -698,12 +777,7 @@ function App() {
                             setClosedLoginPrompt(loginPromptService);
                             clearLoginPrompt(loginPromptService, false);
                         }}
-                        onSuccess={async () => {
-                            await checkAuth();
-                            clearLoginPrompt(loginPromptService, true);
-                            // Restart sync for this service
-                            startSync(false, loginPromptService);
-                        }}
+                        onSuccess={() => handleLoginSuccess(loginPromptService)}
                         isDisconnected={loginPromptService !== firstSignInService}
                     />
                 )}
@@ -714,13 +788,7 @@ function App() {
                         serviceId={connectPromptService}
                         featureId="messages"
                         onClose={closeConnectPrompt}
-                        onSuccess={async () => {
-                            await checkAuth();
-                            const svc = connectPromptService;
-                            closeConnectPrompt();
-                            useAppStore.getState().addInitialSyncService(svc);
-                            startSync(false, svc);
-                        }}
+                        onSuccess={() => handleLoginSuccess(connectPromptService)}
                         isFreshPrompt={true}
                     />
                 )}
@@ -733,8 +801,8 @@ function App() {
                     onOpenSettings={openSettingsModal}
                 />
 
-                {/* Main 3-zone layout — hidden during onboarding and sync to show clean background */}
-                {!isOnboarding && !showSyncModal && (
+                {/* Main 3-zone layout — hidden during onboarding, a first sync and blocking syncs to show clean background */}
+                {showMainView && (
                     <Layout
                         onAddService={() => {/* AddServiceModal will be triggered from ServiceRail */}}
                         onOpenSettings={openSettingsModal}
@@ -755,8 +823,8 @@ function App() {
                         }
                     />
                 )}
-                {!isOnboarding && !showSyncModal && <UsageInvite onSee={seeUsageNote} held={settingsErrorKey !== null || tour.active || inviteShown} />}
-                {!isOnboarding && !showSyncModal && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} held={settingsErrorKey !== null || updateNotice} />}
+                {showMainView && <UsageInvite onSee={seeUsageNote} held={settingsErrorKey !== null || tour.active || inviteShown} />}
+                {showMainView && inviteShown && <TourInvite onAccept={acceptInvite} onDecline={declineInvite} held={settingsErrorKey !== null || updateNotice} />}
                 <Tour tour={tour} />
                 {/* The one copy of message text: its right-click menu and its toast. */}
                 <MessageTextMenuHost />

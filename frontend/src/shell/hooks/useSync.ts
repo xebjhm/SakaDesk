@@ -16,6 +16,8 @@
  *     isAuthenticated: true,
  *     appSettings: settings,
  *     connectedServices: ['hinatazaka46'],
+ *     gatedServices: [],
+ *     holdAutomaticStarts: null,
  *     setAuthError: setError,
  *     setIsAuthenticated: setAuth,
  *   });
@@ -130,8 +132,9 @@ export interface UseSyncReturn {
      */
     cancelSync: (service?: string) => Promise<void>;
     /** Start the last blocking sync or verify again (the dialog's "try again");
-     *  after a sequence, only the services that failed. */
-    retrySync: () => Promise<void>;
+     *  after a sequence, only the services that failed. With `services` (the groups the
+     *  first-sync gate holds) a blocking sequence of those is started instead. */
+    retrySync: (services?: string[]) => Promise<void>;
     /** Start sync for all connected services */
     startSyncAllServices: (blocking: boolean) => Promise<void>;
     /** Start a sequential sync (one backend sequence in the backend's fixed service order,
@@ -139,8 +142,12 @@ export interface UseSyncReturn {
     startSequentialSync: (services: string[]) => Promise<SequentialSyncOutcome>;
     /** Info about the current sequential sync (null if not running) */
     sequentialSyncInfo: SequentialSyncInfo | null;
-    /** Ref tracking whether initial sync has started */
-    hasStartedSyncRef: React.MutableRefObject<boolean>;
+    /** The services of the blocking sequence this window follows, from its start (or its adoption
+     *  after a reload) until it has ended; null when there is none. */
+    followedSequence: string[] | null;
+    /** The backend was asked for a blocking sequence still running from before a reload: one that
+     *  was found is followed by now. False until the user is signed in and the app is configured. */
+    resumeChecked: boolean;
     /** Service ID that triggered session expiry (shows LoginModal) */
     sessionExpiredService: string | null;
     /** Clear the session expiry state */
@@ -274,6 +281,10 @@ interface UseSyncOptions {
     appSettings: AppSettings | null;
     /** List of connected service IDs */
     connectedServices: string[];
+    /** Groups the start-up sync leaves alone: the first-sync gate starts them */
+    gatedServices: string[];
+    /** Why no start-up sync goes out for now: the first-sync gate has not decided, or the output folder is missing. Null: it may */
+    holdAutomaticStarts: 'checking' | 'folder_missing' | null;
     /** Callback to set auth error (kept for interface compatibility) */
     setAuthError: (error: string | null) => void;
     /** Callback to update auth state (kept for interface compatibility) */
@@ -288,6 +299,8 @@ export function useSync({
     isAuthenticated,
     appSettings,
     connectedServices,
+    gatedServices,
+    holdAutomaticStarts,
     setAuthError: _setAuthError,  // Kept for interface compatibility
     setIsAuthenticated: _setIsAuthenticated,  // Kept for interface compatibility
     onSyncComplete,
@@ -374,9 +387,11 @@ export function useSync({
     const sequenceCancelledRef = useRef(false);
     // The last read of a sequence that ran to its end: why it failed, what it left out.
     const endedSequenceRef = useRef<SequenceSnapshot | null>(null);
-    // The followed sequence's outcome promise: a second request (the startup effect
-    // racing the setup wizard) joins it instead of posting another start-all.
+    // The followed sequence's outcome promise: a second request joins it instead of
+    // posting another start-all.
     const activeSequenceRef = useRef<Promise<SequentialSyncOutcome> | null>(null);
+    // `activeSequenceRef` for rendering: set and cleared together with it.
+    const [followedSequence, setFollowedSequence] = useState<string[] | null>(null);
 
     const unmountSignal = useUnmountSignal();
     // Per-service generation of the progress chain: a chain that was cancelled and
@@ -397,7 +412,6 @@ export function useSync({
     // Per-service run_id of the last /api/sync/progress response a poller handled;
     // lets the backend-sync watcher skip runs the frontend already processed.
     const handledRunIdRef = useRef<Record<string, number>>({});
-    const hasStartedSyncRef = useRef(false);
     // Track which services have already been synced on startup (to sync newly connected services)
     const syncedServicesRef = useRef<Set<string>>(new Set());
     // --- Refs to break dependency cascades ---
@@ -637,7 +651,6 @@ export function useSync({
                         }
                         updateProgress({ state: 'error', detail: i18n.t('sync.sessionExpired'), detail_code: 'session_expired' });
                         useAppStore.getState().removeInitialSyncService(service);
-                        hasStartedSyncRef.current = false;
                     } else if (data.error_code === 'refresh_failed' || data.detail === 'REFRESH_FAILED') {
                         log(`${service}: refresh failed detected - possible bug${inCooldown ? ' (suppressed - reconnect cooldown)' : ''}`);
                         if (!inCooldown) {
@@ -648,7 +661,6 @@ export function useSync({
                         }
                         updateProgress({ state: 'error', detail: i18n.t('sync.refreshFailed'), detail_code: 'refresh_failed' });
                         useAppStore.getState().removeInitialSyncService(service);
-                        hasStartedSyncRef.current = false;
                     } else if (data.error_code === 'cancelled' || data.detail === 'CANCELLED') {
                         updateProgress(stopped());
                         if (blocking && service === currentActiveService) closeDialogSoon();
@@ -1092,10 +1104,6 @@ export function useSync({
     }, [postStartAll, pollSyncProgress]);
 
     const runSequentialSync = useCallback(async (services: string[]): Promise<SequentialSyncOutcome> => {
-        // Prevent startup sync effect from also triggering these services
-        services.forEach(s => syncedServicesRef.current.add(s));
-        hasStartedSyncRef.current = true;
-
         lastRequestRef.current = { kind: 'sequence', services };
         openDialog();
         sequenceCancelledRef.current = false;
@@ -1130,6 +1138,8 @@ export function useSync({
     const startSequentialSync = useCallback((services: string[]): Promise<SequentialSyncOutcome> => {
         if (services.length === 0) return Promise.resolve({ completed: 0, failed: 0, cancelled: false });
         if (activeSequenceRef.current) return activeSequenceRef.current;
+        // The startup effect must not start these as well.
+        services.forEach(s => syncedServicesRef.current.add(s));
         // Same rule as startAllInBackground: a service already polling or starting (App's own
         // startSync right after a login) is left out; a second start would hit the official API
         // twice on a single-session token.
@@ -1142,13 +1152,15 @@ export function useSync({
         const run = runSequentialSync(fresh).finally(() => {
             fresh.forEach(s => { startingRef.current[s] = false; });
             activeSequenceRef.current = null;
+            setFollowedSequence(null);
         });
         activeSequenceRef.current = run;
+        setFollowedSequence(fresh);
         return run;
     }, [runSequentialSync]);
 
-    const retrySync = useCallback(async () => {
-        const request = lastRequestRef.current;
+    const retrySync = useCallback(async (services?: string[]) => {
+        const request: BlockingRequest | null = services ? { kind: 'sequence', services } : lastRequestRef.current;
         if (!request) return;
         if (request.kind === 'sequence') {
             // The sequence is over, but a poller may still wait for its last read: end it, or its
@@ -1168,80 +1180,85 @@ export function useSync({
         else await startAllInBackground(connectedServices);
     }, [connectedServices, startSequentialSync, startAllInBackground]);
 
+    // Stable refs, so that the two effects below run only when their own inputs change: the
+    // callbacks are recreated on most renders (`onSyncComplete` is a new function each time), and
+    // a re-run would drop the queue read that is out.
+    const watchSequenceRef = useRef(watchSequence);
+    const endSequenceRef = useRef(endSequence);
+    const startAllInBackgroundRef = useRef(startAllInBackground);
+    useEffect(() => {
+        watchSequenceRef.current = watchSequence;
+        endSequenceRef.current = endSequence;
+        startAllInBackgroundRef.current = startAllInBackground;
+    }, [watchSequence, endSequence, startAllInBackground]);
+
     // A blocking sequence still running in the backend (window reload, crash):
     // reopen its dialog and follow it to the end.
     // Checked once, after login and setup (before that no sync can exist).
-    const resumeCheckedRef = useRef(false);
+    const [resumeChecked, setResumeChecked] = useState(false);
     const canResume = !!isAuthenticated && !!appSettings?.is_configured;
     useEffect(() => {
-        if (!canResume || resumeCheckedRef.current) return;
-        resumeCheckedRef.current = true;
+        if (!canResume || resumeChecked) return;
         let cancelled = false;
+        const adopt = (seq: SequenceSnapshot | null | undefined) => {
+            if (!seq || seq.state !== 'running' || !seq.blocking || sequenceIdRef.current !== null) return;
+            if (activeSequenceRef.current) return;
+            clientLog('sync_sequence_resumed', { count: seq.services.length });
+            seq.services.forEach(s => syncedServicesRef.current.add(s));
+            sequenceIdRef.current = seq.id;
+            lastRequestRef.current = { kind: 'sequence', services: seq.services };
+            openDialog();
+            activeSequenceRef.current = watchSequenceRef.current(seq.id)
+                .then((outcome) => { endSequenceRef.current(outcome); return outcome; })
+                .finally(() => {
+                    activeSequenceRef.current = null;
+                    setFollowedSequence(null);
+                });
+            setFollowedSequence(seq.services);
+        };
         void (async () => {
             const result = await pollJson<SyncQueueSnapshot>(
                 'sync_queue_resume',
                 '/api/sync/queue',
                 { signal: unmountSignal(), replace: true },
             );
-            if (cancelled || result.status !== 'ok') return;
-            const seq = result.data.sequence;
-            if (!seq || seq.state !== 'running' || !seq.blocking || sequenceIdRef.current !== null) return;
-            if (activeSequenceRef.current) return;
-            clientLog('sync_sequence_resumed', { count: seq.services.length });
-            seq.services.forEach(s => syncedServicesRef.current.add(s));
-            hasStartedSyncRef.current = true;
-            sequenceIdRef.current = seq.id;
-            lastRequestRef.current = { kind: 'sequence', services: seq.services };
-            openDialog();
-            const run = watchSequence(seq.id).then((outcome) => { endSequence(outcome); return outcome; });
-            activeSequenceRef.current = run.finally(() => { activeSequenceRef.current = null; });
+            if (cancelled) return;
+            if (result.status === 'ok') adopt(result.data.sequence);
+            // Also when the queue could not be read: a start then joins what runs in the backend.
+            setResumeChecked(true);
         })();
         return () => { cancelled = true; };
-    }, [canResume, watchSequence, endSequence, unmountSignal, openDialog]);
+    }, [canResume, resumeChecked, unmountSignal, openDialog]);
 
-    // Stable refs for startSequentialSync / startAllInBackground so Effect 1 can call
-    // them without depending on them (no re-run when they are recreated).
-    const startSequentialSyncRef = useRef(startSequentialSync);
-    useEffect(() => { startSequentialSyncRef.current = startSequentialSync; }, [startSequentialSync]);
-    const startAllInBackgroundRef = useRef(startAllInBackground);
-    useEffect(() => { startAllInBackgroundRef.current = startAllInBackground; }, [startAllInBackground]);
-
-    // Effect 1: Startup sync — one-time per newly connected service
+    // Effect 1: Startup sync — one-time per newly connected service, in the background.
     // Only fires when app is fully configured (output_dir set) to avoid premature sync
-    // that triggers SESSION_EXPIRED errors during onboarding.
+    // that triggers SESSION_EXPIRED errors during onboarding, and once a sequence from before a
+    // reload has been looked for. Groups in `gatedServices` are left to the first-sync gate, and
+    // nothing starts while `holdAutomaticStarts` is set. A missing folder leaves one breadcrumb each
+    // time; `checking` leaves none: it is the short wait of every start.
+    const holdLoggedRef = useRef(false);
     useEffect(() => {
-        if (!isAuthenticated || !appSettings || connectedServices.length === 0) return;
-        // Don't start sync until app is fully configured (prevents re-login dialog during onboarding)
-        if (!appSettings.is_configured) return;
-        // Don't start sync while sequential sync is running
-        if (sequentialSyncServiceRef.current !== null || activeSequenceRef.current !== null) return;
+        if (holdAutomaticStarts !== 'folder_missing') holdLoggedRef.current = false;
+        if (!isAuthenticated || !appSettings?.is_configured || !resumeChecked) return;
+        // Not while a sequential sync is running: this runs again when it has ended.
+        if (followedSequence || activeSequenceRef.current !== null) return;
 
-        const newServices = connectedServices.filter(s => !syncedServicesRef.current.has(s));
+        const newServices = connectedServices.filter(s => !syncedServicesRef.current.has(s) && !gatedServices.includes(s));
         if (newServices.length === 0) return;
+        if (holdAutomaticStarts) {
+            if (holdAutomaticStarts === 'folder_missing' && !holdLoggedRef.current) {
+                holdLoggedRef.current = true;
+                clientLog('sync_start_skipped', { reason: 'folder_missing', count: newServices.length });
+            }
+            return;
+        }
 
         newServices.forEach(s => syncedServicesRef.current.add(s));
         log(`Startup sync for new services: ${newServices.join(', ')}`);
 
-        const isFirstSync = !hasStartedSyncRef.current;
-        hasStartedSyncRef.current = true;
-
-        // One backend sequence (S1, spec 2026-11-10), never N parallel starts:
-        // a fresh output folder gets the blocking dialog, otherwise it runs quietly.
-        if (isFirstSync) {
-            fetch('/api/settings/fresh')
-                .then(res => res.json())
-                .then(data => {
-                    if (data.is_fresh) void startSequentialSyncRef.current(newServices);
-                    else void startAllInBackgroundRef.current(newServices);
-                })
-                .catch((err) => {
-                    log('Failed to check fresh status, starting non-blocking sync:', err);
-                    void startAllInBackgroundRef.current(newServices);
-                });
-        } else {
-            void startAllInBackgroundRef.current(newServices);
-        }
-    }, [isAuthenticated, appSettings, connectedServices]);
+        // One backend sequence (S1, spec 2026-11-10), never N parallel starts.
+        void startAllInBackgroundRef.current(newServices);
+    }, [isAuthenticated, appSettings, connectedServices, gatedServices, holdAutomaticStarts, resumeChecked, followedSequence]);
 
     // Backend-started syncs (the AutoSyncScheduler, tray "Sync now") are followed by
     // useBackendSyncWatcher through these two helpers; the frontend no longer
@@ -1269,7 +1286,8 @@ export function useSync({
         startSyncAllServices,
         startSequentialSync,
         sequentialSyncInfo,
-        hasStartedSyncRef,
+        followedSequence,
+        resumeChecked,
         sessionExpiredService,
         clearSessionExpired,
         isPolling,

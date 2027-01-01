@@ -101,6 +101,48 @@ describe('useFirstSyncGate', () => {
         expect(result.current.state).toBe('open');
     });
 
+    it('does not lock on an answer that was asked for before the app was configured', async () => {
+        let releaseFirst = () => {};
+        let releaseSecond = () => {};
+        hold = new Promise<void>(resolve => { releaseFirst = resolve; });
+        const { result, rerender } = mount({ isConfigured: false });
+        await waitFor(() => expect(requests).toBe(1));
+
+        rerender({ authCheckComplete: true, isConfigured: true, connectedServices: ['a'] });
+        expect(result.current.state).toBe('checking');
+
+        // The first answer says `pending`, as everything does while nothing is configured.
+        statuses = { a: 'complete' };
+        hold = new Promise<void>(resolve => { releaseSecond = resolve; });
+        releaseFirst();
+        // The second request goes out only after the first answer was taken in.
+        await waitFor(() => expect(requests).toBe(2));
+        await act(async () => { await Promise.resolve(); });
+        expect(result.current.state).toBe('checking');
+
+        releaseSecond();
+        await waitFor(() => expect(result.current.state).toBe('open'));
+        expect(gateLogs()).not.toContainEqual(expect.objectContaining({ state: 'locked' }));
+    });
+
+    it('logs once that the lock is held without an answer, per episode', async () => {
+        const { result } = mount();
+        await waitFor(() => expect(result.current.state).toBe('locked'));
+        fail = true;
+        await act(() => result.current.refresh());
+        await act(() => result.current.refresh());
+        fail = false;
+        await act(() => result.current.refresh());
+        statuses = { a: 'unknown' };
+        await act(() => result.current.refresh());
+
+        expect(gateLogs()).toEqual([
+            { state: 'locked', services: 1 },
+            { state: 'locked', services: 1, reason: 'status_failed' },
+            { state: 'locked', services: 1, reason: 'status_unknown' },
+        ]);
+    });
+
     it('logs each state change once', async () => {
         const { result } = mount();
         await waitFor(() => expect(result.current.state).toBe('locked'));

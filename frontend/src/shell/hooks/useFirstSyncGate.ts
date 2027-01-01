@@ -8,7 +8,8 @@
  * is out makes another request after it, and resolves only when that one has
  * been answered (or has failed).
  *
- * One `first_sync_gate` breadcrumb per change of what the gate shows.
+ * One `first_sync_gate` breadcrumb per change of what the gate shows, and one each time a locked
+ * gate starts to be held only because the status could not be told (`state: locked` with a `reason`).
  *
  * @module useFirstSyncGate
  */
@@ -99,9 +100,21 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
     );
 
     const loggedRef = useRef<string>();
+    /** The gate is locked on an earlier answer: the latest request failed or answered `unknown`. */
+    const keptRef = useRef(false);
     useEffect(() => {
         previousRef.current = decision;
         if (decision.state === 'checking') return;
+
+        let keptReason: string | undefined;
+        if (decision.state === 'locked') {
+            if (usable?.failed) keptReason = 'status_failed';
+            else if (decision.services.some(s => usable?.status?.services[s]?.status === 'unknown')) keptReason = 'status_unknown';
+        }
+        if (keptReason && !keptRef.current) {
+            clientLog('first_sync_gate', { state: 'locked', services: decision.services.length, reason: keptReason });
+        }
+        keptRef.current = keptReason !== undefined;
 
         // The log's `unknown`: open only because the status could not be told.
         let state: string = decision.state === 'open' ? 'opened' : decision.state;

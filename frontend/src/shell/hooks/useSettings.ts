@@ -48,7 +48,7 @@ export const appSettingsStore = createStore<{ appSettings: AppSettings | null }>
  *
  * Follows the store through ordinary React state, not `useSyncExternalStore` (zustand's `useStore`):
  * React renders an external store change before the code that awaits `saveSettings` goes on. The
- * first-launch setup starts its sync there, and the startup sync effect must not run before that.
+ * first-launch setup closes its wizard there, in the same render as the saved settings.
  */
 export function useAppSettings(): AppSettings | null {
     const [appSettings, setSnapshot] = useState(() => appSettingsStore.getState().appSettings);
@@ -250,9 +250,8 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
             // Only a folder save rewrites the field: a picked but unsaved folder survives other saves.
             if (savesFolder) setOutputDirInput(data.output_dir);
 
-            // Blog backup toggle: start/stop backup on setting change.
-            // During first-launch setup, App.tsx defers saving blogs_full_backup
-            // until after sync completes, so this fires at the right time.
+            // Blog backup toggle: start/stop backup on setting change. The first-launch setup
+            // saves the choice together with the folder, so a backup chosen there starts now.
             if ('blogs_full_backup' in updates && data.is_configured) {
                 const { selectedServices: services } = useAppStore.getState();
                 // Filter to services that actually support blogs (excludes yodel)

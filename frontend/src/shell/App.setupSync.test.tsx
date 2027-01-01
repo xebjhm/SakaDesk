@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse, delay } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { server } from '../__tests__/mocks/server';
 import App from './App';
 import { AuthProvider } from './context/AuthContext';
@@ -19,9 +19,8 @@ vi.mock('../core/layout', async (importOriginal) => ({
 const FOLDER = 'C:\\SakaDesk-データ';
 const SERVICE = 'hinatazaka46';
 
-// First-launch setup saves the folder, then starts its own blocking sync. The saved settings must
-// not reach useSync's startup effect before that sync is registered: the effect would then read
-// /api/settings/fresh and could start the same groups a second time.
+// First-launch setup saves the folder; the first-sync gate then locks the group and starts its one
+// blocking sync. useSync's startup effect must leave that group alone, before and after that sync.
 describe('App setup: the first sync', () => {
     /** The setup requests in the order the backend received them. */
     let requests: string[];
@@ -56,6 +55,7 @@ describe('App setup: the first sync', () => {
             output_dir: '', auto_sync_enabled: false, sync_interval_minutes: 30,
             adaptive_sync_enabled: false, blogs_full_backup: false, is_configured: false,
         };
+        let synced = false;
         server.use(
             http.get('*/api/app-state/prefs', () => HttpResponse.json({})),
             http.patch('*/api/app-state/prefs', () => HttpResponse.json({ ok: true })),
@@ -70,16 +70,17 @@ describe('App setup: the first sync', () => {
                 return HttpResponse.json({ ...settings, output_dir: FOLDER, is_configured: true });
             }),
             http.post('*/api/settings/select-folder', () => HttpResponse.json({ path: FOLDER })),
-            // Slow: it answers after the setup's own sync has ended, when a second start would go through.
-            http.get('*/api/settings/fresh', async () => {
-                requests.push('read fresh');
-                await delay(50);
-                return HttpResponse.json({ is_fresh: false });
-            }),
+            http.post('*/api/blogs/backup/stop', () => HttpResponse.json({ ok: true })),
+            http.get('*/api/sync/first-status', () => HttpResponse.json({
+                configured: true, folder_missing: false,
+                services: { [SERVICE]: { status: synced ? 'complete' : 'pending', left_out_rooms: 0 } },
+            })),
             http.post('*/api/sync/start-all', async ({ request }) => {
                 const { services, blocking } = await request.json() as { services: string[]; blocking: boolean };
                 requests.push(`start-all ${services.join()} ${blocking ? 'blocking' : 'background'}`);
-                return reply();
+                const response = reply();
+                synced = response.ok;
+                return response;
             }),
             // The sequence has already ended when the app first asks for it.
             http.get('*/api/sync/queue', () => HttpResponse.json({
@@ -96,7 +97,7 @@ describe('App setup: the first sync', () => {
         await user.click(screen.getByRole('button', { name: 'Start Using SakaDesk' }));
     }
 
-    /** The one start and its outcome, and nothing after it (longer than the slow `fresh` answer). */
+    /** The one start and its outcome, and nothing after it. */
     async function expectOnlyTheSetupSync(outcome: Record<string, unknown>) {
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('sync_sequence', outcome));
         await act(async () => { await new Promise((r) => setTimeout(r, 200)); });

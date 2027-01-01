@@ -39,7 +39,6 @@ beforeEach(() => {
         http.get('*/api/app-state/migrate', () => HttpResponse.json({ migrated: true })),
         http.get('*/api/app-state/conversation-all', () => HttpResponse.json({})),
         http.get('*/api/settings', () => HttpResponse.json(SETTINGS)),
-        http.get('*/api/settings/fresh', () => HttpResponse.json({ is_fresh: false })),
         http.get('*/api/sync/queue', () => HttpResponse.json({ running: null, queued: [], sequence: null })),
         http.post('*/api/sync/start-all', () => new HttpResponse(null, { status: 503 })),
         http.get('*/api/search/members', () => HttpResponse.json({ members: [], services: [] })),
@@ -261,8 +260,10 @@ describe('App feature tour', () => {
             return HttpResponse.json({ ...SETTINGS, output_dir: '', is_configured: false });
         }));
         renderApp();
-        await screen.findByRole('button', { name: i18n.t('common.settings') });
+        // The main view waits for the settings, too.
+        await screen.findByTestId('boot-screen');
         await settle();
+        expect(screen.queryByRole('button', { name: i18n.t('common.settings') })).toBeNull();
         expect(invite()).toBeNull();
         answer();
         await screen.findByRole('dialog');
@@ -291,7 +292,23 @@ describe('App feature tour', () => {
 
     it('marks the tour as waiting when the setup is completed, and starts it once the first sync is over', async () => {
         const configured = { ...SETTINGS, output_dir: '/out', is_configured: true };
+        // The first start is refused; the second one runs to its end at once.
+        let refuse = true;
         server.use(
+            http.get('*/api/sync/first-status', () => HttpResponse.json({
+                configured: true, folder_missing: false,
+                services: { [SERVICE]: { status: refuse ? 'pending' : 'complete', left_out_rooms: 0 } },
+            })),
+            http.post('*/api/sync/start-all', () => (refuse
+                ? new HttpResponse(null, { status: 503 })
+                : HttpResponse.json({ sequence_id: 'seq1', results: {} }))),
+            http.get('*/api/sync/queue', () => HttpResponse.json({
+                running: null, queued: [], sequence: refuse ? null : {
+                    id: 'seq1', services: [SERVICE], current_index: 0, blocking: true,
+                    state: 'complete', completed: [SERVICE], failed: [],
+                },
+            })),
+            http.post('*/api/blogs/backup/stop', () => HttpResponse.json({ ok: true })),
             http.get('*/api/settings', () => HttpResponse.json({ ...SETTINGS, output_dir: '', is_configured: false })),
             http.post('*/api/settings', () => HttpResponse.json(configured)),
             http.post('*/api/settings/select-folder', () => HttpResponse.json({ path: '/out' })),
@@ -304,8 +321,13 @@ describe('App feature tour', () => {
         const failed = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') });
         expect(prefs[TOUR_PENDING_PREF]).toEqual(expect.any(String));
         expect(screen.queryByRole('dialog', { name: i18n.t('tour.welcome.title') })).toBeNull();
-        await user.click(within(failed).getByRole('button', { name: 'Done' }));
-        await tourCard();
+        // The start guard is released just after the failure shows.
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'none', count: 0 }));
+        refuse = false;
+        await user.click(within(failed).getByRole('button', { name: i18n.t('common.retry') }));
+        // The dialog's end state, then the toast, then the tour.
+        expect(await screen.findByTestId('first-sync-toast')).toBeInTheDocument();
+        await screen.findByRole('dialog', { name: i18n.t('tour.welcome.title') }, { timeout: 12_000 });
         expect(invite()).toBeNull();
-    });
+    }, 25_000);
 });

@@ -140,7 +140,6 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
     }
     return route.fulfill({ json: state.settings })
   })
-  await page.route((url) => url.pathname === '/api/settings/fresh', (route) => route.fulfill({ json: { is_fresh: false } }))
   await page.route((url) => url.pathname === '/api/settings/select-folder', (route) =>
     route.fulfill({ json: { path: state.pickedFolder } }),
   )

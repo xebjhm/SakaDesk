@@ -108,9 +108,15 @@ export const handlers = [
     return HttpResponse.json({ success: true })
   }),
 
-  // Fresh install check
-  http.get('/api/settings/fresh', () => {
-    return HttpResponse.json({ is_fresh: false })
+  // First-sync gate: every group's first sync is complete
+  http.get('/api/sync/first-status', () => {
+    return HttpResponse.json({
+      configured: true,
+      folder_missing: false,
+      services: Object.fromEntries(['nogizaka46', 'sakurazaka46', 'hinatazaka46', 'yodel'].map(
+        (id) => [id, { status: 'complete', left_out_rooms: 0 }],
+      )),
+    })
   }),
 
   // User profile
@@ -126,6 +132,11 @@ export const handlers = [
   // Sync progress (idle)
   http.get('/api/sync/progress', () => {
     return HttpResponse.json({ state: 'idle' })
+  }),
+
+  // Sync queue: nothing runs or waits
+  http.get('/api/sync/queue', () => {
+    return HttpResponse.json({ running: null, queued: [], sequence: null })
   }),
 
   // Start sync (noop for tests)
