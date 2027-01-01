@@ -1,7 +1,7 @@
 # Pre-launch UX readiness — design
 
-Date: 2027-01-01. Status: approved by the owner on 2027-01-01; all eight
-decisions below were taken as recommended.
+Date: 2027-01-01. Status: approved by the owner on 2027-01-01; the decisions
+below were taken as recommended, except decision 5, which was declined.
 
 ## Intent
 
@@ -318,7 +318,8 @@ Ordered by benefit:
 5. **Missing media:** "(無內容)" for a media message becomes "not downloaded
    yet" with an action; broken photos get Retry; "files the service no longer
    has: N" gets an explanation.
-6. **Wording:** 線上/離線 → 訂閱中/已結束訂閱 *(owner decision 5)*; one glossary
+6. **Wording:** 線上/離線 stay as they are: they are the official apps' own
+   terms *(owner decision 5)*; one glossary
    for Blog, group, backup, favourite, photo, 你, expired login, retry.
 7. Smaller items, as time allows: start-up hint after 5 s, deep re-sync and
    verify runnable in the background, cancel shows "stopping…", translation
@@ -361,7 +362,7 @@ Ordered by benefit:
   `frontend/e2e/entry-flow.spec.ts`, `website/tests/static.test.ts`.
 - Tags v0.5.0–v0.6.2 are taken; the next app release is 0.6.3 or later.
 
-## Owner decisions (all settled 2027-01-01: the recommended option of each)
+## Owner decisions (settled 2027-01-01: as recommended, except 5)
 
 1. The gate opens when every room's history is read, even if some media files
    failed. (Recommended; the strict reading can lock a user out for days.)
@@ -376,7 +377,8 @@ Ordered by benefit:
    card as today. (Recommended: lock, for consistency with what was asked.)
 4. Edge as a login fallback needs one real login by the owner to verify.
    Without it: Chrome preflight and a download link only.
-5. Rename 線上/離線 to 訂閱中/已結束訂閱.
+5. Rename 線上/離線 to 訂閱中/已結束訂閱. **Declined by the owner: these are
+   the official terms and are not changed.**
 6. Which parts must ship before the announcement. (Recommended: 1–3 plus the
    logging gaps and "Report a problem" on failure states from Part 4.)
 7. Resume checkpoint: R1 (keep text-then-media, ETA unchanged) or R2 (room by
