@@ -118,9 +118,18 @@ def _keep_marker(metadata: dict[str, Any], path: Path, service: str) -> None:
     if _is_marked(metadata):
         return
     stored, _ = _read_object(path, service)
-    if stored is not None and _is_marked(stored):
-        metadata[MARKER_KEY] = stored[MARKER_KEY]
-        logger.info("first_sync_marker_kept", service=service)
+    if stored is None:
+        # No file, or one that cannot be read at this instant (warned above).
+        logger.debug("first_sync_marker_not_checked", service=service)
+        return
+    if not _is_marked(stored):
+        return
+    metadata[MARKER_KEY] = stored[MARKER_KEY]
+    # The rooms a run left out are now those the service opened with.
+    left_out = metadata.pop(LEFT_OUT_KEY, None)
+    if isinstance(left_out, dict) and isinstance(left_out.get("gids"), list):
+        metadata[OPENED_WITH_KEY] = len(left_out["gids"])
+    logger.info("first_sync_marker_kept", service=service)
 
 
 @contextlib.asynccontextmanager
@@ -131,8 +140,9 @@ async def keeping_marker(
 
     A recognition may stamp the file between a sync's load and its save. When
     ``metadata`` has no marker and the file has one, it is copied into
-    ``metadata``; a file that cannot be read changes nothing. No recognition
-    runs until the block ends.
+    ``metadata``, and a ``LEFT_OUT_KEY`` record there becomes
+    ``OPENED_WITH_KEY``; a file that cannot be read changes nothing. No
+    recognition runs until the block ends.
     """
     async with _recognition_lock:
         await asyncio.to_thread(_keep_marker, metadata, path, service)
@@ -406,9 +416,9 @@ async def recognise_existing_installs() -> str:
     :func:`_retry_unsettled`), ``fresh`` (not configured; nothing is written,
     :func:`recognise_saved_folder` does it at the first folder save),
     ``deferred`` (the output folder cannot be reached, before or after
-    stamping; the settings are not written and the next call tries again) or ``stamped`` (``GATE_KEY``, ``ROOT_SEEN_KEY``
-    and ``UNSETTLED_KEY`` are saved in one write; ``skipped`` counts the
-    unsettled services).
+    stamping; the settings are not written and the next call tries again) or
+    ``stamped`` (``GATE_KEY``, ``ROOT_SEEN_KEY`` and ``UNSETTLED_KEY`` are
+    saved in one write; ``skipped`` counts the unsettled services).
     """
     outcome, _ = await _recognise()
     return outcome

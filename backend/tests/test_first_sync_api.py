@@ -839,3 +839,26 @@ async def test_a_folder_that_vanishes_during_recognition_is_not_settled(
     config = await load_config()
     assert "first_sync_gate" not in config
     assert "output_root_seen" not in config
+
+
+@pytest.mark.asyncio
+async def test_recognition_is_deferred_when_the_folder_vanishes_while_stamping(
+    tmp_settings, tmp_path, monkeypatch
+):
+    archive = tmp_path / "外付け"
+    _write(archive, SERVICE, "sync_metadata.json", {"last_sync": T1})
+    _configure(tmp_settings, is_configured=True, output_dir=str(archive))
+    real = first_sync.stamp_existing
+
+    def then_it_vanishes(*args, **kwargs):
+        result = real(*args, **kwargs)
+        shutil.rmtree(archive)
+        return result
+
+    monkeypatch.setattr(first_sync, "stamp_existing", then_it_vanishes)
+
+    assert await recognise_existing_installs() == "deferred"
+
+    config = await load_config()
+    assert "first_sync_gate" not in config
+    assert "output_root_seen" not in config

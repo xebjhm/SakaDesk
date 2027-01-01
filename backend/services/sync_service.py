@@ -552,7 +552,7 @@ class SyncService:
                 error_type=type(e).__name__,
             )
 
-    async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> None:
+    async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> bool:
         """Save what phase 1 learned (room state, unread counts, member entries)
         before the long phases, so a run that stops later does not lose it.
 
@@ -562,7 +562,7 @@ class SyncService:
         (``sync_metadata_early_save_skipped``) when the stored file exists but
         could not be read: only a completed sync may replace it. Never fails
         the sync (``sync_metadata_early_save_failed``); the save at the end of
-        the run writes everything again.
+        the run writes everything again. True when it saved.
         """
         early = dict(metadata)
         try:
@@ -575,7 +575,7 @@ class SyncService:
                         service=self._service,
                         reason="stored_unreadable",
                     )
-                    return
+                    return False
                 del early["last_sync"]
             await self.save_metadata(early)
         except Exception as e:
@@ -584,12 +584,58 @@ class SyncService:
                 service=self._service,
                 error_type=type(e).__name__,
             )
-            return
+            return False
         logger.debug(
             "sync_metadata_saved_early",
             service=self._service,
             rooms=len(early.get("server_groups", {})),
         )
+        return True
+
+    async def _record_failed_run(
+        self,
+        metadata: dict[str, Any],
+        errors: list[BaseException],
+        left_out_gids: set[int],
+        *,
+        saved_early: bool,
+    ) -> None:
+        """Count a run in which every room that was tried failed, for the marker.
+
+        It counts as a full run with those rooms left out when every failure
+        is the room's own (``failure_code`` ``server_error`` or
+        ``sync_failed``), so a room that always fails does not keep the
+        service ``pending`` for ever. Nothing is saved when the early save was
+        not made: the stored file may be one that could not be read. Never
+        fails the run: its own error is the outcome.
+        """
+        other = {
+            failure_code(e) if isinstance(e, Exception) else "cancelled" for e in errors
+        } - {"server_error", "sync_failed"}
+        if other or not saved_early:
+            logger.info(
+                "first_sync_run_not_counted",
+                service=self._service,
+                reasons=sorted(other) or ["metadata_not_saved"],
+                rooms=len(left_out_gids),
+            )
+            return
+        try:
+            if metadata.get("last_sync") is None:
+                metadata.pop("last_sync", None)  # never written as None
+            first_sync.record_run(
+                metadata,
+                left_out_gids,
+                datetime.now(timezone.utc).isoformat(),
+                service=self._service,
+            )
+            await self.save_metadata(metadata)
+        except Exception as e:
+            logger.warning(
+                "first_sync_run_not_saved",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
 
     async def _save_media_metadata(
         self, by_dir: dict[Path, dict[int, dict[str, Any]]]
@@ -1222,31 +1268,47 @@ class SyncService:
                 progress.start_phase("scanning", "Scanning Groups", 1, 0, "group")
                 # Honor the include_inactive flag (SVC-I9): True fetches both
                 # online and offline members; False limits to active ones.
-                groups = await client.get_groups(
+                raw_groups = await client.get_groups(
                     session, include_inactive=include_inactive
                 )
-                groups = _int_id_rows(groups, kind="group", service=self._service)
+                groups = _int_id_rows(raw_groups, kind="group", service=self._service)
 
                 if not groups:
                     logger.info("No groups found!")
-                    # Nothing to fetch: the first sync is complete.
-                    metadata = await self.load_metadata(self.metadata_file)
-                    now_iso = datetime.now(timezone.utc).isoformat()
-                    if metadata_unreadable:
-                        first_sync.mark_unreadable_archive(
-                            metadata, now_iso, service=self._service
+                    # An account without rooms: nothing to fetch, so the first
+                    # sync is complete. Only a truly empty answer says that.
+                    reason = None
+                    if not (isinstance(raw_groups, list) and not raw_groups):
+                        reason = "groups_answer_malformed"
+                    elif metadata_unreadable or await asyncio.to_thread(
+                        first_sync.metadata_unreadable,
+                        self.metadata_file,
+                        self._service,
+                    ):
+                        reason = "metadata_unreadable"  # the file is left alone
+                    if reason is not None:
+                        logger.warning(
+                            "first_sync_not_marked",
+                            service=self._service,
+                            reason=reason,
                         )
-                    first_sync.record_run(
-                        metadata, set(), now_iso, service=self._service
-                    )
-                    if metadata.get("last_sync") is None:
-                        metadata.pop("last_sync", None)  # never written as None
-                    # The save makes the folder, so it is recorded as used.
-                    self.output_dir.mkdir(parents=True, exist_ok=True)
-                    await first_sync.record_root_seen(
-                        self.output_dir, app_settings.get(first_sync.ROOT_SEEN_KEY)
-                    )
-                    await self.save_metadata(metadata)
+                    else:
+                        metadata = await self.load_metadata(self.metadata_file)
+                        first_sync.record_run(
+                            metadata,
+                            set(),
+                            datetime.now(timezone.utc).isoformat(),
+                            service=self._service,
+                        )
+                        if metadata.get("last_sync") is None:
+                            metadata.pop("last_sync", None)  # never written as None
+                        # The save makes the folder, so it is recorded as used.
+                        self.output_dir.mkdir(parents=True, exist_ok=True)
+                        await first_sync.record_root_seen(
+                            self.output_dir,
+                            app_settings.get(first_sync.ROOT_SEEN_KEY),
+                        )
+                        await self.save_metadata(metadata)
                     progress.complete()
                     return True
 
@@ -1287,7 +1349,7 @@ class SyncService:
                         "unread_count": int(g.get("unread_count", 0)),
                     }
 
-                members_error: Exception | None = None
+                members_errors: list[BaseException] = []
                 rooms_read = 0
                 for g in groups:
                     # S2: the discovering bar moves once per group handled
@@ -1313,7 +1375,7 @@ class SyncService:
                             status_code=getattr(e, "status_code", None),
                         )
                         left_out_gids.add(g["id"])
-                        members_error = members_error or e
+                        members_errors.append(e)
                         continue
                     rooms_read += 1
                     members = _int_id_rows(
@@ -1365,14 +1427,20 @@ class SyncService:
                     total_members=total_members,
                 )
 
-                await self._save_discovered_metadata(metadata)
+                saved_early = await self._save_discovered_metadata(metadata)
 
                 # Not one open room answered: nothing can be synced, so this is
                 # a failure, never a sync that completed with nothing to do.
-                if members_error is not None and rooms_read == 0:
+                if members_errors and rooms_read == 0:
+                    await self._record_failed_run(
+                        metadata,
+                        members_errors,
+                        left_out_gids,
+                        saved_early=saved_early,
+                    )
                     raise RuntimeError(
                         "No room's member list could be read"
-                    ) from members_error
+                    ) from members_errors[0]
 
                 # Global Media Queue
                 media_queue: list[dict[str, Any]] = []
@@ -2197,7 +2265,8 @@ class SyncService:
                 # Only fail the whole sync if EVERY group failed; a partial
                 # failure still persists the groups that succeeded, and rooms
                 # deferred by the 429 breaker are not failures.
-                if group_errors and len(group_errors) == len(group_ids):
+                all_failed = bool(group_errors) and len(group_errors) == len(group_ids)
+                if all_failed:
                     first_gid, first_err = group_errors[0]
                     run_error = RuntimeError(
                         f"All {len(group_errors)} group(s) failed to sync; "
@@ -2276,6 +2345,13 @@ class SyncService:
                     self._start_search_index(to_index, full_scan, run_mark)
 
                 if run_error is not None:
+                    if all_failed:
+                        await self._record_failed_run(
+                            metadata,
+                            members_errors + [err for _, err in group_errors],
+                            left_out_gids,
+                            saved_early=saved_early,
+                        )
                     raise run_error
 
                 # Phase 3: Media Download (Queued)

@@ -20,7 +20,8 @@ from structlog.testing import capture_logs
 
 from backend.api.profile import ProfileResponse
 from backend.api.progress import ProgressManager, SyncProgress
-from backend.services import session_store
+from backend.services import first_sync, session_store
+from backend.services.service_utils import get_service_display_name
 from backend.services.sync_coordinator import SyncCoordinator, failure_code
 from backend.services.sync_service import SyncService
 from backend.tests.test_session_store import NEW, NEWER
@@ -32,6 +33,7 @@ from backend.tests.test_sync_service_core import (
 )
 
 BEFORE = "2026-11-01T00:00:00+00:00"
+SERVICE_ID = "hinatazaka46"
 MEMBERS = [{"id": 1, "name": "空野 ひかり", "thumbnail": None, "portrait": None}]
 
 
@@ -741,6 +743,8 @@ async def test_without_a_store_an_expired_session_is_still_reported(tmp_path):
 # --- the first-sync marker -------------------------------------------------------
 
 MARKER = "first_sync_completed_at"
+LEFT_OUT = "first_sync_left_out"
+_ONE_RUN = {"gids": [200], "runs": 1}
 
 
 def _room_200_unread(rooms: list[dict[str, Any]]) -> MagicMock:
@@ -810,11 +814,12 @@ async def test_cancelled_run_sets_nothing(tmp_path):
             groups=rooms,
             members=MEMBERS,
             mock_manager=manager,
-            metadata=_make_metadata(last_sync=BEFORE),
+            metadata={**_make_metadata(last_sync=BEFORE), LEFT_OUT: _ONE_RUN},
             saved=saved,
         )
     assert "server_groups" in saved  # the early save ran
     assert MARKER not in saved
+    assert saved[LEFT_OUT] == _ONE_RUN
 
 
 @pytest.mark.asyncio
@@ -830,22 +835,20 @@ async def test_session_expired_run_sets_nothing(tmp_path):
             groups=rooms,
             members=MEMBERS,
             mock_manager=manager,
-            metadata=_make_metadata(last_sync=BEFORE),
+            metadata={**_make_metadata(last_sync=BEFORE), LEFT_OUT: _ONE_RUN},
             saved=saved,
         )
     assert "server_groups" in saved
     assert MARKER not in saved
+    assert saved[LEFT_OUT] == _ONE_RUN
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("account", ["with_a_room_left_out", "without_groups"])
-async def test_unreadable_metadata_of_an_existing_archive_is_marked_complete(
-    tmp_path, account
-):
+async def test_unreadable_metadata_of_an_existing_archive_is_marked_complete(tmp_path):
     folder = tmp_path / "日向坂46"
     folder.mkdir()
     (folder / "sync_metadata.json").write_text("{", encoding="utf-8")
-    rooms = [_room(100), _room(200)] if account == "with_a_room_left_out" else []
+    rooms = [_room(100), _room(200)]
     done, _, saved, logs = await _sync(tmp_path, _room_200_unread(rooms), rooms)
     assert done is True
     assert saved[MARKER] > BEFORE
@@ -876,3 +879,181 @@ async def test_a_marker_stamped_between_load_and_save_is_kept(tmp_path):
     await svc.save_metadata({"groups": {}})
     stored = json.loads(svc.metadata_file.read_text(encoding="utf-8"))
     assert stored == {"groups": {}}
+
+
+# --- runs in which every room failed ---------------------------------------------
+
+
+def _all_unread(rooms: list[dict[str, Any]], error: Exception, what: str) -> MagicMock:
+    manager = _manager(rooms)
+    setattr(manager.client, what, AsyncMock(side_effect=error))
+    return manager
+
+
+def _offline() -> ApiError:
+    return _caused(ApiError("private"), aiohttp.ClientConnectionError("private"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("what", ["get_members", "get_messages"])
+async def test_one_room_account_failing_twice_for_room_reasons_opens_with_a_count(
+    tmp_path, what
+):
+    rooms = [_room(100)]
+    saved: dict[str, Any] = {}
+    for run in (1, 2):
+        manager = _all_unread(rooms, ApiError("private", 503), what)
+        done, progress, saved, _ = await _sync(tmp_path, manager, rooms, **saved)
+        assert done is False  # still an error to the user
+        progress.error.assert_called_once_with("server_error", code="server_error")
+        assert (MARKER in saved) is (run == 2)
+    assert saved["first_sync_left_out_rooms"] == 1
+    assert saved["last_sync"] == BEFORE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("what", ["get_members", "get_messages"])
+@pytest.mark.parametrize(
+    "error", [_offline(), OSError(errno.ENOSPC, "x"), RateLimitedError("x")]
+)
+async def test_every_room_failing_on_the_network_never_counts(tmp_path, what, error):
+    rooms = [_room(100)]
+    saved: dict[str, Any] = {}
+    for _ in range(2):
+        manager = _all_unread(rooms, error, what)
+        done, _, saved, logs = await _sync(tmp_path, manager, rooms, **saved)
+        assert done is False
+        assert "first_sync_run_not_counted" in [e["event"] for e in logs]
+    assert MARKER not in saved
+    assert LEFT_OUT not in saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("between", ["network", "session_expired"])
+async def test_a_failed_run_between_two_partial_runs_does_not_advance_the_count(
+    tmp_path, between
+):
+    rooms = [_room(100), _room(200)]
+    _, _, first, _ = await _sync(tmp_path, _room_200_unread(rooms), rooms)
+    assert first[LEFT_OUT] == _ONE_RUN
+
+    if between == "network":
+        manager = _all_unread(rooms, _offline(), "get_messages")
+        done, _, middle, _ = await _sync(tmp_path, manager, rooms, **first)
+        assert done is False
+    else:
+        manager = _all_unread(rooms, SessionExpiredError("private"), "get_messages")
+        middle = {}
+        with pytest.raises(SessionExpiredError):
+            await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=rooms,
+                members=MEMBERS,
+                mock_manager=manager,
+                metadata=copy.deepcopy(first),
+                saved=middle,
+            )
+    assert middle[LEFT_OUT] == _ONE_RUN
+    assert MARKER not in middle
+
+    _, _, third, _ = await _sync(tmp_path, _room_200_unread(rooms), rooms, **middle)
+    assert third[MARKER] > BEFORE
+
+
+# --- the account without rooms, and the real load and save -----------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [None, {"id": 1}, [{"id": "../x"}]])
+async def test_a_malformed_room_list_does_not_set_the_marker(tmp_path, answer):
+    done, progress, saved, logs = await _sync(tmp_path, _manager(answer), [])
+    assert done is True
+    progress.complete.assert_called_once_with()
+    assert saved == {}
+    (line,) = [e for e in logs if e["event"] == "first_sync_not_marked"]
+    assert line["reason"] == "groups_answer_malformed"
+
+
+@pytest.mark.asyncio
+async def test_an_account_without_groups_records_the_folder_as_used(tmp_path):
+    with patch.object(first_sync, "record_root_seen", AsyncMock()) as record:
+        await _sync(tmp_path, _manager([]), [])
+    record.assert_awaited_once_with(tmp_path, None)
+
+
+async def _real_sync(tmp_path: Path, manager: MagicMock) -> bool:
+    """``start_sync`` with the real ``load_metadata`` and ``save_metadata``."""
+    svc = SyncService(SERVICE_ID)
+    ss = "backend.services.sync_service"
+    settings = {"is_configured": True, "output_dir": str(tmp_path)}
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=AsyncMock())
+    session.__aexit__ = AsyncMock(return_value=False)
+    with (
+        patch.object(svc, "load_app_settings", AsyncMock(return_value=settings)),
+        patch.object(
+            svc, "load_config", AsyncMock(return_value={"access_token": "tok"})
+        ),
+        patch(f"{ss}.get_session_dir", return_value=tmp_path / "session"),
+        patch(f"{ss}.aiohttp.TCPConnector"),
+        patch(f"{ss}.aiohttp.ClientSession", return_value=session),
+        patch(f"{ss}.Client", return_value=manager.client),
+        patch(f"{ss}.SyncManager", return_value=manager),
+        patch(f"{ss}.progress_manager"),
+        patch(f"{ss}.send_planned", AsyncMock()),
+    ):
+        return await svc.start_sync()
+
+
+def _metadata_path(tmp_path: Path) -> Path:
+    return tmp_path / get_service_display_name(SERVICE_ID) / "sync_metadata.json"
+
+
+def _status_of(tmp_path: Path) -> str:
+    return first_sync.service_status(tmp_path, SERVICE_ID, root_seen=None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["every_room", "session_expired", "no_rooms"])
+async def test_a_damaged_file_is_left_untouched_by_a_run_that_cannot_replace_it(
+    tmp_path, failure
+):
+    path = _metadata_path(tmp_path)
+    path.parent.mkdir()
+    damaged = '{"groups": 花'.encode()
+    path.write_bytes(damaged)
+    if failure == "no_rooms":
+        assert await _real_sync(tmp_path, _manager([])) is True
+    elif failure == "every_room":
+        manager = _all_unread([_room(100)], ApiError("private", 503), "get_messages")
+        assert await _real_sync(tmp_path, manager) is False
+    else:
+        error = SessionExpiredError("private")
+        manager = _all_unread([_room(100)], error, "get_messages")
+        with pytest.raises(SessionExpiredError):
+            await _real_sync(tmp_path, manager)
+    assert path.read_bytes() == damaged
+    assert _status_of(tmp_path) == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_a_first_run_with_a_room_left_out_reads_pending(tmp_path):
+    rooms = [_room(100), _room(200)]
+    assert await _real_sync(tmp_path, _room_200_unread(rooms)) is True
+    stored = json.loads(_metadata_path(tmp_path).read_text(encoding="utf-8"))
+    assert stored[LEFT_OUT] == _ONE_RUN
+    assert _status_of(tmp_path) == "pending"
+
+
+@pytest.mark.asyncio
+async def test_a_marker_found_on_disk_takes_over_the_rooms_left_out(tmp_path):
+    svc = SyncService()
+    svc.service_data_dir = tmp_path
+    svc.metadata_file = tmp_path / "sync_metadata.json"
+    svc.metadata_file.write_text(json.dumps({MARKER: BEFORE}), encoding="utf-8")
+
+    await svc.save_metadata({"groups": {}, LEFT_OUT: _ONE_RUN})
+
+    stored = json.loads(svc.metadata_file.read_text(encoding="utf-8"))
+    assert stored == {"groups": {}, MARKER: BEFORE, "first_sync_left_out_rooms": 1}
