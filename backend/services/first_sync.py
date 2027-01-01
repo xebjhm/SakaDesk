@@ -4,19 +4,20 @@ The marker lives in ``<output_dir>/<service display name>/sync_metadata.json``,
 so it belongs to the archive, not to the app settings. This module alone
 decides the status of a service.
 
-Two settings keys, neither with a default (absent means "never decided"):
+Settings keys, none with a default (absent means "never decided"):
 ``GATE_KEY`` (1 once the archive in the output folder has been recognised, see
 :func:`recognise_existing_installs` and :func:`recognise_saved_folder`) and
 ``ROOT_SEEN_KEY`` (an output folder that a sync has made or used, or that was
 there when its archive was recognised at a start-up, before a status or a sync,
-or at a folder save).
+or at a folder save). ``UNSETTLED_KEY`` lists the services whose files the
+recognition could not read or mark; only those are looked at again.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -46,6 +47,7 @@ OPENED_WITH_KEY = "first_sync_left_out_rooms"
 # Settings keys (see the module docstring).
 GATE_KEY = "first_sync_gate"
 ROOT_SEEN_KEY = "output_root_seen"
+UNSETTLED_KEY = "first_sync_unsettled"
 
 _METADATA_FILE = "sync_metadata.json"
 _STATE_FILE = "sync_state.json"
@@ -231,7 +233,9 @@ def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[boo
     return True
 
 
-def stamp_existing(output_dir: Path, now_iso: str) -> tuple[list[str], list[str]]:
+def stamp_existing(
+    output_dir: Path, now_iso: str, services: Optional[Iterable[str]] = None
+) -> tuple[list[str], list[str]]:
     """Mark the services under ``output_dir`` that synced before the marker existed.
 
     A service counts when its metadata records a sync (``last_sync`` or
@@ -239,11 +243,11 @@ def stamp_existing(output_dir: Path, now_iso: str) -> tuple[list[str], list[str]
     Returns ``(stamped, skipped)``: the services stamped now, and those skipped
     because a file that exists could not be read or the marker could not be
     written. A service already marked, or with no sign of a sync, is in neither.
-    Blocking.
+    ``services`` limits the look to those (default: every service). Blocking.
     """
     stamped: list[str] = []
     skipped: list[str] = []
-    for service in get_all_services():
+    for service in get_all_services() if services is None else services:
         written = _stamp_service(output_dir, service, now_iso)
         if written is None:
             skipped.append(service)
@@ -335,55 +339,103 @@ async def record_root_seen(output_dir: Path, seen: Optional[str]) -> None:
     logger.info("output_root_seen_saved")
 
 
+def _unsettled(config: Mapping[str, Any]) -> list[str]:
+    """The known services in ``UNSETTLED_KEY``."""
+    value = config.get(UNSETTLED_KEY)
+    if not isinstance(value, list):
+        return []
+    return [service for service in get_all_services() if service in value]
+
+
 async def recognise_existing_installs() -> str:
-    """Until ``GATE_KEY`` is saved: mark the services that synced before the marker.
+    """Mark, once, the services that synced before the marker existed.
 
     Runs at start-up, and again through :func:`recognise_if_due`. Returns and
     logs (``first_sync_gate_migration``, ``outcome``) one of: ``already``
-    (``GATE_KEY`` present), ``fresh`` (not configured; nothing is written,
+    (``GATE_KEY`` present; services left unsettled are retried, see
+    :func:`_retry_unsettled`), ``fresh`` (not configured; nothing is written,
     :func:`recognise_saved_folder` does it at the first folder save),
-    ``deferred`` (the output folder cannot be reached, or a service was
-    skipped: the key is not written and the next call tries again; ``skipped``
-    counts the services) or ``stamped`` (``GATE_KEY`` and ``ROOT_SEEN_KEY`` are
-    saved in one write).
+    ``deferred`` (the output folder cannot be reached; nothing is written and
+    the next call tries again) or ``stamped`` (``GATE_KEY``, ``ROOT_SEEN_KEY``
+    and ``UNSETTLED_KEY`` are saved in one write; ``skipped`` counts the
+    unsettled services).
     """
     outcome, _ = await _recognise()
     return outcome
 
 
 async def _recognise() -> tuple[str, list[str]]:
-    """:func:`recognise_existing_installs`, with the services it skipped."""
+    """:func:`recognise_existing_installs`, with the services still unsettled."""
     async with _recognition_lock:
         config = await load_config()
         if GATE_KEY in config:
-            return _migration_outcome("already"), []
+            left = await _retry_unsettled(config)
+            return _migration_outcome("already"), left
         if not config.get("is_configured"):
             return _migration_outcome("fresh"), []
         output_dir = _output_dir(config)
         if not await asyncio.to_thread(_is_reachable, output_dir):
             return _migration_outcome("deferred"), []
         skipped = await _stamp_then_mark(output_dir, reachable=True)
-        if skipped:
-            return _migration_outcome("deferred", skipped=len(skipped)), skipped
-        return _migration_outcome("stamped"), []
+        return _migration_outcome("stamped", skipped=len(skipped)), skipped
 
 
-async def recognise_if_due(config: Mapping[str, Any]) -> list[str]:
-    """Try the recognition again while ``config`` is configured without ``GATE_KEY``.
+async def _retry_unsettled(config: Mapping[str, Any]) -> list[str]:
+    """Look again at the unsettled services only; return those still unsettled.
+
+    One that can now be read is stamped if it synced before, and leaves the
+    list either way. A settled service is never looked at again, so a first
+    sync in progress stays ``pending``. Logs ``first_sync_unsettled_retry``;
+    the settings are written only when the list changed.
+    """
+    unsettled = _unsettled(config)
+    if not unsettled:
+        return []
+    output_dir = _output_dir(config)
+    # An absent folder has no files, which would read as "nothing to stamp".
+    if not await asyncio.to_thread(_is_reachable, output_dir):
+        return unsettled
+    now_iso = datetime.now(timezone.utc).isoformat()
+    _, left = await asyncio.to_thread(stamp_existing, output_dir, now_iso, unsettled)
+    logger.info(
+        "first_sync_unsettled_retry",
+        settled=len(unsettled) - len(left),
+        left=len(left),
+    )
+    if left != unsettled:
+
+        def save(saved: dict[str, Any]) -> None:
+            if _output_dir(saved) != output_dir:
+                return  # the folder was changed meanwhile
+            if left:
+                saved[UNSETTLED_KEY] = left
+            else:
+                saved.pop(UNSETTLED_KEY, None)
+
+        await update_config(save)
+    return left
+
+
+async def recognise_if_due(config: Mapping[str, Any]) -> tuple[str, list[str]]:
+    """Recognise again while ``config`` has no ``GATE_KEY`` or unsettled services.
 
     Called before a status is answered and before a sync starts. Returns the
-    services it could not settle (all of them when it failed, with one
-    ``first_sync_gate_migration_failed``): their archive may predate the
-    marker. Cheap, and nothing is read, when not due. Never raises.
+    outcome of :func:`recognise_existing_installs` (``failed`` when it raised,
+    with one ``first_sync_gate_migration_failed``) and the services that must
+    not read ``pending``: the unsettled ones, or after a failure without the
+    key all of them. Nothing is read when not due. Never raises.
     """
-    if not config.get("is_configured") or GATE_KEY in config:
-        return []
+    if not config.get("is_configured"):
+        return "fresh", []
+    if GATE_KEY in config and not _unsettled(config):
+        return "already", []
     try:
-        _, skipped = await _recognise()
+        return await _recognise()
     except Exception as e:
         logger.warning("first_sync_gate_migration_failed", error_type=type(e).__name__)
-        return get_all_services()
-    return skipped
+        if GATE_KEY in config:
+            return "failed", _unsettled(config)
+        return "failed", get_all_services()
 
 
 async def recognise_saved_folder(config: Mapping[str, Any]) -> None:
@@ -391,9 +443,9 @@ async def recognise_saved_folder(config: Mapping[str, Any]) -> None:
 
     An archive already there (a reinstall, lost settings, another archive) is
     recognised; a folder not made yet has nothing to stamp and gets
-    ``GATE_KEY`` alone. With a service skipped the key is not kept, so that the
-    next start, status or sync tries again. Never raises: the folder save has
-    already happened.
+    ``GATE_KEY`` alone. Never raises: the folder save has already happened,
+    and it removed ``GATE_KEY`` for a changed folder, so a failure here leaves
+    the recognition due.
     """
     try:
         async with _recognition_lock:
@@ -403,19 +455,15 @@ async def recognise_saved_folder(config: Mapping[str, Any]) -> None:
     except Exception as e:
         logger.warning("first_sync_saved_folder_failed", error_type=type(e).__name__)
         return
-    logger.info(
-        "first_sync_saved_folder",
-        outcome="deferred" if skipped else "gate_set",
-        skipped=len(skipped),
-    )
+    logger.info("first_sync_saved_folder", outcome="gate_set", skipped=len(skipped))
 
 
 async def _stamp_then_mark(output_dir: Path, *, reachable: bool) -> list[str]:
     """Stamp the archive in a reachable ``output_dir``, then save the keys.
 
-    Returns the skipped services. ``GATE_KEY`` is saved when there are none and
-    removed otherwise. ``ROOT_SEEN_KEY`` is saved (in the same write) only for a
-    reachable folder.
+    Returns the skipped services, saved as ``UNSETTLED_KEY``. ``ROOT_SEEN_KEY``
+    is saved (in the same write) only for a reachable folder. Nothing is saved
+    if the output folder was changed meanwhile.
     """
     skipped: list[str] = []
     if reachable:
@@ -423,12 +471,15 @@ async def _stamp_then_mark(output_dir: Path, *, reachable: bool) -> list[str]:
         _, skipped = await asyncio.to_thread(stamp_existing, output_dir, now_iso)
 
     def save(saved: dict[str, Any]) -> None:
+        if _output_dir(saved) != output_dir:
+            return
+        saved[GATE_KEY] = 1
         if reachable:
             saved[ROOT_SEEN_KEY] = str(output_dir)
         if skipped:
-            saved.pop(GATE_KEY, None)
+            saved[UNSETTLED_KEY] = skipped
         else:
-            saved[GATE_KEY] = 1
+            saved.pop(UNSETTLED_KEY, None)
 
     await update_config(save)
     return skipped
@@ -455,15 +506,22 @@ async def first_status() -> dict[str, Any]:
 
     ``services`` maps each service id to ``{"status", "left_out_rooms"}``. Not
     configured: every status is ``pending`` and nothing is read from disk. A
-    recognition that is due runs first; a service it could not settle is
-    ``unknown`` rather than ``pending``.
+    recognition that is due runs first. When it found the saved folder out of
+    reach, that one reading makes every status ``folder_missing``; a service it
+    has not settled is ``unknown`` rather than ``pending``.
     """
     config = await load_config()
     configured = bool(config.get("is_configured"))
-    unsettled = await recognise_if_due(config)
+    outcome, unsettled = await recognise_if_due(config)
+    away = False
     if configured:
         config = await load_config()
-    if not configured or await archive_folder_missing(config):
+        away = (
+            outcome == "deferred"
+            and GATE_KEY not in config
+            and bool(config.get("output_dir"))
+        )
+    if not configured or away or await archive_folder_missing(config):
         status = "folder_missing" if configured else "pending"
         services = {
             service: {"status": status, "left_out_rooms": 0}
@@ -473,7 +531,8 @@ async def first_status() -> dict[str, Any]:
         services = await asyncio.to_thread(
             _service_entries, _output_dir(config), config.get(ROOT_SEEN_KEY)
         )
-        for service in unsettled:
+        # A file may have become readable since the retry: not yet settled.
+        for service in {*unsettled, *_unsettled(config)}:
             if services[service]["status"] == "pending":
                 services[service]["status"] = "unknown"
     folder_missing = any(

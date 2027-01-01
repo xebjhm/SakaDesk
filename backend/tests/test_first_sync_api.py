@@ -123,7 +123,7 @@ async def test_unplugged_drive_defers_and_writes_nothing(tmp_settings, tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_a_locked_metadata_file_defers_the_one_time_key(
+async def test_a_locked_metadata_file_is_left_unsettled(
     tmp_settings, tmp_path, monkeypatch
 ):
     _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
@@ -139,14 +139,21 @@ async def test_a_locked_metadata_file_defers_the_one_time_key(
     with monkeypatch.context() as held:
         held.setattr(Path, "read_text", read_text)
         with capture_logs() as logs:
-            assert await recognise_existing_installs() == "deferred"
+            assert await recognise_existing_installs() == "stamped"
 
     (line,) = [e for e in logs if e["event"] == "first_sync_gate_migration"]
-    assert (line["outcome"], line["skipped"]) == ("deferred", 1)
-    assert "first_sync_gate" not in await load_config()
+    assert (line["outcome"], line["skipped"]) == ("stamped", 1)
+    config = await load_config()
+    assert config["first_sync_gate"] == 1
+    assert config["first_sync_unsettled"] == [OTHER]
     assert service_status(tmp_path, SERVICE, root_seen=None) == "complete"
 
-    assert await recognise_existing_installs() == "stamped"
+    with capture_logs() as logs:
+        assert await recognise_existing_installs() == "already"
+
+    (line,) = [e for e in logs if e["event"] == "first_sync_unsettled_retry"]
+    assert (line["settled"], line["left"]) == (1, 0)
+    assert "first_sync_unsettled" not in await load_config()
     assert service_status(tmp_path, OTHER, root_seen=None) == "complete"
 
 
@@ -193,7 +200,7 @@ def test_first_save_onto_an_empty_folder_reads_pending(tmp_settings, tmp_path):
     assert saved["first_sync_gate"] == 1
 
 
-def test_first_save_with_a_locked_file_leaves_the_key_for_the_next_start(
+def test_first_save_with_a_locked_file_leaves_the_service_for_a_retry(
     tmp_settings, tmp_path, monkeypatch
 ):
     archive = tmp_path / "archive"
@@ -210,10 +217,10 @@ def test_first_save_with_a_locked_file_leaves_the_key_for_the_next_start(
         _first_save(archive)
 
     saved = json.loads(tmp_settings.read_text(encoding="utf-8"))
-    assert saved["is_configured"] is True
-    assert "first_sync_gate" not in saved
+    assert saved["first_sync_gate"] == 1
+    assert saved["first_sync_unsettled"] == [SERVICE]
 
-    assert asyncio.run(recognise_existing_installs()) == "stamped"
+    assert asyncio.run(recognise_existing_installs()) == "already"
     assert service_status(archive, SERVICE, root_seen=str(archive)) == "complete"
 
 
@@ -697,3 +704,88 @@ async def test_the_blog_backup_skips_a_missing_folder(tmp_settings, tmp_path):
         (e["service"], e["reason"]) for e in logs if e["event"] == "blog_backup_skipped"
     ] == [(SERVICE, "folder_missing")]
     assert not missing.exists()
+
+
+# ── settling per service ────────────────────────────────────────────
+
+
+def test_a_change_whose_recognition_fails_is_tried_again(
+    tmp_settings, tmp_path, monkeypatch
+):
+    _configured_on(tmp_settings, tmp_path / "first")
+    other = tmp_path / "other"
+    _write(other, SERVICE, "sync_metadata.json", {"last_sync": T1})
+    real = first_sync.stamp_existing
+    calls: list[int] = []
+
+    def fails_once(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(first_sync, "stamp_existing", fails_once)
+
+    _first_save(other)
+    saved = json.loads(tmp_settings.read_text(encoding="utf-8"))
+    assert "first_sync_gate" not in saved
+
+    assert _status()["services"][SERVICE]["status"] == "complete"
+
+
+def test_a_damaged_file_keeps_only_its_own_service_open(tmp_settings, tmp_path):
+    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+    damaged = _write(tmp_path, SERVICE, "sync_metadata.json", "{")
+    assert _status()["services"][SERVICE]["status"] == "unknown"
+
+    # A first sync of another service, after the recognition.
+    _write(tmp_path, OTHER, "sync_metadata.json", {"last_partial_sync": T1})
+    with patch.object(first_sync, "update_config", AsyncMock()) as write:
+        services = _status()["services"]
+    write.assert_not_awaited()
+    assert services[SERVICE]["status"] == "unknown"
+    assert services[OTHER]["status"] == "pending"
+
+    damaged.write_text(json.dumps({"last_sync": T1}), encoding="utf-8")
+    services = _status()["services"]
+
+    assert services[SERVICE]["status"] == "complete"
+    assert services[OTHER]["status"] == "pending"
+    saved = json.loads(tmp_settings.read_text(encoding="utf-8"))
+    assert "first_sync_unsettled" not in saved
+
+
+def test_a_sync_recognises_a_folder_that_came_back(tmp_settings, tmp_path):
+    away = tmp_path / "外付け"
+    _configure(tmp_settings, is_configured=True, output_dir=str(away))
+    assert asyncio.run(recognise_existing_installs()) == "deferred"
+    _write(away, SERVICE, "sync_metadata.json", {"last_sync": T1})
+    svc = SyncService(service=SERVICE)
+
+    with (
+        patch.object(svc, "load_config", AsyncMock(return_value={})),
+        patch("backend.services.sync_service.progress_manager"),
+    ):
+        # No sign-in: the run ends after the recognition.
+        assert asyncio.run(svc.start_sync()) is False
+
+    saved = json.loads(tmp_settings.read_text(encoding="utf-8"))
+    assert saved["first_sync_gate"] == 1
+    assert service_status(away, SERVICE, root_seen=str(away)) == "complete"
+
+
+def test_a_folder_that_reappears_during_a_status_is_not_read_as_pending(
+    tmp_settings, tmp_path, monkeypatch
+):
+    away = tmp_path / "外付け"
+    _configure(tmp_settings, is_configured=True, output_dir=str(away))
+    real = first_sync._is_reachable
+
+    def then_it_returns(folder: Path) -> bool:
+        reachable = real(folder)
+        folder.mkdir(exist_ok=True)
+        return reachable
+
+    monkeypatch.setattr(first_sync, "_is_reachable", then_it_returns)
+
+    assert _status()["services"] == _every("folder_missing")

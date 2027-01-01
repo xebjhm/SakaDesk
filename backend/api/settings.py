@@ -402,6 +402,9 @@ async def update_settings(update: SettingsUpdate):
         if new_output_dir is not None:
             config["output_dir"] = new_output_dir
             config["is_configured"] = True
+            # In the same write: what was recognised belongs to the old folder.
+            config.pop(first_sync.GATE_KEY, None)
+            config.pop(first_sync.UNSETTLED_KEY, None)
         elif update.output_dir is not None:
             config["is_configured"] = True  # the saved folder, confirmed; not rewritten
         first_setup = not was_configured and bool(config.get("is_configured"))
