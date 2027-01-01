@@ -24,6 +24,7 @@ from backend.api import chat_features, favorites, profile
 from backend.main import app
 from backend.services import session_store
 from backend.services.sync_coordinator import failure_code
+from backend.services.sync_service import MediaConnectionLost
 
 http = TestClient(app)
 SVC = "hinatazaka46"
@@ -452,3 +453,13 @@ def test_storage_full_error_maps_to_storage():
     wrapped = RuntimeError("x")
     wrapped.__cause__ = StorageFullError()
     assert failure_code(wrapped) == "storage"
+
+
+# --- a lost connection in the media phase ----------------------------------------
+
+
+def test_a_lost_media_connection_maps_to_network():
+    assert failure_code(MediaConnectionLost()) == "network"
+    wrapped = RuntimeError("x")
+    wrapped.__cause__ = MediaConnectionLost()
+    assert failure_code(wrapped) == "network"

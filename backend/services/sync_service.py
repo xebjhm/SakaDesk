@@ -10,7 +10,7 @@ import aiofiles
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import Any, Callable, Dict, NamedTuple, Optional
+from typing import Any, Awaitable, Callable, Dict, NamedTuple, Optional
 from zoneinfo import ZoneInfo
 from pysaka import (
     ApiError,
@@ -66,7 +66,11 @@ from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
 from backend.services.ui_state import get_ui_state
 from backend.services.shutdown_state import is_shutting_down
-from backend.services.sync_coordinator import error_origin, failure_code
+from backend.services.sync_coordinator import (
+    MediaConnectionLost,
+    error_origin,
+    failure_code,
+)
 from backend.services.service_utils import (
     get_service_enum,
     get_service_display_name,
@@ -107,6 +111,14 @@ METADATA_FILL_BATCH = 50
 # saved and the cursors its files held move on.
 MEDIA_CHUNK_SIZE = 50
 
+# A chunk of at least this many files in which every one failed, none of them held
+# for a 403, may mean that the connection is gone: the API is then asked once
+# (ConnectionProbe). Fewer can be the files' own failures.
+MEDIA_LOST_CHUNK_MIN = 10
+
+# Seconds that question may take before it counts as unanswered.
+CONNECTION_PROBE_TIMEOUT = 10.0
+
 
 # Per-service file (next to sync_state.json) naming the members whose messages
 # may not be in the search index yet; absent when there is none.
@@ -128,6 +140,24 @@ class _IndexPending(NamedTuple):
     member: dict[str, Any]
     full_scan: bool
     mark: str
+
+
+class ConnectionProbe:
+    """One run's answer to "is the connection still there?".
+
+    ``ask`` returns True when it is. Once it has, ``answered_up`` stays set and
+    the run does not ask again: its failed downloads are then the files' own.
+    """
+
+    def __init__(self, ask: Callable[[], Awaitable[bool]]) -> None:
+        self._ask = ask
+        self.answered_up = False
+
+    async def is_up(self) -> bool:
+        up = await self._ask()
+        if up:
+            self.answered_up = True
+        return up
 
 
 def _count_member_dirs(group_dir: Path) -> int:
@@ -779,9 +809,10 @@ class SyncService:
         session: aiohttp.ClientSession,
         queue: list[dict[str, Any]],
         *,
-        on_item: Callable[[bool], Any],
+        on_item: Callable[[bool], Awaitable[None]],
         media_run: MediaRun,
         tracker: Optional[MediaCursorTracker],
+        connection_probe: Optional[ConnectionProbe] = None,
     ) -> None:
         """Download ``queue`` in chunks of ``MEDIA_CHUNK_SIZE``.
 
@@ -792,24 +823,87 @@ class SyncService:
         download call; settling the run is the caller's. Errors propagate
         (``StorageFullError`` from any of the three steps): later chunks are not
         started, earlier ones keep their data and cursors.
+
+        A chunk of ``MEDIA_LOST_CHUNK_MIN`` or more files in which every file was
+        reported failed, none of them held by ``media_run`` for a 403, makes
+        ``connection_probe`` ask the API (None: never, and nothing is raised).
+        Without an answer ``MediaConnectionLost`` is raised
+        (``media_connection_lost``). With one, the downloads go on
+        (``media_chunk_failed_connection_ok``) and the run does not ask again.
+        A file already on disk is reported fetched, so it keeps the run going.
         """
         if self.manager is None:
             raise RuntimeError("SyncManager not initialized")
+        failed = 0
+
+        async def report(ok: bool) -> None:
+            nonlocal failed
+            if not ok:
+                failed += 1
+            await on_item(ok)
+
         for i in range(0, len(queue), MEDIA_CHUNK_SIZE):
             chunk = queue[i : i + MEDIA_CHUNK_SIZE]
+            failed_before, held_before = failed, len(media_run.held)
             learned = await self.manager.process_media_queue(
-                session, chunk, item_callback=on_item, run=media_run
+                session, chunk, item_callback=report, run=media_run
             )
             # Now, not after the last chunk: a stop must not lose it.
             await self._save_media_metadata(learned)
             if tracker is not None:
                 tracker.settle(chunk)  # on the loop: it changes the sync state
+            if (
+                connection_probe is not None
+                and not connection_probe.answered_up
+                and len(chunk) >= MEDIA_LOST_CHUNK_MIN
+                and failed - failed_before == len(chunk)
+                and len(media_run.held) <= held_before
+            ):
+                up = await connection_probe.is_up()
+                processed = i + len(chunk)
+                logger.warning(
+                    "media_chunk_failed_connection_ok"
+                    if up
+                    else "media_connection_lost",
+                    service=self._service,
+                    chunk_items=len(chunk),
+                    processed=processed,
+                    remaining=len(queue) - processed,
+                )
+                if not up:
+                    raise MediaConnectionLost()
+
+    async def _connection_is_up(
+        self, client: Client, session: aiohttp.ClientSession
+    ) -> bool:
+        """Whether the service's API answers: one profile read.
+
+        Only a ``network`` failure (``failure_code``; also no answer within
+        ``CONNECTION_PROBE_TIMEOUT``) says no. A refusal, a rate limit, a server
+        error or a lost sign-in is an answer
+        (``media_connection_probe_failed``).
+        """
+        try:
+            await asyncio.wait_for(
+                client.get_profile(session), CONNECTION_PROBE_TIMEOUT
+            )
+        except Exception as e:
+            code = failure_code(e)
+            logger.info(
+                "media_connection_probe_failed",
+                service=self._service,
+                error_type=type(e).__name__,
+                code=code,
+            )
+            return code != "network"
+        return True
 
     async def _resume_owed_media(
         self,
         session: aiohttp.ClientSession,
         progress: SyncProgress,
         listed: set[_MemberKey],
+        connection_probe: Optional[ConnectionProbe] = None,
     ) -> tuple[set[Path], list[dict[str, Any]]]:
         """Download what an earlier run still owed (``save_owed_media``), then
         remove that list, or cut it down to what only the list remembers.
@@ -835,8 +929,12 @@ class SyncService:
         so a run killed before it read their room loses nothing. No room is
         marked as read and no backfill or letters flag is set here.
 
-        Whatever the download raises (a cancel, a full drive) propagates
-        (``owed_media_resume_stopped``) and leaves the list as it was.
+        A lost connection (``MediaConnectionLost``) never ends the run here: the
+        downloads stop (``owed_media_resume_stopped``, ``reason=network``), the
+        list stays as it was, and the same two results are returned, so the rooms
+        are read as usual. Whatever else the download raises (a cancel, a full
+        drive) propagates (``owed_media_resume_stopped``) and leaves the list as
+        it was.
         """
         manager = self.manager
         if manager is None:
@@ -897,7 +995,27 @@ class SyncService:
                     on_item=on_item,
                     media_run=MediaRun(),
                     tracker=tracker,
+                    connection_probe=connection_probe,
                 )
+            except MediaConnectionLost as e:
+                # Reading the rooms tells whether the connection is really gone.
+                # The list stays; the run's own saves replace it later.
+                unprotected = _unprotected_media(
+                    manager, loaded["items"] + loaded["expired_items"], listed
+                )
+                logger.warning(
+                    "owed_media_resume_stopped",
+                    service=self._service,
+                    reason="network",
+                    error_type=type(e).__name__,
+                    items=len(items),
+                    downloaded=downloaded,
+                    failed=failed,
+                    carried=len(unprotected),
+                )
+                return {
+                    Path(i["member_dir"]) for i in items if i.get("member_dir")
+                }, unprotected
             except BaseException as e:
                 logger.warning(
                     "owed_media_resume_stopped",
@@ -1532,6 +1650,12 @@ class SyncService:
         have: the subscription starts (``subscription_starts_failed``) and the
         length / mute fill (``media_data_fill_stopped``).
 
+        A connection that goes away during the downloads of phase 3
+        (``MediaConnectionLost``, see :meth:`_download_media`) ends the run the
+        same way with error code ``network`` (``sync_stopped``): the files still
+        owed stay listed, no failed try is settled, and neither ``last_sync`` nor
+        the first-sync marker moves. While resuming it only ends those downloads.
+
         An interrupted run keeps what it finished: a room read for the first
         time is marked as read in phase 2 (after phase 3 when an author outside
         its member list queued media), each member's cursor moves as her
@@ -1583,7 +1707,8 @@ class SyncService:
         owed_settled = False
         # Missing files of an earlier run that only the saved list remembers
         # (_resume_owed_media). In every save of this run, and while media_queue
-        # is empty they are all that the saved list holds.
+        # is empty the saved list holds at least these (all of the old list when
+        # the connection was lost while resuming).
         carried: list[dict[str, Any]] = []
         # S3 (spec 2026-11-10): media of past-message backfills and letter cards
         # is queued for phase 3 (pysaka media_queue) and their flags / cursors
@@ -1705,6 +1830,10 @@ class SyncService:
             connector = aiohttp.TCPConnector(limit=20)
             async with aiohttp.ClientSession(connector=connector) as session:
                 client = await self._authenticated_client(session)
+                # Asked at most until it first answers, by all downloads of the run.
+                connection = ConnectionProbe(
+                    lambda: self._connection_is_up(client, session)
+                )
 
                 # Create fresh SyncManager each sync (don't cache stale client)
                 # Use service_data_dir so sync_state.json is per-service
@@ -1895,7 +2024,7 @@ class SyncService:
                 phase = "resuming"
                 listed = {(t["group"]["id"], t["member"]["id"]) for t in tasks}
                 resumed_dirs, carried = await self._resume_owed_media(
-                    session, progress, listed
+                    session, progress, listed, connection_probe=connection
                 )
 
                 # Phase 2: Sync Members (Group-Level Timeline Fetch)
@@ -3059,6 +3188,7 @@ class SyncService:
                         on_item=on_item,
                         media_run=media_run,
                         tracker=tracker,
+                        connection_probe=connection,
                     )
 
                     # Files answered with 403 count as a failed try only when this
@@ -3314,11 +3444,12 @@ class SyncService:
                 origin=error_origin(e),
             )
             code = failure_code(e)
-            if code == "storage":
+            # Not every "network" failure: only one that cut the downloads off.
+            if code == "storage" or isinstance(e, MediaConnectionLost):
                 logger.error(
                     "sync_stopped",
                     service=self._service,
-                    reason="storage",
+                    reason=code,
                     phase=phase,
                 )
             progress.error(code, code=code)
