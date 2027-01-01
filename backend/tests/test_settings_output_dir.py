@@ -716,3 +716,59 @@ def test_free_space_log_fields(tmp_path, monkeypatch):
         "free_gb": None,
         "low": False,
     }
+
+
+def test_free_space_refuses_a_picked_folder_the_deep_check_rejects(
+    settings_file, tmp_path, monkeypatch
+):
+    chosen = tmp_path / "archive"
+    chosen.mkdir()
+    _pick(monkeypatch, str(chosen))
+    # It passed when picked and breaks a rule by the time it is asked about.
+    monkeypatch.setattr(output_dir_policy, "deep_problem", lambda raw: "system")
+    asked = _disk(monkeypatch)
+    response = _free_space(str(chosen))
+    assert response.status_code == 400
+    assert response.json()["detail"] == {
+        "code": "output_dir_rejected",
+        "reason": "system",
+    }
+    assert asked == []
+
+
+def test_a_path_that_normalises_to_the_saved_folder_is_the_saved_folder(
+    settings_file, tmp_path, monkeypatch
+):
+    current = tmp_path / "current"
+    current.mkdir()
+    asked = _disk(monkeypatch)
+    sent = f"{current}/sub/.."
+    response = _free_space(sent)
+    assert response.status_code == 200
+    assert response.json()["path"] == sent
+    assert asked == [current]
+
+
+def test_free_space_of_the_default_folder_when_none_is_saved(
+    settings_file, tmp_path, monkeypatch
+):
+    settings_file.write_text(json.dumps({"is_configured": False}), encoding="utf-8")
+    default = tmp_path / "home" / "Documents" / "SakaDesk"
+    default.mkdir(parents=True)
+    asked = _disk(monkeypatch)
+    assert _free_space().json() == {
+        "path": str(default),
+        "free_bytes": 5 * GIB,
+        "total_bytes": 10 * GIB,
+        "low": False,
+    }
+    assert asked == [default]
+
+
+def test_a_file_in_place_of_the_folder_gives_the_parent_figures(
+    settings_file, tmp_path, monkeypatch
+):
+    (tmp_path / "current").write_text("in the way", encoding="utf-8")
+    asked = _disk(monkeypatch)
+    assert _free_space().json()["free_bytes"] == 5 * GIB
+    assert asked == [tmp_path]

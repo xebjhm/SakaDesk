@@ -55,7 +55,11 @@ import time
 from pathlib import Path, PureWindowsPath
 from typing import Any, Optional
 
+import structlog
+
 from backend.services.platform import get_app_data_dir
+
+logger = structlog.get_logger(__name__)
 
 MAX_OUTPUT_DIR_CHARS = 1024
 MAX_GRANTS = 8
@@ -250,14 +254,16 @@ def check_output_dir(raw: object) -> str:
 def free_space(path: Path) -> tuple[Optional[int], Optional[int]]:
     """``(free bytes, total bytes)`` of the drive that holds ``path``.
 
-    Measured at the nearest existing ancestor (``path`` itself when it exists),
-    so nothing is created. ``(None, None)`` on any ``OSError``. Blocking (a
-    sleeping or network drive): never call it on the event loop.
+    Measured at the nearest ancestor that is a folder (``path`` itself when it
+    is one), so nothing is created. ``(None, None)`` on any ``OSError``, logged
+    at debug as ``free_space_unavailable`` (``error_type``; never the path).
+    Blocking (a sleeping or network drive): never call it on the event loop.
     """
     try:
-        folder = next((p for p in (path, *path.parents) if p.exists()), path)
+        folder = next((p for p in (path, *path.parents) if p.is_dir()), path)
         usage = shutil.disk_usage(folder)
-    except OSError:
+    except OSError as e:
+        logger.debug("free_space_unavailable", error_type=type(e).__name__)
         return None, None
     return usage.free, usage.total
 
