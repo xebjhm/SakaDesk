@@ -226,6 +226,33 @@ class TestQuittingAfterGuiLoop:
         assert isinstance(following.value, ast.Call) and not following.value.args
 
 
+class TestQuitRegistration:
+    def test_desktop_registers_the_tray_quit_handler(self):
+        source = Path(desktop.__file__).resolve().read_text(encoding="utf-8")
+        (main,) = [
+            n
+            for n in ast.parse(source).body
+            if isinstance(n, ast.FunctionDef) and n.name == "main"
+        ]
+        calls = [n for n in ast.walk(main) if isinstance(n, ast.Call)]
+        (register,) = [
+            c for c in calls if ast.unparse(c.func) == "app_control.register_quit"
+        ]
+        (tray,) = [c for c in calls if ast.unparse(c.func) == "TrayController"]
+        (on_quit,) = [k.value for k in tray.keywords if k.arg == "on_quit"]
+        assert [ast.unparse(a) for a in register.args] == [ast.unparse(on_quit)]
+        (built,) = [
+            n.value
+            for n in ast.walk(main)
+            if isinstance(n, ast.Assign)
+            and [ast.unparse(t) for t in n.targets] == [ast.unparse(on_quit)]
+        ]
+        assert isinstance(built, ast.Call)
+        assert ast.unparse(built.func) == "make_quit_handler"
+        (loop,) = [c for c in calls if ast.unparse(c.func) == "webview.start"]
+        assert register.lineno < loop.lineno
+
+
 class TestNavigationGuardInstall:
     def test_main_installs_the_guard_before_the_gui_loop_starts(self):
         source = (Path(desktop.__file__).resolve()).read_text(encoding="utf-8")

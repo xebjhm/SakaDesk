@@ -88,6 +88,7 @@ from backend.api import (  # noqa: E402
     session,
     usage_notes as usage_notes_api,
     window as window_api,
+    app as app_api,
 )
 from backend.api_no_store import ApiNoStoreMiddleware  # noqa: E402
 from backend.security_headers import DOCS_CSP, AppWithSecurityHeaders  # noqa: E402
@@ -824,6 +825,7 @@ app.include_router(client_log.router)
 app.include_router(archive.router)
 app.include_router(ui_state.router)
 app.include_router(window_api.router)
+app.include_router(app_api.router)
 app.include_router(call_popup.router)
 app.include_router(blogs.router, prefix="/api/blogs", tags=["blogs"])
 app.include_router(search.router, prefix="/api/search", tags=["search"])

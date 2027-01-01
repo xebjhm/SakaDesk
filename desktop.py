@@ -121,6 +121,7 @@ from backend.services.platform import get_logs_dir, get_app_data_dir  # noqa: E4
 from backend.services import api_auth  # noqa: E402
 from backend.services import window_geometry  # noqa: E402
 from backend.services import desktop_bridge  # noqa: E402
+from backend.services import app_control  # noqa: E402
 from backend.services import session_alert  # noqa: E402
 from backend.services.app_identity import (  # noqa: E402
     ensure_start_menu_shortcut,
@@ -1798,6 +1799,8 @@ def main() -> None:
             on_quit=on_quit,
         )
         tray.start()
+        # A screen without the menu quits through the same handler.
+        app_control.register_quit(on_quit)
         # A toast's "open the window" request works with or without the tray.
         desktop_bridge.set_open_window_handler(show_window)
         if tray.available:
