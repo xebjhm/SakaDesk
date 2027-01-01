@@ -180,8 +180,12 @@ def harden_frozen_windows() -> None:
 # Innermost frames kept in a ``trace`` field.
 _TRACE_FRAMES = 6
 
-# ``crash.log`` and its one older copy (``crash.log.1``) each stay below this.
+# ``crash.log`` is rotated to its one older copy (``crash.log.1``) at this size.
+# ``faulthandler``'s own writes are not counted until the next append or start.
 CRASH_LOG_MAX_BYTES = 256 * 1024
+
+# Held while crash.log is appended to, rotated or (re)opened: any thread can crash.
+_crash_log_lock = threading.Lock()
 
 
 def error_fields(exc: BaseException | None) -> dict[str, Any]:
@@ -345,16 +349,24 @@ def append_crash_log(
     and opened again.
     """
     data = _utf8_tail(text + "\n", max_bytes)
-    if path.exists() and path.stat().st_size + len(data) > max_bytes:
-        held = _release_fault_log(path)
-        try:
-            path.replace(path.with_name(path.name + ".1"))
-        except OSError as e:
-            logger.warning("crash_log_rotate_failed", error_type=type(e).__name__)
-        if held:
-            _try_enable_fault_log(path)
-    with path.open("ab") as f:
-        f.write(data)
+    with _crash_log_lock:
+        _rotate_crash_log(path, len(data), max_bytes)
+        with path.open("ab") as f:
+            f.write(data)
+
+
+def _rotate_crash_log(path: Path, incoming: int, max_bytes: int) -> None:
+    """Make ``path`` into ``<name>.1`` when ``incoming`` more bytes would take it
+    past ``max_bytes`` (see ``append_crash_log``). Hold ``_crash_log_lock``."""
+    if not path.exists() or path.stat().st_size + incoming <= max_bytes:
+        return
+    held = _release_fault_log(path)
+    try:
+        path.replace(path.with_name(path.name + ".1"))
+    except OSError as e:
+        logger.warning("crash_log_rotate_failed", error_type=type(e).__name__)
+    if held:
+        _try_enable_fault_log(path)
 
 
 def _utf8_tail(text: str, max_bytes: int) -> bytes:
@@ -466,7 +478,13 @@ def _release_fault_log(path: Path) -> bool:
 def _record_uncaught(
     exc_type: type[BaseException], exc: BaseException | None, tb: Any
 ) -> None:
-    """``record_crash`` for what an excepthook was given. Never raises."""
+    """``record_crash`` for what an excepthook was given. Never raises.
+
+    ``KeyboardInterrupt`` and ``SystemExit`` are a stop that was asked for, not
+    a crash: nothing is recorded.
+    """
+    if issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+        return
     try:
         if _hook_logs_dir is None:
             return
@@ -481,11 +499,12 @@ def install_excepthooks(logs_dir: Callable[[], Path]) -> None:
     """Record uncaught errors in the log and in ``<logs>/crash.log``.
 
     ``sys.excepthook`` and ``threading.excepthook`` call ``record_crash`` and
-    then the hook that was there before (a thread ending with ``SystemExit`` is
-    not a crash and only goes to that one). ``faulthandler`` appends what ends
-    Python itself to the same file. Safe to call again: the hooks are not
-    wrapped twice and the newest ``logs_dir`` counts. Never raises; a crash.log
-    that cannot be opened logs ``crash_handler_unavailable``.
+    then the hook that was there before (``KeyboardInterrupt`` and ``SystemExit``
+    only go to that one). ``faulthandler`` appends what ends Python itself to the
+    same file, which is rotated first when it is over ``CRASH_LOG_MAX_BYTES``.
+    Safe to call again: the hooks are not wrapped twice, the newest ``logs_dir``
+    counts, and a crash.log that could not be opened is tried again. Never raises;
+    one that cannot be opened logs ``crash_handler_unavailable``.
     """
     global _hook_logs_dir
     _hook_logs_dir = logs_dir
@@ -504,8 +523,7 @@ def install_excepthooks(logs_dir: Callable[[], Path]) -> None:
     if not getattr(previous_in_thread, _HOOK_MARK, False):
 
         def uncaught_in_thread(args: Any) -> None:
-            if not issubclass(args.exc_type, SystemExit):
-                _record_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
+            _record_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
             previous_in_thread(args)
 
         setattr(uncaught_in_thread, _HOOK_MARK, True)
@@ -513,8 +531,10 @@ def install_excepthooks(logs_dir: Callable[[], Path]) -> None:
 
     try:
         path = logs_dir() / "crash.log"
-        if _fault_log is None or Path(_fault_log.name) != path:
-            _enable_fault_log(path)
+        with _crash_log_lock:
+            if _fault_log is None or Path(_fault_log.name) != path:
+                _rotate_crash_log(path, 0, CRASH_LOG_MAX_BYTES)
+                _enable_fault_log(path)
     except Exception as e:
         logger.warning("crash_handler_unavailable", error_type=type(e).__name__)
 

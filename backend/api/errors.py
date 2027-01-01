@@ -52,9 +52,10 @@ async def coded_http_exception_handler(
 async def unhandled_request_handler(request: Request, exc: Exception) -> JSONResponse:
     """Log ``unhandled_request_error`` and answer 500 with ``code="internal"``.
 
-    The line has the method, the route's template (``unmatched`` when no route
-    matched), never the path or query, and where the error was raised
-    (``origin``, ``trace``) without its text.
+    The line has the method, the route's template, never the path or query, and
+    where the error was raised (``origin``, ``trace``) without its text. The
+    template is ``unmatched`` when the request's scope has no route: none
+    matched, a middleware failed before routing, or a plain mount served it.
     """
     # Imported here: the coordinator is a service this module does not need.
     from backend.services.sync_coordinator import error_origin

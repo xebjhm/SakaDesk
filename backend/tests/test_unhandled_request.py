@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
+from backend import main as backend_main
 from backend.api.errors import unhandled_request_handler
 from backend.main import app
 
@@ -49,3 +50,19 @@ async def test_a_request_that_matched_no_route_gets_a_placeholder():
     (line,) = logs
     assert line["route"] == "unmatched" and line["error_type"] == "OSError"
     assert "花子" not in repr(logs)
+
+
+def test_an_error_inside_middleware_is_answered_and_logged(monkeypatch):
+    def broken(_origin: str, _host: str) -> bool:
+        raise RuntimeError(PRIVATE)
+
+    monkeypatch.setattr(backend_main, "_is_own_origin", broken)  # in api_guard
+    client = TestClient(app, raise_server_exceptions=False)
+    with capture_logs() as logs:
+        response = client.get("/api/settings", headers={"origin": "http://testserver"})
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal Server Error", "code": "internal"}
+    (line,) = [e for e in logs if e["event"] == "unhandled_request_error"]
+    assert line["route"] == "unmatched" and line["error_type"] == "RuntimeError"
+    assert "花子" not in json.dumps(logs, default=str, ensure_ascii=False)

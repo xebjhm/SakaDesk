@@ -1676,6 +1676,9 @@ def main() -> None:
     install_excepthooks(get_logs_dir)
     try:
         _load_backend()
+        # Logging is set up now: a crash.log that could not be opened is tried
+        # again and, if still not, logged where it is kept.
+        install_excepthooks(get_logs_dir)
 
         # Packaged-app hardening (frozen Windows only): keep child processes from
         # flashing a console window, and pin the silent token-refresh to the

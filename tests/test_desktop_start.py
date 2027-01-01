@@ -597,6 +597,8 @@ class TestNoWebView2:
             lambda **_kw: SimpleNamespace(start=nothing, stop=nothing, available=False),
         )
         monkeypatch.setattr(desktop.nav_guard, "webview2_missing", lambda: missing)
+        watched: list[Any] = []
+        monkeypatch.setattr(desktop, "watch_webview2", watched.append)
         monkeypatch.setattr(desktop, "_leave_without_webview2", left)
         monkeypatch.setattr(desktop.webview, "start", opened)
         # Should main() crash, fail here: no real exit, crash.log or dialog.
@@ -606,6 +608,8 @@ class TestNoWebView2:
         with pytest.raises(_Exit if missing else _Opened) as caught:
             desktop.main()
         assert caught.value.args == ((0,) if missing else ())
+        # Hooked before the window loop starts.
+        assert watched == [desktop.nav_guard._load_edgechrome]
 
 
 def test_every_launch_takes_a_free_port_and_ignores_the_old_port_file(

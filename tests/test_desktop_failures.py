@@ -721,6 +721,65 @@ class TestUncaughtErrors:
         assert "backend.main" in (tmp_path / "crash.log").read_text(encoding="utf-8")
 
 
+class TestCrashLogUpkeep:
+    def test_an_unopenable_crash_log_is_logged_once_logging_is_set_up(
+        self, tmp_path, monkeypatch
+    ):
+        class _WentOn(BaseException):
+            pass
+
+        def go_on():
+            raise _WentOn
+
+        (tmp_path / "crash.log").mkdir()  # open() fails on a folder
+        load = desktop._load_backend
+
+        def load_then_mark():
+            load()
+            desktop.logger.info("backend_loaded")
+
+        monkeypatch.setattr(desktop, "_load_backend", load_then_mark)
+        monkeypatch.setattr(desktop, "get_logs_dir", lambda: tmp_path)
+        monkeypatch.setattr(desktop, "harden_frozen_windows", go_on)
+        with capture_logs() as logs, pytest.raises(_WentOn):
+            desktop.main()
+        events = [entry["event"] for entry in logs]
+        after = events[events.index("backend_loaded") :]
+        assert after.count("crash_handler_unavailable") == 1
+
+    def test_an_oversized_crash_log_is_rotated_when_it_is_opened(
+        self, tmp_path, faults
+    ):
+        crash_log = tmp_path / "crash.log"
+        crash_log.write_bytes(b"x" * (dr.CRASH_LOG_MAX_BYTES + 1))
+        dr.install_excepthooks(lambda: tmp_path)
+        assert (tmp_path / "crash.log.1").stat().st_size > dr.CRASH_LOG_MAX_BYTES
+        assert crash_log.stat().st_size == 0 and len(faults) == 1
+
+    def test_a_keyboard_interrupt_is_not_a_crash(self, tmp_path, monkeypatch):
+        passed_on: list[Any] = []
+        monkeypatch.setattr(sys, "excepthook", lambda *args: passed_on.append(args))
+        dr.install_excepthooks(lambda: tmp_path)
+        exc = KeyboardInterrupt()
+        with capture_logs() as logs:
+            sys.excepthook(KeyboardInterrupt, exc, None)
+        assert passed_on == [(KeyboardInterrupt, exc, None)]
+        assert _by_event(logs, "app_crashed") == []
+        assert (tmp_path / "crash.log").read_bytes() == b""
+
+    def test_a_thread_that_exits_is_not_a_crash(self, tmp_path, monkeypatch):
+        passed_on: list[Any] = []
+        monkeypatch.setattr(threading, "excepthook", passed_on.append)
+        dr.install_excepthooks(lambda: tmp_path)
+        with capture_logs() as logs:
+            thread = threading.Thread(target=sys.exit)
+            thread.start()
+            thread.join(timeout=5)
+        assert [args.exc_type for args in passed_on] == [SystemExit]
+        assert _by_event(logs, "app_crashed") == []
+        assert (tmp_path / "crash.log").read_bytes() == b""
+
+
 class _Event:
     """A .NET event as pythonnet shows it: ``+=`` subscribes."""
 
