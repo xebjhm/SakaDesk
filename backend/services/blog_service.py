@@ -1108,9 +1108,13 @@ def _mark_listing(service: str, index_path: Path, finished: bool) -> None:
         with _index_write_lock(service):
             _try_restore_index(service, index_path)
             current = _current_index(service, index_path)
-            if current is not None:
-                marked = {**current, RUN_FINISHED_KEY: finished}
-                _store_index(service, index_path, marked)
+            if current is None:
+                logger.debug(
+                    "blog_listing_mark_skipped", service=service, reason="no_index"
+                )
+                return
+            marked = {**current, RUN_FINISHED_KEY: finished}
+            _store_index(service, index_path, marked)
     except OSError as e:
         logger.warning(
             "blog_listing_mark_failed", service=service, error_type=type(e).__name__
@@ -2932,7 +2936,8 @@ class BlogService:
             down (``stand_down``) or the stored index cannot be opened
             (``index_unreadable``). What
             was read until then is saved; when every member failed, only if
-            a member with stored posts had her whole read cut short.
+            a member with stored posts had her whole read cut short. The saves
+            made while listing are apart from this.
         """
         validate_service(service)
         if not _is_blog_supported(service):
@@ -3037,7 +3042,11 @@ class BlogService:
                     unsaved = False
                     # Only finished rows, copied: others are still being changed.
                     rows = {mid: index["members"][mid] for mid in finished_ids}
-                    snapshot = copy.deepcopy({**index, "members": rows})
+                    snapshot = await asyncio.to_thread(
+                        copy.deepcopy, {**index, "members": rows}
+                    )
+                    if _is_stopped(cancel_event):
+                        return
                     try:
                         await self.save_blog_index(service, snapshot, merge=True)
                     except OSError as e:
@@ -3608,7 +3617,8 @@ class BlogService:
             # Leave last_sync alone and flag the failure for the caller. The
             # stored index changes only by what a cut history did give and the
             # time of that try, so the pages are not read again at once, and by
-            # the members read before the site was stood down.
+            # the members read before the site was stood down. The saves made
+            # while listing are apart from this.
             if cut_short or failed_members < len(members):
                 await self.save_blog_index(service, index)
             elif not run.ended:
@@ -3817,6 +3827,8 @@ class BlogService:
             )
             return nothing
 
+        # Only a listing run sets it: a save from this copy keeps the one on disk.
+        index.pop(RUN_FINISHED_KEY, None)
         await self._complete_rows(service, index)
         reviewed = await self._review_hidden_members(service, run, index, cancel_event)
 

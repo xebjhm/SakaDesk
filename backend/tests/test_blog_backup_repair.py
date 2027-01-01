@@ -3601,7 +3601,31 @@ def _twelve() -> ListScraper:
     return ListScraper({mid: [_entry(f"{mid}00", 5)] for mid in TWELVE})
 
 
-def _list_with_saves(archive, monkeypatch, after_save, cancel=None) -> dict:
+class HeldScraper(ListScraper):
+    """``held`` members answer only once ``ready()`` is true."""
+
+    def __init__(self, listing, held, ready):
+        super().__init__(listing)
+        self.held = held
+        self.ready = ready
+
+    async def get_blogs_metadata(
+        self, member_id, since_date=None, max_pages=None, member_name=None
+    ):
+        if member_id in self.held:
+            for _ in range(500):  # gives up after 5 s: the asserts then say why
+                if self.ready():
+                    break
+                await asyncio.sleep(0.01)
+        async for entry in super().get_blogs_metadata(
+            member_id, since_date, max_pages, member_name
+        ):
+            yield entry
+
+
+def _list_with_saves(
+    archive, monkeypatch, after_save, cancel=None, scraper=None
+) -> dict:
     """A list sync of twelve members; ``after_save(n)`` runs for the n-th save."""
     real = BlogService.save_blog_index
     count = 0
@@ -3617,18 +3641,48 @@ def _list_with_saves(archive, monkeypatch, after_save, cancel=None) -> dict:
 
     with monkeypatch.context() as patched:
         patched.setattr(BlogService, "save_blog_index", save)
-        patched.setattr(bs, "get_scraper", lambda *_a: _twelve())
+        stub = scraper or _twelve()
+        patched.setattr(bs, "get_scraper", lambda *_a: stub)
         return asyncio.run(archive.svc.sync_blog_metadata(SERVICE, cancel_event=cancel))
 
 
 def test_list_is_saved_every_five_members(archive, monkeypatch):
-    sizes: list[int] = []
+    saved: list[set[str]] = []
+    # The last two answer only after the second save, so ten had finished for it.
+    scraper = HeldScraper(_twelve().listing, {"11", "12"}, lambda: len(saved) >= 2)
     _list_with_saves(
-        archive, monkeypatch, lambda _n, index: sizes.append(len(index["members"]))
+        archive,
+        monkeypatch,
+        lambda _n, index: saved.append(set(index["members"])),
+        scraper=scraper,
     )
-    assert len(sizes) == 3
-    assert (sizes[0], sizes[-1]) == (5, 12)
+    assert saved == [set(TWELVE[:5]), set(TWELVE[:10]), set(TWELVE)]
     assert archive.read_index()["last_run_finished"] is True
+
+
+def test_the_save_after_five_counts_finished_members_not_started_ones(
+    archive, monkeypatch
+):
+    saved: list[set[str]] = []
+    scraper = HeldScraper(_twelve().listing, {"1"}, lambda: bool(saved))
+    _list_with_saves(
+        archive,
+        monkeypatch,
+        lambda _n, index: saved.append(set(index["members"])),
+        scraper=scraper,
+    )
+    assert saved[0] == set(TWELVE[1:6])
+    assert saved[-1] == set(TWELVE)
+
+
+def test_a_run_over_unchanged_members_saves_only_at_the_end(archive, monkeypatch):
+    _stage1(archive, _twelve())
+    saved: list[int] = []
+    with capture_logs() as logs:
+        _list_with_saves(archive, monkeypatch, lambda n, _i: saved.append(n))
+    assert saved == [1]
+    skipped = [e for e in logs if e["event"] == "blog_index_checkpoint_skipped"]
+    assert [e["members"] for e in skipped] == [5, 10]
 
 
 def test_members_listed_before_a_stop_are_read_incrementally_next_time(
@@ -3688,6 +3742,39 @@ def test_a_run_in_which_every_member_failed_has_finished(archive):
     result = _stage1(archive, ListScraper({"58": [aiohttp.ClientError("x")]}))
     assert result["sync_failed"] is True
     assert archive.read_index()["last_run_finished"] is True
+
+
+def test_a_stood_down_run_has_not_finished(archive, site):
+    site.store({"58": [1]})
+    site({"58": [1]}, {"list": 503})
+    assert _visit(archive)["sync_failed_reason"] == "stand_down"
+    assert archive.read_index()["last_run_finished"] is False
+
+
+def test_a_run_that_could_not_reach_the_member_list_has_finished(archive):
+    archive.write_index([_blog_row("1")])
+    scraper = ListScraper({})
+    scraper.get_members = AsyncMock(side_effect=_list_error("network"))
+    result = _stage1(archive, scraper)
+    assert result["sync_failed_reason"] == "members_unreachable"
+    assert archive.read_index()["last_run_finished"] is True
+
+
+def test_a_stage_two_save_leaves_the_mark_on_disk_alone(archive):
+    archive.write_index([_blog_row("1")])
+
+    def mark(finished):
+        bs._set_index_value(
+            SERVICE, archive.index_path, "last_run_finished", lambda: finished
+        )
+
+    async def a_listing_starts(_blog_id):
+        mark(False)
+
+    mark(True)  # what stage 2 loads
+    _stage2(archive, FakeScraper(on_detail=a_listing_starts))
+    assert (archive.folder("1") / "blog.json").exists()
+    assert archive.read_index()["last_run_finished"] is False
 
 
 def test_index_without_the_key_behaves_as_before(archive):
