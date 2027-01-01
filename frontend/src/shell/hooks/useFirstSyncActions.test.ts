@@ -44,6 +44,23 @@ describe('useFirstSyncActions', () => {
         expect(result.current.quit).toBe('unavailable');
     });
 
+    it('a sign-out is logged when it is confirmed, not when it is asked or cancelled, and a failed one says so', async () => {
+        const { result } = mount();
+        act(() => { result.current.onSignOut(); });
+        act(() => { result.current.signOutQuestion!.onCancel(); });
+        expect(clientLog).not.toHaveBeenCalled();
+
+        signOut.mockResolvedValueOnce(false);
+        act(() => { result.current.onSignOut(); });
+        act(() => { result.current.signOutQuestion!.onConfirm(); });
+        await flush();
+        expect(vi.mocked(clientLog).mock.calls).toEqual([
+            ['gate_action', { action: 'sign_out' }],
+            ['gate_action', { action: 'sign_out', outcome: 'failed' }],
+        ]);
+        expect(result.current.signOutQuestion).toMatchObject({ service: 'a', busy: false, failed: true });
+    });
+
     it('the sign-out question goes when its group leaves the gate, and does not come back with it', () => {
         const { result, rerender } = mount();
         act(() => { result.current.onSignOut(); });

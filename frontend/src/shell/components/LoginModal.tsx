@@ -89,6 +89,8 @@ interface LoginModalProps {
     onSuccess: () => void | Promise<void>;
     isDisconnected?: boolean;  // true if session expired (vs never connected)
     isFreshPrompt?: boolean;   // true for gentle "connect your account?" prompt after adding service
+    /** Place in a run of several logins (first launch); not shown when there is only one. */
+    step?: { current: number; total: number };
 }
 
 /**
@@ -127,6 +129,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     onSuccess,
     isDisconnected = false,
     isFreshPrompt = false,
+    step,
 }) => {
     const { t } = useTranslation();
     const titleId = useId();
@@ -407,7 +410,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     {isLight && <div className="h-1 shrink-0 bg-group-title-bar" />}
 
                     <div className="flex flex-col gap-4 overflow-y-auto p-6">
+                        {step && step.total > 1 && (
+                            <p className="text-caption text-muted">{t('login.step', { current: step.current, total: step.total })}</p>
+                        )}
                         <p className="text-body text-secondary">{description}</p>
+                        {/* The error below says the same of a PC without Chrome. */}
+                        {error !== 'chrome_not_found' && <p className="text-small text-secondary">{t('login.chromeOpens')}</p>}
                         {storeUnavailable && <p className="text-body text-secondary">{t('login.storeUnavailable')}</p>}
 
                         {(stage === 'slow' || stage === 'verySlow' || cancelSlow) && (

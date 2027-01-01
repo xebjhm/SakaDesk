@@ -126,6 +126,12 @@ describe('syncFormatters', () => {
             )
         })
 
+        it('counts files while resuming, although it is part of step 1', () => {
+            const resuming = makeSyncProgress({ phase: 'resuming', phase_number: 1 })
+            expect(getSyncUnitLabel(resuming, mockT)).toBe('sync.files')
+            expect(getSyncPhaseName(resuming, mockT)).toBe('sync.phaseResuming')
+        })
+
         it('should return sync.items for phase_number 1', () => {
             expect(getSyncUnitLabel(makeSyncProgress({ phase_number: 1 }), mockT)).toBe(
                 'sync.items',

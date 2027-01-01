@@ -140,7 +140,7 @@ export interface UseSyncReturn {
     /** Start the last blocking sync or verify again (the dialog's "try again");
      *  after a sequence, only the services that failed. With `services` (the groups the
      *  first-sync gate holds) a blocking sequence of those is started instead. */
-    retrySync: (services?: string[]) => Promise<void>;
+    retrySync: () => Promise<void>;
     /** Start sync for all connected services */
     startSyncAllServices: (blocking: boolean) => Promise<void>;
     /** Start a sequential sync (one backend sequence in the backend's fixed service order,
@@ -185,6 +185,7 @@ interface SyncProgressResponse {
     eta_seconds?: number;
     eta_reason?: SyncProgress['eta_reason'];
     failed?: number;
+    resumed?: number;
     queue_position?: number | null;
     /** Kind of the job the tracker shows ("sync" / "verify"). */
     job_kind?: string | null;
@@ -221,6 +222,11 @@ const leftOutFields = (left: LeftOut): Pick<SyncProgress, 'detail' | 'detail_ext
 const lostConnection = (): SyncProgress => ({ state: 'error', detail: i18n.t('sync.lostConnection'), detail_code: 'lost_connection' });
 const stopped = (): SyncProgress => ({ state: 'error', detail: i18n.t('sync.cancelled'), detail_code: 'cancelled' });
 const startFailed = (): SyncProgress => ({ state: 'error', detail: i18n.t('sync.failedToStart'), detail_code: 'start_failed' });
+const failedWith = (code: string): SyncProgress => ({
+    state: 'error',
+    detail: i18n.t(code === 'session_expired' ? 'sync.sessionExpired' : code === 'refresh_failed' ? 'sync.refreshFailed' : 'sync.error'),
+    detail_code: code,
+});
 
 const UNIT_KEYS: Record<string, string> = { members: 'sync.members', files: 'sync.files' };
 
@@ -396,6 +402,8 @@ export function useSync({
     const sequenceCancelledRef = useRef(false);
     // The last read of a sequence that ran to its end: why it failed, what it left out.
     const endedSequenceRef = useRef<SequenceSnapshot | null>(null);
+    // The last read of the followed sequence, ended or not: how each of its services did.
+    const readSequenceRef = useRef<SequenceSnapshot | null>(null);
     // The followed sequence's outcome promise: a second request joins it instead of
     // posting another start-all.
     const activeSequenceRef = useRef<Promise<SequentialSyncOutcome> | null>(null);
@@ -626,6 +634,7 @@ export function useSync({
                         eta_seconds: data.eta_seconds,
                         eta_reason: data.eta_reason ?? null,
                         failed: data.failed ?? 0,
+                        resumed: data.resumed ?? 0,
                         speed: data.speed,
                         speed_unit: wordedUnit(data.speed_unit),
                         detail: wordedDetail(data),
@@ -967,6 +976,7 @@ export function useSync({
                     return;
                 }
                 last = { completed: seq.completed.length, total: seq.services.length };
+                readSequenceRef.current = seq;
                 const current = seq.services[seq.current_index] ?? seq.services[seq.services.length - 1];
                 if (current && current !== sequentialSyncServiceRef.current) {
                     sequentialSyncServiceRef.current = current;
@@ -998,13 +1008,36 @@ export function useSync({
         });
     }, [pollSyncProgress, unmountSignal, showProgress]);
 
-    // End of a followed sequence: clear its state and show how it ended. Only a clean end or
-    // a stop closes the dialog by itself; anything else waits for the user.
-    const endSequence = useCallback((outcome: SequentialSyncOutcome) => {
+    // End of a followed sequence: every service of it gets its own end state in `byService`. A poller
+    // that still runs reads the details a moment later; a service without one (it never had its
+    // turn, or the start was refused) would otherwise keep what an earlier run left there.
+    // `otherwise`: the end of one that neither completed nor has an `error_code`.
+    const recordEnds = useCallback((services: string[], otherwise: () => SyncProgress) => {
+        const seq = readSequenceRef.current;
+        readSequenceRef.current = null;
+        setServiceProgress(prev => {
+            const next = { ...prev };
+            for (const service of services) {
+                if (seq?.completed.includes(service)) {
+                    if (!isPollingRef.current[service] && prev[service]?.state !== 'complete') next[service] = { state: 'complete', phase: 'complete' };
+                    continue;
+                }
+                const code = seq?.error_codes?.[service];
+                next[service] = code ? failedWith(code) : otherwise();
+            }
+            return next;
+        });
+    }, []);
+
+    // End of a followed sequence of `services`: clear its state and show how it ended. Only a clean
+    // end or a stop closes the dialog by itself; anything else waits for the user.
+    const endSequence = useCallback((outcome: SequentialSyncOutcome, services: string[]) => {
         const stoppedHere = sequenceCancelledRef.current;
         const seq = endedSequenceRef.current;
         const leftOut = seq?.left_out;
         endedSequenceRef.current = null;
+        // Without a read of its end, and neither stopped nor lost, the start was refused.
+        recordEnds(services, outcome.lost ? lostConnection : seq || outcome.cancelled || stoppedHere ? stopped : startFailed);
         sequenceCancelledRef.current = false;
         sequenceIdRef.current = null;
         sequentialSyncServiceRef.current = null;
@@ -1027,7 +1060,7 @@ export function useSync({
                 if (activeCode === 'session_expired' || activeCode === 'refresh_failed') {
                     // Its sign-in dialog takes over. Where the sync screen stays (the first-sync
                     // gate), it says why the run ended.
-                    showProgress({ state: 'error', detail: i18n.t(activeCode === 'session_expired' ? 'sync.sessionExpired' : 'sync.refreshFailed'), detail_code: activeCode });
+                    showProgress(failedWith(activeCode));
                     setShowSyncModal(false);
                 } else {
                     holdResult(outcome.completed === 0
@@ -1053,7 +1086,7 @@ export function useSync({
                     : outcome.failed === 0 ? (outcome.incomplete ? 'partial' : 'all_complete') : outcome.completed === 0 ? 'none' : 'partial',
             count: outcome.completed,
         });
-    }, [holdResult, showProgress, closeDialogSoon]);
+    }, [holdResult, showProgress, closeDialogSoon, recordEnds]);
 
     // POST /api/sync/start-all: the backend queues the services in its fixed order
     // (乃木坂46, 櫻坂46, 日向坂46, Yodel) and runs one at a time.
@@ -1138,7 +1171,7 @@ export function useSync({
         if (sequenceId === null) {
             if (!sequenceCancelledRef.current) holdResult(startFailed());
             const outcome = { completed: 0, failed: services.length, cancelled: false };
-            endSequence(outcome);
+            endSequence(outcome, services);
             return outcome;
         }
         sequenceIdRef.current = sequenceId;
@@ -1146,11 +1179,11 @@ export function useSync({
             // Cancel was pressed while the start-all was in flight.
             await postCancel(`/api/sync/cancel?sequence=${encodeURIComponent(sequenceId)}`, 'sequence');
             const outcome = { completed: 0, failed: services.length, cancelled: true };
-            endSequence(outcome);
+            endSequence(outcome, services);
             return outcome;
         }
         const outcome = await watchSequence(sequenceId);
-        endSequence(outcome);
+        endSequence(outcome, services);
         return outcome;
     }, [postStartAll, postCancel, watchSequence, endSequence, openDialog, showProgress, holdResult]);
 
@@ -1179,8 +1212,8 @@ export function useSync({
         return run;
     }, [runSequentialSync]);
 
-    const retrySync = useCallback(async (services?: string[]) => {
-        const request: BlockingRequest | null = services ? { kind: 'sequence', services } : lastRequestRef.current;
+    const retrySync = useCallback(async () => {
+        const request = lastRequestRef.current;
         if (!request) return;
         if (request.kind === 'sequence') await startSequentialSync(request.services);
         else if (request.kind === 'verify') await verifyAndFix(request.service);
@@ -1222,7 +1255,7 @@ export function useSync({
             lastRequestRef.current = { kind: 'sequence', services: seq.services };
             openDialog();
             activeSequenceRef.current = watchSequenceRef.current(seq.id)
-                .then((outcome) => { endSequenceRef.current(outcome); return outcome; })
+                .then((outcome) => { endSequenceRef.current(outcome, seq.services); return outcome; })
                 .finally(() => {
                     activeSequenceRef.current = null;
                     setFollowedSequence(null);

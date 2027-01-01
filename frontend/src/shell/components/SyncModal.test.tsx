@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { LiveSyncModal, SyncModal, type SyncGateActions } from './SyncModal';
+import { resetSyncProgressStore, setActiveProgress, setServiceProgress } from '../syncProgressStore';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 
 // Mock i18n to return the key as-is (with interpolation params ignored)
@@ -424,16 +425,52 @@ describe('SyncModal', () => {
             expect(screen.getByText('sync.pleaseWait')).toBeInTheDocument();
             expect(screen.queryByText('sync.complete')).toBeNull();
             expect(screen.queryByText('sync.incompleteTitle')).toBeNull();
-            expect(buttons()).toEqual(QUIET);
+            expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+        });
+
+        it('Retry moves the focus to the dialog, as the button goes', () => {
+            render(<SyncModal onRetry={vi.fn()} gate={gate()} syncProgress={{ state: 'error', detail_code: 'network' }} />);
+            const retry = screen.getByRole('button', { name: 'common.retry' });
+            retry.focus();
+            fireEvent.click(retry);
+            expect(screen.getByRole('dialog')).toHaveFocus();
         });
 
         it('waiting has the quiet row; waiting for a login has Sign in again', () => {
-            const { rerender } = render(<LiveSyncModal notStarted="waiting" gate={gate()} onRetry={vi.fn()} />);
+            const { rerender } = render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} gate={gate()} onRetry={vi.fn()} />);
             expect(screen.getByRole('dialog', { name: 'sync.preparing' })).toBeInTheDocument();
             expect(buttons()).toEqual(QUIET);
-            rerender(<LiveSyncModal notStarted="sign_in" gate={gate({ signInNeeded: true })} onRetry={vi.fn()} />);
+            rerender(<LiveSyncModal screen={{ service: 'a', state: 'sign_in' }} gate={gate()} onRetry={vi.fn()} />);
             expect(screen.getByText('sync.sessionExpired')).toBeInTheDocument();
             expect(buttons()).toEqual(['reportFlow.menu', 'sync.gate.signIn', ...QUIET]);
+        });
+
+        describe('fed from the store it shows the group on show, not what was shown last', () => {
+            const sequentialSyncInfo = { total: 2, currentIndex: 0, currentService: 'a', services: ['a', 'b'] };
+            beforeEach(() => {
+                setActiveProgress({ state: 'complete', phase: 'complete' });
+                setServiceProgress({ a: { state: 'complete', phase: 'complete' }, b: { state: 'error', detail_code: 'network' } });
+            });
+            afterEach(resetSyncProgressStore);
+
+            it('a failure in its own words', () => {
+                render(<LiveSyncModal screen={{ service: 'b', state: 'failed' }} gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.getByText('sync.failedNetwork')).toBeInTheDocument();
+                expect(buttons()).toEqual(['reportFlow.menu', 'common.retry', ...QUIET]);
+            });
+
+            it('a run that nothing is known about any more as a lost connection', () => {
+                render(<LiveSyncModal screen={{ service: 'c', state: 'failed' }} gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.getByText('sync.lostConnection')).toBeInTheDocument();
+                expect(buttons()).toEqual(['reportFlow.menu', 'common.retry', ...QUIET]);
+            });
+
+            it('between two groups of a sequence it waits, and Report stays', () => {
+                render(<LiveSyncModal screen={{ service: 'a', state: 'running' }} sequentialSyncInfo={sequentialSyncInfo} gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.getByText('sync.pleaseWait')).toBeInTheDocument();
+                expect(screen.queryByText('sync.incompleteTitle')).toBeNull();
+                expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+            });
         });
 
         it('Quit is busy while it runs and says what to do when it is not possible', () => {

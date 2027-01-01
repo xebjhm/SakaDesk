@@ -68,30 +68,30 @@ describe('useFirstSyncStart', () => {
         expect(starts()).toEqual([['a'], ['b']]);
     });
 
-    it('says whether a first sync was started in this lock, also after the connection is lost', () => {
+    it('says which groups were started in this lock, also after the connection is lost', () => {
         const { result, rerender } = mount({ gate: locked('a'), connected: [] });
-        expect(result.current.ran).toBe(false);
+        expect(result.current.ran).toEqual([]);
         rerender({ gate: locked('a') });
-        expect(result.current.ran).toBe(true);
+        expect(result.current.ran).toEqual(['a']);
         rerender({ gate: locked('a'), connected: [] });
-        expect(result.current.ran).toBe(true);
+        expect(result.current.ran).toEqual(['a']);
         rerender({ gate: OPEN });
         rerender({ gate: locked('a'), connected: [] });
-        expect(result.current.ran).toBe(false);
+        expect(result.current.ran).toEqual([]);
     });
 
     it('a group that ran counts no longer once it left, also while another one stays locked', () => {
         const sequence = ['a'];
         const { result, rerender } = mount({ gate: locked('a', 'b'), connected: ['a'] });
         rerender({ gate: locked('a', 'b'), connected: ['a'], followedSequence: sequence });
-        expect(result.current.ran).toBe(true);
+        expect(result.current.ran).toEqual(['a']);
         rerender({ gate: locked('a', 'b'), connected: ['a'] });
         rerender({ gate: locked('b'), connected: ['a'] });
-        expect(result.current.ran).toBe(false);
+        expect(result.current.ran).toEqual([]);
         // b connects and runs itself.
         rerender({ gate: locked('b') });
         expect(starts()).toEqual([['a'], ['b']]);
-        expect(result.current.ran).toBe(true);
+        expect(result.current.ran).toEqual(['b']);
     });
 
     it('"try again" starts the locked groups that can sync, and says when there is none', () => {

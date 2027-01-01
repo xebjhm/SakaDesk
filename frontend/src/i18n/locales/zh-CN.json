@@ -226,14 +226,14 @@
     "connecting": "连接中...",
     "disconnect": "断开连接",
     "connected": "已连接",
-    "sessionExpired": "会话已过期",
+    "sessionExpired": "登录状态已过期",
     "refreshFailed": "认证失败",
     "returnDashboard": "返回控制台",
     "secureNote": "凭据通过 Windows 凭据管理器安全地存储在您的设备上。",
     "errorPrefix": "错误：",
     "logoutConfirm": "确定要从 {{group}} 退出登录吗？",
     "loginRequired": "需要登录",
-    "sessionExpiredDesc": "您的 {{service}} 会话已过期。请重新登录以继续使用 {{feature}}。",
+    "sessionExpiredDesc": "您的 {{service}} 登录状态已过期。请重新登录以继续使用 {{feature}}。",
     "premiumFeatureDesc": "{{feature}} 是高级功能，需要登录您的 {{service}} 账户。",
     "credentialsSaved": "您的凭据将安全存储在您的设备上。",
     "connectAccount": "连接账户",
@@ -250,7 +250,9 @@
     "cancelling": "正在取消…",
     "chromeNotFound": "登录时会打开一个 Google Chrome 窗口，但这台电脑找不到 Chrome。请先安装 Google Chrome，再试一次。",
     "storeUnavailable": "目前读不到存放登录信息的地方。可以直接登录，或稍等一会儿再试一次。",
-    "keptForThisRun": "目前已登录。下次打开 SakaDesk 时，可能会再请你登录一次。"
+    "keptForThisRun": "目前已登录。下次打开 SakaDesk 时，可能会再请你登录一次。",
+    "step": "第 {{current}} / {{total}} 步",
+    "chromeOpens": "登录时会打开一个 Google Chrome 窗口，完成后会自己关闭。"
   },
   "tos": {
     "title": "服务条款",
@@ -277,8 +279,17 @@
     "outputFolderHint": "消息和照片会保存在这里。如需改用其他文件夹，请点击“浏览”。",
     "folderRequired": "请先选择文件夹",
     "downloadBlogsOffline": "下载 Blog 以供搜索",
-    "downloadBlogsHint": "下载所有 Blog 文章以启用全文搜索。每个服务约使用 5-15 GB。",
-    "startUsing": "开始使用 SakaDesk"
+    "downloadBlogsHint": "把所有 Blog 文章保存到这台电脑，就能全文搜索。会需要比较多的时间和空间。",
+    "startUsing": "开始使用 SakaDesk",
+    "before": {
+      "title": "开始之前",
+      "takesTime": "第一次同步需要一些时间。",
+      "depends": "订阅的成员越多、订阅得越久，或是网络较慢时，会需要更久。如果开启 Blog 完整备份，会在同步之后接着进行。",
+      "background": "同步期间可以先关闭窗口，只要 SakaDesk 还在系统托盘，同步就会继续进行。",
+      "resumes": "如果中途停下来，下次会从那里接着进行。",
+      "space": "照片、视频和语音会占用空间。这个磁盘目前可用：{{free}}",
+      "spaceOnly": "照片、视频和语音会占用空间。"
+    }
   },
   "sync": {
     "phase": "阶段 {{number}}：{{name}}",
@@ -286,7 +297,7 @@
     "phaseScanning": "扫描群组",
     "scanningHistory": "首次完整扫描聊天室历史…",
     "phaseDiscovering": "发现中",
-    "phaseSyncing": "获取元数据",
+    "phaseSyncing": "获取消息内容",
     "phaseDownloading": "下载媒体",
     "phaseVerifying": "校验中",
     "phaseRepairing": "修复媒体中",
@@ -294,7 +305,7 @@
     "members": "成员",
     "files": "文件",
     "items": "项目",
-    "downloadingMedia": "正在下载媒体... 请勿关闭应用。",
+    "downloadingMedia": "正在保存照片、视频和语音。只要 SakaDesk 还在系统托盘，就可以关闭窗口。完成之前，请先让 SakaDesk 和电脑继续开着。",
     "processing": "处理中...",
     "scan": "扫描",
     "download": "下载",
@@ -312,7 +323,7 @@
     "failedToStart": "无法启动同步",
     "error": "同步错误",
     "unknownError": "未知错误",
-    "sessionExpired": "认证会话已过期。请重新登录以继续使用服务。",
+    "sessionExpired": "登录状态已过期。请重新登录以继续使用服务。",
     "refreshFailed": "认证意外失败。请重新登录以继续使用服务。如果问题持续，请报告此问题。",
     "cancelled": "已取消同步",
     "progress": "同步进度",
@@ -324,7 +335,7 @@
     "filesFailed": "· {{count}} 个失败",
     "preparing": "正在准备同步…",
     "preparingVerySlow": "正在检查新消息。消息多时会花一点时间。",
-    "stallHint": "有一阵子没有进展了，可能是网络比较慢，会自己继续进行。如果一直没有变化，可以向我们报告。",
+    "stallHint": "有一阵子没有进展了，可能是网络比较慢，会自己继续进行。如果一直没有变化，可以把情况报告给我们。",
     "stoppedTitle": "已停止同步",
     "stoppedDetail": "到目前为止保存下来的都会保留。",
     "failedTitle": "同步没有完成",
@@ -345,13 +356,18 @@
     "scanningMedia": "正在查找缺少的媒体...",
     "gate": {
       "signIn": "重新登录",
-      "signOut": "退出这个团体的登录",
+      "signOut": "从这个团体退出登录",
+      "signOutTitle": "要从{{group}}退出登录吗？",
       "signOutConfirm": "目前已经保存下来的内容会留在这台电脑。之后随时可以再登录，同步会从这里接着进行。",
       "signOutFailed": "好像还没有退出登录，请过一会儿再试一次。",
       "quit": "退出 SakaDesk",
       "quitHint": "下次打开时，同步会从停下来的地方接着进行。",
       "quitUnavailable": "请从系统托盘图标退出 SakaDesk。"
-    }
+    },
+    "overallStep": "第 {{number}} / 3 步",
+    "textPhaseNote": "正在读取消息。这一步完成后，就能显示大约还需要多久。",
+    "resumedSaved": "上次已经保存好 {{count}} 个文件。",
+    "phaseResuming": "从上次接着进行"
   },
   "about": {
     "title": "关于",
@@ -622,7 +638,9 @@
     "getStarted": "开始使用",
     "getStartedWith": "开始使用 {{count}} 个组合",
     "footerNote": "Blog 可自由浏览。使用消息和其他高级功能需要登录。",
-    "selectService": "选择服务以开始使用"
+    "selectService": "选择服务以开始使用",
+    "nextSteps": "接下来会请你登录、选择文件夹，然后进行第一次同步。",
+    "needs": "使用消息功能需要你自己的订阅，这台电脑上也要有 Google Chrome。"
   },
   "serviceRail": {
     "label": "群组",

@@ -96,6 +96,13 @@ function endRun(service: string, outcome: 'complete' | 'network' | 'session_expi
     }
 }
 
+/** The running sync of the sequence ends, every group with an error of its own. */
+function failRun(codes: Record<string, string>) {
+    if (!sequence) throw new Error('no sequence');
+    for (const [service, error_code] of Object.entries(codes)) progress[service] = { state: 'error', job_kind: 'sync', error_code };
+    Object.assign(sequence, { state: 'complete', current_index: sequence.services.length - 1, failed: Object.keys(codes), error_codes: codes });
+}
+
 beforeEach(async () => {
     await i18n.changeLanguage('en');
     vi.mocked(clientLog).mockClear();
@@ -228,10 +235,16 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-/** Removes a group's sign-in, as the group rail does after the backend removed the group. */
+/** Removes a group's sign-in, as the group rail does after the backend removed the group; reads the sign-in status; names the groups that need a login. */
 function RemoveGroup() {
-    const { forgetService } = useAuth();
-    return <button onClick={() => forgetService(SVC)}>stub-remove</button>;
+    const { forgetService, checkAuth, disconnectedServices } = useAuth();
+    return (
+        <>
+            <button onClick={() => forgetService(SVC)}>stub-remove</button>
+            <button onClick={() => void checkAuth()}>stub-status</button>
+            <span data-testid="stub-lost">{disconnectedServices.join()}</span>
+        </>
+    );
 }
 const start = () => render(<AuthProvider><App /><RemoveGroup /></AuthProvider>);
 /** The window becomes visible: a sign-in status that is not settled is read again. */
@@ -521,6 +534,72 @@ describe('a locked group whose sign-in does not work just now', () => {
         expect(startAll[1]).toEqual({ services: [ADDED], blocking: true });
     }, 20_000);
 
+    it('a failure stays on screen only while it can be tried again: once the token is being renewed it waits, and starts by itself', async () => {
+        start();
+        await running();
+        endRun(SVC, 'network', 'pending');
+        const failed = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') }, SLOW);
+        expect(buttons(failed)).toEqual([REPORT, RETRY, SIGN_OUT, QUIT]);
+
+        authAnswers[SVC] = { authenticated: false, token_expired: true };
+        fireEvent.click(screen.getByText('stub-status'));
+        const waiting = await screen.findByRole('dialog', { name: i18n.t('sync.preparing') }, SLOW);
+        expect(buttons(waiting)).toEqual([SIGN_OUT, QUIT]);
+        expect(startAll).toHaveLength(1);
+
+        delete authAnswers[SVC];
+        fireEvent.click(screen.getByText('stub-status'));
+        await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
+        expect(startAll[1]).toEqual({ services: [SVC], blocking: true });
+    }, 15_000);
+
+    it('two groups fail differently: Retry and Sign out mean the one on show, and once it completes the other asks for its login', async () => {
+        signedIn = new Set([SVC, ADDED]);
+        start();
+        await running();
+        authAnswers[ADDED] = { authenticated: false, token_expired: true, session_expired: true };
+        failRun({ [SVC]: 'network', [ADDED]: 'refresh_failed' });
+        const failed = await screen.findByText(i18n.t('sync.failedNetwork'), undefined, SLOW);
+        const dialog = failed.closest<HTMLElement>('[role="dialog"]')!;
+        await waitFor(() => expect(buttons(dialog)).toEqual([REPORT, RETRY, SIGN_OUT, QUIT]));
+        await press(dialog, SIGN_OUT);
+        await press(await screen.findByRole('dialog', { name: 'Sign out of 日向坂46?' }), 'Cancel');
+
+        // The other group is not on show, and a retry can not start it.
+        await waitFor(() => expect(screen.getByTestId('stub-lost')).toHaveTextContent(ADDED), SLOW);
+        await press(dialog, RETRY);
+        await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
+        expect(startAll[1]).toEqual({ services: [SVC], blocking: true });
+        endRun(SVC, 'complete', 'complete');
+
+        expect(await screen.findByText(i18n.t('sync.refreshFailed'), undefined, SLOW)).toBeInTheDocument();
+        expect(buttons(screen.getByRole('dialog', { name: i18n.t('sync.failedTitle') }))).toEqual([REPORT, SIGN_IN, SIGN_OUT, QUIT]);
+        expect(screen.queryByText(i18n.t('sync.incompleteTitle'))).toBeNull();
+        expect(logouts).toEqual([]);
+    }, 20_000);
+
+    it('after the group whose session expired is signed out, the other one shows its own failure with Retry', async () => {
+        signedIn = new Set([SVC, ADDED]);
+        start();
+        await running();
+        authAnswers[SVC] = { authenticated: false, token_expired: true, session_expired: true };
+        failRun({ [SVC]: 'session_expired', [ADDED]: 'network' });
+        await press(await screen.findByRole('dialog', { name: i18n.t('login.sessionExpired') }, SLOW), i18n.t('common.cancel'));
+        const ended = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') }, SLOW);
+        expect(buttons(ended)).toEqual([REPORT, SIGN_IN, SIGN_OUT, QUIT]);
+
+        await press(ended, SIGN_OUT);
+        await press(await screen.findByRole('dialog', { name: 'Sign out of 日向坂46?' }), SIGN_OUT);
+        expect(await screen.findByText(i18n.t('sync.failedNetwork'), undefined, SLOW)).toBeInTheDocument();
+        const other = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') });
+        expect(buttons(other)).toEqual([REPORT, RETRY, SIGN_OUT, QUIT]);
+        expect(logouts).toEqual([SVC]);
+
+        await press(other, RETRY);
+        await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
+        expect(startAll[1]).toEqual({ services: [ADDED], blocking: true });
+    }, 20_000);
+
     it('a session that expires during the first sync keeps the sync screen, and a new login starts it again', async () => {
         start();
         await waitFor(() => expect(startAll).toHaveLength(1));
@@ -579,7 +658,7 @@ describe('the ways forward on the first-sync screen', () => {
         start();
         const sync = await running();
         await press(sync, SIGN_OUT);
-        const question = { name: 'Logout from 日向坂46?' };
+        const question = { name: 'Sign out of 日向坂46?' };
         const first = await screen.findByRole('dialog', question);
         expect(within(first).getByText(i18n.t('sync.gate.signOutConfirm'))).toBeInTheDocument();
         await press(first, 'Cancel');
@@ -602,7 +681,7 @@ describe('the ways forward on the first-sync screen', () => {
         logoutStatus = 500;
         start();
         await press(await running(), SIGN_OUT);
-        const question = await screen.findByRole('dialog', { name: 'Logout from 日向坂46?' });
+        const question = await screen.findByRole('dialog', { name: 'Sign out of 日向坂46?' });
         await press(question, SIGN_OUT);
         expect(await within(question).findByRole('alert', undefined, SLOW)).toHaveTextContent(i18n.t('sync.gate.signOutFailed'));
         expect(screen.queryByTestId('layout')).toBeNull();
@@ -618,7 +697,7 @@ describe('the ways forward on the first-sync screen', () => {
         const sync = await running();
         expect(startAll).toEqual([{ services: [SVC, ADDED], blocking: true }]);
         await press(sync, SIGN_OUT);
-        await press(await screen.findByRole('dialog', { name: 'Logout from 日向坂46?' }), SIGN_OUT);
+        await press(await screen.findByRole('dialog', { name: 'Sign out of 日向坂46?' }), SIGN_OUT);
         await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
         expect(startAll[1]).toEqual({ services: [ADDED], blocking: true });
         await waitFor(() => expect(logouts).toEqual([SVC]));
@@ -628,8 +707,12 @@ describe('the ways forward on the first-sync screen', () => {
     it('Quit posts /api/app/quit and is busy until the app closes', async () => {
         start();
         const sync = await running();
+        const requests = vi.spyOn(globalThis, 'fetch');
         await press(sync, QUIT);
         await waitFor(() => expect(quits).toBe(1));
+        // The app waits for this same answer, and asked first: it has handled it after this.
+        const asked = requests.mock.calls.findIndex(([url]) => String(url).includes('/api/app/quit'));
+        await act(async () => { await requests.mock.results[asked].value; });
         expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'quit' });
         expect(within(sync).getByRole('button', { name: QUIT })).toHaveAttribute('aria-busy', 'true');
         expect(within(sync).queryByText(i18n.t('sync.gate.quitUnavailable'))).toBeNull();

@@ -140,6 +140,8 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
     }
     return route.fulfill({ json: state.settings })
   })
+  await page.route((url) => url.pathname === '/api/settings/free-space', (route) =>
+    route.fulfill({ json: { path: 'C:\\SakaDesk-データ', free_bytes: 53687091200, total_bytes: 536870912000, low: false } }))
   await page.route((url) => url.pathname === '/api/settings/select-folder', (route) =>
     route.fulfill({ json: { path: state.pickedFolder } }),
   )

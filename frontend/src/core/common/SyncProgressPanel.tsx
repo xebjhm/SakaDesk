@@ -6,10 +6,11 @@ import { cn } from '../../utils/classnames';
 import { ProgressBar, Spinner } from '../../design/primitives';
 import { useLoadingStages } from '../../design/loading';
 import { useSyncStall } from '../../shell/hooks/useSyncStall';
+import { BeforeYouStart } from '../../shell/components/BeforeYouStart';
 import { formatSyncEta, formatSyncTime, formatSyncSpeedParts, getSyncDetail } from '../../utils/syncFormatters';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 
-const PHASE_ORDER = ['scanning', 'discovering', 'syncing', 'downloading', 'complete'];
+const PHASE_ORDER = ['scanning', 'discovering', 'resuming', 'syncing', 'downloading', 'complete'];
 /**
  * Phases before the backend knows how much there is to do (`total` starts at 0 in `scanning`;
  * `''` before the first phase, `queued` while waiting in line). A later phase with `total = 0`
@@ -17,15 +18,20 @@ const PHASE_ORDER = ['scanning', 'discovering', 'syncing', 'downloading', 'compl
  */
 const SCAN_PHASES: ReadonlySet<string> = new Set(['', 'starting', 'scanning', 'discovering', 'queued']);
 
+/** The step of three each phase of a sync belongs to. Verify and repair number theirs differently, so they have none. */
+const OVERALL_STEP: Readonly<Record<string, number>> = { scanning: 1, discovering: 1, resuming: 1, syncing: 2, downloading: 3 };
+
 export interface SyncProgressPanelProps {
     progress: SyncProgress;
+    /** Also say what to expect of a first sync (the sync screen of the first-sync gate). */
+    showExpectations?: boolean;
 }
 
 /**
- * The shared body of the sync dialog (brand) and the inline sync view (its group): count and
- * percent, the progress bar (`bg-expressive-progress`: aurora in brand, the title gradient in a
- * group, as `e4e4118`), three stat tiles, the detail row (accent) or the media warning (semantic
- * warning) while running, and the phase steps.
+ * The shared body of the sync dialog (brand) and the inline sync view (its group): the step of
+ * three (a sync's own phases only), count and percent, the progress bar (`bg-expressive-progress`:
+ * aurora in brand, the title gradient in a group, as `e4e4118`), three stat tiles, the detail row
+ * (accent) or the media warning (semantic warning) while running, and the phase steps.
  *
  * Scanning (loading UX L6): while a running or queued sync has no total yet (a scan phase, see
  * `SCAN_PHASES`), the count row reads "getting ready" instead of "0 / 0 · 0 %" and the bar is
@@ -33,9 +39,14 @@ export interface SyncProgressPanelProps {
  * already explains its wait). Cancel already sits in the dialog footer and the inline view. A
  * running phase whose total stays 0 (verifying) shows its count alone over an indeterminate bar.
  *
- * A running sync that has not moved for a while (`useSyncStall`) adds a quiet line below the bar.
+ * A line under the bar explains the phase: the long scan, the files kept from last time (`resuming`
+ * with `resumed`), or why there is no time left yet (`syncing`). Its room is there from the start of
+ * these phases, so nothing below moves when it arrives.
+ *
+ * A running sync that has not moved for a while (`useSyncStall`) adds a quiet line below everything
+ * about the run, so it moves none of it. `showExpectations` adds the short "what to expect" list.
  */
-export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }) => {
+export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, showExpectations = false }) => {
     const { t, i18n } = useTranslation();
     const total = progress.total ?? 0;
     const scanning = (progress.state === 'running' || progress.state === 'queued')
@@ -52,6 +63,15 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
     const countText = (progress.completed ?? 0).toLocaleString(i18n.language);
     const ratio = total > 0 ? (progress.completed || 0) / total : 0;
     const percent = Math.round(ratio * 100);
+    const running = progress.state === 'running';
+    const phase = progress.phase ?? '';
+    const overallStep = running ? OVERALL_STEP[phase] : undefined;
+    const resumed = phase === 'resuming' ? progress.resumed ?? 0 : 0;
+    const hasPhaseLine = running && (scanning || phase === 'scanning' || phase === 'discovering' || phase === 'resuming' || phase === 'syncing');
+    const phaseLine = showScanExplanation ? t('sync.preparingVerySlow')
+        : resumed > 0 ? t('sync.resumedSaved', { count: resumed })
+        : phase === 'syncing' ? t('sync.textPhaseNote')
+        : null;
     const currentIndex = PHASE_ORDER.indexOf(progress.phase || '');
     const speed = formatSyncSpeedParts(progress.speed, progress.speed_unit || 'it');
     // Every tile is a number over a unit line (an empty unit keeps the height equal).
@@ -69,38 +89,38 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
 
     return (
         <div className="flex flex-col gap-5">
-            <div>
-                <div className="flex flex-col gap-2">
-                    {scanning ? (
-                        <p className="text-small font-semibold text-secondary">{t('sync.preparing')}</p>
-                    ) : unknownTotal ? (
-                        <p data-testid="sync-count" className="text-small font-semibold tabular-nums text-secondary">{countText}</p>
-                    ) : (
-                        <div className="flex justify-between text-small font-semibold tabular-nums">
-                            <span className="text-secondary">
-                                {progress.completed?.toLocaleString(i18n.language) || 0} / {progress.total?.toLocaleString(i18n.language) || 0}
-                            </span>
-                            <span className="text-primary">{`${percent}%`}</span>
-                        </div>
-                    )}
-                    {/* e4e4118: a 16 px light-grey track; fill = the pastel (dialog) or the title gradient (inline). */}
-                    <ProgressBar
-                        value={scanning || unknownTotal ? null : ratio}
-                        size="md"
-                        label={t('sync.progress')}
-                        valueText={scanning
-                            ? undefined
-                            : unknownTotal ? countText : `${progress.completed?.toLocaleString(i18n.language) || 0} / ${progress.total?.toLocaleString(i18n.language) || 0}`}
-                        fillTestId="sync-progress-fill"
-                    />
-                    {showScanExplanation && (
-                        <p className="text-small text-secondary">{t('sync.preparingVerySlow')}</p>
-                    )}
-                </div>
-                {/* Always there, so a screen reader announces the text when it arrives; no gap while empty. */}
-                <div aria-live="polite">
-                    {stalled && <p className="pt-2 text-small text-secondary">{t('sync.stallHint')}</p>}
-                </div>
+            <div className="flex flex-col gap-2">
+                {overallStep !== undefined && (
+                    <p data-testid="sync-overall-step" className="text-caption text-secondary">{t('sync.overallStep', { number: overallStep })}</p>
+                )}
+                {scanning ? (
+                    <p className="text-small font-semibold text-secondary">{t('sync.preparing')}</p>
+                ) : unknownTotal ? (
+                    <p data-testid="sync-count" className="text-small font-semibold tabular-nums text-secondary">{countText}</p>
+                ) : (
+                    <div className="flex justify-between text-small font-semibold tabular-nums">
+                        <span className="text-secondary">
+                            {progress.completed?.toLocaleString(i18n.language) || 0} / {progress.total?.toLocaleString(i18n.language) || 0}
+                        </span>
+                        <span className="text-primary">{`${percent}%`}</span>
+                    </div>
+                )}
+                {/* e4e4118: a 16 px light-grey track; fill = the pastel (dialog) or the title gradient (inline). */}
+                <ProgressBar
+                    value={scanning || unknownTotal ? null : ratio}
+                    size="md"
+                    label={t('sync.progress')}
+                    valueText={scanning
+                        ? undefined
+                        : unknownTotal ? countText : `${progress.completed?.toLocaleString(i18n.language) || 0} / ${progress.total?.toLocaleString(i18n.language) || 0}`}
+                    fillTestId="sync-progress-fill"
+                />
+                {/* Two lines of room: the text may arrive later, or wrap in another language. */}
+                {hasPhaseLine && (
+                    <div data-testid="sync-phase-line" className="min-h-10">
+                        {phaseLine && <p className="text-small text-secondary">{phaseLine}</p>}
+                    </div>
+                )}
             </div>
 
             <div className="grid grid-cols-3 gap-4">
@@ -113,14 +133,13 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
                 ))}
             </div>
 
-            {/* Only while running: on completion the backend leaves phase_number at 3, and the
-                "do not close" line (and the spinner) would make a finished sync look stuck. */}
-            {(progress.state === 'running' || progress.state === 'queued') && (progress.state === 'running' && progress.phase_number === 3 ? (
+            {/* Only while running: this line and its spinner would make a finished sync look stuck. */}
+            {(running || progress.state === 'queued') && (running && phase === 'downloading' ? (
                 <div
                     data-testid="sync-media-warning"
-                    className="flex items-center justify-center gap-2 rounded-lg border border-semantic-warning bg-semantic-warning-subtle px-4 py-3 text-semantic-warning"
+                    className="flex items-start gap-2 rounded-lg border border-semantic-warning bg-semantic-warning-subtle px-4 py-3 text-semantic-warning"
                 >
-                    <Spinner size="sm" tone="current" decorative className="shrink-0" />
+                    <Spinner size="sm" tone="current" decorative className="mt-0.5 shrink-0" />
                     <span className="text-small font-semibold">
                         {t('sync.downloadingMedia')}
                         {(progress.failed ?? 0) > 0 && ` ${t('sync.filesFailed', { count: progress.failed })}`}
@@ -138,7 +157,7 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
 
             <ol className="flex justify-center gap-6">
                 {steps.map((step) => {
-                    const isActive = progress.phase === step.phase || (step.phase === 'scanning' && progress.phase === 'discovering');
+                    const isActive = progress.phase === step.phase || (step.phase === 'scanning' && (phase === 'discovering' || phase === 'resuming'));
                     const isComplete = currentIndex > PHASE_ORDER.indexOf(step.phase);
                     return (
                         <li key={step.phase} aria-current={isActive ? 'step' : undefined} className="relative flex flex-col items-center gap-1">
@@ -158,6 +177,13 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress }
                     );
                 })}
             </ol>
+
+            {/* Always there, so a screen reader announces the text when it arrives; no gap while empty. */}
+            <div aria-live="polite" className="empty:-mt-5">
+                {stalled && <p className="text-small text-secondary">{t('sync.stallHint')}</p>}
+            </div>
+
+            {showExpectations && <BeforeYouStart folder={null} variant="sync" />}
         </div>
     );
 };

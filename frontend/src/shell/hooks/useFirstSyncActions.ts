@@ -2,7 +2,8 @@
  * The buttons of the first-sync screen: try again, sign in again, report, sign out of the group on
  * show, and quit. It holds what those need between a press and its result (the sign-out question,
  * the quit that was asked for) and drops it when the gate opens. Each press leaves one
- * `gate_action` breadcrumb; a quit that did not happen leaves another with its `reason`.
+ * `gate_action` breadcrumb (a sign-out: when it is confirmed, not when the question opens); a sign-out
+ * or a quit that did not happen leaves another with its `outcome`.
  *
  * @module useFirstSyncActions
  */
@@ -65,8 +66,10 @@ export function useFirstSyncActions({ lockedServices, service, retry, signIn, re
 
     const confirmSignOut = async () => {
         if (!asked || asked.busy) return;
+        clientLog('gate_action', { action: 'sign_out' });
         setQuestion({ service: asked.service, busy: true, failed: false });
         const done = await signOut(asked.service);
+        if (!done) clientLog('gate_action', { action: 'sign_out', outcome: 'failed' });
         setQuestion(done ? null : { service: asked.service, busy: false, failed: true });
     };
 
@@ -86,7 +89,6 @@ export function useFirstSyncActions({ lockedServices, service, retry, signIn, re
         },
         onSignOut: () => {
             if (service === null) return;
-            clientLog('gate_action', { action: 'sign_out' });
             setQuestion({ service, busy: false, failed: false });
         },
         onQuit: () => void onQuit(),

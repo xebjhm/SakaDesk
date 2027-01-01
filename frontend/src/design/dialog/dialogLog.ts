@@ -16,7 +16,7 @@ export type DialogLoadSurface =
     | 'settings_usage_note' | 'settings_usage_sent' | 'settings_usage_switch' | 'settings_usage_delete'
     | 'settings_media_cache' | 'settings_media_clean' | 'media_gallery_pregen'
     | 'search_status' | 'search_backup_status' | 'search_more' | 'search_members'
-    | 'background_upload'
+    | 'background_upload' | 'setup_free_space'
     | 'login' | 'login_geo' | 'login_cancel';
 
 /** `skipped`: nothing to do (no images, a rejected file); `cancelled`: aborted or superseded. */

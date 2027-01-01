@@ -226,14 +226,14 @@
     "connecting": "連接中...",
     "disconnect": "解除連接",
     "connected": "已連接",
-    "sessionExpired": "工作階段已過期",
+    "sessionExpired": "登入狀態已過期",
     "refreshFailed": "認證失敗",
     "returnDashboard": "返回儀表板",
     "secureNote": "您的憑證透過 Windows Credential Manager 安全地儲存在您的裝置上。",
     "errorPrefix": "錯誤：",
     "logoutConfirm": "確定要從 {{group}} 登出嗎？",
     "loginRequired": "需要登入",
-    "sessionExpiredDesc": "您的 {{service}} 工作階段已過期。請重新登入以繼續使用 {{feature}}。",
+    "sessionExpiredDesc": "您的 {{service}} 登入狀態已過期。請重新登入以繼續使用 {{feature}}。",
     "premiumFeatureDesc": "{{feature}} 是付費功能，需要登入您的 {{service}} 帳戶。",
     "credentialsSaved": "您的憑證將安全儲存在您的裝置上。",
     "connectAccount": "連接帳戶",
@@ -250,7 +250,9 @@
     "cancelling": "正在取消…",
     "chromeNotFound": "登入時會開一個 Google Chrome 視窗，但這台電腦找不到 Chrome。請先安裝 Google Chrome，再試一次。",
     "storeUnavailable": "目前讀不到存放登入資料的地方。可以直接登入，或稍等一下再試一次。",
-    "keptForThisRun": "目前已登入。下次開啟 SakaDesk 時，可能會再請你登入一次。"
+    "keptForThisRun": "目前已登入。下次開啟 SakaDesk 時，可能會再請你登入一次。",
+    "step": "第 {{current}} / {{total}} 步",
+    "chromeOpens": "登入時會開啟一個 Google Chrome 視窗，完成後會自己關閉。"
   },
   "tos": {
     "title": "服務條款",
@@ -277,8 +279,17 @@
     "outputFolderHint": "訊息和照片會儲存在這裡。如要改用其他資料夾，請按「瀏覽」。",
     "folderRequired": "請先選擇資料夾",
     "downloadBlogsOffline": "下載 Blog 以供搜尋",
-    "downloadBlogsHint": "下載所有 Blog 文章以啟用全文搜尋。每個服務約使用 5-15 GB。",
-    "startUsing": "開始使用 SakaDesk"
+    "downloadBlogsHint": "把所有 Blog 文章存到這台電腦，就能全文搜尋。會需要比較多的時間和空間。",
+    "startUsing": "開始使用 SakaDesk",
+    "before": {
+      "title": "開始之前",
+      "takesTime": "第一次同步需要一些時間。",
+      "depends": "訂閱的成員越多、訂閱得越久，或是網路較慢時，會需要更久。如果開啟 Blog 完整備份，會在同步之後接著進行。",
+      "background": "同步期間可以先關閉視窗，只要 SakaDesk 還在系統匣，同步就會繼續進行。",
+      "resumes": "如果中途停下來，下次會從那裡接著進行。",
+      "space": "照片、影片和語音會占用空間。這個磁碟目前可用：{{free}}",
+      "spaceOnly": "照片、影片和語音會占用空間。"
+    }
   },
   "sync": {
     "phase": "階段 {{number}}：{{name}}",
@@ -286,7 +297,7 @@
     "phaseScanning": "掃描群組",
     "scanningHistory": "首次完整掃描聊天室歷史…",
     "phaseDiscovering": "探索中",
-    "phaseSyncing": "取得中繼資料",
+    "phaseSyncing": "取得訊息內容",
     "phaseDownloading": "下載媒體",
     "phaseVerifying": "驗證中",
     "phaseRepairing": "修復媒體中",
@@ -294,7 +305,7 @@
     "members": "成員",
     "files": "檔案",
     "items": "項目",
-    "downloadingMedia": "正在下載媒體... 請勿關閉應用程式。",
+    "downloadingMedia": "正在儲存照片、影片和語音。只要 SakaDesk 還在系統匣，就可以關閉視窗。完成之前，請先讓 SakaDesk 和電腦繼續開著。",
     "processing": "處理中...",
     "scan": "掃描",
     "download": "下載",
@@ -312,7 +323,7 @@
     "failedToStart": "無法啟動同步",
     "error": "同步錯誤",
     "unknownError": "未知錯誤",
-    "sessionExpired": "認證工作階段已過期。請重新登入以繼續使用服務。",
+    "sessionExpired": "登入狀態已過期。請重新登入以繼續使用服務。",
     "refreshFailed": "認證意外失敗。請重新登入以繼續使用服務。若問題持續，請回報此問題。",
     "cancelled": "已取消同步",
     "progress": "同步進度",
@@ -346,12 +357,17 @@
     "gate": {
       "signIn": "重新登入",
       "signOut": "登出這個團體",
+      "signOutTitle": "要登出{{group}}嗎？",
       "signOutConfirm": "目前已經存下來的內容會留在這台電腦。之後隨時可以再登入，同步會從這裡接著進行。",
       "signOutFailed": "好像還沒有登出，請過一會兒再試一次。",
       "quit": "結束 SakaDesk",
       "quitHint": "下次開啟時，同步會從停下來的地方接著進行。",
       "quitUnavailable": "請從系統匣圖示結束 SakaDesk。"
-    }
+    },
+    "overallStep": "第 {{number}} / 3 步",
+    "textPhaseNote": "正在讀取訊息。這一步完成後，就能顯示大約還需要多久。",
+    "resumedSaved": "上次已經存好 {{count}} 個檔案。",
+    "phaseResuming": "從上次接著進行"
   },
   "about": {
     "title": "關於",
@@ -622,7 +638,9 @@
     "getStarted": "開始使用",
     "getStartedWith": "開始使用 {{count}} 個團體",
     "footerNote": "Blog 可自由瀏覽。使用訊息和其他進階功能需要登入。",
-    "selectService": "選擇服務以開始使用"
+    "selectService": "選擇服務以開始使用",
+    "nextSteps": "接下來會請你登入、選擇資料夾，然後進行第一次同步。",
+    "needs": "使用訊息功能需要你自己的訂閱，這台電腦上也要有 Google Chrome。"
   },
   "serviceRail": {
     "label": "群組",

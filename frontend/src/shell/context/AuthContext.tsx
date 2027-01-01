@@ -127,9 +127,10 @@ export interface AuthContextValue {
     /** Drops everything known about a service that was removed: it is not "lost", it was never signed in. */
     forgetService: (serviceId: string) => void;
     /**
-     * Signs the service out: the backend deletes its stored sign-in (saved messages stay), then it is
-     * forgotten here and the status is read again. False when it could not be done, or when the status
-     * still reads it signed in. It does not stop a running sync: the caller does that first.
+     * Signs the service out: the backend deletes its stored sign-in (saved messages stay), the status
+     * is read again, and a service it reads signed out is forgotten here. False, with the service
+     * kept, when the sign-out was refused, or when the status could not be read or does not say that
+     * the sign-in is gone. It does not stop a running sync: the caller does that first.
      */
     signOutService: (serviceId: string) => Promise<boolean>;
     // For diagnostics: get expiry time and scheduled refresh time
@@ -193,9 +194,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const res = await fetch('/api/auth/status');
             if (!res.ok) throw new Error(`http_${res.status}`);
             const answer: { services: AuthStatusSnapshot } = await res.json();
+            // One that was forgotten after this was asked may be known again from a later answer.
+            const unheard = Object.keys(answer.services).filter(serviceId => asked <= (forgottenAtRef.current[serviceId] ?? 0));
             const data = {
                 services: Object.fromEntries(Object.entries(answer.services)
-                    .filter(([serviceId]) => asked > (forgottenAtRef.current[serviceId] ?? 0))),
+                    .filter(([serviceId]) => !unheard.includes(serviceId))),
             };
 
             // Use functional update to access previous state and merge properly.
@@ -204,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // (detected by sync as SESSION_EXPIRED).
             setServiceAuth(prev => {
                 const newServiceAuth: ServiceAuthRecord = {};
+                for (const serviceId of unheard) if (prev[serviceId]) newServiceAuth[serviceId] = prev[serviceId];
 
                 for (const [serviceId, status] of Object.entries(data.services)) {
                     const connected = status.authenticated === true;
@@ -437,11 +441,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             reason = 'unreachable';
         }
         if (reason === null) {
-            forgetService(serviceId);
-            noteSignedOut(serviceId);
+            // `/logout` also answers 200 when the deletion failed: only the status tells. An expired
+            // or dead sign-in is still a stored one.
             const statuses = await checkAuth();
-            if (statuses?.[serviceId]?.authenticated !== true) return true;
-            reason = 'still_signed_in';
+            const status = statuses?.[serviceId];
+            if (status && saysSignedOut(status) && !status.token_expired && !status.session_expired) {
+                forgetService(serviceId);
+                noteSignedOut(serviceId);
+                return true;
+            }
+            reason = statuses ? 'still_signed_in' : 'status_unread';
         }
         clientLog('auth_recheck_failed', { service: serviceId, phase: 'sign_out', reason });
         return false;

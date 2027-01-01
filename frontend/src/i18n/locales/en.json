@@ -250,7 +250,9 @@
     "cancelling": "Cancelling…",
     "chromeNotFound": "Signing in opens a Google Chrome window, and Chrome was not found on this PC. Please install Google Chrome, then try again.",
     "storeUnavailable": "SakaDesk can't reach the place where it keeps sign-ins right now. You can sign in, or wait a little and try once more.",
-    "keptForThisRun": "You're signed in for now. The next time you open SakaDesk, you may be asked again."
+    "keptForThisRun": "You're signed in for now. The next time you open SakaDesk, you may be asked again.",
+    "step": "Step {{current}} of {{total}}",
+    "chromeOpens": "A Google Chrome window opens for signing in and closes by itself when it is done."
   },
   "tos": {
     "title": "Terms of Service",
@@ -277,8 +279,17 @@
     "outputFolderHint": "Your messages and photos are saved here. Click Browse to choose another folder.",
     "folderRequired": "Choose a folder first",
     "downloadBlogsOffline": "Download blogs for search",
-    "downloadBlogsHint": "Downloads all blog posts to enable full-text search. Uses approximately 5–15 GB per service.",
-    "startUsing": "Start Using SakaDesk"
+    "downloadBlogsHint": "Saves every blog post to this PC so they can be searched in full. It needs more time and more space.",
+    "startUsing": "Start Using SakaDesk",
+    "before": {
+      "title": "Before you start",
+      "takesTime": "The first sync takes a while.",
+      "depends": "It takes longer with more subscribed members, longer subscriptions, or a slow connection. The full blog backup, if you turn it on, carries on after the sync.",
+      "background": "You can close the window meanwhile. As long as SakaDesk stays in the tray, the sync carries on.",
+      "resumes": "If it stops half-way, it picks up from there next time.",
+      "space": "Photos, videos and voice take up space. Free on this drive: {{free}}",
+      "spaceOnly": "Photos, videos and voice take up space."
+    }
   },
   "sync": {
     "phase": "Phase {{number}}: {{name}}",
@@ -294,7 +305,7 @@
     "members": "members",
     "files": "files",
     "items": "items",
-    "downloadingMedia": "Downloading media... Please do not close the app.",
+    "downloadingMedia": "Saving photos, videos and voice. You can close the window as long as SakaDesk stays in the tray. It helps to keep SakaDesk and the PC running until this is done.",
     "processing": "Processing...",
     "scan": "Scan",
     "download": "Download",
@@ -346,12 +357,18 @@
     "gate": {
       "signIn": "Sign in again",
       "signOut": "Sign out of this group",
+      "signOutTitle": "Sign out of {{group}}?",
       "signOutConfirm": "What has been saved so far stays on this PC. You can sign in again any time and the sync picks up from there.",
       "signOutFailed": "The sign-out hasn't gone through yet. Please try again in a moment.",
       "quit": "Quit SakaDesk",
       "quitHint": "The sync picks up where it stopped the next time you open the app.",
       "quitUnavailable": "Please close SakaDesk from the tray icon."
-    }
+    },
+    "overallStep": "Step {{number}} of 3",
+    "textPhaseNote": "Reading messages. The time left can be shown once this step is done.",
+    "resumedSaved": "{{count}} file from last time is already saved.",
+    "resumedSaved_other": "{{count}} files from last time are already saved.",
+    "phaseResuming": "Continuing from last time"
   },
   "about": {
     "title": "About",
@@ -623,7 +640,9 @@
     "getStarted": "Get Started",
     "getStartedWith": "Get Started with {{count}} groups",
     "footerNote": "Browse blogs freely. Login required for Messages and other premium features.",
-    "selectService": "Select a service to get started"
+    "selectService": "Select a service to get started",
+    "nextSteps": "Next, you sign in, choose a folder, and the first sync begins.",
+    "needs": "For messages, you need your own subscription, and Google Chrome on this PC."
   },
   "serviceRail": {
     "label": "Groups",

@@ -31,6 +31,37 @@ describe('sync dialog (D2d)', () => {
     });
 });
 
+describe('sync dialog: what to expect', () => {
+    const gate = { onReport: vi.fn(), onSignIn: vi.fn(), onSignOut: vi.fn(), onQuit: vi.fn(), signInNeeded: false, checking: false, quit: 'idle' as const };
+
+    it('the media phase no longer asks to keep the window open', () => {
+        render(<SyncModal syncProgress={{ ...RUNNING, phase: 'downloading', phase_number: 3 }} />);
+        const notice = screen.getByTestId('sync-media-warning');
+        expect(notice).toHaveTextContent(/You can close the window/);
+        expect(notice).not.toHaveTextContent(/do not close/i);
+    });
+
+    it('a run that continues names its phase, its step, its files and what was kept', () => {
+        render(<SyncModal syncProgress={{ ...RUNNING, phase: 'resuming', phase_number: 1, completed: 70, total: 100, resumed: 60 }} />);
+        expect(screen.getByRole('dialog', { name: 'Phase 1: Continuing from last time' })).toBeInTheDocument();
+        expect(screen.getByText('Step 1 of 3')).toBeInTheDocument();
+        expect(screen.getByText('100 files')).toBeInTheDocument();
+        expect(screen.getByText(/^60 files from last time/)).toBeInTheDocument();
+    });
+
+    it('phase 2 explains the missing time left', () => {
+        render(<SyncModal syncProgress={{ ...RUNNING, phase: 'syncing', phase_number: 2 }} />);
+        expect(screen.getByText(i18n.t('sync.textPhaseNote'))).toBeInTheDocument();
+    });
+
+    it('says what to expect while the first sync holds the screen, and not for a later sync', () => {
+        const { rerender } = render(<SyncModal syncProgress={RUNNING} gate={gate} />);
+        expect(screen.getByTestId('before-you-start-sync')).toBeInTheDocument();
+        rerender(<SyncModal syncProgress={RUNNING} />);
+        expect(screen.queryByTestId('before-you-start-sync')).toBeNull();
+    });
+});
+
 describe('inline sync view (D2d)', () => {
     it('Hinatazaka: the gradient banner on a card scoped to the service', () => {
         render(<InlineSyncView service="hinatazaka46" syncProgress={RUNNING} />);

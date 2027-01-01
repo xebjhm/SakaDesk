@@ -822,7 +822,22 @@ describe('useSync', () => {
             expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'none', count: 0 })
             expect(result.current.showSyncModal).toBe(true)
             expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'start_failed' })
+            // Its own record too, in place of what an earlier run left.
+            expect(useSyncProgressStore.getState().byService['yodel']).toMatchObject({ state: 'error', detail_code: 'start_failed' })
         })
+
+        it('records the end of a service whose turn was over between two reads', async () => {
+            const backend = fakeBackend(['nogizaka46', 'sakurazaka46', 'hinatazaka46'])
+            const { result } = renderHook(() => useSync(unconfigured))
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['nogizaka46', 'sakurazaka46', 'hinatazaka46']) })
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('nogizaka46'))
+            // All three end between two reads: 櫻坂46 never had a poller.
+            backend.seq.error_codes = { nogizaka46: 'network', sakurazaka46: 'refresh_failed' }
+            act(() => { backend.advance('failed'); backend.advance('failed'); backend.advance('complete') })
+            await act(async () => { await pending })
+            expect(useSyncProgressStore.getState().byService['sakurazaka46']).toMatchObject({ state: 'error', detail_code: 'refresh_failed' })
+        }, 10000)
 
         it('a queued service keeps its poller alive and shows its place in line', async () => {
             fakeBackend(['nogizaka46', 'yodel'], {
@@ -1006,6 +1021,15 @@ describe('useSync', () => {
             }
         })
 
+        it('keeps how many files were already saved when a run resumes, and 0 when it does not say', async () => {
+            stubSteps([{ state: 'running', phase: 'resuming', phase_number: 1, completed: 70, total: 100, resumed: 60 }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')).toMatchObject({ phase: 'resuming', completed: 70, resumed: 60 }))
+            stubSteps([{ state: 'running', phase: 'syncing', phase_number: 2, completed: 1, total: 5 }])
+            await waitFor(() => expect(progressOf('hinatazaka46')).toMatchObject({ phase: 'syncing', resumed: 0 }), { timeout: 4000 })
+        })
+
         it('a refused verify does not make the next sync look like another job', async () => {
             stubSteps([{ state: 'complete', job_kind: 'sync', completed: 1, total: 1 }], reply({ detail: 'refused' }, 503))
             const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
@@ -1173,13 +1197,6 @@ describe('useSync', () => {
             expect(bodies).toEqual([])
             rerender({ ...options, holdAutomaticStarts: null })
             await waitFor(() => expect(bodies).toEqual([{ services: ['hinatazaka46'], blocking: false }]))
-        })
-
-        it('a retry with services starts a blocking sequence of those', async () => {
-            const bodies = recordStarts()
-            const { result } = renderHook(() => useSync(unconfigured))
-            await act(async () => { await result.current.retrySync(['hinatazaka46']) })
-            expect(bodies).toEqual([{ services: ['hinatazaka46'], blocking: true }])
         })
 
         it('a sequence from before a reload is found although the window renders meanwhile', async () => {

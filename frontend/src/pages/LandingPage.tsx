@@ -158,7 +158,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onComplete }) => {
                                         ? t('landing.getStarted')
                                         : t('landing.getStartedWith', { count: selected.size })}
                             </Button>
-                            <p className="text-center text-small text-muted">{t('landing.footerNote')}</p>
+                            <div className="flex flex-col gap-1 text-center text-small text-muted">
+                                <p className="text-secondary">{t('landing.nextSteps')}</p>
+                                <p>{t('landing.needs')}</p>
+                                <p>{t('landing.footerNote')}</p>
+                            </div>
                         </div>
                     </Sheet>
                 </div>

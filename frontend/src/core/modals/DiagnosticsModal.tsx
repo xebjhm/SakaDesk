@@ -4,6 +4,7 @@ import { useAuth } from '../../shell/hooks/useAuth';
 import { getServiceById, sortByServiceOrder } from '../../data/services';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
+import { formatBytes } from '../../utils/formatBytes';
 import { Modal, Button, Card, Pill, Spinner, StatusBlock } from '../../design/primitives';
 import { logDialogLoad } from '../../design/dialog/dialogLog';
 import { cn, formatDateTime } from '../../utils/classnames';
@@ -135,13 +136,8 @@ interface DiagnosticsModalProps {
 
 type LogTab = 'recent' | 'errors' | 'warnings';
 
-function formatBytes(bytes: number): string {
-    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
-    return `${(bytes / 1024).toFixed(0)} KB`;
-}
-
 function DiskUsageServiceRow({ service }: { service: DiskUsageService }) {
+    const { i18n } = useTranslation();
     const [expanded, setExpanded] = useState(false);
     return (
         <div>
@@ -153,14 +149,14 @@ function DiskUsageServiceRow({ service }: { service: DiskUsageService }) {
                     <ChevronRight className={`h-3 w-3 transition-transform ${expanded ? 'rotate-90' : ''}`} />
                     {service.name}
                 </span>
-                <span className="font-mono text-secondary">{formatBytes(service.total_bytes)}</span>
+                <span className="font-mono text-secondary">{formatBytes(service.total_bytes, i18n.language)}</span>
             </button>
             {expanded && (
                 <div className="ml-5 flex flex-col gap-1">
                     {service.categories.map(cat => (
                         <div key={cat.name} className="flex justify-between py-1">
                             <span className="text-muted">{cat.name}</span>
-                            <span className="font-mono text-secondary">{formatBytes(cat.bytes)}</span>
+                            <span className="font-mono text-secondary">{formatBytes(cat.bytes, i18n.language)}</span>
                         </div>
                     ))}
                 </div>
@@ -170,7 +166,7 @@ function DiskUsageServiceRow({ service }: { service: DiskUsageService }) {
 }
 
 export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const [data, setData] = useState<DiagnosticsData | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -511,7 +507,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                                     <span className="text-secondary">Total</span>
                                                     <span className="font-mono text-primary">
                                                         {data.disk_usage.detailed
-                                                            ? formatBytes(data.disk_usage.detailed.total_bytes)
+                                                            ? formatBytes(data.disk_usage.detailed.total_bytes, i18n.language)
                                                             : data.disk_usage.size_mb >= 1024
                                                                 ? `${(data.disk_usage.size_mb / 1024).toFixed(2)} GB`
                                                                 : `${data.disk_usage.size_mb.toFixed(2)} MB`}

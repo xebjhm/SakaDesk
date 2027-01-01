@@ -10,7 +10,8 @@ import { getSyncPhaseName, getSyncUnitLabel, isSyncActive } from '../../utils/sy
 import { SyncProgressPanel } from '../../core/common/SyncProgressPanel';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 import type { SequentialSyncInfo } from '../hooks/useSync';
-import { useSyncProgressStore } from '../syncProgressStore';
+import { SESSION_CODES, type FirstSyncScreen } from '../firstSyncScreen';
+import { IDLE_PROGRESS, useSyncProgressStore } from '../syncProgressStore';
 
 /** The ways forward of the sync screen while the first-sync gate is locked. */
 export interface SyncGateActions {
@@ -18,9 +19,9 @@ export interface SyncGateActions {
     onSignIn: () => void;
     onSignOut: () => void;
     onQuit: () => void;
-    /** The locked groups wait for a new login: "sign in again" takes the place of "try again". */
+    /** The group on show needs a new login: "sign in again" takes the place of "try again". */
     signInNeeded: boolean;
-    /** A run ended and whether the first sync is complete has not been read again yet. */
+    /** No numbers to show just now: a run ended and its result is still being read, or the next group follows. */
     checking: boolean;
     /** `busy`: asked to quit, the app is closing. `unavailable`: it did not close. */
     quit: 'idle' | 'busy' | 'unavailable';
@@ -55,8 +56,6 @@ const FAILURE_KEYS: Record<string, string> = {
 };
 /** Trying again changes nothing before the user signs in or chooses a folder. */
 const NO_RETRY: ReadonlySet<string> = new Set(['not_configured', 'session_expired', 'refresh_failed']);
-/** The codes that a new login answers. */
-const SESSION_CODES: ReadonlySet<string> = new Set(['session_expired', 'refresh_failed']);
 
 /** The end state carries counts of rooms or files left for the next sync (lines in `detail` / `detail_extra`). */
 const hasLeftOut = (progress: SyncProgress): boolean =>
@@ -135,8 +134,8 @@ const GateFooter: React.FC<{ gate: SyncGateActions; report: boolean; primary?: R
  * In gate mode (`gate`) there is neither Done nor Cancel. While running: report. Failed or stopped:
  * report and "try again", or "sign in again" when only a login helps. A run that ended without an
  * error is no success here, as the group is still locked: it reads like a sync that left something
- * out, with the same actions, and until that is known (`checking`) like a wait. Sign out and quit
- * are always there.
+ * out, with the same actions, and until that is known (`checking`) like a wait, with report. Sign out
+ * and quit are always there.
  */
 export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel, onRetry, waiting = false, gate }) => {
     const { t, i18n } = useTranslation();
@@ -177,13 +176,18 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
     const canRetry = isError && !isStopped && !!onRetry && !NO_RETRY.has(syncProgress.detail_code ?? '');
 
     const signIn = !!gate && (gate.signInNeeded || (isError && SESSION_CODES.has(syncProgress.detail_code ?? '')));
+    // The button goes once the run starts: the focus moves to the dialog, not to the page behind it.
+    const retryInGate = (event: React.MouseEvent<HTMLButtonElement>) => {
+        event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+        onRetry?.();
+    };
     const gateFooter = gate && (
         <GateFooter
             gate={gate}
-            report={!waiting && !isChecking}
+            report={!waiting}
             primary={waiting || isChecking || isSyncActive(syncProgress) ? undefined
                 : signIn ? <Button variant="primary" onClick={gate.onSignIn}>{t('sync.gate.signIn')}</Button>
-                : onRetry && <Button variant="primary" onClick={onRetry}>{t('common.retry')}</Button>}
+                : onRetry && <Button variant="primary" onClick={retryInGate}>{t('common.retry')}</Button>}
         />
     );
 
@@ -296,23 +300,47 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
                 {/* Counts and phases of a run that is over say nothing: a failure has none, and a full bar would read as a full success. */}
                 {isChecking
                     ? <ProgressBar value={null} size="md" label={t('sync.progress')} />
-                    : !isError && !isIncomplete && <SyncProgressPanel progress={syncProgress} />}
+                    : !isError && !isIncomplete && <SyncProgressPanel progress={syncProgress} showExpectations={!!gate} />}
             </div>
         </Modal>
     );
 };
 
 const SIGN_IN_ENDED: SyncProgress = { state: 'error', detail_code: 'session_expired' };
+const LOST_TRACK: SyncProgress = { state: 'error', detail_code: 'lost_connection' };
 
 /**
  * The sync dialog fed from the progress store: it, not App, re-renders on each tick.
  *
- * `notStarted`: a first sync that has not been started yet, so the store holds nothing about it (maybe
- * the end of an earlier run or of another group's). `waiting`: it starts by itself once the sign-in
- * works. `sign_in`: it needs a new login.
+ * With `screen` (gate mode) it shows that group: while a sequence is followed the shown progress
+ * (`active`), else the group's own. Without it, `active`.
  */
-export const LiveSyncModal: React.FC<Omit<SyncModalProps, 'syncProgress' | 'waiting'> & { notStarted?: 'waiting' | 'sign_in' | null }> = ({ notStarted = null, ...props }) => {
-    const active = useSyncProgressStore((s) => s.active);
-    if (notStarted === 'sign_in') return <SyncModal {...props} syncProgress={SIGN_IN_ENDED} />;
-    return <SyncModal {...props} syncProgress={active} waiting={notStarted === 'waiting'} />;
+export const LiveSyncModal: React.FC<Omit<SyncModalProps, 'syncProgress' | 'waiting' | 'gate'> & {
+    screen?: FirstSyncScreen | null;
+    gate?: Omit<SyncGateActions, 'signInNeeded' | 'checking'>;
+}> = ({ screen = null, gate, ...props }) => {
+    const followed = !!props.sequentialSyncInfo;
+    const progress = useSyncProgressStore((s) => {
+        if (!screen) return s.active;
+        const own = s.byService[screen.service];
+        // A sequence that was just asked for has no step yet: `own` is then the end of an earlier run.
+        return screen.state === 'running' && (followed || !own || !isSyncActive(own)) ? s.active : own ?? IDLE_PROGRESS;
+    });
+    if (!screen || !gate) return <SyncModal {...props} syncProgress={progress} />;
+    const { state } = screen;
+    const ofRun = state === 'sign_in'
+        // Its own code when its run ended for that reason; else the login was lost in another way.
+        ? SESSION_CODES.has(progress.detail_code ?? '') ? progress : SIGN_IN_ENDED
+        : state === 'failed' && progress.state === 'idle' ? LOST_TRACK
+        // Between two groups of a sequence `active` holds the end of the one before.
+        : state === 'running' && !isSyncActive(progress) ? IDLE_PROGRESS
+        : progress;
+    return (
+        <SyncModal
+            {...props}
+            syncProgress={ofRun}
+            waiting={state === 'waiting'}
+            gate={{ ...gate, signInNeeded: state === 'sign_in', checking: state === 'running' || state === 'checking' }}
+        />
+    );
 };

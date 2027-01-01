@@ -32,10 +32,10 @@ export function useFirstSyncStart({ gate, connectedServices, held, followedSeque
      */
     retry: () => boolean;
     /**
-     * A first sync was started for a group that is still locked. Without one the shown progress is
-     * that of an earlier run or of another group, or none.
+     * The locked groups whose first sync was started in their current lock. What the progress store
+     * holds for any other one is the end of an earlier run.
      */
-    ran: boolean;
+    ran: string[];
 } {
     /** Groups whose first sync was started in their current lock. */
     const startedRef = useRef(new Set<string>());
@@ -85,7 +85,7 @@ export function useFirstSyncStart({ gate, connectedServices, held, followedSeque
         });
     }, [state, services, connectedServices, held, followedSequence]);
     // Read against the groups locked now: in the render in which one leaves, it no longer counts.
-    const ran = state === 'locked' && services.some(service => ranGroups.includes(service));
+    const ran = state === 'locked' ? services.filter(service => ranGroups.includes(service)) : [];
 
     const allowStart = useCallback((service: string) => { startedRef.current.delete(service); }, []);
     const retry = useCallback((): boolean => {

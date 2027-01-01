@@ -92,6 +92,10 @@ export const handlers = [
   }),
 
   // Settings
+  // The drive cannot be read: no figure in the setup wizard
+  http.get('/api/settings/free-space', () => {
+    return HttpResponse.json({ path: '/tmp/sakadesk_test', free_bytes: null, total_bytes: null, low: false })
+  }),
   http.get('/api/settings', () => {
     return HttpResponse.json({
       output_dir: '/tmp/sakadesk_test',

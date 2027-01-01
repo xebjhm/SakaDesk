@@ -106,7 +106,7 @@ test('setup and a sequential first sync', async ({ page }) => {
   await shot(page, 'sync-running')
   // The first sync runs in the app's own service order (櫻坂46 before 日向坂46), not the click order.
   state.progress.sakurazaka46 = MEDIA
-  await expect(page.getByText('Downloading media... Please do not close the app.')).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText(/^Saving photos, videos and voice\./)).toBeVisible({ timeout: 10000 })
   await shot(page, 'sync-media')
   state.progress.sakurazaka46 = COMPLETE
   await expect(page.getByText(/\(2\/2\)/)).toBeVisible({ timeout: 10000 })

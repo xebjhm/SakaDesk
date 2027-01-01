@@ -92,6 +92,8 @@ export interface SyncProgress {
     eta_reason?: 'not_estimable' | 'warming_up' | null;
     /** Items processed but failed in the current phase (media downloads). */
     failed?: number;
+    /** Files already on disk when `resuming` began; part of `completed`. 0 in every other phase. */
+    resumed?: number;
     phase?: string;
     phase_name?: string;
     phase_number?: number;

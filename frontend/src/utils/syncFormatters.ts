@@ -37,6 +37,7 @@ export function getSyncPhaseName(
         queued: t('sync.phaseQueued'),
         scanning: t('sync.phaseScanning'),
         discovering: t('sync.phaseDiscovering'),
+        resuming: t('sync.phaseResuming'),
         syncing: t('sync.phaseSyncing'),
         downloading: t('sync.phaseDownloading'),
         verifying: t('sync.phaseVerifying'),
@@ -50,6 +51,8 @@ export function getSyncUnitLabel(
     syncProgress: SyncProgress,
     t: (key: string) => string,
 ): string {
+    // Earlier files are finished within step 1, whose other phases count items.
+    if (syncProgress.phase === 'resuming') return t('sync.files');
     // The verify/fix flow reuses phase_number 1/2 with different meanings than the
     // regular sync flow (which uses 1/2/3), so disambiguate by phase name first.
     if (syncProgress.phase === 'verifying') return t('sync.members');
