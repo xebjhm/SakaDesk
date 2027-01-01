@@ -342,7 +342,16 @@
     "leftOutFiles": "Files not saved: {{count}}",
     "givenUpFiles": "Files not available from the service: {{count}}",
     "signInUnreadable": "Sign-in can't be read right now",
-    "scanningMedia": "Looking for missing media..."
+    "scanningMedia": "Looking for missing media...",
+    "gate": {
+      "signIn": "Sign in again",
+      "signOut": "Sign out of this group",
+      "signOutConfirm": "What has been saved so far stays on this PC. You can sign in again any time and the sync picks up from there.",
+      "signOutFailed": "The sign-out hasn't gone through yet. Please try again in a moment.",
+      "quit": "Quit SakaDesk",
+      "quitHint": "The sync picks up where it stopped the next time you open the app.",
+      "quitUnavailable": "Please close SakaDesk from the tray icon."
+    }
   },
   "about": {
     "title": "About",

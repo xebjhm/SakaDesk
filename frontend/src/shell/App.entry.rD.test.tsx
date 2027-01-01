@@ -56,8 +56,8 @@ describe('first launch on the brand atmosphere (R-d)', () => {
     });
 });
 
-describe('cancelling the first-launch sync (R-d)', () => {
-    it('leaves the sync dialog, starts no later group, shows no toast and keeps the blog backup choice', async () => {
+describe('the first-launch sync cannot be left (gate)', () => {
+    it('has no Cancel, runs one sequence for both groups and keeps the blog backup choice', async () => {
         pinPrefs(true);
         useAppStore.setState({ selectedServices: ['sakurazaka46', 'hinatazaka46'], activeService: 'sakurazaka46' });
         const starts: string[] = [];
@@ -127,14 +127,19 @@ describe('cancelling the first-launch sync (R-d)', () => {
         await waitFor(() => expect(screen.getByLabelText('Output Folder Path')).toHaveValue('C:\\SakaDesk-データ'));
         await user.click(screen.getByRole('checkbox'));
         await user.click(screen.getByRole('button', { name: 'Start Using SakaDesk' }));
-        await user.click(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 5000 }));
+        // The first progress of the running sync is on the screen.
+        expect(await screen.findByText('5 / 20', undefined, { timeout: 5000 })).toBeInTheDocument();
 
-        // The blog backup the user opted into was saved with the folder.
-        expect(saves).toContainEqual({ output_dir: 'C:\\SakaDesk-データ', blogs_full_backup: true });
-        await waitFor(() => expect(cancels).toEqual(['?sequence=seq1']));
         expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Quit SakaDesk' })).toBeInTheDocument();
+        expect(screen.queryByTestId('layout-stub')).toBeNull();
         expect(screen.queryByText('Your archive is ready')).toBeNull();
-        // One sequence for both groups; Cancel ends it in the backend, so no later group starts.
+        // The blog backup the user opted into was saved with the folder, in one request.
+        expect(saves.filter((body) => 'output_dir' in (body as object) || 'blogs_full_backup' in (body as object)))
+            .toEqual([{ output_dir: 'C:\\SakaDesk-データ', blogs_full_backup: true }]);
+        expect(cancels).toEqual([]);
+        // One sequence for both groups.
         expect(startAll).toEqual([{ services: ['sakurazaka46', 'hinatazaka46'], blocking: true }]);
         expect(starts).toEqual([]);
         unmount();

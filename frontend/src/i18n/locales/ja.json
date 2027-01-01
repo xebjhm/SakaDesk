@@ -342,7 +342,16 @@
     "leftOutFiles": "保存できなかったファイル: {{count}}",
     "givenUpFiles": "サービスから受け取れなかったファイル: {{count}}",
     "signInUnreadable": "いまはログイン情報を読み取れません",
-    "scanningMedia": "足りないメディアを探しています..."
+    "scanningMedia": "足りないメディアを探しています...",
+    "gate": {
+      "signIn": "もう一度ログインする",
+      "signOut": "このグループからログアウト",
+      "signOutConfirm": "ここまでに保存したものは、このパソコンにそのまま残ります。いつでもまたログインでき、同期は続きから始まります。",
+      "signOutFailed": "ログアウトがまだ済んでいないようです。少ししてから、もう一度お試しください。",
+      "quit": "SakaDesk を終了",
+      "quitHint": "次にアプリを開いたとき、同期は止まったところから続きます。",
+      "quitUnavailable": "お手数ですが、トレイアイコンから SakaDesk を終了してください。"
+    }
   },
   "about": {
     "title": "アプリについて",

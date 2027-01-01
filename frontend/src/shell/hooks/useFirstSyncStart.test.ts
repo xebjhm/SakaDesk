@@ -80,6 +80,37 @@ describe('useFirstSyncStart', () => {
         expect(result.current.ran).toBe(false);
     });
 
+    it('a group that ran counts no longer once it left, also while another one stays locked', () => {
+        const sequence = ['a'];
+        const { result, rerender } = mount({ gate: locked('a', 'b'), connected: ['a'] });
+        rerender({ gate: locked('a', 'b'), connected: ['a'], followedSequence: sequence });
+        expect(result.current.ran).toBe(true);
+        rerender({ gate: locked('a', 'b'), connected: ['a'] });
+        rerender({ gate: locked('b'), connected: ['a'] });
+        expect(result.current.ran).toBe(false);
+        // b connects and runs itself.
+        rerender({ gate: locked('b') });
+        expect(starts()).toEqual([['a'], ['b']]);
+        expect(result.current.ran).toBe(true);
+    });
+
+    it('"try again" starts the locked groups that can sync, and says when there is none', () => {
+        const { result, rerender } = mount({ gate: locked('a', 'b'), connected: ['a'] });
+        expect(starts()).toEqual([['a']]);
+        rerender({ gate: locked('a', 'b'), connected: ['a'], followedSequence: ['a'] });
+        rerender({ gate: locked('a', 'b'), connected: ['a'] });
+        expect(result.current.retry()).toBe(true);
+        expect(starts()).toEqual([['a'], ['a']]);
+        // It counts as the start of the group: the end of that run starts nothing by itself.
+        rerender({ gate: locked('a', 'b'), connected: ['a'], followedSequence: ['a'] });
+        rerender({ gate: locked('a', 'b'), connected: ['a'] });
+        expect(starts()).toHaveLength(2);
+
+        rerender({ gate: locked('a', 'b'), connected: [] });
+        expect(result.current.retry()).toBe(false);
+        expect(starts()).toHaveLength(2);
+    });
+
     it('a start that only joined another sequence is made up for once that one has ended', () => {
         const { rerender } = mount({ gate: locked('b') });
         expect(starts()).toEqual([['b']]);

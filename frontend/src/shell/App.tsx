@@ -27,6 +27,7 @@ import { useAuth } from './hooks/useAuth'
 import { useSync } from './hooks/useSync'
 import { useFirstSyncGate } from './hooks/useFirstSyncGate'
 import { useFirstSyncStart } from './hooks/useFirstSyncStart'
+import { useFirstSyncActions } from './hooks/useFirstSyncActions'
 import { needsSignIn, useAddedServices } from './hooks/useAddedServices'
 import { useBackendSyncWatcher } from './hooks/useBackendSyncWatcher'
 import { useSettings } from './hooks/useSettings'
@@ -36,6 +37,8 @@ import { BrandScope } from '../design/brandScope'
 import { setupFolderErrorKey } from './outputFolder'
 import { getLoginPhase } from './components/loginLock'
 import { SkipLink } from './components/SkipLink'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { getServiceDisplayName } from '../data/services'
 import { StartupNotice } from './components/StartupNotice'
 import { UsageInvite } from './components/UsageInvite'
 import { keepHeldChoices } from './heldChoices'
@@ -79,6 +82,7 @@ function App() {
         isServiceRenewing,
         isStoreUnavailable,
         checkAuth,
+        signOutService,
     } = useAuth();
 
     // Settings hook
@@ -475,7 +479,7 @@ function App() {
     const gateOpen = gate.state === 'open' || (gate.state === 'checking' && settingsUnreadRef.current);
     const showMainView = !isOnboarding && gateOpen && !showSyncModal;
 
-    const { allowStart, ran: firstSyncRan } = useFirstSyncStart({
+    const { allowStart, retry: startFirstSyncAgain, ran: firstSyncRan } = useFirstSyncStart({
         gate,
         connectedServices,
         // Nor behind the terms or the landing screen.
@@ -483,19 +487,70 @@ function App() {
         followedSequence,
         start: startSequentialSync,
     });
-    // The sync screen of a lock in which nothing was started yet: it must not show an earlier run.
-    const firstSyncNotStarted = !firstSyncLocked || firstSyncRan || showSyncModal ? null
-        : gate.services.every(isServiceDisconnected) ? 'sign_in' : 'waiting';
+    // The locked groups that only a new login helps, and whether no other one can sync meanwhile.
+    const lostGroups = gate.services.filter(isServiceDisconnected);
+    const signInNeeded = lostGroups.length > 0 && !gate.services.some(isServiceConnected);
+    // The sync screen before anything was started for the groups it holds: it must not show an
+    // earlier run, nor that of a group that has just completed and left.
+    const firstSyncNotStarted = !firstSyncLocked || firstSyncRan || followedSequence ? null
+        : signInNeeded ? 'sign_in' : 'waiting';
+    // The group on show: the one the followed sequence is at; else one that waits for a login, or
+    // the first that is locked. Of several, the active one.
+    const sequenceService = sequentialSyncInfo?.currentService;
+    const shownCandidates = lostGroups.length > 0 ? lostGroups : gate.services;
+    const firstSyncService = sequenceService && gate.services.includes(sequenceService) ? sequenceService
+        : shownCandidates.find(service => service === activeService) ?? shownCandidates[0] ?? null;
     // A run ended: the status may have changed. A followed sequence also ends without a new
     // `syncVersion` (it failed, was refused or was lost), e.g. because the folder is gone.
     useEffect(() => {
         if (syncVersion > 0) void refreshGate();
     }, [syncVersion, refreshGate]);
     const wasFollowingRef = useRef(false);
+    // False from the start of a sequence until the status has been read after its end: until then the
+    // sync screen does not know whether the run completed the first sync.
+    const [runChecked, setRunChecked] = useState(true);
     useEffect(() => {
-        if (wasFollowingRef.current && !followedSequence) void refreshGate();
+        const ended = wasFollowingRef.current && !followedSequence;
         wasFollowingRef.current = followedSequence !== null;
+        if (followedSequence) setRunChecked(false);
+        if (!ended) return;
+        let current = true;
+        void refreshGate().then(() => { if (current) setRunChecked(true); });
+        return () => { current = false; };
     }, [followedSequence, refreshGate]);
+    // Without its folder there is nothing a sync could show, and nothing to try again.
+    useEffect(() => {
+        if (gate.state === 'folder_missing') setShowSyncModal(false);
+    }, [gate.state, setShowSyncModal]);
+
+    const firstSyncActions = useFirstSyncActions({
+        lockedServices: firstSyncLocked ? gate.services : [],
+        service: firstSyncService,
+        // When no locked group can sync, the sign-in status is read again: one that connects then
+        // starts by itself.
+        retry: () => { if (!startFirstSyncAgain()) void checkAuth(); },
+        signIn: (service) => {
+            setClosedLoginPrompt(null);
+            setFirstSignInService(null);
+            setDisconnectedLoginService(service);
+        },
+        report: () => setShowReportModal(true),
+        signOut: async (service) => {
+            const others = gate.services.filter(other => other !== service);
+            // Nothing more is saved for a group that is signed out. A sequence can only be stopped as
+            // a whole, so the other groups in it start again after it.
+            if (followedSequence) {
+                others.forEach(allowStart);
+                await cancelSync();
+            } else if (isPolling(service)) {
+                await cancelSync(service);
+            }
+            if (!await signOutService(service)) return false;
+            if (others.length === 0) setShowSyncModal(false);
+            return true;
+        },
+    });
+    const { signOutQuestion } = firstSyncActions;
 
     // What happens after every successful sign-in. The prompt closes before the status is read.
     const [signedIn, setSignedIn] = useState<{ service: string; added: boolean } | null>(null);
@@ -684,14 +739,6 @@ function App() {
         await refreshGate();
     };
 
-    // "Try again" on the first-sync screen: the locked groups that can sync. When none can, the
-    // sign-in status is read again, and a group that connects then starts by itself.
-    const retryFirstSync = () => {
-        const ready = gate.services.filter(isServiceConnected);
-        if (ready.length > 0) void retrySync(ready);
-        else void checkAuth();
-    };
-
     // Login carousel is active — show LoginModal for current service
     const loginCarouselService = loginCarousel?.[loginCarouselIndex] ?? null;
 
@@ -703,14 +750,28 @@ function App() {
             <div className="flex flex-1 overflow-hidden">
                 {/* First launch (login carousel, setup), the first-sync gate and blocking syncs: the brand orbs behind the dialogs (spec §9). The layout is hidden meanwhile. */}
                 {(isOnboarding || showSyncModal || gate.state === 'locked' || gate.state === 'folder_missing') && <EntryBackdrop />}
-                {/* Sync Modal — pass sequentialSyncInfo for multi-service progress. While the gate is locked it stays, and "try again" starts the locked groups. */}
-                {(showSyncModal || firstSyncLocked) && (
+                {/* Sync Modal — pass sequentialSyncInfo for multi-service progress. While the gate is locked it stays, with the ways forward of `gate` in place of Cancel and Done. */}
+                {(firstSyncLocked || (showSyncModal && gate.state !== 'folder_missing')) && (
                     <LiveSyncModal
                         sequentialSyncInfo={sequentialSyncInfo}
                         notStarted={firstSyncNotStarted}
-                        onClose={() => setShowSyncModal(false)}
-                        onCancel={() => cancelSync()}
-                        onRetry={() => { if (firstSyncLocked) retryFirstSync(); else void retrySync(); }}
+                        onClose={firstSyncLocked ? undefined : () => setShowSyncModal(false)}
+                        onCancel={firstSyncLocked ? undefined : () => cancelSync()}
+                        onRetry={firstSyncLocked ? firstSyncActions.onRetry : () => void retrySync()}
+                        gate={firstSyncLocked ? { ...firstSyncActions, signInNeeded, checking: !runChecked } : undefined}
+                    />
+                )}
+                {signOutQuestion && (
+                    <ConfirmDialog
+                        open
+                        scope="brand"
+                        title={t('login.logoutConfirm', { group: getServiceDisplayName(signOutQuestion.service) })}
+                        message={t(signOutQuestion.failed ? 'sync.gate.signOutFailed' : 'sync.gate.signOutConfirm')}
+                        alert={signOutQuestion.failed}
+                        confirmLabel={t(signOutQuestion.failed ? 'common.retry' : 'sync.gate.signOut')}
+                        busy={signOutQuestion.busy}
+                        onConfirm={signOutQuestion.onConfirm}
+                        onCancel={signOutQuestion.onCancel}
                     />
                 )}
 

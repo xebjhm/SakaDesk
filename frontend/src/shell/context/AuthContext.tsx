@@ -126,6 +126,12 @@ export interface AuthContextValue {
     markServiceDisconnected: (serviceId: string, error?: string) => void;
     /** Drops everything known about a service that was removed: it is not "lost", it was never signed in. */
     forgetService: (serviceId: string) => void;
+    /**
+     * Signs the service out: the backend deletes its stored sign-in (saved messages stay), then it is
+     * forgotten here and the status is read again. False when it could not be done, or when the status
+     * still reads it signed in. It does not stop a running sync: the caller does that first.
+     */
+    signOutService: (serviceId: string) => Promise<boolean>;
     // For diagnostics: get expiry time and scheduled refresh time
     getServiceExpiresAt: (serviceId: string) => number | null;
     getScheduledRefreshServices: () => string[];
@@ -175,12 +181,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refreshTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
     const hasInitializedRef = useRef(false);
 
+    // Status requests are numbered. An answer says nothing about a service that was forgotten after
+    // its request went out: it would bring the sign-in back.
+    const statusAskedRef = useRef(0);
+    const forgottenAtRef = useRef<Record<string, number>>({});
+
     const checkAuth = useCallback(async (): Promise<AuthStatusSnapshot | null> => {
         log(' Checking auth status for all services...');
+        const asked = ++statusAskedRef.current;
         try {
             const res = await fetch('/api/auth/status');
             if (!res.ok) throw new Error(`http_${res.status}`);
-            const data: { services: AuthStatusSnapshot } = await res.json();
+            const answer: { services: AuthStatusSnapshot } = await res.json();
+            const data = {
+                services: Object.fromEntries(Object.entries(answer.services)
+                    .filter(([serviceId]) => asked > (forgottenAtRef.current[serviceId] ?? 0))),
+            };
 
             // Use functional update to access previous state and merge properly.
             // This prevents clearing frontend-only disconnect state for services
@@ -404,12 +420,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         log(`${serviceId}: forgotten (removed)`);
         clearTimeout(refreshTimersRef.current[serviceId]);
         delete refreshTimersRef.current[serviceId];
+        forgottenAtRef.current[serviceId] = statusAskedRef.current;
         setServiceAuth(prev => {
             const next = { ...prev };
             delete next[serviceId];
             return next;
         });
     }, []);
+
+    const signOutService = useCallback(async (serviceId: string): Promise<boolean> => {
+        let reason: string | null = null;
+        try {
+            const res = await fetch(`/api/auth/logout?service=${encodeURIComponent(serviceId)}`, { method: 'POST' });
+            if (!res.ok) reason = `http_${res.status}`;
+        } catch {
+            reason = 'unreachable';
+        }
+        if (reason === null) {
+            forgetService(serviceId);
+            noteSignedOut(serviceId);
+            const statuses = await checkAuth();
+            if (statuses?.[serviceId]?.authenticated !== true) return true;
+            reason = 'still_signed_in';
+        }
+        clientLog('auth_recheck_failed', { service: serviceId, phase: 'sign_out', reason });
+        return false;
+    }, [forgetService, checkAuth]);
 
     useEffect(() => {
         // Prevent double execution in React StrictMode
@@ -603,6 +639,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             disconnectedServices,
             markServiceDisconnected,
             forgetService,
+            signOutService,
             getServiceExpiresAt,
             getScheduledRefreshServices,
         }),
@@ -610,7 +647,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             isAuthenticated, authCheckComplete, authStatus, authError, setAuthError,
             checkAuth, connectedServices, signedInServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, isStoreUnavailable,
             getServiceError, clearServiceError, disconnectedServices,
-            markServiceDisconnected, forgetService, getServiceExpiresAt, getScheduledRefreshServices,
+            markServiceDisconnected, forgetService, signOutService, getServiceExpiresAt, getScheduledRefreshServices,
         ]
     );
 

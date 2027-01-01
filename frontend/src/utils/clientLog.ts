@@ -50,7 +50,7 @@ export type ClientLogEvent =
     | 'startup_notice'
     | 'tour' | 'key_card'
     | 'js_error' | 'js_rejection'
-    | 'first_sync_gate' | 'sync_stall';
+    | 'first_sync_gate' | 'sync_stall' | 'gate_action';
 
 export type ClientLogFieldKey =
     | 'service' | 'group_id' | 'member_id' | 'message_id' | 'reason'
@@ -64,7 +64,7 @@ export type ClientLogFieldKey =
     | 'soft' | 'nickname_shown' | 'style'
     | 'attempt'
     | 'name' | 'script' | 'line' | 'col'
-    | 'state' | 'services' | 'seconds';
+    | 'state' | 'services' | 'seconds' | 'action';
 
 export type ClientLogFields = Partial<Record<ClientLogFieldKey, number | boolean | string>>;
 

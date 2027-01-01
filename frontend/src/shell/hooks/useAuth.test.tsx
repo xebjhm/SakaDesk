@@ -238,4 +238,65 @@ describe('useAuth', () => {
         expect(result.current.isServiceDisconnected('hinatazaka46')).toBe(false)
         expect(result.current.disconnectedServices).toEqual([])
     })
+
+    describe('a service that is forgotten or signed out', () => {
+        const SVC = 'hinatazaka46'
+        const body = (status: Record<string, unknown>) => ({ ok: true, json: () => Promise.resolve({ services: { [SVC]: status } }) })
+
+        it('a status read that was out when it was removed does not bring it back', async () => {
+            let answerLate = (_: unknown) => {}
+            vi.stubGlobal('fetch', vi.fn()
+                .mockResolvedValueOnce(body({ authenticated: true }))
+                .mockImplementationOnce(() => new Promise((resolve) => { answerLate = resolve }))
+                .mockResolvedValue(body({ authenticated: false })))
+            const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+            await waitFor(() => expect(result.current.signedInServices).toEqual([SVC]))
+
+            let late: Promise<unknown> = Promise.resolve()
+            act(() => { late = result.current.checkAuth() })
+            act(() => { result.current.forgetService(SVC) })
+            await act(async () => {
+                answerLate(body({ authenticated: true }))
+                await late
+            })
+            expect(result.current.signedInServices).toEqual([])
+            // A later read counts again, and it says signed out.
+            await act(async () => { await result.current.checkAuth() })
+            expect(result.current.signedInServices).toEqual([])
+            expect(result.current.isServiceDisconnected(SVC)).toBe(false)
+        })
+
+        it('a new sign-in after the removal counts', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(body({ authenticated: true })))
+            const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+            await waitFor(() => expect(result.current.signedInServices).toEqual([SVC]))
+            act(() => { result.current.forgetService(SVC) })
+            expect(result.current.signedInServices).toEqual([])
+            await act(async () => { await result.current.checkAuth() })
+            expect(result.current.signedInServices).toEqual([SVC])
+        })
+
+        it.each([
+            ['done', { ok: true, status: 200 }, true, []],
+            ['refused', { ok: false, status: 500 }, false, [SVC]],
+        ] as const)('signing out: %s', async (_name, logout, expected, signedIn) => {
+            const calls: string[] = []
+            let out = false
+            vi.stubGlobal('fetch', vi.fn((url: string) => {
+                calls.push(url)
+                if (url.startsWith('/api/auth/logout')) {
+                    out = logout.ok
+                    return Promise.resolve({ ...logout, json: () => Promise.resolve({}) })
+                }
+                return Promise.resolve(body({ authenticated: !out }))
+            }))
+            const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+            await waitFor(() => expect(result.current.signedInServices).toEqual([SVC]))
+            let answer: boolean | undefined
+            await act(async () => { answer = await result.current.signOutService(SVC) })
+            expect(answer).toBe(expected)
+            expect(calls).toContain(`/api/auth/logout?service=${SVC}`)
+            expect(result.current.signedInServices).toEqual(signedIn)
+        })
+    })
 })

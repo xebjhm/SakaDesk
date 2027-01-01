@@ -342,7 +342,16 @@
     "leftOutFiles": "没保存到的文件：{{count}}",
     "givenUpFiles": "无法从服务端获取的文件：{{count}}",
     "signInUnreadable": "目前读不到登录信息",
-    "scanningMedia": "正在查找缺少的媒体..."
+    "scanningMedia": "正在查找缺少的媒体...",
+    "gate": {
+      "signIn": "重新登录",
+      "signOut": "退出这个团体的登录",
+      "signOutConfirm": "目前已经保存下来的内容会留在这台电脑。之后随时可以再登录，同步会从这里接着进行。",
+      "signOutFailed": "好像还没有退出登录，请过一会儿再试一次。",
+      "quit": "退出 SakaDesk",
+      "quitHint": "下次打开时，同步会从停下来的地方接着进行。",
+      "quitUnavailable": "请从系统托盘图标退出 SakaDesk。"
+    }
   },
   "about": {
     "title": "关于",

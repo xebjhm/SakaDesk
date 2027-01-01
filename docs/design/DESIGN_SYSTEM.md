@@ -743,7 +743,8 @@ Every dialog renders through `Modal` (`design/primitives/Modal.tsx`) on the dial
 - **Content:** a dialog has at most one `primary`, `warning` or `danger` Button, confirms are
   `ConfirmDialog` (expressive header of its opener's context, the warning / danger / info
   meaning in a semantic icon tile, a `secondary` Cancel where focus starts, then `primary`,
-  `warning` or `danger`) and never `window.confirm`, and loading, empty and
+  `warning` or `danger`; `busy` keeps it open and blocked while the confirmed action runs) and
+  never `window.confirm`, and loading, empty and
   error states are `StatusBlock` (`variant="dialog"`; spinner `text-accent`; the error tile is
   `bg-semantic-danger-icon`, the empty state `EmptyState`; `retryVariant` is
   `secondary` by default and `primary` for the gradient retry the blog dialogs use).

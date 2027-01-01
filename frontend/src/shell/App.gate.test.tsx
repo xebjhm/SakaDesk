@@ -65,6 +65,12 @@ let saves: Record<string, unknown>[];
 let freshCalls: number;
 let blogBackups: string[];
 let prefs: Record<string, unknown>;
+let logouts: string[];
+let cancels: string[];
+let quits: number;
+/** What the sign-out and the quit answer. */
+let logoutStatus: number;
+let quitStatus: number;
 
 const newSequence = (services: string[], blocking: boolean): Sequence => ({
     id: `seq${startAll.length}`, services, current_index: 0, blocking,
@@ -76,7 +82,7 @@ const settings = () => ({
 });
 
 /** The running sync of the one group in the sequence ends. */
-function endRun(service: string, outcome: 'complete' | 'network' | 'session_expired', next: FirstSyncStatus) {
+function endRun(service: string, outcome: 'complete' | 'network' | 'session_expired' | 'folder_missing', next: FirstSyncStatus) {
     status[service] = next;
     if (!sequence) throw new Error('no sequence');
     sequence.state = 'complete';
@@ -115,6 +121,11 @@ beforeEach(async () => {
     saves = [];
     freshCalls = 0;
     blogBackups = [];
+    logouts = [];
+    cancels = [];
+    quits = 0;
+    logoutStatus = 200;
+    quitStatus = 202;
     prefs = {
         tos_accepted_at: '2024-01-01T00:00:00Z',
         language: 'en',
@@ -141,6 +152,24 @@ beforeEach(async () => {
             signedIn.add(service);
             delete authAnswers[service];
             return HttpResponse.json({ status: 'ok' });
+        }),
+        http.post('*/api/auth/logout', ({ request }) => {
+            const service = new URL(request.url).searchParams.get('service') ?? '';
+            logouts.push(service);
+            if (logoutStatus !== 200) return new HttpResponse(null, { status: logoutStatus });
+            signedIn.delete(service);
+            delete authAnswers[service];
+            return HttpResponse.json({ status: 'ok', service });
+        }),
+        http.post('*/api/app/quit', () => {
+            quits += 1;
+            return quitStatus === 202
+                ? HttpResponse.json({ status: 'quitting' }, { status: 202 })
+                : HttpResponse.json({ detail: 'Quit is not available.', code: 'quit_unavailable' }, { status: quitStatus });
+        }),
+        http.post('*/api/sync/cancel', ({ request }) => {
+            cancels.push(new URL(request.url).search);
+            return HttpResponse.json({ status: 'cancelled' });
         }),
         http.get('*/api/settings', () => HttpResponse.json(settings())),
         http.post('*/api/settings', async ({ request }) => {
@@ -233,6 +262,16 @@ async function oneStartOneSkip() {
         expect(startAll.length + starts.length).toBe(1);
         expect(skips()).toHaveLength(1);
     }, SLOW);
+}
+/** The names of a dialog's buttons, in order. */
+const buttons = (dialog: HTMLElement) => within(dialog).getAllByRole('button').map((b) => b.textContent);
+const press = (dialog: HTMLElement, name: string) => userEvent.click(within(dialog).getByRole('button', { name }));
+const [REPORT, SIGN_IN, SIGN_OUT, QUIT, RETRY] = ['Report a problem or idea', 'Sign in again', 'Sign out of this group', 'Quit SakaDesk', 'Retry'];
+/** The sync screen with the progress of the running sync. */
+async function running() {
+    await waitFor(() => expect(startAll).toHaveLength(1), SLOW);
+    await screen.findByText('1 / 4', undefined, SLOW);
+    return screen.getByRole('dialog', SYNC_DIALOG);
 }
 const feature = (service: string) => useAppStore.getState().activeFeatures[service];
 
@@ -355,8 +394,14 @@ describe('a first sync that ends with the group still pending', () => {
         await wait(3500);
         expect(startAll).toHaveLength(1);
         expect(starts).toEqual([]);
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        // No success: some is left, and it can be tried again.
+        const ended = screen.getByRole('dialog', { name: i18n.t('sync.incompleteTitle') });
+        expect(buttons(ended)).toEqual([REPORT, RETRY, SIGN_OUT, QUIT]);
         expect(screen.queryByTestId('layout')).toBeNull();
+
+        await press(ended, RETRY);
+        await waitFor(() => expect(startAll).toHaveLength(2));
+        expect(startAll[1]).toEqual({ services: [SVC], blocking: true });
     });
 
     it('"try again" starts the locked group again', async () => {
@@ -409,8 +454,8 @@ describe('a locked group whose sign-in does not work just now', () => {
         start();
         await locks();
         const waiting = await screen.findByRole('dialog', { name: i18n.t('sync.preparing') });
-        // Nothing to press: neither Done nor Cancel would do anything.
-        expect(within(waiting).queryByRole('button')).toBeNull();
+        // It starts by itself: only the ways out.
+        expect(buttons(waiting)).toEqual([SIGN_OUT, QUIT]);
         expect(screen.queryByTestId('layout')).toBeNull();
         expect(startAll).toEqual([]);
 
@@ -423,17 +468,58 @@ describe('a locked group whose sign-in does not work just now', () => {
         expect(screen.queryByTestId('layout')).toBeNull();
     });
 
-    it('opened again after the session expired: says that a new login is needed, with no button that does nothing', async () => {
+    it('opened again after the session expired: says that a new login is needed, and Sign in again leads to the first sync', async () => {
         authAnswers[SVC] = { authenticated: false, token_expired: true, session_expired: true };
         setServiceProgress({ [SVC]: { state: 'complete', phase: 'complete' } });
         start();
         await locks();
         const ended = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') });
         expect(within(ended).getByText(i18n.t('sync.sessionExpired'))).toBeInTheDocument();
-        expect(within(ended).queryByRole('button')).toBeNull();
+        expect(buttons(ended)).toEqual([REPORT, SIGN_IN, SIGN_OUT, QUIT]);
         expect(screen.queryByTestId('layout')).toBeNull();
         expect(startAll).toEqual([]);
-    });
+
+        await press(ended, SIGN_IN);
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'sign_in' });
+        await signIn();
+        await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: true }]), SLOW);
+        expect(screen.queryByTestId('layout')).toBeNull();
+    }, 15_000);
+
+    it('closing the login dialog of an expired first sync returns to the sync screen, which offers it again', async () => {
+        start();
+        await running();
+        authAnswers[SVC] = { authenticated: false, token_expired: true, session_expired: true };
+        endRun(SVC, 'session_expired', 'pending');
+        const prompt = await screen.findByRole('dialog', { name: i18n.t('login.sessionExpired') }, SLOW);
+        expect(screen.queryByTestId('layout')).toBeNull();
+        await press(prompt, i18n.t('common.cancel'));
+
+        const ended = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') }, SLOW);
+        expect(buttons(ended)).toEqual([REPORT, SIGN_IN, SIGN_OUT, QUIT]);
+        expect(screen.queryByTestId('layout')).toBeNull();
+        await press(ended, SIGN_IN);
+        expect(await screen.findByRole('dialog', { name: i18n.t('login.sessionExpired') })).toBeInTheDocument();
+        expect(startAll).toHaveLength(1);
+    }, 15_000);
+
+    it('one group completes while another waits for a login: the screen is that of the other, never the end of the first', async () => {
+        authAnswers[ADDED] = { authenticated: false, token_expired: true, session_expired: true };
+        start();
+        await running();
+        expect(startAll).toEqual([{ services: [SVC], blocking: true }]);
+        endRun(SVC, 'complete', 'complete');
+
+        const ended = await screen.findByRole('dialog', { name: i18n.t('sync.failedTitle') }, SLOW);
+        expect(within(ended).getByText(i18n.t('sync.sessionExpired'))).toBeInTheDocument();
+        expect(buttons(ended)).toEqual([REPORT, SIGN_IN, SIGN_OUT, QUIT]);
+        expect(screen.queryByTestId('layout')).toBeNull();
+
+        await press(ended, SIGN_IN);
+        await signIn();
+        await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
+        expect(startAll[1]).toEqual({ services: [ADDED], blocking: true });
+    }, 20_000);
 
     it('a session that expires during the first sync keeps the sync screen, and a new login starts it again', async () => {
         start();
@@ -468,7 +554,110 @@ describe('a locked group whose sign-in does not work just now', () => {
     });
 });
 
+describe('the ways forward on the first-sync screen', () => {
+    it('offers neither Cancel nor Done while running', async () => {
+        start();
+        expect(buttons(await running())).toEqual([REPORT, SIGN_OUT, QUIT]);
+    });
+
+    it('Report opens the report dialog over the sync screen, and closing it returns there', async () => {
+        start();
+        const sync = await running();
+        await press(sync, REPORT);
+        const report = await screen.findByRole('dialog', { name: i18n.t('reportFlow.title') });
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'report' });
+        const text = within(report).getAllByRole('textbox')[0];
+        await userEvent.type(text, '同期が進みません');
+        expect(text).toHaveValue('同期が進みません');
+        await press(report, i18n.t('common.close'));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: i18n.t('reportFlow.title') })).toBeNull());
+        await waitFor(() => expect(sync).toContainElement(document.activeElement as HTMLElement));
+        expect(screen.queryByTestId('layout')).toBeNull();
+    });
+
+    it('Sign out asks first, then stops the sync, logs out and the gate opens', async () => {
+        start();
+        const sync = await running();
+        await press(sync, SIGN_OUT);
+        const question = { name: 'Logout from 日向坂46?' };
+        const first = await screen.findByRole('dialog', question);
+        expect(within(first).getByText(i18n.t('sync.gate.signOutConfirm'))).toBeInTheDocument();
+        await press(first, 'Cancel');
+        expect(logouts).toEqual([]);
+        expect(cancels).toEqual([]);
+
+        await press(sync, SIGN_OUT);
+        await press(await screen.findByRole('dialog', question), SIGN_OUT);
+        expect(await screen.findByTestId('layout', undefined, SLOW)).toBeInTheDocument();
+        expect(cancels).toEqual(['?sequence=seq1']);
+        expect(logouts).toEqual([SVC]);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'sign_out' });
+        // It completed nothing.
+        expect(feature(SVC)).toBe('blogs');
+        expect(startAll).toHaveLength(1);
+    }, 15_000);
+
+    it('a sign-out that did not work says so and can be tried again', async () => {
+        logoutStatus = 500;
+        start();
+        await press(await running(), SIGN_OUT);
+        const question = await screen.findByRole('dialog', { name: 'Logout from 日向坂46?' });
+        await press(question, SIGN_OUT);
+        expect(await within(question).findByRole('alert', undefined, SLOW)).toHaveTextContent(i18n.t('sync.gate.signOutFailed'));
+        expect(screen.queryByTestId('layout')).toBeNull();
+        logoutStatus = 200;
+        await press(question, RETRY);
+        expect(await screen.findByTestId('layout', undefined, SLOW)).toBeInTheDocument();
+        expect(logouts).toEqual([SVC, SVC]);
+    }, 15_000);
+
+    it('with two locked groups, Sign out takes the one being synced, and the other starts again', async () => {
+        signedIn = new Set([SVC, ADDED]);
+        start();
+        const sync = await running();
+        expect(startAll).toEqual([{ services: [SVC, ADDED], blocking: true }]);
+        await press(sync, SIGN_OUT);
+        await press(await screen.findByRole('dialog', { name: 'Logout from 日向坂46?' }), SIGN_OUT);
+        await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
+        expect(startAll[1]).toEqual({ services: [ADDED], blocking: true });
+        await waitFor(() => expect(logouts).toEqual([SVC]));
+        expect(screen.queryByTestId('layout')).toBeNull();
+    }, 15_000);
+
+    it('Quit posts /api/app/quit and is busy until the app closes', async () => {
+        start();
+        const sync = await running();
+        await press(sync, QUIT);
+        await waitFor(() => expect(quits).toBe(1));
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'quit' });
+        expect(within(sync).getByRole('button', { name: QUIT })).toHaveAttribute('aria-busy', 'true');
+        expect(within(sync).queryByText(i18n.t('sync.gate.quitUnavailable'))).toBeNull();
+    });
+
+    it('a Quit that is not possible says how to close the app', async () => {
+        quitStatus = 503;
+        start();
+        const sync = await running();
+        await press(sync, QUIT);
+        expect(await within(sync).findByText(i18n.t('sync.gate.quitUnavailable'))).toBeInTheDocument();
+        expect(within(sync).getByRole('button', { name: QUIT })).not.toHaveAttribute('aria-busy');
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'quit', outcome: 'unavailable', reason: 'http_503' });
+    });
+});
+
 describe('the output folder', () => {
+    it('a first sync that ends because the folder is gone shows that state, without a sync dialog', async () => {
+        start();
+        await running();
+        folderMissing = true;
+        endRun(SVC, 'folder_missing', 'pending');
+        await waitFor(() => expect(clientLog).toHaveBeenCalledWith('first_sync_gate', { state: 'folder_missing', services: 1 }), SLOW);
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(screen.getByTestId('entry-backdrop')).toBeInTheDocument();
+        expect(screen.queryByTestId('layout')).toBeNull();
+    });
+
     it('a change to an empty folder in Settings is a first sync', async () => {
         status[SVC] = 'complete';
         start();

@@ -2,8 +2,8 @@
  * The one starter of first syncs: a blocking sequence for the groups the first-sync gate holds.
  *
  * It starts each group once per lock: when the gate locks it (start-up, a sign-in, a refresh that
- * newly lists it). A run that ends with the group still locked is not started again here; the sync
- * screen's "try again" is the way on. A sequence that already runs counts as the start of every
+ * newly lists it). A run that ends with the group still locked is not started again by itself; the
+ * sync screen's "try again" (`retry`) is the way on. A sequence that already runs counts as the start of every
  * group in it. A group locked while another sequence runs waits for that one to end, and one that
  * is not connected (its token is being renewed, or it needs a new login) waits until it is.
  *
@@ -26,13 +26,22 @@ export function useFirstSyncStart({ gate, connectedServices, held, followedSeque
 }): {
     /** The user signs in to this group: its first sync may start once more, also if it stayed locked. */
     allowStart: (service: string) => void;
-    /** A first sync was started in the current lock. Until then the shown progress is that of an earlier run, or none. */
+    /**
+     * "Try again": starts every locked group that can sync, whatever was started before (or joins
+     * the sequence that runs, like every start). False when no locked group can sync now.
+     */
+    retry: () => boolean;
+    /**
+     * A first sync was started for a group that is still locked. Without one the shown progress is
+     * that of an earlier run or of another group, or none.
+     */
     ran: boolean;
 } {
     /** Groups whose first sync was started in their current lock. */
     const startedRef = useRef(new Set<string>());
     /** The groups of the last start, until the followed sequence shows which of them are in it. */
     const requestedRef = useRef<string[]>([]);
+    /** The locked groups that can sync now. */
     const lockedRef = useRef<string[]>([]);
     const seenSequenceRef = useRef<string[] | null>(null);
     const startRef = useRef(start);
@@ -64,13 +73,28 @@ export function useFirstSyncStart({ gate, connectedServices, held, followedSeque
         void startRef.current(waiting);
     }, [state, services, connectedServices, held, followedSequence]);
 
-    // After the effect above, so a start it just made counts.
-    const [ran, setRan] = useState(false);
+    // The groups started in their current lock. Unlike `startedRef` a group stays here when it loses
+    // its connection, and goes only when it leaves the gate. After the effect above, so a start it
+    // just made counts.
+    const [ranGroups, setRanGroups] = useState<string[]>([]);
     useEffect(() => {
-        if (state !== 'locked') setRan(false);
-        else if (services.some(service => startedRef.current.has(service))) setRan(true);
+        const gated = state === 'locked' ? services : [];
+        setRanGroups(previous => {
+            const next = gated.filter(service => previous.includes(service) || startedRef.current.has(service));
+            return next.join('|') === previous.join('|') ? previous : next;
+        });
     }, [state, services, connectedServices, held, followedSequence]);
+    // Read against the groups locked now: in the render in which one leaves, it no longer counts.
+    const ran = state === 'locked' && services.some(service => ranGroups.includes(service));
 
     const allowStart = useCallback((service: string) => { startedRef.current.delete(service); }, []);
-    return { allowStart, ran };
+    const retry = useCallback((): boolean => {
+        const ready = lockedRef.current;
+        if (ready.length === 0) return false;
+        ready.forEach(service => startedRef.current.add(service));
+        requestedRef.current = ready;
+        void startRef.current(ready);
+        return true;
+    }, []);
+    return { allowStart, retry, ran };
 }

@@ -297,7 +297,7 @@ interface UseSyncOptions {
     setIsAuthenticated: (auth: boolean) => void;
     /** Called when sync completes successfully */
     onSyncComplete?: () => void;
-    /** A start was refused because the output folder is missing */
+    /** A start was refused, or a sync ended, because the output folder is missing */
     onFolderMissing?: () => void;
     /** Called when a service's session expires */
     markServiceDisconnected?: (serviceId: string, error?: string) => void;
@@ -680,6 +680,7 @@ export function useSync({
                         // The dialog words the code (SD-CONTRACT-07). The backend's
                         // own text (maybe an exception's) stops here.
                         updateProgress({ state: 'error', detail: i18n.t('sync.error'), detail_code: data.error_code ?? null });
+                        if (data.error_code === 'folder_missing') onFolderMissingRef.current?.();
                     }
                     isPollingRef.current[service] = false;
                     blockingRef.current[service] = false;

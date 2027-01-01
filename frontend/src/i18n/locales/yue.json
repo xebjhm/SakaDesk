@@ -342,7 +342,16 @@
     "leftOutFiles": "未儲存到嘅檔案：{{count}}",
     "givenUpFiles": "喺服務嗰邊攞唔到嘅檔案：{{count}}",
     "signInUnreadable": "而家讀唔到登入資料",
-    "scanningMedia": "搵緊缺少嘅媒體..."
+    "scanningMedia": "搵緊缺少嘅媒體...",
+    "gate": {
+      "signIn": "重新登入",
+      "signOut": "登出呢個團體",
+      "signOutConfirm": "到而家已經儲存咗嘅內容會留喺呢部電腦。之後隨時可以再登入，同步會由呢度接住落去。",
+      "signOutFailed": "好似仲未登出到，請遲啲再試一次。",
+      "quit": "結束 SakaDesk",
+      "quitHint": "下次開返嘅時候，同步會由停低嗰度接住落去。",
+      "quitUnavailable": "請喺系統匣圖示結束 SakaDesk。"
+    }
   },
   "about": {
     "title": "關於",
