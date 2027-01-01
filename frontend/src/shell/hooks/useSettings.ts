@@ -89,6 +89,15 @@ export const SETTINGS_RETRY_DELAYS_MS: readonly number[] = [1000, 3000, 10_000, 
 /** A settings read without an answer for this long counts as failed. */
 export const SETTINGS_READ_TIMEOUT_MS = 15_000;
 
+export interface SaveOptions {
+    /**
+     * False: a saved `blogs_full_backup` sends no start or stop request. The backend starts a
+     * chosen backup after the next completed sync, so it does not compete with the first one.
+     * Default true.
+     */
+    postBlogBackup?: boolean;
+}
+
 /** Return type for the useSettings hook. */
 export interface UseSettingsReturn {
     /** Current app settings (output dir, etc.), or null while they have not been read */
@@ -122,7 +131,7 @@ export interface UseSettingsReturn {
     /** Update blog backup preference */
     setSetupBlogFullBackup: (enabled: boolean) => void;
     /** Save app settings to backend */
-    saveSettings: (updates: Partial<AppSettings>) => Promise<boolean>;
+    saveSettings: (updates: Partial<AppSettings>, options?: SaveOptions) => Promise<boolean>;
     /** Open the native folder picker; a chosen folder fills the field, a failure sets `folderErrorKey`. A result that arrives after the Settings dialog opened or closed, or after the folder was saved, is dropped. */
     handleSelectFolder: () => Promise<void>;
     /** Open settings modal; settings that are not loaded yet are read again */
@@ -218,7 +227,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         if (settingsReadRef.current === null) void readSettings();
     }, [readSettings]);
 
-    const saveSettings = useCallback(async (updates: Partial<AppSettings>): Promise<boolean> => {
+    const saveSettings = useCallback(async (updates: Partial<AppSettings>, { postBlogBackup = true }: SaveOptions = {}): Promise<boolean> => {
         // A new save replaces the last error: a success leaves none.
         setSettingsErrorKey(null);
         const savesFolder = 'output_dir' in updates;
@@ -250,9 +259,9 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
             // Only a folder save rewrites the field: a picked but unsaved folder survives other saves.
             if (savesFolder) setOutputDirInput(data.output_dir);
 
-            // Blog backup toggle: start/stop backup on setting change. The first-launch setup
-            // saves the choice together with the folder, so a backup chosen there starts now.
-            if ('blogs_full_backup' in updates && data.is_configured) {
+            // Blog backup toggle: start/stop backup on setting change, unless the caller leaves it
+            // to the backend (the first-launch setup: see `SaveOptions`).
+            if (postBlogBackup && 'blogs_full_backup' in updates && data.is_configured) {
                 const { selectedServices: services } = useAppStore.getState();
                 // Filter to services that actually support blogs (excludes yodel)
                 const blogServices = services.filter(s => SERVICE_FEATURES[s]?.includes('blogs'));

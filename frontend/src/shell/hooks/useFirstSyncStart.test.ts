@@ -8,9 +8,9 @@ const OPEN: GateDecision = { state: 'open', services: [], leftOutRooms: {} };
 
 describe('useFirstSyncStart', () => {
     const start = vi.fn(async (_services: string[]) => undefined);
-    type Props = { gate: GateDecision; held?: boolean; followedSequence?: string[] | null };
+    type Props = { gate: GateDecision; connected?: string[]; held?: boolean; followedSequence?: string[] | null };
     const mount = (initialProps: Props) => renderHook(
-        ({ gate, held = false, followedSequence = null }: Props) => useFirstSyncStart({ gate, held, followedSequence, start }),
+        ({ gate, connected = ['a', 'b'], held = false, followedSequence = null }: Props) => useFirstSyncStart({ gate, connectedServices: connected, held, followedSequence, start }),
         { initialProps },
     );
     const starts = () => start.mock.calls.map(([services]) => services);
@@ -59,6 +59,34 @@ describe('useFirstSyncStart', () => {
         expect(starts()).toEqual([]);
         rerender({ gate: locked('a', 'b') });
         expect(starts()).toEqual([['a']]);
+    });
+
+    it('a locked group that is not connected starts once it is', () => {
+        const { rerender } = mount({ gate: locked('a', 'b'), connected: ['a'] });
+        expect(starts()).toEqual([['a']]);
+        rerender({ gate: locked('a', 'b'), connected: ['a', 'b'] });
+        expect(starts()).toEqual([['a'], ['b']]);
+    });
+
+    it('says whether a first sync was started in this lock, also after the connection is lost', () => {
+        const { result, rerender } = mount({ gate: locked('a'), connected: [] });
+        expect(result.current.ran).toBe(false);
+        rerender({ gate: locked('a') });
+        expect(result.current.ran).toBe(true);
+        rerender({ gate: locked('a'), connected: [] });
+        expect(result.current.ran).toBe(true);
+        rerender({ gate: OPEN });
+        rerender({ gate: locked('a'), connected: [] });
+        expect(result.current.ran).toBe(false);
+    });
+
+    it('a start that only joined another sequence is made up for once that one has ended', () => {
+        const { rerender } = mount({ gate: locked('b') });
+        expect(starts()).toEqual([['b']]);
+        rerender({ gate: locked('b'), followedSequence: ['a'] });
+        expect(starts()).toEqual([['b']]);
+        rerender({ gate: locked('b') });
+        expect(starts()).toEqual([['b'], ['b']]);
     });
 
     it('starts a group that stayed locked again after a sign-in', () => {

@@ -22,7 +22,7 @@ const body = () => ({
     )),
 });
 
-interface Props { authCheckComplete: boolean; isConfigured: boolean | null; connectedServices: string[] }
+interface Props { authCheckComplete: boolean; isConfigured: boolean | null; outputDir?: string | null; connectedServices: string[] }
 
 const mount = (initialProps: Partial<Props> = {}) => renderHook(
     (props: Props) => useFirstSyncGate(props),
@@ -123,6 +123,32 @@ describe('useFirstSyncGate', () => {
         releaseSecond();
         await waitFor(() => expect(result.current.state).toBe('open'));
         expect(gateLogs()).not.toContainEqual(expect.objectContaining({ state: 'locked' }));
+    });
+
+    it('asks again for a changed folder, and never uses the answer about the old one', async () => {
+        statuses = { a: 'complete' };
+        const props = { authCheckComplete: true, isConfigured: true, connectedServices: ['a'] };
+        const { result, rerender } = mount({ outputDir: 'D:/前' });
+        await waitFor(() => expect(result.current.state).toBe('open'));
+
+        // A request about the old folder is still out when the folder changes.
+        let release = () => {};
+        hold = new Promise<void>(resolve => { release = resolve; });
+        statuses = { a: 'pending' };
+        act(() => { void result.current.refresh(); });
+        await waitFor(() => expect(requests).toBe(2));
+        statuses = { a: 'complete' };
+        rerender({ ...props, outputDir: 'D:/後🌸' });
+        expect(result.current.state).toBe('open');
+        release();
+        await waitFor(() => expect(requests).toBe(3));
+        await act(() => result.current.refresh());
+        expect(result.current.state).toBe('open');
+        expect(gateLogs()).toEqual([{ state: 'opened', services: 0 }]);
+
+        statuses = { a: 'pending' };
+        rerender({ ...props, outputDir: 'D:/空' });
+        await waitFor(() => expect(result.current).toMatchObject({ state: 'locked', services: ['a'] }));
     });
 
     it('logs once that the lock is held without an answer, per episode', async () => {

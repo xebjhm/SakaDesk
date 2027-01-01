@@ -776,35 +776,40 @@ describe('useSync', () => {
             expect(result.current.showSyncModal).toBe(true)
         }, 10000)
 
-        it('leaves out a service that is already polling, like the non-blocking start-all', async () => {
-            const backend = fakeBackend(['sakurazaka46'])
+        it('takes a service that is already polling into the sequence', async () => {
+            const backend = fakeBackend(['hinatazaka46', 'sakurazaka46'])
             const { result } = renderHook(() => useSync(unconfigured))
             await act(async () => { result.current.followSync('hinatazaka46') })
             expect(result.current.isPolling('hinatazaka46')).toBe(true)
 
             let pending: Promise<unknown> = Promise.resolve()
             act(() => { pending = result.current.startSequentialSync(['hinatazaka46', 'sakurazaka46']) })
-            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'))
-            expect(backend.startAllBodies).toEqual([{ services: ['sakurazaka46'], blocking: true }])
-            expect(clientLog).toHaveBeenCalledWith('sync_start_skipped', { reason: 'starting', count: 1 })
-            expect(result.current.isPolling('sakurazaka46')).toBe(true)
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('hinatazaka46'))
+            expect(backend.startAllBodies).toEqual([{ services: ['hinatazaka46', 'sakurazaka46'], blocking: true }])
+            expect(result.current.followedSequence).toEqual(['hinatazaka46', 'sakurazaka46'])
+            expect(clientLog).not.toHaveBeenCalledWith('sync_start_skipped', expect.anything())
 
+            act(() => backend.advance('complete'))
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'), { timeout: 3000 })
+            expect(result.current.isPolling('sakurazaka46')).toBe(true)
             act(() => backend.advance('complete'))
             await act(async () => { await pending })
             // The start guard is released once the sequence is over.
             expect(result.current.sequentialSyncInfo).toBeNull()
         })
 
-        it('starts nothing when every service is already starting', async () => {
+        it('follows the one service asked for to its end although it was already polling', async () => {
             const backend = fakeBackend(['hinatazaka46'])
             const { result } = renderHook(() => useSync(unconfigured))
             await act(async () => { result.current.followSync('hinatazaka46') })
 
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['hinatazaka46']) })
+            await waitFor(() => expect(backend.startAllBodies).toEqual([{ services: ['hinatazaka46'], blocking: true }]))
+            act(() => backend.advance('complete'))
             let outcome: unknown
-            await act(async () => { outcome = await result.current.startSequentialSync(['hinatazaka46']) })
-            expect(outcome).toEqual({ completed: 0, failed: 0, cancelled: false })
-            expect(backend.startAllBodies).toEqual([])
-            expect(clientLog).toHaveBeenCalledWith('sync_start_skipped', { reason: 'starting', count: 1 })
+            await act(async () => { outcome = await pending })
+            expect(outcome).toEqual({ completed: 1, failed: 0, cancelled: false })
         })
 
         it('a refused start-all settles as all failed', async () => {

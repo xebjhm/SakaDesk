@@ -72,6 +72,7 @@ function App() {
         authCheckComplete,
         setAuthError,
         connectedServices,
+        signedInServices,
         markServiceDisconnected,
         isServiceConnected,
         isServiceDisconnected,
@@ -119,7 +120,10 @@ function App() {
     const gate = useFirstSyncGate({
         authCheckComplete,
         isConfigured: appSettings ? !!appSettings.is_configured : null,
-        connectedServices,
+        outputDir: appSettings?.output_dir ?? null,
+        // Not only the connected ones: a group stays locked while its token is renewed and while it
+        // waits for a new login.
+        connectedServices: signedInServices,
     });
     const { refresh: refreshGate } = gate;
 
@@ -169,6 +173,7 @@ function App() {
                     .catch(console.error);
             }
         },
+        onFolderMissing: () => void refreshGate(),
         markServiceDisconnected,
     });
 
@@ -470,13 +475,17 @@ function App() {
     const gateOpen = gate.state === 'open' || (gate.state === 'checking' && settingsUnreadRef.current);
     const showMainView = !isOnboarding && gateOpen && !showSyncModal;
 
-    const { allowStart } = useFirstSyncStart({
+    const { allowStart, ran: firstSyncRan } = useFirstSyncStart({
         gate,
+        connectedServices,
         // Nor behind the terms or the landing screen.
         held: !tosAccepted || selectedServices.length === 0 || isOnboarding || !resumeChecked,
         followedSequence,
         start: startSequentialSync,
     });
+    // The sync screen of a lock in which nothing was started yet: it must not show an earlier run.
+    const firstSyncNotStarted = !firstSyncLocked || firstSyncRan || showSyncModal ? null
+        : gate.services.every(isServiceDisconnected) ? 'sign_in' : 'waiting';
     // A run ended: the status may have changed. A followed sequence also ends without a new
     // `syncVersion` (it failed, was refused or was lost), e.g. because the folder is gone.
     useEffect(() => {
@@ -493,10 +502,16 @@ function App() {
     const handleLoginSuccess = async (service: string): Promise<void> => {
         const added = service === connectPromptService;
         allowStart(service);
-        await checkAuth();
+        const statuses = await checkAuth();
         if (service === loginPromptService) clearLoginPrompt(service, true);
         if (added) closeConnectPrompt();
         await refreshGate();
+        if (!statuses?.[service]?.authenticated) {
+            // The gate does not know this sign-in, so its first sync may still be pending: start
+            // nothing. The status is read again, and the gate or the start-up sync goes on then.
+            clientLog('sync_start_skipped', { reason: 'sign_in_unread' });
+            return;
+        }
         setSignedIn({ service, added });
     };
     // Its second half, in an effect: here `gate` holds the decision made after that sign-in.
@@ -518,12 +533,12 @@ function App() {
     // The setup wizard was completed in this launch.
     const [setupCompleted, setSetupCompleted] = useState(false);
     // The gate opens: the groups whose first sync completed open on Messages, and the one of the
-    // setup is celebrated. A group that left because its login is gone completed nothing.
+    // setup is celebrated. A group that left because it was removed completed nothing.
     const gatePassRef = useRef<{ locked: string[]; completed: string[]; celebrated: boolean }>({ locked: [], completed: [], celebrated: false });
     useEffect(() => {
         const pass = gatePassRef.current;
         for (const service of pass.locked) {
-            if (!gate.services.includes(service) && connectedServices.includes(service)) pass.completed.push(service);
+            if (!gate.services.includes(service) && signedInServices.includes(service)) pass.completed.push(service);
         }
         pass.locked = gate.services;
         if (gate.state !== 'open' || pass.completed.length === 0) return;
@@ -534,7 +549,7 @@ function App() {
             setShowFirstSyncToast(true);
             clientLog('celebration', { target: 'first_sync', outcome: 'shown' });
         }
-    }, [gate, connectedServices, setupCompleted, setActiveFeature]);
+    }, [gate, signedInServices, setupCompleted, setActiveFeature]);
 
     // ── Feature tour ─────────────────────────────────────────────────
     const openDialogs = useOpenDialogCount();
@@ -653,6 +668,10 @@ function App() {
         const success = await saveSettings({
             output_dir: outputDirInput.trim(),
             blogs_full_backup: setupBlogFullBackup,
+        }, {
+            // The backend starts the backup after the first sync, so the two do not share the
+            // bandwidth. Without a sign-in no sync comes, so it starts now.
+            postBlogBackup: signedInServices.length === 0,
         });
         if (!success) {
             // The wizard stays; the reason shows by its folder field (the toast waits for the dialogs to close).
@@ -663,6 +682,14 @@ function App() {
         setSetupCompleted(true);
         // The gate starts the first sync of the groups it locks.
         await refreshGate();
+    };
+
+    // "Try again" on the first-sync screen: the locked groups that can sync. When none can, the
+    // sign-in status is read again, and a group that connects then starts by itself.
+    const retryFirstSync = () => {
+        const ready = gate.services.filter(isServiceConnected);
+        if (ready.length > 0) void retrySync(ready);
+        else void checkAuth();
     };
 
     // Login carousel is active — show LoginModal for current service
@@ -680,9 +707,10 @@ function App() {
                 {(showSyncModal || firstSyncLocked) && (
                     <LiveSyncModal
                         sequentialSyncInfo={sequentialSyncInfo}
+                        notStarted={firstSyncNotStarted}
                         onClose={() => setShowSyncModal(false)}
                         onCancel={() => cancelSync()}
-                        onRetry={() => void retrySync(firstSyncLocked ? gate.services : undefined)}
+                        onRetry={() => { if (firstSyncLocked) retryFirstSync(); else void retrySync(); }}
                     />
                 )}
 

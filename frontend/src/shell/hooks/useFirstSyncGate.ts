@@ -3,7 +3,7 @@
  * (`decideGate` in `../firstSyncGate`).
  *
  * It asks once the sign-in check is complete, again when the signed-in groups or
- * `isConfigured` change, and on `refresh()`. Only one request is out at a time,
+ * `isConfigured` or `outputDir` change, and on `refresh()`. Only one request is out at a time,
  * so answers apply in the order they were asked. A call that arrives while one
  * is out makes another request after it, and resolves only when that one has
  * been answered (or has failed).
@@ -25,13 +25,18 @@ interface Answer {
     failed: boolean;
     /** `isConfigured` when the request was made: an answer from before a change is not used. */
     askedAs: boolean;
+    /** `outputDir` when the request was made: an answer about another folder is not used either. */
+    askedFor: string | null;
 }
 
 const CHECKING: GateDecision = { state: 'checking', services: [], leftOutRooms: {} };
 
-export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedServices }: {
+export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = null, connectedServices }: {
     authCheckComplete: boolean;
     isConfigured: boolean | null;
+    /** The saved output folder. */
+    outputDir?: string | null;
+    /** The signed-in groups, also those that cannot sync just now. */
     connectedServices: string[];
 }): GateDecision & { refresh: () => Promise<void> } {
     const [answer, setAnswer] = useState<Answer | null>(null);
@@ -44,6 +49,8 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
     const isConfiguredRef = useRef(isConfigured);
     readyRef.current = ready;
     isConfiguredRef.current = isConfigured;
+    const outputDirRef = useRef(outputDir);
+    outputDirRef.current = outputDir;
 
     /** Counts the calls to `refresh`; the loop runs until it has served the latest. */
     const wantedRef = useRef(0);
@@ -59,6 +66,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
             do {
                 served = wantedRef.current;
                 const askedAs = isConfiguredRef.current === true;
+                const askedFor = outputDirRef.current;
                 const result = await pollJson<FirstStatusResponse>('first_sync_status', '/api/sync/first-status', {
                     signal: unmountSignal(),
                     // The backend may read the archive before it answers, and a
@@ -68,9 +76,9 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
                     replace: true,
                 });
                 if (result.status === 'ok') {
-                    setAnswer({ status: result.data, failed: false, askedAs });
+                    setAnswer({ status: result.data, failed: false, askedAs, askedFor });
                 } else if (result.status !== 'aborted') {
-                    setAnswer({ status: null, failed: true, askedAs });
+                    setAnswer({ status: null, failed: true, askedAs, askedFor });
                 }
             } while (served !== wantedRef.current);
             runningRef.current = null;
@@ -81,14 +89,17 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
 
     useEffect(() => {
         void refresh();
-    }, [ready, isConfigured, connectedKey, refresh]);
+    }, [ready, isConfigured, outputDir, connectedKey, refresh]);
 
     /** The last committed decision: what `decideGate` holds on to. */
     const previousRef = useRef<GateDecision>();
-    const usable = answer && answer.askedAs === isConfigured ? answer : null;
+    const asked = answer && answer.askedAs === isConfigured ? answer : null;
+    const usable = asked && asked.askedFor === outputDir ? asked : null;
+    // Only the folder changed: what the gate shows stays until the new folder's answer is there.
+    const folderChanged = asked !== null && usable === null;
     const decision = useMemo(
         () => ready
-            ? decideGate({
+            ? folderChanged && previousRef.current ? previousRef.current : decideGate({
                 status: usable?.status ?? null,
                 failed: usable?.failed ?? false,
                 connectedServices: connectedKey ? connectedKey.split('|') : [],
@@ -96,7 +107,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
                 previous: previousRef.current,
             })
             : CHECKING,
-        [ready, isConfigured, connectedKey, usable],
+        [ready, isConfigured, connectedKey, usable, folderChanged],
     );
 
     const loggedRef = useRef<string>();
@@ -104,7 +115,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
     const keptRef = useRef(false);
     useEffect(() => {
         previousRef.current = decision;
-        if (decision.state === 'checking') return;
+        if (decision.state === 'checking' || folderChanged) return;
 
         let keptReason: string | undefined;
         if (decision.state === 'locked') {
@@ -129,7 +140,7 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, connectedSer
         if (loggedRef.current === state) return;
         loggedRef.current = state;
         clientLog('first_sync_gate', { state, services: decision.services.length, ...(reason && { reason }) });
-    }, [decision, isConfigured, connectedKey, usable]);
+    }, [decision, isConfigured, connectedKey, usable, folderChanged]);
 
     return useMemo(() => ({ ...decision, refresh }), [decision, refresh]);
 }

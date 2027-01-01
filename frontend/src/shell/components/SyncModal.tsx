@@ -2,7 +2,7 @@
 import React from 'react';
 import { AlertTriangle, Download, Image as ImageIcon, Mic, Video } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { Button, Modal } from '../../design/primitives';
+import { Button, Modal, ProgressBar } from '../../design/primitives';
 import { useGroupMarker } from '../../design/useGroupMarker';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { getServiceById } from '../../data/services';
@@ -21,6 +21,8 @@ export interface SyncModalProps {
     onCancel?: () => void;
     /** Start the failed sync or verify again; without it a failure offers Done only. */
     onRetry?: () => void;
+    /** Nothing has been started yet: a quiet wait with no numbers and no buttons, whatever `syncProgress` says. */
+    waiting?: boolean;
 }
 
 /** What the dialog says for the code of a failed sync (`detail_code`); any other code gets the general line. */
@@ -85,7 +87,7 @@ const SyncServiceChip: React.FC<{ serviceId: string; label: string }> = ({ servi
  * It ends in what happened (audit SYNC-2, SYNC-3): complete; synced with some rooms or files left
  * for the next sync (`detail_code` `incomplete`, counts only); stopped; or failed, with "try again".
  */
-export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel, onRetry }) => {
+export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel, onRetry, waiting = false }) => {
     const { t, i18n } = useTranslation();
     const isComplete = syncProgress.phase === 'complete';
     const isError = syncProgress.state === 'error';
@@ -128,6 +130,17 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
         : isSyncActive(syncProgress) && onCancel
             ? <Button variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>
             : undefined;
+
+    if (waiting) {
+        return (
+            <Modal isOpen onClose={() => {}} scope="brand" title={t('sync.preparing')} icon={<Download />} dismissible={false} logId="sync" className="max-w-lg">
+                <div className="flex flex-col gap-5">
+                    <p className="text-small text-secondary">{t('sync.pleaseWait')}</p>
+                    <ProgressBar value={null} size="md" label={t('sync.progress')} />
+                </div>
+            </Modal>
+        );
+    }
 
     return (
         <Modal
@@ -218,8 +231,17 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
     );
 };
 
-/** The sync dialog fed from the progress store: it, not App, re-renders on each tick. */
-export const LiveSyncModal: React.FC<Omit<SyncModalProps, 'syncProgress'>> = (props) => {
-    const syncProgress = useSyncProgressStore((s) => s.active);
-    return <SyncModal {...props} syncProgress={syncProgress} />;
+const SIGN_IN_ENDED: SyncProgress = { state: 'error', detail_code: 'session_expired' };
+
+/**
+ * The sync dialog fed from the progress store: it, not App, re-renders on each tick.
+ *
+ * `notStarted`: a first sync that has not been started yet, so the store holds nothing about it (maybe
+ * the end of an earlier run). `waiting`: it starts by itself once the sign-in works. `sign_in`: it
+ * needs a new login; no Done, which would do nothing.
+ */
+export const LiveSyncModal: React.FC<Omit<SyncModalProps, 'syncProgress' | 'waiting'> & { notStarted?: 'waiting' | 'sign_in' | null }> = ({ notStarted = null, ...props }) => {
+    const active = useSyncProgressStore((s) => s.active);
+    if (notStarted === 'sign_in') return <SyncModal {...props} syncProgress={SIGN_IN_ENDED} onClose={undefined} />;
+    return <SyncModal {...props} syncProgress={active} waiting={notStarted === 'waiting'} />;
 };

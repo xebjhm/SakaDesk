@@ -206,6 +206,25 @@ describe('useAuth', () => {
         consoleSpy.mockRestore()
     })
 
+    it('counts as signed in: connected, renewing and expired services, until they are removed', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.resolve({
+                services: {
+                    nogizaka46: { authenticated: false, token_expired: true },
+                    sakurazaka46: { authenticated: false },
+                    hinatazaka46: { authenticated: false, token_expired: true, session_expired: true },
+                    yodel: { authenticated: false, token_expired: true, store_unavailable: true },
+                },
+            }),
+        }))
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await waitFor(() => expect(result.current.signedInServices).toEqual(['nogizaka46', 'hinatazaka46']))
+        expect(result.current.connectedServices).toEqual([])
+        act(() => { result.current.forgetService('hinatazaka46') })
+        expect(result.current.signedInServices).toEqual(['nogizaka46'])
+    })
+
     it('forgets a removed service: it is not a lost login', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,

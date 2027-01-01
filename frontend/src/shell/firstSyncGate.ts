@@ -43,6 +43,7 @@ export function decideGate({ status, failed, connectedServices, isConfigured, pr
     status: FirstStatusResponse | null;
     /** The last request failed (`status` is then not read). */
     failed: boolean;
+    /** The signed-in groups, also those that cannot sync just now (`signedInServices` of the auth context). */
     connectedServices: string[];
     isConfigured: boolean;
     previous?: GateDecision;

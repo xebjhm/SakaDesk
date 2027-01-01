@@ -107,6 +107,12 @@ export interface AuthContextValue {
     /** Re-reads every service's status; resolves with the backend's answer, or null when the check failed. */
     checkAuth: () => Promise<AuthStatusSnapshot | null>;
     connectedServices: string[];
+    /**
+     * Services with a sign-in the user did not take away: connected, renewing, or waiting for a new
+     * login after the session ended. Only `forgetService` (the group was removed) takes one out. One
+     * whose stored sign-in cannot be read counts only if it was seen signed in before.
+     */
+    signedInServices: string[];
     isServiceConnected: (serviceId: string) => boolean;
     isServiceDisconnected: (serviceId: string) => boolean;
     /** The token expired and the backend retries its renewal: signed in, not yet connected, needs no login. */
@@ -508,6 +514,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [serviceAuth]
     );
 
+    const signedInServices = useMemo(
+        () => Object.entries(serviceAuth)
+            .filter(([_, state]) => state.wasEverConnected === true)
+            .map(([serviceId]) => serviceId),
+        [serviceAuth]
+    );
+
     // Update isAuthenticated based on serviceAuth.
     useEffect(() => {
         setIsAuthenticated(Object.values(serviceAuth).some(s => s.connected));
@@ -580,6 +593,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setAuthError,
             checkAuth,
             connectedServices,
+            signedInServices,
             isServiceConnected,
             isServiceDisconnected,
             isServiceRenewing,
@@ -594,7 +608,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }),
         [
             isAuthenticated, authCheckComplete, authStatus, authError, setAuthError,
-            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, isStoreUnavailable,
+            checkAuth, connectedServices, signedInServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, isStoreUnavailable,
             getServiceError, clearServiceError, disconnectedServices,
             markServiceDisconnected, forgetService, getServiceExpiresAt, getScheduledRefreshServices,
         ]

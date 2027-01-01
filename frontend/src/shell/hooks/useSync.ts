@@ -56,16 +56,22 @@ const log = SYNC_DEBUG
 // invalid-service 400 (or any future 400 variant) sent the UI into a progress
 // poll for a service the backend rejected. Only a genuine "already running"
 // response should poll. Accepts:
-//   - HTTP 409 (the intended status once the backend uses it), or
+//   - HTTP 409 (the intended status once the backend uses it), except `folder_missing`, or
 //   - HTTP 400 whose body detail matches the current "already running" text
 //     (backend/api/sync.py: "Sync already running for {service}").
 // Any other 4xx is a real error.
-function isAlreadyRunning(status: number, body: { detail?: unknown } | null): boolean {
+function isAlreadyRunning(status: number, body: { detail?: unknown; code?: unknown } | null): boolean {
+    if (isFolderMissing(status, body)) return false;
     if (status === 409) return true;
     if (status === 400 && typeof body?.detail === 'string') {
         return /already running/i.test(body.detail);
     }
     return false;
+}
+
+/** The start was refused because the output folder is missing. */
+function isFolderMissing(status: number, body: { code?: unknown } | null): boolean {
+    return status === 409 && body?.code === 'folder_missing';
 }
 
 // SD-FE-GAP-B-08: the backend's `detail` field doubles as human-readable
@@ -291,6 +297,8 @@ interface UseSyncOptions {
     setIsAuthenticated: (auth: boolean) => void;
     /** Called when sync completes successfully */
     onSyncComplete?: () => void;
+    /** A start was refused because the output folder is missing */
+    onFolderMissing?: () => void;
     /** Called when a service's session expires */
     markServiceDisconnected?: (serviceId: string, error?: string) => void;
 }
@@ -304,6 +312,7 @@ export function useSync({
     setAuthError: _setAuthError,  // Kept for interface compatibility
     setIsAuthenticated: _setIsAuthenticated,  // Kept for interface compatibility
     onSyncComplete,
+    onFolderMissing,
     markServiceDisconnected,
 }: UseSyncOptions): UseSyncReturn {
     const activeService = useAppStore((s) => s.activeService);
@@ -422,6 +431,9 @@ export function useSync({
 
     const markServiceDisconnectedRef = useRef(markServiceDisconnected);
     useEffect(() => { markServiceDisconnectedRef.current = markServiceDisconnected; }, [markServiceDisconnected]);
+
+    const onFolderMissingRef = useRef(onFolderMissing);
+    useEffect(() => { onFolderMissingRef.current = onFolderMissing; }, [onFolderMissing]);
 
     // The shown progress follows the active service and, during a sequential sync, its running step
     // (that one wins). It is re-applied when the followed service itself changes and after an update
@@ -764,6 +776,7 @@ export function useSync({
                     pollSyncProgress(targetService, blocking);
                 } else {
                     log(`${targetService}: failed to start`, data.detail);
+                    if (isFolderMissing(response.status, data)) onFolderMissingRef.current?.();
                     // No poller owns this start: a modal request from a skipped start ends here.
                     blockingRef.current[targetService] = false;
                     if (currentProgress?.state !== 'running') {
@@ -1011,7 +1024,9 @@ export function useSync({
                 const codes = new Set(seq.failed.map(codeOf));
                 const activeCode = codeOf(activeServiceRef.current);
                 if (activeCode === 'session_expired' || activeCode === 'refresh_failed') {
-                    // Its sign-in dialog takes over.
+                    // Its sign-in dialog takes over. Where the sync screen stays (the first-sync
+                    // gate), it says why the run ended.
+                    showProgress({ state: 'error', detail: i18n.t(activeCode === 'session_expired' ? 'sync.sessionExpired' : 'sync.refreshFailed'), detail_code: activeCode });
                     setShowSyncModal(false);
                 } else {
                     holdResult(outcome.completed === 0
@@ -1037,7 +1052,7 @@ export function useSync({
                     : outcome.failed === 0 ? (outcome.incomplete ? 'partial' : 'all_complete') : outcome.completed === 0 ? 'none' : 'partial',
             count: outcome.completed,
         });
-    }, [holdResult, closeDialogSoon]);
+    }, [holdResult, showProgress, closeDialogSoon]);
 
     // POST /api/sync/start-all: the backend queues the services in its fixed order
     // (乃木坂46, 櫻坂46, 日向坂46, Yodel) and runs one at a time.
@@ -1049,7 +1064,10 @@ export function useSync({
                 body: JSON.stringify({ services, blocking }),
             });
             if (!res.ok) {
-                clientLog('sync_start_all_failed', { reason: `http_${res.status}` });
+                const body = await res.json().catch(() => null) as { code?: unknown } | null;
+                const folderMissing = isFolderMissing(res.status, body);
+                clientLog('sync_start_all_failed', { reason: folderMissing ? 'folder_missing' : `http_${res.status}` });
+                if (folderMissing) onFolderMissingRef.current?.();
                 return null;
             }
             const data = await res.json().catch(() => null) as { sequence_id?: unknown } | null;
@@ -1140,37 +1158,31 @@ export function useSync({
         if (activeSequenceRef.current) return activeSequenceRef.current;
         // The startup effect must not start these as well.
         services.forEach(s => syncedServicesRef.current.add(s));
-        // Same rule as startAllInBackground: a service already polling or starting (App's own
-        // startSync right after a login) is left out; a second start would hit the official API
-        // twice on a single-session token.
-        const fresh = services.filter(s => !isPollingRef.current[s] && !startingRef.current[s]);
-        if (fresh.length < services.length) {
-            clientLog('sync_start_skipped', { reason: 'starting', count: services.length - fresh.length });
-        }
-        if (fresh.length === 0) return Promise.resolve({ completed: 0, failed: 0, cancelled: false });
-        fresh.forEach(s => { startingRef.current[s] = true; });
-        const run = runSequentialSync(fresh).finally(() => {
-            fresh.forEach(s => { startingRef.current[s] = false; });
+        // Also a service that already syncs or is starting: the backend takes its running or queued
+        // job into the sequence, so nothing runs twice. Its poller is let go, as the sequence's
+        // watcher starts one for each service in turn.
+        services.forEach(s => {
+            isPollingRef.current[s] = false;
+            blockingRef.current[s] = false;
+            delete expectedKindRef.current[s];
+            pollGenRef.current[s] = (pollGenRef.current[s] ?? 0) + 1;
+            startingRef.current[s] = true;
+        });
+        const run = runSequentialSync(services).finally(() => {
+            services.forEach(s => { startingRef.current[s] = false; });
             activeSequenceRef.current = null;
             setFollowedSequence(null);
         });
         activeSequenceRef.current = run;
-        setFollowedSequence(fresh);
+        setFollowedSequence(services);
         return run;
     }, [runSequentialSync]);
 
     const retrySync = useCallback(async (services?: string[]) => {
         const request: BlockingRequest | null = services ? { kind: 'sequence', services } : lastRequestRef.current;
         if (!request) return;
-        if (request.kind === 'sequence') {
-            // The sequence is over, but a poller may still wait for its last read: end it, or its
-            // service would be skipped as "already polling" and the button would do nothing.
-            request.services.forEach(s => {
-                isPollingRef.current[s] = false;
-                pollGenRef.current[s] = (pollGenRef.current[s] ?? 0) + 1;
-            });
-            await startSequentialSync(request.services);
-        } else if (request.kind === 'verify') await verifyAndFix(request.service);
+        if (request.kind === 'sequence') await startSequentialSync(request.services);
+        else if (request.kind === 'verify') await verifyAndFix(request.service);
         else await startSync(true, request.service, request.forceResync);
     }, [startSequentialSync, verifyAndFix, startSync]);
 
