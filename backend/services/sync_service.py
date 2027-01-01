@@ -147,6 +147,11 @@ class ConnectionProbe:
 
     ``ask`` returns True when it is. Once it has, ``answered_up`` stays set and
     the run does not ask again: its failed downloads are then the files' own.
+
+    The run's question (``SyncService._connection_is_up``) has
+    ``CONNECTION_PROBE_TIMEOUT`` seconds, a token renewal after a 401 included,
+    so a slow renewal reads as a lost connection (rare; the next run resumes).
+    A sign-in refused during it counts as "the connection is there".
     """
 
     def __init__(self, ask: Callable[[], Awaitable[bool]]) -> None:
@@ -831,6 +836,9 @@ class SyncService:
         (``media_connection_lost``). With one, the downloads go on
         (``media_chunk_failed_connection_ok``) and the run does not ask again.
         A file already on disk is reported fetched, so it keeps the run going.
+        A media host that is down while the API answers is not detected. A loss
+        inside a chunk where some files landed, or in a last chunk under the
+        minimum, raises nothing: the run ends as complete with files left out.
         """
         if self.manager is None:
             raise RuntimeError("SyncManager not initialized")
@@ -1655,6 +1663,9 @@ class SyncService:
         same way with error code ``network`` (``sync_stopped``): the files still
         owed stay listed, no failed try is settled, and neither ``last_sync`` nor
         the first-sync marker moves. While resuming it only ends those downloads.
+        A media host that is down while the API answers is not detected. A loss
+        inside a chunk where some files landed, or in a last chunk under
+        ``MEDIA_LOST_CHUNK_MIN``, ends as "complete with files left out".
 
         An interrupted run keeps what it finished: a room read for the first
         time is marked as read in phase 2 (after phase 3 when an author outside

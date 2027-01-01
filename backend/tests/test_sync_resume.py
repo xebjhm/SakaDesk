@@ -1576,3 +1576,91 @@ async def test_a_connection_gone_while_resuming_fails_at_the_first_room(tmp_path
     assert archive.owed.read_bytes() == owed
     (line,) = _events(logs, "owed_media_resume_stopped")
     assert line["reason"] == "network"
+
+
+async def test_only_an_answer_that_is_there_is_remembered(tmp_path):
+    """Lost while resuming, back for the rooms, lost again in the media phase."""
+    manager, _ = _owing(tmp_path, items=60)
+    manager.sync_state = {}
+
+    async def sync_member(_session, _group, _member, queue, **_kwargs):
+        queue.extend(_item(tmp_path, 7, 7000 + n) for n in range(20))
+        return 20
+
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    _offline(manager)
+    done, progress, saved, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert manager.client.get_profile.await_count == 2
+    _assert_stopped_for_network(done, progress, saved, logs)
+    assert len(_events(logs, "media_connection_lost")) == 2
+    manager.clear_owed_media.assert_not_called()
+
+
+async def test_a_cancel_during_the_question_stays_a_cancel(tmp_path):
+    manager, _ = _recording(tmp_path, [7], files=60)
+    _offline(manager)
+
+    async def cancelled(_session):
+        manager.run_task.cancel()
+        await asyncio.Event().wait()
+
+    manager.client.get_profile = AsyncMock(side_effect=cancelled)
+    progress = MagicMock()
+    with capture_logs() as logs:
+        run = asyncio.ensure_future(
+            _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=[_room(7)],
+                members=MEMBERS,
+                mock_manager=manager,
+                progress_mock=progress,
+            )
+        )
+        manager.run_task = run
+        with pytest.raises(asyncio.CancelledError):
+            await run
+    manager.client.get_profile.assert_awaited_once()
+    progress.error.assert_called_once_with("CANCELLED")
+    assert not _events(logs, "media_connection_lost")
+    assert not _events(logs, "sync_stopped")
+
+
+async def test_files_that_are_gone_do_not_stop_a_run_whose_api_answers(tmp_path):
+    """On pysaka's real queue: a 404 is counted there and never held."""
+    names = tuple(f"{1000 + n}.jpg" for n in range(12))
+    rows = [
+        _row(1000 + n, 1, f"2026-11-20T05:{n:02d}:00Z", picture=True) for n in range(12)
+    ]
+    archive = _Archive(tmp_path, {100: rows})
+    archive.client.take_unavailable_reason = MagicMock(return_value="http_404")
+    # The profile step of a real manager reads the profile too: count the question.
+    with (
+        patch.object(
+            SyncService, "_connection_is_up", AsyncMock(return_value=True)
+        ) as asked,
+        capture_logs() as logs,
+    ):
+        assert await archive.run(fails=names) == []
+    asked.assert_awaited_once()
+    (line,) = _events(logs, "media_chunk_failed_connection_ok")
+    assert (line["chunk_items"], line["processed"], line["remaining"]) == (12, 12, 0)
+    assert not _events(logs, "media_connection_lost")
+
+
+async def test_without_a_question_to_ask_a_dead_chunk_stops_nothing(tmp_path):
+    svc = SyncService()
+    svc.manager = MagicMock()
+    _offline(svc.manager)
+    svc.manager.update_message_metadata = AsyncMock()
+    with capture_logs() as logs:
+        await svc._download_media(
+            MagicMock(),
+            [_item(tmp_path, 7, n) for n in range(60)],
+            on_item=AsyncMock(),
+            media_run=MediaRun(),
+            tracker=None,
+            connection_probe=None,
+        )
+    assert svc.manager.process_media_queue.await_count == 2
+    assert not _events(logs, "media_connection_lost")

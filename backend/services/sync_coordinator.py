@@ -84,11 +84,11 @@ def failure_code(exc: BaseException) -> str:
 
     Each code has one text in the UI, so it is given only where that text is
     true: ``rate_limited``; ``network`` (no answer: offline, timeout, connection
-    cut, or :class:`MediaConnectionLost`); ``server_error`` (the service answered, but not usably, e.g. a
-    maintenance page); ``storage`` (the disk is full: pysaka's
-    ``StorageFullError``, or an ``OSError`` that says so; nothing else, as any
-    other ``OSError`` may be a read, a lock or a file outside the output folder);
-    otherwise ``sync_failed``. Follows ``__cause__``, because pysaka wraps a
+    cut, or :class:`MediaConnectionLost`); ``server_error`` (the service
+    answered, but not usably, e.g. a maintenance page); ``storage`` (the disk is
+    full: pysaka's ``StorageFullError``, or an ``OSError`` that says so; nothing
+    else, as any other ``OSError`` may be a read, a lock or a file outside the
+    output folder); otherwise ``sync_failed``. Follows ``__cause__``, because pysaka wraps a
     network error in a plain ``ApiError``.
     """
     code = "sync_failed"
