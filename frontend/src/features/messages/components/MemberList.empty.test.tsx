@@ -38,7 +38,7 @@ describe('MemberList without rooms', () => {
         expect(await screen.findByText(i18n.t('memberList.emptySignedOutTitle'))).toBeInTheDocument();
         expect(screen.getByText(i18n.t('memberList.emptySignedOutBody'))).toBeInTheDocument();
         noBareText();
-        await userEvent.click(list().getByRole('button', { name: i18n.t('login.connectAccount') }));
+        await userEvent.click(list().getByRole('button', { name: i18n.t('common.login') }));
         expect(onSignIn).toHaveBeenCalledTimes(1);
     });
 

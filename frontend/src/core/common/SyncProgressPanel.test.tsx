@@ -55,7 +55,7 @@ describe('SyncProgressPanel', () => {
         expect(screen.getByText('Syncing...').closest('li')).toHaveAttribute('aria-current', 'step');
         expect(dot('Syncing...')).toHaveClass('bg-accent', 'ring-4', 'ring-accent-subtle');
         expect(screen.getByText('Syncing...')).toHaveClass('text-accent-strong');
-        expect(dot('Download')).toHaveClass('bg-control-off');
+        expect(dot(i18n.t('sync.download'))).toHaveClass('bg-control-off');
     });
 
     it('does not rely on colour alone: a check on done steps and a status string on each', () => {
@@ -65,7 +65,7 @@ describe('SyncProgressPanel', () => {
         expect(li('Scan').querySelector('.sr-only')).toHaveTextContent('Done');
         expect(li('Syncing...').querySelector('.sr-only')).toHaveTextContent('Current step');
         expect(li('Syncing...').querySelector('svg')).toBeNull();
-        expect(li('Download').querySelector('.sr-only')).toHaveTextContent('Pending');
+        expect(li(i18n.t('sync.download')).querySelector('.sr-only')).toHaveTextContent('Pending');
     });
 
     it('stacks each stat as a number over its unit so a long unit cannot make a tile taller', () => {
@@ -292,5 +292,14 @@ describe('SyncProgressPanel stall hint', () => {
         expect(region).toBeEmptyDOMElement();
         act(() => { vi.advanceTimersByTime(60_000); });
         expect(region).toHaveTextContent(i18n.t('sync.stallHint'));
+    });
+
+    it('speaks of reporting only where the screen offers it', () => {
+        vi.useFakeTimers();
+        const { rerender } = render(<SyncProgressPanel progress={RUNNING} canReport />);
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(screen.getByText(i18n.t('sync.gate.stallHint'))).toHaveTextContent(/report/);
+        rerender(<SyncProgressPanel progress={RUNNING} />);
+        expect(screen.getByText(i18n.t('sync.stallHint'))).not.toHaveTextContent(/report/);
     });
 });

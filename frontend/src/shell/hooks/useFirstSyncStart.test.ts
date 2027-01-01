@@ -61,6 +61,27 @@ describe('useFirstSyncStart', () => {
         expect(starts()).toEqual([['a']]);
     });
 
+    it('a group whose token is renewed for a moment during its sequence is not started again when that ends', () => {
+        const sequence = ['a'];
+        const { rerender } = mount({ gate: locked('a') });
+        rerender({ gate: locked('a'), followedSequence: sequence });
+        rerender({ gate: locked('a'), connected: [], followedSequence: sequence });
+        rerender({ gate: locked('a'), followedSequence: sequence });
+        rerender({ gate: locked('a') });
+        expect(starts()).toEqual([['a']]);
+    });
+
+    it('a group still not connected when its sequence ends starts once it is', () => {
+        const sequence = ['a'];
+        const { rerender } = mount({ gate: locked('a') });
+        rerender({ gate: locked('a'), followedSequence: sequence });
+        rerender({ gate: locked('a'), connected: [], followedSequence: sequence });
+        rerender({ gate: locked('a'), connected: [] });
+        expect(starts()).toEqual([['a']]);
+        rerender({ gate: locked('a') });
+        expect(starts()).toEqual([['a'], ['a']]);
+    });
+
     it('a locked group that is not connected starts once it is', () => {
         const { rerender } = mount({ gate: locked('a', 'b'), connected: ['a'] });
         expect(starts()).toEqual([['a']]);

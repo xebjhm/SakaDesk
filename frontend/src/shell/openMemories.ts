@@ -75,7 +75,8 @@ function refuse(reason: NotifyOpenMemoriesReason, service?: string): false {
  * Entry point for a Memories toast click (`window.__sakadeskOpenMemories`): opens Memories at
  * the toast's page and leaves a `notify_open_memories` breadcrumb (the service and page code
  * only, never the member path or card key). Refused (false) for a malformed payload, a service
- * the fan has not added (not logged: it is not a known code) and while onboarding hides the app.
+ * the fan has not added (not logged: it is not a known code) and while the first-run screens
+ * (`isOnboarding`: the setup steps, the held first sync, the missing folder) hide the app.
  */
 export function openMemoriesFromToast(payload: unknown, isOnboarding: () => boolean): boolean {
   const link = parseMemoriesLink(payload)

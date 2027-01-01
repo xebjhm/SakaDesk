@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { LiveSyncModal, SyncModal, type SyncGateActions } from './SyncModal';
 import { resetSyncProgressStore, setActiveProgress, setServiceProgress } from '../syncProgressStore';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
@@ -407,8 +407,10 @@ describe('SyncModal', () => {
             { state: 'idle' },
         ])('a run that ended without an error ($state) is not called complete, and can be tried again', (syncProgress) => {
             render(<SyncModal {...exits} onRetry={vi.fn()} gate={gate()} syncProgress={syncProgress} />);
-            expect(screen.getByRole('dialog', { name: 'sync.incompleteTitle' })).toBeInTheDocument();
-            expect(screen.getByText('sync.incompleteDetail')).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'sync.gate.endedTitle' })).toBeInTheDocument();
+            expect(screen.getByText('sync.gate.endedDetail')).toBeInTheDocument();
+            expect(screen.queryByText('sync.incompleteTitle')).toBeNull();
+            expect(screen.queryByText('sync.incompleteDetail')).toBeNull();
             expect(screen.queryByText('sync.complete')).toBeNull();
             expect(screen.queryByText('sync.syncComplete')).toBeNull();
             expect(screen.queryByText('100%')).toBeNull();
@@ -425,7 +427,7 @@ describe('SyncModal', () => {
             expect(screen.getByRole('dialog', { name: 'sync.progress' })).toBeInTheDocument();
             expect(screen.getByText('sync.pleaseWait')).toBeInTheDocument();
             expect(screen.queryByText('sync.complete')).toBeNull();
-            expect(screen.queryByText('sync.incompleteTitle')).toBeNull();
+            expect(screen.queryByText('sync.gate.endedTitle')).toBeNull();
             expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
         });
 
@@ -437,13 +439,46 @@ describe('SyncModal', () => {
             expect(screen.getByRole('dialog')).toHaveFocus();
         });
 
-        it('waiting has the quiet row; waiting for a login has Sign in again', () => {
+        it('waiting has Report and the quiet row; waiting for a login has Sign in again', () => {
             const { rerender } = render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} gate={gate()} onRetry={vi.fn()} />);
             expect(screen.getByRole('dialog', { name: 'sync.preparing' })).toBeInTheDocument();
-            expect(buttons()).toEqual(QUIET);
+            expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
             rerender(<LiveSyncModal screen={{ service: 'a', state: 'sign_in' }} gate={gate()} onRetry={vi.fn()} />);
             expect(screen.getByText('sync.sessionExpired')).toBeInTheDocument();
             expect(buttons()).toEqual(['reportFlow.menu', 'sync.gate.signIn', ...QUIET]);
+        });
+
+        describe('a wait of some length', () => {
+            beforeEach(() => { vi.useFakeTimers(); });
+            afterEach(() => { vi.useRealTimers(); });
+            const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+            it('for the sign-in says what it waits for, after a moment', () => {
+                render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} signInPending gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.queryByText('sync.gate.signInPending')).toBeNull();
+                pass(3_100);
+                expect(screen.getByText('sync.gate.signInPending')).toBeInTheDocument();
+                pass(10_000);
+                expect(screen.getByText('sync.gate.signInPending')).toBeInTheDocument();
+                expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+            });
+
+            it('for a start says nothing about the sign-in', () => {
+                render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} gate={gate()} onRetry={vi.fn()} />);
+                pass(13_000);
+                expect(screen.queryByText('sync.gate.signInPending')).toBeNull();
+            });
+        });
+
+        it.each([[true, 'sync.gate.stallHint'], [false, 'sync.stallHint']])('a quiet sync (gate mode: %s) says %s', (gated, hint) => {
+            vi.useFakeTimers();
+            try {
+                render(<SyncModal {...exits} gate={gated ? gate() : undefined} syncProgress={baseProgress} />);
+                act(() => { vi.advanceTimersByTime(60_000); });
+                expect(screen.getByText(hint)).toBeInTheDocument();
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         describe('fed from the store it shows the group on show, not what was shown last', () => {
@@ -469,7 +504,7 @@ describe('SyncModal', () => {
             it('between two groups of a sequence it waits, and Report stays', () => {
                 render(<LiveSyncModal screen={{ service: 'a', state: 'running' }} sequentialSyncInfo={sequentialSyncInfo} gate={gate()} onRetry={vi.fn()} />);
                 expect(screen.getByText('sync.pleaseWait')).toBeInTheDocument();
-                expect(screen.queryByText('sync.incompleteTitle')).toBeNull();
+                expect(screen.queryByText('sync.gate.endedTitle')).toBeNull();
                 expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
             });
         });

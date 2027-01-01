@@ -305,6 +305,26 @@ const folderSaves = () => saves.filter((body) => 'output_dir' in body);
 const folderDialog = () => screen.findByRole('dialog', { name: i18n.t('folderMissing.title') }, SLOW);
 const feature = (service: string) => useAppStore.getState().activeFeatures[service];
 
+/** Messages with one room of the group on show. */
+function showOneRoom() {
+    layout.messages = true;
+    useAppStore.setState({ selectedConversations: {} });
+    server.use(
+        http.get('*/api/content/groups', () => HttpResponse.json({
+            groups: [{
+                id: '1', name: '花子🌸', service: SVC, dir_name: '1 花子', group_path: 'g/1 花子',
+                member_count: 1, is_group_chat: false, is_active: true,
+                members: [{ id: '1', name: '花子🌸', path: 'g/1 花子/1 花子' }],
+            }],
+            last_sync: {},
+        })),
+        http.post('*/api/content/unread_counts', () => HttpResponse.json({})),
+        http.post('*/api/ui-state', () => new HttpResponse(null, { status: 204 })),
+    );
+}
+const searchDialog = () => screen.queryByRole('dialog', { name: i18n.t('search.title') });
+const pressSearchKeys = () => fireEvent.keyDown(document, { key: 'k', code: 'KeyK', ctrlKey: true });
+
 describe('the first-sync gate at start-up', () => {
     it('shows the sync screen and no layout when a connected group is pending at start-up', async () => {
         start();
@@ -335,22 +355,22 @@ describe('the first-sync gate at start-up', () => {
     it('a complete group with rooms still owed says so above its rooms', async () => {
         status[SVC] = 'complete';
         leftOutRooms = 2;
-        layout.messages = true;
-        useAppStore.setState({ selectedConversations: {} });
-        server.use(
-            http.get('*/api/content/groups', () => HttpResponse.json({
-                groups: [{
-                    id: '1', name: '花子🌸', service: SVC, dir_name: '1 花子', group_path: 'g/1 花子',
-                    member_count: 1, is_group_chat: false, is_active: true,
-                    members: [{ id: '1', name: '花子🌸', path: 'g/1 花子/1 花子' }],
-                }],
-                last_sync: {},
-            })),
-            http.post('*/api/content/unread_counts', () => HttpResponse.json({})),
-            http.post('*/api/ui-state', () => new HttpResponse(null, { status: 204 })),
-        );
+        showOneRoom();
         start();
         expect(await screen.findByTestId('rooms-owed', undefined, SLOW)).toHaveTextContent(i18n.t('memberList.roomsOwed', { count: 2 }));
+    });
+
+    it('a background sync that fails reads the status again: rooms it still owes show without a completed run', async () => {
+        status[SVC] = 'complete';
+        showOneRoom();
+        start();
+        await screen.findByTestId('layout');
+        await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: false }]));
+        expect(screen.queryByTestId('rooms-owed')).toBeNull();
+        leftOutRooms = 2;
+        endRun(SVC, 'network', 'complete');
+        expect(await screen.findByTestId('rooms-owed', undefined, SLOW)).toHaveTextContent(i18n.t('memberList.roomsOwed', { count: 2 }));
+        expect(startAll).toHaveLength(1);
     });
 
     it('shows the boot screen, and starts nothing, until the status has answered', async () => {
@@ -447,7 +467,7 @@ describe('a first sync that ends with the group still pending', () => {
         expect(startAll).toHaveLength(1);
         expect(starts).toEqual([]);
         // No success: some is left, and it can be tried again.
-        const ended = screen.getByRole('dialog', { name: i18n.t('sync.incompleteTitle') });
+        const ended = screen.getByRole('dialog', { name: i18n.t('sync.gate.endedTitle') });
         expect(buttons(ended)).toEqual([REPORT, RETRY, SIGN_OUT, QUIT]);
         expect(screen.queryByTestId('layout')).toBeNull();
 
@@ -506,8 +526,8 @@ describe('a locked group whose sign-in does not work just now', () => {
         start();
         await locks();
         const waiting = await screen.findByRole('dialog', { name: i18n.t('sync.preparing') });
-        // It starts by itself: only the ways out.
-        expect(buttons(waiting)).toEqual([SIGN_OUT, QUIT]);
+        // It starts by itself: no Retry.
+        expect(buttons(waiting)).toEqual([REPORT, SIGN_OUT, QUIT]);
         expect(screen.queryByTestId('layout')).toBeNull();
         expect(startAll).toEqual([]);
 
@@ -518,6 +538,15 @@ describe('a locked group whose sign-in does not work just now', () => {
         await waitFor(() => expect(screen.queryByRole('dialog', { name: i18n.t('sync.preparing') })).toBeNull());
         expect(screen.getByRole('dialog', SYNC_DIALOG)).toBeInTheDocument();
         expect(screen.queryByTestId('layout')).toBeNull();
+    });
+
+    it('a renewal that takes more than a moment says what it waits for, with the ways out', async () => {
+        authAnswers[SVC] = { authenticated: false, token_expired: true };
+        start();
+        const waiting = await screen.findByRole('dialog', { name: i18n.t('sync.preparing') }, SLOW);
+        expect(await within(waiting).findByText(i18n.t('sync.gate.signInPending'), undefined, SLOW)).toBeInTheDocument();
+        expect(buttons(waiting)).toEqual([REPORT, SIGN_OUT, QUIT]);
+        expect(startAll).toEqual([]);
     });
 
     it('opened again after the session expired: says that a new login is needed, and Sign in again leads to the first sync', async () => {
@@ -583,7 +612,7 @@ describe('a locked group whose sign-in does not work just now', () => {
         authAnswers[SVC] = { authenticated: false, token_expired: true };
         fireEvent.click(screen.getByText('stub-status'));
         const waiting = await screen.findByRole('dialog', { name: i18n.t('sync.preparing') }, SLOW);
-        expect(buttons(waiting)).toEqual([SIGN_OUT, QUIT]);
+        expect(buttons(waiting)).toEqual([REPORT, SIGN_OUT, QUIT]);
         expect(startAll).toHaveLength(1);
 
         delete authAnswers[SVC];
@@ -613,7 +642,7 @@ describe('a locked group whose sign-in does not work just now', () => {
 
         expect(await screen.findByText(i18n.t('sync.refreshFailed'), undefined, SLOW)).toBeInTheDocument();
         expect(buttons(screen.getByRole('dialog', { name: i18n.t('sync.failedTitle') }))).toEqual([REPORT, SIGN_IN, SIGN_OUT, QUIT]);
-        expect(screen.queryByText(i18n.t('sync.incompleteTitle'))).toBeNull();
+        expect(screen.queryByText(i18n.t('sync.gate.endedTitle'))).toBeNull();
         expect(logouts).toEqual([]);
     }, 20_000);
 
@@ -919,6 +948,61 @@ describe('the output folder', () => {
         expect(clientLog).toHaveBeenCalledWith('sync_start_all_failed', { reason: 'folder_missing' });
         await waitFor(() => expect(screen.queryByTestId('layout')).toBeNull());
         expect(startAll).toHaveLength(1);
+    });
+});
+
+describe('what would open the main view while it is held', () => {
+    const CHAT = { service: SVC, path: 'g/1 花子/1 花子', name: '花子🌸', is_group_chat: false };
+    const RECAP = { service: SVC, route: { page: 'recap', year: 2026 } };
+    /** Each screen that takes the place of the main view. */
+    const SCREENS: [string, () => void, () => Promise<unknown>][] = [
+        ['the first sync', () => {}, () => running()],
+        ['the missing folder', () => { folderMissing = true; }, () => folderDialog()],
+        ['the setup', () => { configured = false; }, () => screen.findByText(i18n.t('setup.welcome'), undefined, SLOW)],
+    ];
+
+    it.each(SCREENS)('%s: Ctrl+K opens no search', async (_name, given, shown) => {
+        given();
+        start();
+        await shown();
+        pressSearchKeys();
+        await wait(50);
+        expect(searchDialog()).toBeNull();
+    });
+
+    it('with the main view on show Ctrl+K opens the search', async () => {
+        status[SVC] = 'complete';
+        start();
+        await screen.findByTestId('layout');
+        pressSearchKeys();
+        await waitFor(() => expect(searchDialog()).toBeInTheDocument());
+    });
+
+    it.each(SCREENS)('%s: a click on a chat or Memories notification is not reported as opened', async (_name, given, shown) => {
+        useAppStore.setState({ selectedConversations: {}, memoriesDeepLink: null });
+        given();
+        start();
+        await shown();
+        let opened: unknown[] = [];
+        act(() => { opened = [window.__sakadeskOpenChat!(CHAT), window.__sakadeskOpenMemories!(RECAP)]; });
+        expect(opened).toEqual([false, false]);
+        expect(useAppStore.getState().selectedConversations).toEqual({});
+        expect(useAppStore.getState().memoriesDeepLink).toBeNull();
+        expect(feature(SVC)).toBe('blogs');
+        for (const event of ['notify_open_chat', 'notify_open_memories'] as const) {
+            expect(clientLog).toHaveBeenCalledWith(event, { delivered: false, reason: 'onboarding', service: SVC });
+        }
+    });
+
+    it('with the main view on show a chat notification opens its chat', async () => {
+        status[SVC] = 'complete';
+        useAppStore.setState({ selectedConversations: {} });
+        start();
+        await screen.findByTestId('layout');
+        let opened: unknown;
+        act(() => { opened = window.__sakadeskOpenChat!(CHAT); });
+        expect(opened).toBe(true);
+        expect(feature(SVC)).toBe('messages');
     });
 });
 

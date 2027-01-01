@@ -534,7 +534,7 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
                         icon={<LogIn />}
                         title={t('memberList.emptySignedOutTitle')}
                         description={t('memberList.emptySignedOutBody')}
-                        action={onSignIn && <Button variant="secondary" size="sm" onClick={onSignIn}>{t('login.connectAccount')}</Button>}
+                        action={onSignIn && <Button variant="secondary" size="sm" onClick={onSignIn}>{t('common.login')}</Button>}
                     />
                 ) : empty === 'syncing' ? (
                     <EmptyState icon={<RefreshCw />} title={t('memberList.emptySyncingTitle')} description={t('memberList.emptySyncingBody')} />

@@ -138,8 +138,7 @@ export interface UseSyncReturn {
      */
     cancelSync: (service?: string) => Promise<void>;
     /** Start the last blocking sync or verify again (the dialog's "try again");
-     *  after a sequence, only the services that failed. With `services` (the groups the
-     *  first-sync gate holds) a blocking sequence of those is started instead. */
+     *  after a sequence, only the services that failed. */
     retrySync: () => Promise<void>;
     /** Start sync for all connected services */
     startSyncAllServices: (blocking: boolean) => Promise<void>;
@@ -305,6 +304,8 @@ interface UseSyncOptions {
     onSyncComplete?: () => void;
     /** A start was refused, or a sync ended, because the output folder is missing */
     onFolderMissing?: () => void;
+    /** A run ended without completing: it failed or was stopped (not for a missing folder, see above) */
+    onRunFailed?: () => void;
     /** Called when a service's session expires */
     markServiceDisconnected?: (serviceId: string, error?: string) => void;
 }
@@ -319,6 +320,7 @@ export function useSync({
     setIsAuthenticated: _setIsAuthenticated,  // Kept for interface compatibility
     onSyncComplete,
     onFolderMissing,
+    onRunFailed,
     markServiceDisconnected,
 }: UseSyncOptions): UseSyncReturn {
     const activeService = useAppStore((s) => s.activeService);
@@ -447,6 +449,9 @@ export function useSync({
 
     const onFolderMissingRef = useRef(onFolderMissing);
     useEffect(() => { onFolderMissingRef.current = onFolderMissing; }, [onFolderMissing]);
+
+    const onRunFailedRef = useRef(onRunFailed);
+    useEffect(() => { onRunFailedRef.current = onRunFailed; }, [onRunFailed]);
 
     // The shown progress follows the active service and, during a sequential sync, its running step
     // (that one wins). It is re-applied when the followed service itself changes and after an update
@@ -705,6 +710,7 @@ export function useSync({
                     // A failure stays on screen until the user closes it, except a lost
                     // session: its sign-in dialog takes over now.
                     if (blocking && service === currentActiveService && isSessionError(data) && !inCooldown) setShowSyncModal(false);
+                    if (data.error_code !== 'folder_missing') onRunFailedRef.current?.();
                 } else {
                     delete expectedKindRef.current[service];
                     updateProgress({ state: 'error', detail: i18n.t('sync.unknownError') });
@@ -931,6 +937,7 @@ export function useSync({
         }
         if (targetService) {
             await postCancel(`/api/sync/cancel?service=${encodeURIComponent(targetService)}`, 'service');
+            onRunFailedRef.current?.();
         }
     }, [postCancel, holdResult, closeDialogSoon]);
 

@@ -181,7 +181,7 @@ export type NotifyOpenMemoriesPage = (typeof NOTIFY_OPEN_MEMORIES_PAGES)[number]
 /**
  * Why a notification click did not open Memories (`notify_open_memories` `reason`): `malformed` the
  * payload failed the route whitelist, `unknown_service` the service is not one the fan added,
- * `onboarding` the setup wizard or login carousel is up.
+ * `onboarding` the setup wizard, the login carousel, the held first sync or the missing-folder screen is up.
  */
 export const NOTIFY_OPEN_MEMORIES_REASONS = ['malformed', 'unknown_service', 'onboarding'] as const;
 export type NotifyOpenMemoriesReason = (typeof NOTIFY_OPEN_MEMORIES_REASONS)[number];

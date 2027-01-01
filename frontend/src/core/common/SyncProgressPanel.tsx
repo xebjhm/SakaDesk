@@ -23,6 +23,8 @@ export interface SyncProgressPanelProps {
     progress: SyncProgress;
     /** Also say what to expect of a first sync (the sync screen of the first-sync gate). */
     showExpectations?: boolean;
+    /** The screen around it offers "report": the line about a quiet sync then names it. */
+    canReport?: boolean;
 }
 
 /**
@@ -44,7 +46,7 @@ export interface SyncProgressPanelProps {
  * A running sync that has not moved for a while (`useSyncStall`) adds a quiet line below everything
  * about the run, so it moves none of it. `showExpectations` adds the short "what to expect" list.
  */
-export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, showExpectations = false }) => {
+export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, showExpectations = false, canReport = false }) => {
     const { t, i18n } = useTranslation();
     const total = progress.total ?? 0;
     const scanning = (progress.state === 'running' || progress.state === 'queued')
@@ -183,7 +185,7 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, 
 
             {/* Always there, so a screen reader announces the text when it arrives; no gap while empty. */}
             <div aria-live="polite" className="empty:-mt-5">
-                {stalled && <p className="text-small text-secondary">{t('sync.stallHint')}</p>}
+                {stalled && <p className="text-small text-secondary">{t(canReport ? 'sync.gate.stallHint' : 'sync.stallHint')}</p>}
             </div>
 
             {showExpectations && <BeforeYouStart folder={null} variant="sync" omitWindow={running && phase === 'downloading'} />}

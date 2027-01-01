@@ -183,6 +183,8 @@ function App() {
             }
         },
         onFolderMissing: () => void refreshGate(),
+        // Rooms may be owed after it. A run that completed is read through `syncVersion` (below).
+        onRunFailed: () => void refreshGate(),
         markServiceDisconnected,
     });
 
@@ -290,7 +292,6 @@ function App() {
     // Search modal
     const searchModalRef = useRef<SearchModalHandle>(null);
     const openSearch = useCallback(() => searchModalRef.current?.open(), []);
-    useGlobalSearchShortcut(openSearch);
 
     // ToS acceptance state - check persisted app-state on mount
     const [tosAccepted, setTosAccepted] = useState(() => {
@@ -410,7 +411,8 @@ function App() {
     let activeSignedIn: boolean | undefined;
     if (activeService && authStatus && !isStoreUnavailable(activeService)) {
         if (signedInServices.includes(activeService) && !activeDisconnected) activeSignedIn = true;
-        else if (isSignInChecked(activeService)) activeSignedIn = false;
+        // A lost session is known to be lost, whether or not the group was covered since it was added.
+        else if (activeDisconnected || isSignInChecked(activeService)) activeSignedIn = false;
     }
 
     // A sync the user starts may ask to sign in again, also after they closed that dialog. On a
@@ -457,8 +459,13 @@ function App() {
     // service's session-expired modal would hide it, rather than report a dialog the
     // user never sees; that service's own session-expired modal already asks to log in.
     const openLoginStateRef = useRef({ sessionExpiredService, onboarding: false });
+    // A chat or Memories toast is refused behind the first-sync and missing-folder screens too. While
+    // the gate is still deciding, the view it chose shows as soon as the app opens.
+    const mainViewHeldRef = useRef(false);
     useLayoutEffect(() => {
-        openLoginStateRef.current = { sessionExpiredService, onboarding: loginCarousel !== null || showSetupWizard };
+        const onboarding = loginCarousel !== null || showSetupWizard;
+        openLoginStateRef.current = { sessionExpiredService, onboarding };
+        mainViewHeldRef.current = onboarding || gate.state === 'locked' || gate.state === 'folder_missing';
     });
     useEffect(() => {
         window.__sakadeskOpenLogin = (service: string) => {
@@ -500,6 +507,8 @@ function App() {
     else if (gate.state !== 'checking') settingsUnreadRef.current = false;
     const gateOpen = gate.state === 'open' || (gate.state === 'checking' && settingsUnreadRef.current);
     const showMainView = !isOnboarding && gateOpen && !showSyncModal;
+    // The shortcut listens on the whole document: over an entry or sync screen it opens nothing.
+    useGlobalSearchShortcut(useCallback(() => { if (showMainView) openSearch(); }, [showMainView, openSearch]));
 
     const { allowStart, retry: startFirstSyncAgain, ran: firstSyncRan } = useFirstSyncStart({
         gate,
@@ -656,15 +665,19 @@ function App() {
     // back to the feature from before it, but only when the view was opened.
     const { giveWay } = tour;
     useEffect(() => {
-        window.__sakadeskOpenChat = (target) => { if (openChatFromToast(target)) giveWay(); };
+        window.__sakadeskOpenChat = (target) => {
+            const opened = openChatFromToast(target, () => mainViewHeldRef.current);
+            if (opened) giveWay();
+            return opened;
+        };
         return () => { delete window.__sakadeskOpenChat; };
     }, [giveWay]);
 
-    // Desktop Memories toast click: open Memories at the toast's page. Refused during
-    // onboarding, like the login toast (the main view is hidden behind it).
+    // Desktop Memories toast click: open Memories at the toast's page. Refused while
+    // the first-run screens hide the main view, like the chat toast.
     useEffect(() => {
         window.__sakadeskOpenMemories = (payload: unknown) => {
-            const opened = openMemoriesFromToast(payload, () => openLoginStateRef.current.onboarding);
+            const opened = openMemoriesFromToast(payload, () => mainViewHeldRef.current);
             if (opened) giveWay();
             return opened;
         };
@@ -783,6 +796,7 @@ function App() {
                     <LiveSyncModal
                         sequentialSyncInfo={sequentialSyncInfo}
                         screen={screen}
+                        signInPending={screen !== null && !isServiceConnected(screen.service)}
                         onClose={firstSyncLocked ? undefined : () => setShowSyncModal(false)}
                         onCancel={firstSyncLocked ? undefined : () => cancelSync()}
                         onRetry={firstSyncLocked ? firstSyncActions.onRetry : () => void retrySync()}

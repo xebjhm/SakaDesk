@@ -317,6 +317,18 @@ describe('useSync', () => {
             expect(result.current.showSyncModal).toBe(false)
         })
 
+        it.each([['network', 1], ['cancelled', 1], ['session_expired', 1], ['folder_missing', 0]])(
+            'tells that a run ended without completing (%s: %i), once', async (error_code, times) => {
+                progressFetch({ state: 'error', run_id: 5, error_code })
+                const onRunFailed = vi.fn()
+                const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false, onRunFailed }))
+                await act(async () => { result.current.followSync('hinatazaka46') })
+                await waitFor(() => expect(useSyncProgressStore.getState().byService.hinatazaka46?.state).toBe('error'))
+                expect(result.current.isPolling('hinatazaka46')).toBe(false)
+                expect(onRunFailed).toHaveBeenCalledTimes(times)
+                expect(result.current.syncVersion).toBe(0)
+            })
+
         it('refreshes messages once for a run that completed unseen', async () => {
             progressFetch({ state: 'complete', run_id: 5 })
             const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))

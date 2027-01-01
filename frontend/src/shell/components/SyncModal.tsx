@@ -7,6 +7,7 @@ import { useGroupMarker } from '../../design/useGroupMarker';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { getServiceById } from '../../data/services';
 import { getSyncTitle, getSyncUnitLabel, isSyncActive } from '../../utils/syncFormatters';
+import { useLoadingStages } from '../../design/loading';
 import { SyncProgressPanel } from '../../core/common/SyncProgressPanel';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 import type { SequentialSyncInfo } from '../hooks/useSync';
@@ -38,6 +39,8 @@ export interface SyncModalProps {
     onRetry?: () => void;
     /** Nothing has been started yet: a quiet wait with no numbers, whatever `syncProgress` says. */
     waiting?: boolean;
+    /** What `waiting` waits for is the group's sign-in (its token is being renewed): said once that takes more than a moment. */
+    signInPending?: boolean;
     /** Gate mode: these actions replace Cancel and Done (`onClose` and `onCancel` are not used). */
     gate?: SyncGateActions;
 }
@@ -101,16 +104,14 @@ const SyncServiceChip: React.FC<{ serviceId: string; label: string }> = ({ servi
  * The footer in gate mode: the actions of this state, then the quiet row that is always there.
  * Everything wraps, so four actions fit a narrow or zoomed window.
  */
-const GateFooter: React.FC<{ gate: SyncGateActions; report: boolean; primary?: React.ReactNode }> = ({ gate, report, primary }) => {
+const GateFooter: React.FC<{ gate: SyncGateActions; primary?: React.ReactNode }> = ({ gate, primary }) => {
     const { t } = useTranslation();
     return (
         <div className="flex w-full flex-col gap-3">
-            {(report || primary) && (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                    {report && <Button variant="ghost" onClick={gate.onReport}>{t('reportFlow.menu')}</Button>}
-                    {primary}
-                </div>
-            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button variant="ghost" onClick={gate.onReport}>{t('reportFlow.menu')}</Button>
+                {primary}
+            </div>
             <GateQuietRow quit={gate.quit} onQuit={gate.onQuit} hint={t('sync.gate.quitHint')}>
                 <Button variant="ghost" size="sm" onClick={gate.onSignOut}>{t('sync.gate.signOut')}</Button>
             </GateQuietRow>
@@ -125,14 +126,15 @@ const GateFooter: React.FC<{ gate: SyncGateActions; report: boolean; primary?: R
  * It ends in what happened (audit SYNC-2, SYNC-3): complete; synced with some rooms or files left
  * for the next sync (`detail_code` `incomplete`, counts only); stopped; or failed, with "try again".
  *
- * In gate mode (`gate`) there is neither Done nor Cancel. While running: report. Failed or stopped:
- * report and "try again", or "sign in again" when only a login helps. A run that ended without an
- * error is no success here, as the group is still locked: it reads like a sync that left something
- * out, with the same actions, and until that is known (`checking`) like a wait, with report. Sign out
- * and quit are always there.
+ * In gate mode (`gate`) there is neither Done nor Cancel. Report, sign out and quit are always
+ * there. Failed or stopped: also "try again", or "sign in again" when only a login helps. A run that
+ * ended without an error is no success here, as the group is still locked: it says that the first
+ * sync is not finished, with the same actions, and until that is known (`checking`) it reads like a
+ * wait.
  */
-export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel, onRetry, waiting = false, gate }) => {
+export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSyncInfo, onClose, onCancel, onRetry, waiting = false, signInPending = false, gate }) => {
     const { t, i18n } = useTranslation();
+    const { stage: signInStage } = useLoadingStages(waiting && signInPending, { surface: 'sync_sign_in' });
     const isComplete = syncProgress.phase === 'complete';
     const isError = syncProgress.state === 'error';
     const isStopped = isError && syncProgress.detail_code === 'cancelled';
@@ -145,7 +147,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
         : isChecking
         ? t('sync.progress')
         : isIncomplete
-        ? t('sync.incompleteTitle')
+        ? t(isEnded ? 'sync.gate.endedTitle' : 'sync.incompleteTitle')
         : isComplete
         ? t('sync.complete')
         : getSyncTitle(syncProgress, t);
@@ -154,7 +156,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
         : isChecking
         ? t('sync.pleaseWait')
         : isIncomplete
-        ? t('sync.incompleteDetail')
+        ? t(isEnded ? 'sync.gate.endedDetail' : 'sync.incompleteDetail')
         : isComplete
         ? t('sync.syncComplete')
         : syncProgress.total
@@ -178,7 +180,6 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
     const gateFooter = gate && (
         <GateFooter
             gate={gate}
-            report={!waiting}
             primary={waiting || isChecking || isSyncActive(syncProgress) ? undefined
                 : signIn ? <Button variant="primary" onClick={gate.onSignIn}>{t('sync.gate.signIn')}</Button>
                 : onRetry && <Button variant="primary" onClick={retryInGate}>{t('common.retry')}</Button>}
@@ -204,6 +205,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
                 <div className="flex flex-col gap-5">
                     <p className="text-small text-secondary">{t('sync.pleaseWait')}</p>
                     <ProgressBar value={null} size="md" label={t('sync.progress')} />
+                    {/* Always there, so a screen reader announces the text when it arrives; no gap while empty. */}
+                    <div aria-live="polite" className="empty:-mt-5">
+                        {(signInStage === 'slow' || signInStage === 'verySlow') && (
+                            <p className="text-small text-secondary">{t('sync.gate.signInPending')}</p>
+                        )}
+                    </div>
                 </div>
             </Modal>
         );
@@ -294,7 +301,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
                 {/* Counts and phases of a run that is over say nothing: a failure has none, and a full bar would read as a full success. */}
                 {isChecking
                     ? <ProgressBar value={null} size="md" label={t('sync.progress')} />
-                    : !isError && !isIncomplete && <SyncProgressPanel progress={syncProgress} showExpectations={!!gate} />}
+                    : !isError && !isIncomplete && <SyncProgressPanel progress={syncProgress} showExpectations={!!gate} canReport={!!gate} />}
             </div>
         </Modal>
     );

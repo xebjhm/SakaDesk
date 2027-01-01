@@ -5,7 +5,8 @@
  * newly lists it). A run that ends with the group still locked is not started again by itself; the
  * sync screen's "try again" (`retry`) is the way on. A sequence that already runs counts as the start of every
  * group in it. A group locked while another sequence runs waits for that one to end, and one that
- * is not connected (its token is being renewed, or it needs a new login) waits until it is.
+ * is not connected (its token is being renewed, or it needs a new login) waits until it is. Losing
+ * the connection for a while during the sequence it is in does not count as a new chance to start.
  *
  * @module useFirstSyncStart
  */
@@ -51,8 +52,19 @@ export function useFirstSyncStart({ gate, connectedServices, held, followedSeque
     useEffect(() => {
         const started = startedRef.current;
         const locked = state === 'locked' ? services.filter(service => connectedServices.includes(service)) : [];
-        // A group that left the gate, or lost its connection, starts again the next time it can.
-        for (const service of lockedRef.current) if (!locked.includes(service)) started.delete(service);
+        // A group that left the gate, or lost its connection, starts again the next time it can. Not
+        // one that is still held while the followed sequence has it: that run is its start.
+        const inSequence = (service: string) =>
+            state === 'locked' && services.includes(service) && !!followedSequence?.includes(service);
+        for (const service of lockedRef.current) {
+            if (!locked.includes(service) && !inSequence(service)) started.delete(service);
+        }
+        // That ends with the sequence: a group still held but not connected then starts once it is.
+        if (!followedSequence && state === 'locked') {
+            for (const service of seenSequenceRef.current ?? []) {
+                if (services.includes(service) && !locked.includes(service)) started.delete(service);
+            }
+        }
         lockedRef.current = locked;
         // Once per sequence, not on each run: a group may leave and come back while it runs on.
         // It may also be seen before the gate has locked anything (a reload in the middle of a sync).

@@ -4,8 +4,11 @@ import { clientLog } from '../utils/clientLog'
 
 declare global {
   interface Window {
-    /** Installed by App; called by the desktop host when a toast is clicked. */
-    __sakadeskOpenChat?: (target: OpenChatTarget) => void
+    /**
+     * Installed by App; called by the desktop host when a toast is clicked. Returns
+     * whether the chat was opened.
+     */
+    __sakadeskOpenChat?: (target: OpenChatTarget) => boolean
     /**
      * Installed by App; called by the desktop host when a "log in again" toast is
      * clicked. Returns whether the service's login dialog was opened.
@@ -111,12 +114,17 @@ export function openChat(target: OpenChatTarget): void {
  * Entry point for the desktop toast click (`window.__sakadeskOpenChat`): opens
  * the chat at the toast's message, then leaves a `notify_open_chat` breadcrumb
  * (service code and `has_target`; `reason=bad_message_id` when a malformed id
- * was ignored). Returns whether the target was usable. Kept apart from `openChat` so search navigation does not log
- * as a toast click.
+ * was ignored). Refused (false, `delivered: false`) while `isOnboarding` says that the first-run
+ * screens hide the app; also false for a malformed target. Kept apart from `openChat` so search
+ * navigation does not log as a toast click.
  */
-export function openChatFromToast(target: OpenChatTarget): boolean {
+export function openChatFromToast(target: OpenChatTarget, isOnboarding: () => boolean = () => false): boolean {
   if (!isOpenChatTarget(target)) {
     console.debug('[openChat] ignored malformed target')
+    return false
+  }
+  if (isOnboarding()) {
+    clientLog('notify_open_chat', { delivered: false, reason: 'onboarding', service: target.service })
     return false
   }
   openChat(target)

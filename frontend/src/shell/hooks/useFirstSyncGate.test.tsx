@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../__tests__/mocks/server';
@@ -200,5 +200,115 @@ describe('useFirstSyncGate', () => {
         const { result } = mount();
         await waitFor(() => expect(result.current.state).toBe('open'));
         expect(gateLogs()).toEqual([{ state: 'unknown', services: 0, reason: 'status_failed' }]);
+    });
+});
+
+describe('a gate that is open only because the status could not be told', () => {
+    let calls: number;
+    let pendingRequests: number;
+    let mostAtOnce: number;
+    /** Answers that take this long, in ms. */
+    let answerAfter: number;
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.mocked(clientLog).mockClear();
+        statuses = { a: 'pending' };
+        fail = false;
+        calls = pendingRequests = mostAtOnce = answerAfter = 0;
+        vi.stubGlobal('fetch', vi.fn(async () => {
+            calls += 1;
+            pendingRequests += 1;
+            mostAtOnce = Math.max(mostAtOnce, pendingRequests);
+            const answer = fail ? { ok: false, status: 503 } : { ok: true, status: 200, json: async () => body() };
+            if (answerAfter > 0) await new Promise((resolve) => { setTimeout(resolve, answerAfter); });
+            pendingRequests -= 1;
+            return answer;
+        }));
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it.each([
+        ['failed', () => { fail = true; }],
+        ['unknown', () => { statuses = { a: 'unknown' }; }],
+    ] as const)('asks again 5 s, 15 s and 60 s after an answer that was %s, then no more', async (_name, given) => {
+        given();
+        const { result } = mount();
+        await pass(0);
+        expect(result.current.state).toBe('open');
+        for (const [wait, asked] of [[4_999, 1], [1, 2], [14_999, 2], [1, 3], [59_999, 3], [1, 4], [600_000, 4]] as const) {
+            await pass(wait);
+            expect(calls, `after ${wait} more ms`).toBe(asked);
+        }
+        expect(result.current.state).toBe('open');
+        expect(vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'poll_retry').map(([, fields]) => fields?.count)).toEqual([1, 2, 3]);
+        expect(vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'poll_gave_up')).toEqual([['poll_gave_up', { key: 'first_sync_status', count: 3 }]]);
+    });
+
+    it('locks on a later `pending`, and stops asking', async () => {
+        fail = true;
+        const { result } = mount();
+        await pass(0);
+        fail = false;
+        await pass(5_000);
+        expect(result.current).toMatchObject({ state: 'locked', services: ['a'] });
+        await pass(600_000);
+        expect(calls).toBe(2);
+    });
+
+    it('stays open on a later `complete`, and stops asking', async () => {
+        statuses = { a: 'unknown' };
+        const { result } = mount();
+        await pass(0);
+        statuses = { a: 'complete' };
+        await pass(5_000);
+        expect(result.current.state).toBe('open');
+        await pass(600_000);
+        expect(calls).toBe(2);
+        expect(gateLogs()).toEqual([
+            { state: 'unknown', services: 0, reason: 'status_unknown' },
+            { state: 'opened', services: 0 },
+        ]);
+    });
+
+    it('asks nothing after the unmount', async () => {
+        fail = true;
+        const { unmount } = mount();
+        await pass(0);
+        unmount();
+        await pass(600_000);
+        expect(calls).toBe(1);
+    });
+
+    it('a changed folder ends the wait for the old one', async () => {
+        fail = true;
+        const { rerender } = mount({ outputDir: 'D:/前' });
+        await pass(0);
+        await pass(4_000);
+        fail = false;
+        statuses = { a: 'complete' };
+        rerender({ authCheckComplete: true, isConfigured: true, connectedServices: ['a'], outputDir: 'D:/後🌸' });
+        await pass(0);
+        expect(calls).toBe(2);
+        await pass(600_000);
+        expect(calls).toBe(2);
+    });
+
+    it('never has two requests out, also when something else asks at the same time', async () => {
+        fail = true;
+        answerAfter = 3_000;
+        const { result } = mount();
+        await pass(3_000);
+        await pass(5_000);
+        expect(calls).toBe(2);
+        act(() => { void result.current.refresh(); });
+        await pass(2_999);
+        expect(calls).toBe(2);
+        await pass(1);
+        expect(calls).toBe(3);
+        expect(mostAtOnce).toBe(1);
     });
 });

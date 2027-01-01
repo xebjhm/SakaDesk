@@ -192,6 +192,16 @@ describe('a group added while the app runs', () => {
     expect(screen.getByTestId('layout-stub')).toHaveAttribute('data-signed-in', 'undefined')
   })
 
+  it('whose session is known to be lost reads as signed out, also while its selection is not saved', async () => {
+    await start()
+    refusedSaves = 99
+    server.use(http.get('*/api/auth/status', () => HttpResponse.json({
+      services: { [SVC]: signedIn(), [ADDED]: { authenticated: false, token_expired: true, session_expired: true } },
+    })))
+    addFromSearch()
+    await waitFor(() => expect(screen.getByTestId('layout-stub')).toHaveAttribute('data-signed-in', 'false'), { timeout: 6000 })
+  })
+
   it('whose token is being renewed is not asked to sign in', async () => {
     stored[ADDED] = { authenticated: false, token_expired: true }
     await start()

@@ -101,7 +101,7 @@ test('setup and a sequential first sync', async ({ page }) => {
   await setup.getByRole('button', { name: 'Browse' }).click()
   await expect(setup.getByLabel('Output Folder Path')).toHaveValue('C:\\SakaDesk-データ')
   await setup.getByRole('button', { name: 'Start Using SakaDesk' }).click()
-  const sync = page.getByRole('dialog', { name: /^Scanning Groups|^Collecting Metadata|^Downloading Media/ })
+  const sync = page.getByRole('dialog', { name: /^Scanning Groups|^Reading messages|^Saving media/ })
   await expect(sync.getByText('5 / 20')).toBeVisible({ timeout: 10000 })
   await shot(page, 'sync-running')
   // The first sync runs in the app's own service order (櫻坂46 before 日向坂46), not the click order.

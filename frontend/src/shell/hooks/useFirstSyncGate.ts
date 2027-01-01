@@ -8,6 +8,9 @@
  * is out makes another request after it, and resolves only when that one has
  * been answered (or has failed).
  *
+ * While the gate is open only because the status could not be told, it asks again by itself
+ * (`UNCLEAR_RETRY_DELAYS_MS`) until an answer is definite.
+ *
  * One `first_sync_gate` breadcrumb per change of what the gate shows, and one each time a locked
  * gate starts to be held only because the status could not be told (`state: locked` with a `reason`).
  *
@@ -21,6 +24,9 @@ import { decideGate, type FirstStatusResponse, type GateDecision } from '../firs
 
 /** How a `refresh()` ended: `failed` when the status could not be read (or may not be asked for yet). */
 export type StatusRead = 'answered' | 'failed';
+
+/** Waits before each new try, each from the unclear answer before it. After the last one only a `refresh()` asks. */
+export const UNCLEAR_RETRY_DELAYS_MS = [5_000, 15_000, 60_000] as const;
 
 interface Answer {
     /** The last successful response; null when none has arrived or the last request failed. */
@@ -116,6 +122,13 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = 
         [ready, isConfigured, connectedKey, usable, folderChanged],
     );
 
+    /** Set while the gate is open only because the status could not be told. */
+    let openReason: 'status_failed' | 'status_unknown' | undefined;
+    if (decision.state === 'open' && isConfigured && !folderChanged) {
+        if (usable?.failed) openReason = 'status_failed';
+        else if (connectedKey.split('|').some(s => usable?.status?.services[s]?.status === 'unknown')) openReason = 'status_unknown';
+    }
+
     const loggedRef = useRef<string>();
     /** The gate is locked on an earlier answer: the latest request failed or answered `unknown`. */
     const keptRef = useRef(false);
@@ -134,19 +147,35 @@ export function useFirstSyncGate({ authCheckComplete, isConfigured, outputDir = 
         keptRef.current = keptReason !== undefined;
 
         // The log's `unknown`: open only because the status could not be told.
-        let state: string = decision.state === 'open' ? 'opened' : decision.state;
-        let reason: string | undefined;
-        if (decision.state === 'open' && isConfigured) {
-            if (usable?.failed) reason = 'status_failed';
-            else if (connectedKey.split('|').some(s => usable?.status?.services[s]?.status === 'unknown')) {
-                reason = 'status_unknown';
-            }
-            if (reason) state = 'unknown';
-        }
+        const state = openReason ? 'unknown' : decision.state === 'open' ? 'opened' : decision.state;
         if (loggedRef.current === state) return;
         loggedRef.current = state;
-        clientLog('first_sync_gate', { state, services: decision.services.length, ...(reason && { reason }) });
-    }, [decision, isConfigured, connectedKey, usable, folderChanged]);
+        clientLog('first_sync_gate', { state, services: decision.services.length, ...(openReason && { reason: openReason }) });
+    }, [decision, usable, folderChanged, openReason]);
+
+    /** How many of the waits are used up; starts again after a definite answer. */
+    const retriesRef = useRef(0);
+    useEffect(() => {
+        if (!openReason) {
+            retriesRef.current = 0;
+            return;
+        }
+        const tried = retriesRef.current;
+        if (tried >= UNCLEAR_RETRY_DELAYS_MS.length) {
+            if (tried === UNCLEAR_RETRY_DELAYS_MS.length) {
+                retriesRef.current += 1; // said once
+                clientLog('poll_gave_up', { key: 'first_sync_status', count: tried });
+            }
+            return;
+        }
+        // `usable` is a new object for every answer: each unclear one starts the next wait.
+        const timer = setTimeout(() => {
+            retriesRef.current += 1;
+            clientLog('poll_retry', { key: 'first_sync_status', count: retriesRef.current });
+            void refresh();
+        }, UNCLEAR_RETRY_DELAYS_MS[tried]);
+        return () => clearTimeout(timer);
+    }, [openReason, usable, refresh]);
 
     return useMemo(() => ({ ...decision, refresh }), [decision, refresh]);
 }

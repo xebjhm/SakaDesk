@@ -217,7 +217,7 @@ test.describe('no group signed in', () => {
     state.progress[H] = RUNNING
     await page.goto('/')
     await expectOpen(page)
-    const connect = button(page, 'Connect Account')
+    const connect = button(page, 'Login')
     await expect(connect).toBeVisible(SLOW)
     expect(state.startAll).toEqual([])
 
@@ -262,7 +262,7 @@ test.describe('while it runs', () => {
       state.settings.close_to_tray = closeToTray
       state.progress[H] = MEDIA
       await page.goto('/')
-      const sync = dialog(page, 'Downloading Media')
+      const sync = dialog(page, 'Saving media')
       await expect(sync.getByTestId('sync-media-warning')).toContainText(shown, SLOW)
       await expect(sync.getByText(absent)).toHaveCount(0)
       await expectNoWayPast(page)
@@ -305,7 +305,7 @@ test.describe('a first sync that fails', () => {
     state.staysPending.add(H)
     await openRunning(page, state)
     await endRun(page, state, H, COMPLETE)
-    const ended = dialog(page, 'Synced, with some left for next time')
+    const ended = dialog(page, 'The first sync is not finished yet')
     await expect(button(ended, 'Retry')).toBeVisible(SLOW)
     await expectNoWayPast(page)
     await requestsSettled(page)
@@ -612,7 +612,7 @@ test.describe('a small, scaled window', () => {
     const state = await pinPending(page)
     state.progress[H] = MEDIA
     await page.goto('/')
-    const running = dialog(page, 'Downloading Media')
+    const running = dialog(page, 'Saving media')
     await expect(running.getByText('100 / 500')).toBeVisible(SLOW)
     const always = ['Report a problem or idea', 'Sign out of this group', 'Quit SakaDesk']
     await expectReachable(page, running, { 'the step line': running.getByTestId('sync-overall-step'), ...buttons(running, always) })
