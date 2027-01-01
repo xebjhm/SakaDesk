@@ -6,7 +6,8 @@ reloads the settings and decides whether to start a sync. The scheduler lives in
 the backend so syncing continues while the window is hidden in the tray.
 
 Decision order for each tick (the first match is the logged ``reason``):
-``shutting_down`` -> ``disabled`` -> ``not_configured`` -> ``sequence_active``
+``shutting_down`` -> ``disabled`` -> ``not_configured`` -> ``folder_missing``
+(the used output folder is gone; also logs ``sync_skipped``) -> ``sequence_active``
 (a first-launch / start-all sequence is running in the sync coordinator) ->
 ``not_selected`` (the service is not on the rail: removed, or never added; when
 the selection cannot be read every service counts as selected) ->
@@ -41,6 +42,7 @@ from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional
 import structlog
 
 from backend.services.adaptive_sync import next_interval_minutes
+from backend.services.first_sync import archive_folder_missing
 from backend.services.shutdown_state import is_shutting_down
 from backend.services.sync_launcher import launch_sync
 
@@ -61,6 +63,7 @@ MIN_INTERVAL_MINUTES = 1.0
 REASON_SHUTTING_DOWN = "shutting_down"
 REASON_DISABLED = "disabled"
 REASON_NOT_CONFIGURED = "not_configured"
+REASON_FOLDER_MISSING = "folder_missing"
 REASON_NOT_AUTHENTICATED = "not_authenticated"
 REASON_SESSION_EXPIRED = "session_expired"
 REASON_SEQUENCE_ACTIVE = "sequence_active"
@@ -230,6 +233,9 @@ class AutoSyncScheduler:
             return REASON_DISABLED
         if not settings["is_configured"]:
             return REASON_NOT_CONFIGURED
+        if await archive_folder_missing(settings):
+            logger.info("sync_skipped", service=service, reason=REASON_FOLDER_MISSING)
+            return REASON_FOLDER_MISSING
         if self._sequence_active():
             return REASON_SEQUENCE_ACTIVE
         if not await self._is_selected(service):

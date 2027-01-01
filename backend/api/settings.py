@@ -18,7 +18,7 @@ from backend.services.platform import (
     get_settings_path,
     get_default_output_dir as _platform_default_output_dir,
 )
-from backend.services import autostart, desktop_bridge, output_dir_policy
+from backend.services import autostart, desktop_bridge, first_sync, output_dir_policy
 from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.memories import notify_scheduler
 from backend.services.auto_sync_scheduler import wake_scheduler
@@ -176,11 +176,6 @@ class SettingsUpdate(BaseModel):
             logger.info("settings_rejected", field="oshi_members", reason="too_large")
             raise ValueError("oshi_members is too large")
         return value
-
-
-class FreshCheckResponse(BaseModel):
-    is_fresh: bool  # True if output folder is empty or doesn't exist
-    output_dir: str
 
 
 # Settings that change when the auto-sync scheduler should next run.
@@ -377,6 +372,9 @@ async def update_settings(update: SettingsUpdate):
     and nothing in the request is saved. Posting the saved folder leaves
     ``output_dir`` untouched; saving a new one forgets every other pick.
 
+    The save that first sets ``is_configured`` then recognises an archive
+    already in the folder (``first_sync.recognise_first_setup``).
+
     Every accepted field is saved in one write, or none is. A null field is
     ignored, except ``translation_target_language``: sent as null it is cleared.
     """
@@ -391,10 +389,12 @@ async def update_settings(update: SettingsUpdate):
     call_popup_change: Optional[bool] = None
     schedule_changed = False
     memories_notify_changed = False
+    first_setup = False
 
     def _apply(config: dict) -> None:
         nonlocal autostart_change, call_popup_change, schedule_changed
-        nonlocal memories_notify_changed
+        nonlocal memories_notify_changed, first_setup
+        was_configured = bool(config.get("is_configured"))
         before = tuple(config.get(key) for key in _SCHEDULE_KEYS)
         notify_before = tuple(config.get(key) for key in _MEMORIES_NOTIFY_KEYS)
         notifications_before = config.get("notifications_enabled")
@@ -403,6 +403,7 @@ async def update_settings(update: SettingsUpdate):
             config["is_configured"] = True
         elif update.output_dir is not None:
             config["is_configured"] = True  # the saved folder, confirmed; not rewritten
+        first_setup = not was_configured and bool(config.get("is_configured"))
         if update.auto_sync_enabled is not None:
             config["auto_sync_enabled"] = update.auto_sync_enabled
         if update.sync_interval_minutes is not None:
@@ -454,6 +455,10 @@ async def update_settings(update: SettingsUpdate):
 
     config = await _store_update(_apply)
 
+    if first_setup:
+        # Before the scheduler is woken, so no sync runs in between.
+        await first_sync.recognise_first_setup(config)
+
     if new_output_dir is not None:
         output_dir_policy.clear_grants()  # a pick is for one save
 
@@ -481,27 +486,6 @@ async def update_settings(update: SettingsUpdate):
     return await _with_real_autostart(
         _settings_response(config), applied=autostart_applied
     )
-
-
-@router.get("/fresh", response_model=FreshCheckResponse)
-async def check_fresh_install():
-    """Check if output folder is empty (fresh install)."""
-    config = await _store_load()
-    output_path = output_dir_value(
-        config.get("output_dir"), Path(get_default_output_dir())
-    )
-
-    # Fresh if: doesn't exist, is empty, or only has sync_metadata.json
-    is_fresh = True
-    if output_path.exists():
-        contents = list(output_path.iterdir())
-        # Filter out metadata files
-        data_contents = [
-            c for c in contents if c.name not in ("sync_metadata.json", ".gitkeep")
-        ]
-        is_fresh = len(data_contents) == 0
-
-    return FreshCheckResponse(is_fresh=is_fresh, output_dir=str(output_path))
 
 
 class _PickerUnavailable(Exception):

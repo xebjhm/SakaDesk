@@ -361,6 +361,17 @@ async def lifespan(app: FastAPI):
     if not await asyncio.to_thread(_acquire_data_lock):
         logger.warning("data_dir_lock_acquire_timed_out", waited_s=DATA_LOCK_TIMEOUT_S)
 
+    # Before any start-up job: an install that synced before the first-sync
+    # marker existed gets it, once, so it is never read as new.
+    from backend.services.first_sync import recognise_existing_installs
+
+    try:
+        await recognise_existing_installs()
+    except Exception as exc:
+        logger.warning(
+            "first_sync_gate_migration_failed", error_type=type(exc).__name__
+        )
+
     # Register every data-dir writer's stop hook so shutdown can quiesce them
     # all before releasing the lock above. Reset first: the TestClient (and a
     # theoretical app restart within one process) re-runs this lifespan

@@ -29,6 +29,7 @@ from backend.api.progress import progress_manager
 from backend.services import desktop_bridge, media_pregen, refresh_gate, session_store
 from backend.services.auth_service import renew_through_gate
 from backend.services.background_tasks import track_background_task
+from backend.services import first_sync
 from backend.services.call_popup import (
     PendingCall,
     QuietProbe,
@@ -1065,7 +1066,8 @@ class SyncService:
         Returns True only when the sync completed (``progress.complete()``,
         including "no groups" and a run that left some rooms or files for the
         next sync), which proves the session works. Returns False
-        when a sync was already running, configuration is incomplete, or a
+        when a sync was already running, configuration is incomplete, the used
+        output folder is gone (error code ``folder_missing``), or a
         generic error was swallowed (reported through ``progress.error``).
         ``SessionExpiredError`` / ``RefreshFailedError`` / cancellation raise.
         """
@@ -1136,6 +1138,18 @@ class SyncService:
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
                 progress.error("not_configured", code="not_configured")
+                return False
+
+            # Before anything below can make the folder again, empty. The tray
+            # and queued jobs do not pass the API's guard.
+            if await first_sync.archive_folder_missing(app_settings):
+                logger.warning(
+                    "sync_skipped",
+                    service=self._service,
+                    reason="folder_missing",
+                    origin="start_sync",
+                )
+                progress.error("folder_missing", code="folder_missing")
                 return False
 
             self._resolve_service_paths(app_settings)
@@ -1304,6 +1318,9 @@ class SyncService:
 
                 total_members = len(tasks)
                 self.output_dir.mkdir(parents=True, exist_ok=True)
+                await first_sync.record_root_seen(
+                    self.output_dir, app_settings.get(first_sync.ROOT_SEEN_KEY)
+                )
 
                 closed_count = sum(1 for g in groups if g.get("state") == "closed")
                 logger.info(
