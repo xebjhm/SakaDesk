@@ -181,6 +181,56 @@ def _extra_author_cursors(
     return cursors, held
 
 
+def _unprotected_media(
+    manager: SyncManager, items: list[dict[str, Any]], listed: set[_MemberKey]
+) -> list[dict[str, Any]]:
+    """The files of ``items`` that are missing and that nothing but the owed list
+    brings back: no ordinary read of the room asks for them again.
+
+    Those of an author outside ``listed`` (the rooms' API member lists) whose
+    cursor is stored without a hold. pysaka writes no hold when the file belongs
+    to her newest message, and the room's window then follows the other members.
+    A file older than her cursor is left out: reading its message again would not
+    queue it. So is an item without a ``state_key`` (past messages, letter cards:
+    their own flags stay unset). Looks at the disk for the files it returns only.
+    """
+    found: list[dict[str, Any]] = []
+    for item in items:
+        state_key, timestamp = item.get("state_key"), item.get("timestamp")
+        if not isinstance(state_key, str) or not isinstance(timestamp, str):
+            continue
+        room, _, author = state_key.partition("_")
+        if not all(part.isascii() and part.isdecimal() for part in (room, author)):
+            continue
+        if (int(room), int(author)) in listed:
+            continue
+        entry = manager.sync_state.get(state_key)
+        if not isinstance(entry, dict) or entry.get("media_hold_release_ts"):
+            continue
+        cursor = entry.get("last_sync_ts")
+        if not isinstance(cursor, str) or timestamp < cursor:
+            continue
+        if not media_file_is_present(item["path"]):
+            found.append(item)
+    return found
+
+
+def _room_of(item: dict[str, Any]) -> int:
+    """The room of an item that :func:`_unprotected_media` returned."""
+    return int(item["state_key"].partition("_")[0])
+
+
+def _with_carried(
+    queue: list[dict[str, Any]], carried: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """``queue`` and the ``carried`` items whose file was not queued again."""
+    queued = {(i.get("state_key"), i.get("message_id")) for i in queue}
+    return [
+        *queue,
+        *(i for i in carried if (i["state_key"], i.get("message_id")) not in queued),
+    ]
+
+
 def _rows_newer_than(
     messages: list[dict[str, Any]], member_id: int, cursor: Optional[str]
 ) -> int:
@@ -753,10 +803,19 @@ class SyncService:
                 tracker.settle(chunk)  # on the loop: it changes the sync state
 
     async def _resume_owed_media(
-        self, session: aiohttp.ClientSession, progress: SyncProgress
-    ) -> set[Path]:
+        self,
+        session: aiohttp.ClientSession,
+        progress: SyncProgress,
+        listed: set[_MemberKey],
+    ) -> tuple[set[Path], list[dict[str, Any]]]:
         """Download what an earlier run still owed (``save_owed_media``), then
-        remove that list. Returns the member folders of the files it asked for.
+        remove that list, or cut it down to what only the list remembers.
+
+        Returns the member folders of the files it asked for, and the files that
+        are still missing and that no ordinary read would ask for again
+        (:func:`_unprotected_media`; ``listed`` are the members of the rooms'
+        API lists). The caller widens the windows of their rooms with them and
+        keeps them in every list it saves.
 
         Call it before the run's first ``sync_member``: from then on a cursor may
         be held for other files, and the run's own saves replace the list. The
@@ -765,10 +824,13 @@ class SyncService:
         entries are not part of it, only of the log line (``owed_media_resumed``).
 
         Cursors move on only when the list is whole (``complete``); otherwise
-        (``owed_media_tracker_skipped``) they stay held, and the history read
-        asks for the files again. That is also how a file that fails here comes
-        back, so failures are only logged. No room is marked as read and no
-        backfill or letters flag is set here.
+        (``owed_media_tracker_skipped``) they stay held. A file that fails here,
+        or whose link has expired, comes back with the history read when a held
+        cursor, a listed member's cursor or an unset flag makes that read ask
+        for it, so failures are only logged. The files without any of these are
+        the ones returned (``owed_media_unprotected``): they replace the list,
+        so a run killed before it read their room loses nothing. No room is
+        marked as read and no backfill or letters flag is set here.
 
         Whatever the download raises (a cancel, a full drive) propagates
         (``owed_media_resume_stopped``) and leaves the list as it was.
@@ -783,7 +845,7 @@ class SyncService:
             logger.debug(
                 "owed_media_resume_skipped", service=self._service, reason="no_list"
             )
-            return set()
+            return set(), []
         # The same security check as phase 3's queue.
         items = await asyncio.to_thread(
             self._contained_media, loaded["items"], phase="resume"
@@ -854,8 +916,55 @@ class SyncService:
             downloaded=downloaded,
             failed=failed,
         )
-        await session_store.finish_off_loop(manager.clear_owed_media)
-        return {Path(i["member_dir"]) for i in items if i.get("member_dir")}
+        unprotected = _unprotected_media(
+            manager, loaded["items"] + loaded["expired_items"], listed
+        )
+        if unprotected:
+            logger.info(
+                "owed_media_unprotected",
+                service=self._service,
+                rooms=len({_room_of(i) for i in unprotected}),
+                files=len(unprotected),
+            )
+            # A save that fails (logged) leaves the whole list: nothing is lost.
+            await self._save_owed_media(unprotected)
+        else:
+            await session_store.finish_off_loop(manager.clear_owed_media)
+        return {
+            Path(i["member_dir"]) for i in items if i.get("member_dir")
+        }, unprotected
+
+    async def _owed_after_downloads(
+        self,
+        queue: list[dict[str, Any]],
+        carried: list[dict[str, Any]],
+        listed: set[_MemberKey],
+        *,
+        unread: Callable[[int], bool],
+    ) -> list[dict[str, Any]]:
+        """What stays in the owed list after phase 3: the missing files that no
+        later read would ask for again (:func:`_unprotected_media`).
+
+        From ``queue`` those pysaka has not given up. From ``carried`` only those
+        of rooms this run did not read (``unread``): a room that was read had its
+        chance to queue the file again, and a closed room never will.
+        """
+        if self.manager is None:
+            raise RuntimeError("SyncManager not initialized")
+        waiting = [i for i in carried if unread(_room_of(i))]
+        kept = _unprotected_media(self.manager, _with_carried(queue, waiting), listed)
+        if kept:
+            given_up = await self._given_up_media(self.manager) or set()
+            kept = [
+                i
+                for i in kept
+                if (
+                    *(int(part) for part in i["state_key"].split("_")),
+                    i.get("message_id"),
+                )
+                not in given_up
+            ]
+        return kept
 
     async def _save_owed_media(self, queue: list[dict[str, Any]]) -> bool:
         """Save ``queue`` as the list of media still owed, for the next run.
@@ -1397,12 +1506,15 @@ class SyncService:
         its member list queued media), each member's cursor moves as her
         media lands, and the media still owed is saved (``save_owed_media``)
         after every room, before the downloads and when the run stops early.
-        The list is removed once phase 3 has run to its end.
+        Once phase 3 has run to its end the list is removed, except for files
+        that are still missing and that no later sync would ask for again
+        (:func:`_unprotected_media`, ``owed_media_kept``).
 
         A run that finds such a list downloads those files first, between phases
-        1 and 2 (``resuming``, see :meth:`_resume_owed_media`), and then removes
-        it, so most rooms need only their newest messages. A run that stops in
-        that phase leaves the list as it was.
+        1 and 2 (``resuming``, see :meth:`_resume_owed_media`), so most rooms
+        need only their newest messages. A run that stops in that phase leaves
+        the list as it was. Files that fail there and are in that exception stay
+        in the list until their room was read, from a window that reaches them.
         """
         if self.running:
             # The coordinator runs one job at a time, so this means a stale flag:
@@ -1438,6 +1550,10 @@ class SyncService:
         # Whether the saved list of owed media needs nothing more from this
         # run: it holds the whole queue, or the downloads are over.
         owed_settled = False
+        # Missing files of an earlier run that only the saved list remembers
+        # (_resume_owed_media). In every save of this run, and while media_queue
+        # is empty they are all that the saved list holds.
+        carried: list[dict[str, Any]] = []
         # S3 (spec 2026-11-10): media of past-message backfills and letter cards
         # is queued for phase 3 (pysaka media_queue) and their flags / cursors
         # are applied by finalize_deferred_media once phase 3 ran.
@@ -1623,6 +1739,7 @@ class SyncService:
                 progress.set_completed(len(groups))
                 # Build task list
                 tasks = []
+                room_ids = {g["id"] for g in groups}
                 metadata = await self.load_metadata(self.metadata_file)
 
                 phase = "discovering"
@@ -1746,7 +1863,10 @@ class SyncService:
                 # What an earlier run still owed. Before the first sync_member,
                 # and the cursors it releases narrow the windows of phase 2.
                 phase = "resuming"
-                resumed_dirs = await self._resume_owed_media(session, progress)
+                listed = {(t["group"]["id"], t["member"]["id"]) for t in tasks}
+                resumed_dirs, carried = await self._resume_owed_media(
+                    session, progress, listed
+                )
 
                 # Phase 2: Sync Members (Group-Level Timeline Fetch)
                 # Instead of fetching the group timeline once per member (N API calls),
@@ -1893,7 +2013,9 @@ class SyncService:
                         current = (len(media_queue), owed_rooms_done)
                         if current == owed_saved or disk_full is not None:
                             return
-                        if await self._save_owed_media(media_queue):
+                        if await self._save_owed_media(
+                            _with_carried(media_queue, carried)
+                        ):
                             owed_saved = current
 
                 def defer_room(
@@ -2175,9 +2297,10 @@ class SyncService:
                     # pysaka works a cursor out from the rows it is handed: the
                     # window must not start after a cursor of theirs that missing
                     # media holds, or that media would never be asked for again.
-                    # A cursor without a hold never lowers the window: nothing is
-                    # missing behind it, and a graduated member's stays at her last
-                    # post, so every sync would read years of the room again.
+                    # A cursor without a hold never lowers the window: a graduated
+                    # member's stays at her last post, so every sync would read
+                    # years of the room again. Her newest message can still miss
+                    # its file without a hold; ``carried`` names those files.
                     extra_cursors, held_cursors = _extra_author_cursors(
                         self.manager, gid, {t["member"]["id"] for t in group_tasks}
                     )
@@ -2200,7 +2323,11 @@ class SyncService:
                     # (rules A and B in record_members_without_rows below); a
                     # fetch that returns is complete (pysaka fails closed).
                     if synced_ts and none_count == 0:
-                        min_ts = min([*synced_ts, *held_cursors])
+                        # Files of extra authors that only the owed list knows:
+                        # the window must reach them, or nothing queues them.
+                        owed = [i for i in carried if _room_of(i) == gid]
+                        owed_ts = [i["timestamp"] for i in owed]
+                        min_ts = min([*synced_ts, *held_cursors, *owed_ts])
                         earlier_authors = sum(
                             1 for ts in held_cursors if ts < min(synced_ts)
                         )
@@ -2209,6 +2336,14 @@ class SyncService:
                                 "room_window_widened",
                                 group_id=gid,
                                 authors=earlier_authors,
+                                reason="held_cursor",
+                            )
+                        if not scan and any(ts < min(synced_ts) for ts in owed_ts):
+                            logger.info(
+                                "room_window_widened",
+                                group_id=gid,
+                                authors=len({i["state_key"] for i in owed}),
+                                reason="unprotected_media",
                             )
                         # Subtract overlap to catch boundary messages
                         try:
@@ -2806,7 +2941,9 @@ class SyncService:
                 # Before the first download: the list of a run that is killed
                 # from here on names every file.
                 if media_queue:
-                    owed_settled = await self._save_owed_media(media_queue)
+                    owed_settled = await self._save_owed_media(
+                        _with_carried(media_queue, carried)
+                    )
                 # After the last sync_member, from the whole queue: a file it
                 # does not know cannot hold a cursor.
                 tracker = MediaCursorTracker(self.manager, media_queue)
@@ -2925,12 +3062,27 @@ class SyncService:
                 # Phase 3 ran to completion (single failed downloads do not
                 # raise; Verify & Fix covers them): the media of the scanned
                 # rooms not marked in phase 2 is fetched, so those scans can be
-                # recorded, and nothing is owed to the next run: a file that
-                # failed still holds its cursor, or is Verify & Fix's.
+                # recorded. A file that failed still holds its cursor, or is
+                # Verify & Fix's, and needs no list; the exceptions stay in it.
                 phase = "saving"
                 self._mark_scanned_rooms(scan_complete_gids, when="after_media")
                 owed_settled = True
-                await session_store.finish_off_loop(self.manager.clear_owed_media)
+                kept = await self._owed_after_downloads(
+                    media_queue,
+                    carried,
+                    listed,
+                    unread=lambda gid: gid in left_out_gids or gid not in room_ids,
+                )
+                if kept:
+                    logger.info(
+                        "owed_media_kept",
+                        service=self._service,
+                        rooms=len({_room_of(i) for i in kept}),
+                        files=len(kept),
+                    )
+                    await self._save_owed_media(kept)
+                else:
+                    await session_store.finish_off_loop(self.manager.clear_owed_media)
                 # S3: the deferred backfill / letter media went through phase 3;
                 # pysaka now sets their flags and cursors where every file is on
                 # disk (it logs each entry it leaves for the next sync).
@@ -3104,7 +3256,7 @@ class SyncService:
             with contextlib.suppress(Exception):
                 progress.error("CANCELLED")
             if media_queue and not owed_settled:
-                await self._save_owed_media_on_stop(media_queue)
+                await self._save_owed_media_on_stop(_with_carried(media_queue, carried))
             raise
         except (SessionExpiredError, RefreshFailedError) as e:
             # Surface the session-expiry sentinels so the api layer's
@@ -3117,7 +3269,7 @@ class SyncService:
                 deferred_media[0], deferred_finalized, type(e).__name__
             )
             if media_queue and not owed_settled:
-                await self._save_owed_media_on_stop(media_queue)
+                await self._save_owed_media_on_stop(_with_carried(media_queue, carried))
             raise
         except Exception as e:
             self._defer_scan_marks(list(scan_complete_gids), type(e).__name__)
@@ -3140,7 +3292,7 @@ class SyncService:
                 )
             progress.error(code, code=code)
             if media_queue and not owed_settled:
-                await self._save_owed_media_on_stop(media_queue)
+                await self._save_owed_media_on_stop(_with_carried(media_queue, carried))
             return False
         finally:
             index_writer.close()

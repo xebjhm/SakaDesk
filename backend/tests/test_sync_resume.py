@@ -819,11 +819,11 @@ async def _sync_with_real_progress(tmp_path: Path, manager: MagicMock) -> Any:
     service = SyncService()
     resume = service._resume_owed_media
 
-    async def connected(session, _progress):
+    async def connected(session, _progress, listed):
         # _run_start_sync replaces these on the object it is given.
         for name in ("start_phase", "set_completed", "complete", "update", "error"):
             setattr(shown, name, getattr(tracker, name))
-        return await resume(session, shown)
+        return await resume(session, shown, listed)
 
     with patch.object(service, "_resume_owed_media", side_effect=connected):
         assert await _run_start_sync(
@@ -1072,13 +1072,154 @@ async def test_a_stop_while_resuming_keeps_the_list_as_it_was(tmp_path):
     await archive.run(killed_at=("101.jpg", "102.jpg"))
     before = archive.owed.read_bytes()
 
-    await archive.run(killed_at=("102.jpg",))
+    assert await archive.run(killed_at=("102.jpg",)) == ["101.jpg"]
     assert archive.windows[1] == []  # it never came to the rooms
     assert archive.owed.read_bytes() == before
 
-    fetched = await archive.run()
-    assert "102.jpg" in fetched
+    with capture_logs() as logs:
+        assert await archive.run() == ["102.jpg"]  # not 101 again
+    (line,) = _events(logs, "owed_media_resumed")
+    assert (line["total"], line["saved"], line["downloaded"]) == (2, 1, 1)
     assert not archive.owed.exists()
+    state = archive.manager()
+    assert state.get_last_ts(100, 1) == "2026-11-20T06:00:00Z"
+    assert "media_hold_release_ts" not in state.sync_state["100_1"]
+
+
+async def test_an_owed_file_that_fails_is_asked_for_again_in_the_same_run(tmp_path):
+    first, second, newest = (f"2026-11-20T{hour}:00:00Z" for hour in ("05", "06", "07"))
+    archive = _Archive(
+        tmp_path,
+        {
+            100: [
+                _row(101, 1, first, picture=True),
+                _row(102, 1, second, picture=True),
+                _row(103, 1, newest),
+            ]
+        },
+    )
+    await archive.run(killed_at=("101.jpg", "102.jpg"))
+    listed_at_read: list[bool] = []
+    read = archive.client.get_messages.side_effect
+
+    async def get_messages(*args, **kwargs):
+        listed_at_read.append(archive.owed.exists())
+        return await read(*args, **kwargs)
+
+    archive.client.get_messages = AsyncMock(side_effect=get_messages)
+    assert await archive.run(fails=("102.jpg",)) == ["101.jpg"]
+    assert listed_at_read == [False]
+    # The cursor stopped at the file that is missing.
+    assert archive.windows[1] == [_minus_overlap(second)]
+    asked = [c.args[2].name for c in archive.client.download_file.await_args_list]
+    assert sorted(asked) == ["101.jpg", "102.jpg", "102.jpg"]
+    state = archive.manager()
+    assert state.get_last_ts(100, 1) == second
+    assert state.sync_state["100_1"]["media_hold_release_ts"] == newest
+    assert not archive.owed.exists()
+
+
+async def test_an_unreadable_list_never_stops_a_sync_and_is_removed(tmp_path):
+    archive = _Archive(tmp_path, {100: [_row(101, 1, "2026-11-20T05:00:00Z")]})
+    archive.owed.write_text('{"version": 1, "items": [', encoding="utf-8")
+    assert await archive.run() == []
+    assert len(archive.windows[0]) == 1
+    assert not archive.owed.exists()
+
+
+# --- a missing file that only the list remembers ------------------------------------
+
+HERS_AT, LATER_AT = "2026-11-20T05:00:00Z", "2026-11-20T09:00:00Z"
+
+
+async def _killed_with_an_unlisted_authors_newest_picture(
+    tmp_path: Path, *, url: str | None = None
+) -> _Archive:
+    """Her newest message has the picture, so her cursor has no hold, and the
+    listed member's cursor is far later. The room was scanned before."""
+    archive = _Archive(tmp_path, {100: [_row(10, 1, "2026-11-19T05:00:00Z")]})
+    await archive.run()
+    hers = _row(11, EXTRA["id"], HERS_AT, picture=True)
+    if url is not None:
+        hers["file"] = url
+    archive.rows[100] += [hers, _row(12, 1, LATER_AT)]
+    await archive.run(killed_at=("11.jpg",))
+    state = archive.manager()
+    assert state.history_scanned(100)
+    assert state.get_last_ts(100, EXTRA["id"]) == HERS_AT
+    assert "media_hold_release_ts" not in state.sync_state[f"100_{EXTRA['id']}"]
+    return archive
+
+
+async def test_an_unlisted_authors_file_that_fails_is_never_forgotten(tmp_path):
+    archive = await _killed_with_an_unlisted_authors_newest_picture(tmp_path)
+    with capture_logs() as logs:
+        assert await archive.run(fails=("11.jpg",)) == []
+    (line,) = _events(logs, "owed_media_unprotected")
+    assert (line["rooms"], line["files"]) == (1, 1)
+    (line,) = _events(logs, "room_window_widened")
+    assert (line["authors"], line["reason"]) == (1, "unprotected_media")
+    assert archive.windows[-1] == [_minus_overlap(HERS_AT)]
+    asked = [c.args[2].name for c in archive.client.download_file.await_args_list]
+    assert asked == ["11.jpg", "11.jpg"]  # from the list, and after the read
+    (line,) = _events(logs, "sync_left_out")
+    assert line["files"] == 1
+    (line,) = _events(logs, "owed_media_kept")
+    assert (line["rooms"], line["files"]) == (1, 1)
+
+    assert await archive.run() == ["11.jpg"]
+    assert not archive.owed.exists()
+    # Widened only while the file was missing.
+    assert archive.windows[-1] == [_minus_overlap(LATER_AT)]
+
+
+async def test_an_unlisted_authors_expired_link_is_renewed_by_the_read(tmp_path):
+    archive = await _killed_with_an_unlisted_authors_newest_picture(
+        tmp_path, url="https://cdn.example/11.jpg?Expires=1000"
+    )
+    archive.rows[100][1]["file"] = "https://cdn.example/11.jpg"
+    assert await archive.run() == ["11.jpg"]
+    assert archive.windows[-1] == [_minus_overlap(HERS_AT)]
+    assert not archive.owed.exists()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+async def test_a_second_kill_after_the_resuming_phase_forgets_nothing(
+    tmp_path, expired
+):
+    url = "https://cdn.example/11.jpg?Expires=1000" if expired else None
+    archive = await _killed_with_an_unlisted_authors_newest_picture(tmp_path, url=url)
+    archive.rows[100][1]["file"] = "https://cdn.example/11.jpg"
+    with patch.object(
+        SyncManager, "history_scanned", side_effect=asyncio.CancelledError()
+    ):  # the first thing phase 2 asks
+        await archive.run(fails=("11.jpg",), killed_at=("none",))
+    assert archive.windows[-1] == []
+    stored = json.loads(archive.owed.read_text(encoding="utf-8"))
+    assert _ids(stored["items"]) == [11]
+
+    assert await archive.run() == ["11.jpg"]
+    assert not archive.owed.exists()
+
+
+@pytest.mark.parametrize("room", ["unknown", "closed"])
+async def test_every_save_names_the_files_only_the_list_remembers(tmp_path, room):
+    """Room 9 is not read in this run, and its author has no hold."""
+    manager, order = _owing(tmp_path)
+    owed = manager.load_owed_media.side_effect()["items"][0]
+    owed["state_key"] = "9_5"
+    manager.sync_state = {"9_5": {"last_sync_ts": owed["timestamp"]}}
+    rooms = [_room(7)]
+    if room == "closed":
+        rooms.append({**_room(9), "state": "closed"})
+    manager.client.get_groups = AsyncMock(return_value=rooms)
+    await _sync(tmp_path, manager, rooms)
+    saved = [_ids(c.args[0]) for c in manager.save_owed_media.call_args_list]
+    # After the resuming phase, after room 7, before the downloads.
+    assert saved[:3] == [[1], [7000, 1], [7000, 1]]
+    # A closed room never brings the file back, so it is not kept for ever.
+    assert saved[3:] == ([[1]] if room == "unknown" else [])
+    assert order.count("clear_owed_media") == (0 if room == "unknown" else 1)
 
 
 # --- the free space at the start ---------------------------------------------------
