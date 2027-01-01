@@ -3590,3 +3590,119 @@ def test_such_a_read_ends_at_a_stored_post_and_leaves_no_unread_post_above_it(
     # 5 pages of 10 up to the first stored post, and a page for each new post.
     assert (stub.count("list"), stub.count("post")) == (5, 40)
     assert _stopped_undated(logs) == [(1, 41)]
+
+
+# --- The list of posts is kept between runs -----------------------------------
+
+TWELVE = [str(i) for i in range(1, 13)]
+
+
+def _twelve() -> ListScraper:
+    return ListScraper({mid: [_entry(f"{mid}00", 5)] for mid in TWELVE})
+
+
+def _list_with_saves(archive, monkeypatch, after_save, cancel=None) -> dict:
+    """A list sync of twelve members; ``after_save(n)`` runs for the n-th save."""
+    real = BlogService.save_blog_index
+    count = 0
+
+    async def save(self, service, index, *, merge=True):
+        nonlocal count
+        count += 1
+        number = count
+        after_save(number, index)
+        await real(self, service, index, merge=merge)
+        if cancel is not None:
+            cancel.set()
+
+    with monkeypatch.context() as patched:
+        patched.setattr(BlogService, "save_blog_index", save)
+        patched.setattr(bs, "get_scraper", lambda *_a: _twelve())
+        return asyncio.run(archive.svc.sync_blog_metadata(SERVICE, cancel_event=cancel))
+
+
+def test_list_is_saved_every_five_members(archive, monkeypatch):
+    sizes: list[int] = []
+    _list_with_saves(
+        archive, monkeypatch, lambda _n, index: sizes.append(len(index["members"]))
+    )
+    assert len(sizes) == 3
+    assert (sizes[0], sizes[-1]) == (5, 12)
+    assert archive.read_index()["last_run_finished"] is True
+
+
+def test_members_listed_before_a_stop_are_read_incrementally_next_time(
+    archive, monkeypatch
+):
+    _list_with_saves(archive, monkeypatch, lambda _n, _i: None, threading.Event())
+    index = archive.read_index()
+    assert set(index["members"]) == set(TWELVE[:5])
+    assert index["last_run_finished"] is False
+
+    again = _twelve()
+    _stage1(archive, again)
+    assert set(again.asked) == set(TWELVE)
+    assert all(again.asked[mid][0] is not None for mid in TWELVE[:5])
+    assert all(again.asked[mid] == (None, MAX_PAGES_SAFETY_CAP) for mid in TWELVE[5:])
+    assert archive.read_index()["last_run_finished"] is True
+
+
+def test_a_checkpoint_that_cannot_be_saved_does_not_end_the_listing(
+    archive, monkeypatch
+):
+    def full_once(number, _index):
+        if number == 1:
+            raise OSError(errno.ENOSPC, "full")
+
+    with capture_logs() as logs:
+        result = _list_with_saves(archive, monkeypatch, full_once)
+    assert "sync_failed" not in result
+    (failed,) = [e for e in logs if e["event"] == "blog_index_checkpoint_failed"]
+    assert failed["error_type"] == "OSError"
+    assert set(archive.read_index()["members"]) == set(TWELVE)
+
+
+def test_unfinished_run_is_not_held_for_thirty_minutes(archive, site):
+    site.store({"58": [1]})
+    scraper = ListScraper({"58": []})
+    scraper.get_members = AsyncMock(side_effect=RuntimeError("x"))
+    with patch.object(bs, "get_scraper", return_value=scraper):
+        with pytest.raises(RuntimeError):
+            _automatic(archive)
+    assert archive.read_index()["last_run_finished"] is False
+
+    site({"58": [1]})
+    assert "held" not in _automatic(archive)
+
+
+def test_finished_run_is_still_held(archive, site):
+    site.store({"58": [1]})
+    site({"58": [1]})
+    assert "held" not in _automatic(archive)
+    assert archive.read_index()["last_run_finished"] is True
+    assert _automatic(archive) == {"held": True}
+
+
+def test_a_run_in_which_every_member_failed_has_finished(archive):
+    archive.write_index([_blog_row("1")])
+    result = _stage1(archive, ListScraper({"58": [aiohttp.ClientError("x")]}))
+    assert result["sync_failed"] is True
+    assert archive.read_index()["last_run_finished"] is True
+
+
+def test_index_without_the_key_behaves_as_before(archive):
+    now = datetime.now(timezone.utc).isoformat()
+    archive.index_path.parent.mkdir(parents=True, exist_ok=True)
+    archive.index_path.write_text(
+        json.dumps({"members": {}, bs.AUTO_CHECK_KEY: now}), encoding="utf-8"
+    )
+    assert bs._checked_recently(SERVICE, archive.index_path) is True
+
+
+def test_the_unfinished_mark_survives_a_merge():
+    unfinished = {"members": {}, "last_run_finished": False}
+    assert (
+        bs._merge_blog_index(unfinished, {"members": {}})["last_run_finished"] is False
+    )
+    finished = {"members": {}, "last_run_finished": True}
+    assert bs._merge_blog_index(unfinished, finished)["last_run_finished"] is True
