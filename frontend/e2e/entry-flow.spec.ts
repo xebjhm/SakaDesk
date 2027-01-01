@@ -3,7 +3,8 @@ import { test, expect, type Page } from '@playwright/test'
 import { pinEntry, RUNNING, COMPLETE } from './fixtures/entry'
 import { TZ } from './fixtures/bigRoom'
 
-// Locks the entry flow before D2d restyles it. Every auth call is mocked (fixtures/entry.ts).
+// The entry flow from the terms to the app. Every auth call is mocked (fixtures/entry.ts).
+// first-run-gate.spec.ts has the ways into and out of the first sync.
 
 test.use({ timezoneId: TZ, viewport: { width: 1280, height: 800 } })
 
@@ -29,7 +30,8 @@ async function startWith(page: Page, ...names: string[]) {
 }
 
 test('first launch: terms, groups, login, folder, first sync, then the app', async ({ page }) => {
-  const state = await pinEntry(page)
+  // The tour that follows a first setup opens features by itself; it is not part of this test.
+  const state = await pinEntry(page, { tourSeen: true })
   state.progress.hinatazaka46 = RUNNING
   await page.goto('/')
   await acceptTos(page)
@@ -47,16 +49,19 @@ test('first launch: terms, groups, login, folder, first sync, then the app', asy
   await setup.getByRole('button', { name: 'Browse' }).click()
   await expect(setup.getByLabel('Output Folder Path')).toHaveValue('C:\\SakaDesk-データ')
   await setup.getByRole('button', { name: 'Start Using SakaDesk' }).click()
-  await expect.poll(() => state.settingsSaves).toContainEqual({ output_dir: 'C:\\SakaDesk-データ' })
+  await expect.poll(() => state.settingsSaves).toContainEqual({ output_dir: 'C:\\SakaDesk-データ', blogs_full_backup: false })
 
   const sync = page.getByRole('dialog', { name: 'Scanning Groups' })
   await expect(sync).toBeVisible({ timeout: 10000 })
   await expect(sync.getByText('5 / 20')).toBeVisible({ timeout: 10000 })
-  expect(state.syncStarts).toEqual(['hinatazaka46'])
+  expect(state.startAll).toEqual([{ services: ['hinatazaka46'], blocking: true }])
+  await expect(page.locator('nav[aria-label="Groups"]')).toHaveCount(0)
   state.progress.hinatazaka46 = COMPLETE
-  await expect(page.getByRole('dialog', { name: 'Complete' })).toBeVisible({ timeout: 10000 })
-  await expect(page.getByRole('dialog', { name: 'Complete' })).toHaveCount(0, { timeout: 10000 })
-  await expect(page.getByRole('navigation', { name: 'Groups' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Groups' })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // The landing page chose Blogs; a completed first sync opens on Messages.
+  await expect(page.getByRole('button', { name: 'Messages', exact: true })).toHaveAttribute('aria-current', 'page')
+  expect(state.starts).toEqual([])
 })
 
 test('a failed login shows the error; Maybe Later moves on to the folder setup', async ({ page }) => {
@@ -85,7 +90,7 @@ test('Yodel warns outside Japan; Log in anyway still logs in', async ({ page }) 
   await expect.poll(() => state.loginCalls).toEqual(['yodel'])
 })
 
-test('a newly added group shows the inline sync view while its first sync runs', async ({ page }) => {
+test('a newly added group is held on the sync dialog until its first sync is complete', async ({ page }) => {
   const state = await pinEntry(page, { tosAccepted: true, services: ['hinatazaka46'], configured: true, authed: ['hinatazaka46'] })
   state.progress.sakurazaka46 = RUNNING
   await page.goto('/')
@@ -93,14 +98,23 @@ test('a newly added group shows the inline sync view while its first sync runs',
   await page.getByRole('button', { name: 'Add Service' }).click()
   await page.getByRole('dialog', { name: 'Add Service' }).getByRole('button', { name: /櫻坂46/ }).click()
   await page.getByRole('dialog', { name: 'Connect Your Account?' }).getByRole('button', { name: 'Connect Account' }).click()
-  await expect(page.getByRole('heading', { name: 'Scanning Groups' })).toBeVisible({ timeout: 10000 })
-  await expect(page.getByText('5 / 20')).toBeVisible()
+  const sync = page.getByRole('dialog', { name: 'Scanning Groups' })
+  await expect(sync.getByText('5 / 20')).toBeVisible({ timeout: 10000 })
+  await expect(page.locator('nav[aria-label="Groups"]')).toHaveCount(0)
   expect(state.loginCalls).toEqual(['sakurazaka46'])
-  // The already-added group syncs at start-up; each group starts exactly once.
-  await expect.poll(() => state.syncStarts).toEqual(['hinatazaka46', 'sakurazaka46'])
+  // The already-added group syncs in the background at start-up; each group starts exactly once.
+  const started = [
+    { services: ['hinatazaka46'], blocking: false },
+    { services: ['sakurazaka46'], blocking: true },
+  ]
+  expect(state.startAll).toEqual(started)
   state.progress.sakurazaka46 = COMPLETE
-  await expect(page.getByRole('heading', { name: 'Scanning Groups' })).toHaveCount(0, { timeout: 10000 })  // No late extra start once the first sync completes.
-  expect(state.syncStarts).toEqual(['hinatazaka46', 'sakurazaka46'])
+  await expect(page.getByRole('navigation', { name: 'Groups' })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Messages', exact: true })).toHaveAttribute('aria-current', 'page')
+  // No late extra start once the first sync completes.
+  expect(state.startAll).toEqual(started)
+  expect(state.starts).toEqual([])
 })
 
 test('a short window scrolls the terms; Accept stays on screen (D2d)', async ({ page }) => {
