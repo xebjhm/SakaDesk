@@ -42,7 +42,7 @@ from typing import Any, Awaitable, Callable, Coroutine, Iterable, Optional
 
 import aiohttp
 import structlog
-from pysaka import ApiError, RateLimitedError
+from pysaka import ApiError, RateLimitedError, StorageFullError
 
 from backend.api.progress import ProgressManager, progress_manager
 from backend.services.background_tasks import track_background_task
@@ -79,8 +79,9 @@ def failure_code(exc: BaseException) -> str:
     Each code has one text in the UI, so it is given only where that text is
     true: ``rate_limited``; ``network`` (no answer: offline, timeout, connection
     cut); ``server_error`` (the service answered, but not usably, e.g. a
-    maintenance page); ``storage`` (the disk is full, nothing else: any other
-    ``OSError`` may be a read, a lock or a file outside the output folder);
+    maintenance page); ``storage`` (the disk is full: pysaka's
+    ``StorageFullError``, or an ``OSError`` that says so; nothing else, as any
+    other ``OSError`` may be a read, a lock or a file outside the output folder);
     otherwise ``sync_failed``. Follows ``__cause__``, because pysaka wraps a
     network error in a plain ``ApiError``.
     """
@@ -89,6 +90,8 @@ def failure_code(exc: BaseException) -> str:
     while current is not None:
         if isinstance(current, RateLimitedError):
             return "rate_limited"
+        if isinstance(current, StorageFullError):
+            return "storage"  # with or without the OSError behind it
         if isinstance(current, aiohttp.ClientResponseError):
             return "server_error"  # it answered: ContentTypeError, a bad status
         # Before OSError, which some of these are subclasses of. A timeout with

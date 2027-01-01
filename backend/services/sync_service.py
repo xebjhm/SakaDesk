@@ -20,6 +20,7 @@ from pysaka import (
     RateLimitedError,
     RefreshFailedError,
     SessionExpiredError,
+    StorageFullError,
     SyncManager,
 )
 from pysaka.credentials import get_token_manager
@@ -742,8 +743,9 @@ class SyncService:
         end and only those that hold the data count; the others are logged
         (``media_metadata_fill_failed``, ``reason=not_written``). ``on_write``
         is called when ``messages.json`` changed, and when a cancellation
-        arrives after a write began. An error is logged and the data stays
-        absent; only a cancellation propagates."""
+        or a full drive arrives after a write began. An error is logged and the
+        data stays absent; only a cancellation and ``StorageFullError``
+        propagate."""
         items: list[tuple[int, str, Path]] = []
         found: set[int] = set()
         try:
@@ -762,7 +764,7 @@ class SyncService:
                 if probed:
                     found.update(probed)
                     await self._save_media_metadata({member_dir: probed})
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, StorageFullError):
             if found and on_write is not None:
                 on_write()
             raise
@@ -1153,6 +1155,11 @@ class SyncService:
         output folder is gone (error code ``folder_missing``), or a
         generic error was swallowed (reported through ``progress.error``).
         ``SessionExpiredError`` / ``RefreshFailedError`` / cancellation raise.
+
+        A full output drive (``StorageFullError``, from any write) ends the run
+        with error code ``storage`` (``sync_stopped``): no room is counted as
+        left out, and neither ``last_sync``, ``last_partial_sync`` nor the
+        first-sync marker moves unless the run's end had already saved them.
         """
         if self.running:
             # The coordinator runs one job at a time, so this means a stale flag:
@@ -1212,6 +1219,8 @@ class SyncService:
         # entries in search_pending.json, until its index job was started.
         index_mark: str | None = None
         index_started = False
+        # Where the run is, for sync_stopped.
+        phase = "starting"
 
         try:
             # Load Configuration FIRST - needed for force_resync and all subsequent operations
@@ -1297,6 +1306,7 @@ class SyncService:
                 self.manager = SyncManager(client, self.service_data_dir)
 
                 sync_t0 = time.monotonic()
+                phase = "scanning"
                 progress.start_phase("scanning", "Scanning Groups", 1, 0, "group")
                 # Honor the include_inactive flag (SVC-I9): True fetches both
                 # online and offline members; False limits to active ones.
@@ -1345,7 +1355,7 @@ class SyncService:
                 # bubbles). Personal fields are never stored by pysaka.
                 try:
                     await self.manager.archive_account_profile(session)
-                except (SessionExpiredError, RefreshFailedError):
+                except (SessionExpiredError, RefreshFailedError, StorageFullError):
                     raise
                 except Exception as e:
                     logger.warning(
@@ -1357,6 +1367,7 @@ class SyncService:
                 tasks = []
                 metadata = await self.load_metadata(self.metadata_file)
 
+                phase = "discovering"
                 progress.start_phase(
                     "discovering", "Discovering", 1, len(groups), "group"
                 )
@@ -1393,7 +1404,11 @@ class SyncService:
                     # Auth failures propagate so the UI can prompt re-login.
                     try:
                         members = await client.get_members(session, g["id"])
-                    except (SessionExpiredError, RefreshFailedError):
+                    except (
+                        SessionExpiredError,
+                        RefreshFailedError,
+                        StorageFullError,
+                    ):
                         raise
                     except Exception as e:
                         logger.error(
@@ -1477,6 +1492,7 @@ class SyncService:
                 # Instead of fetching the group timeline once per member (N API calls),
                 # fetch once per group and distribute to all members (1 API call).
                 phase2_t0 = time.monotonic()
+                phase = "syncing"
                 progress.start_phase(
                     "syncing", "Collecting Metadata", 2, total_members, "members"
                 )
@@ -1581,6 +1597,15 @@ class SyncService:
                             group_id=gid,
                             retry_after=err.retry_after,
                         )
+
+                # The first full-drive error of phase 2. Rooms run concurrently;
+                # cancelling them could return while pysaka's worker threads
+                # still write, so each stops itself at its next checkpoint.
+                disk_full: StorageFullError | None = None
+
+                def stop_if_disk_full() -> None:
+                    if disk_full is not None:
+                        raise StorageFullError() from disk_full
 
                 def defer_room(
                     gid: int, scan: bool, n_tasks: int
@@ -1810,8 +1835,14 @@ class SyncService:
                     # scan_sem; rooms already fetching finish, or fail on their
                     # own (pysaka fails timeline requests fast after a 429)
                     # before any cursor moves.
+                    nonlocal disk_full
                     try:
                         return await sync_room(gid, group_tasks)
+                    except StorageFullError as e:
+                        # members_in_progress keeps hers: rows may be written
+                        # and the rest not, so they stay to be indexed.
+                        disk_full = disk_full or e
+                        raise
                     except Exception as e:
                         if isinstance(e, RateLimitedError):
                             note_rate_limited(gid, e)
@@ -1830,6 +1861,7 @@ class SyncService:
                     group = group_tasks[0]["group"]
                     g_name = group.get("name", "?")
                     scan = gid in scan_gids
+                    stop_if_disk_full()
                     if rate_limited.is_set():
                         return defer_room(gid, scan, len(group_tasks))
 
@@ -1892,7 +1924,9 @@ class SyncService:
                     # ONE API call for the entire group
                     if scan:
                         async with scan_sem:
-                            # A sibling may have hit 429 while this room waited.
+                            # A sibling may have filled the drive or hit 429
+                            # while this room waited.
+                            stop_if_disk_full()
                             if rate_limited.is_set():
                                 return defer_room(gid, scan, len(group_tasks))
                             logger.info(
@@ -1923,6 +1957,7 @@ class SyncService:
                         all_messages = await self.manager.client.get_messages(
                             session, gid, since_ts=min_since_ts
                         )
+                    stop_if_disk_full()
                     all_messages = _int_id_rows(
                         all_messages, kind="message", service=self._service
                     )
@@ -1938,7 +1973,11 @@ class SyncService:
                             all_messages,
                             name_hints,
                         )
-                    except (SessionExpiredError, RefreshFailedError):
+                    except (
+                        SessionExpiredError,
+                        RefreshFailedError,
+                        StorageFullError,
+                    ):
                         raise
                     except Exception as e:
                         if isinstance(e, RateLimitedError):
@@ -1988,6 +2027,7 @@ class SyncService:
                     api_counts: dict[int, Any] = {}
                     scan_new = 0
                     for idx, (task, member_ts) in enumerate(run_list):
+                        stop_if_disk_full()
                         is_extra = idx >= n_api
                         member_id = task["member"]["id"]
                         member_prefetched = all_messages
@@ -2104,8 +2144,8 @@ class SyncService:
                             )
                         # pysaka 0.4.5: once per member, merge the ~1-1.5 days
                         # before the first subscription (and their media). Free
-                        # after the first success (flag in sync_state); never
-                        # fails the sync.
+                        # after the first success (flag in sync_state); only a
+                        # lost session or a full drive ends the sync.
                         queued_before = len(media_queue)
                         try:
                             backfilled = await self.manager.backfill_past_messages(
@@ -2119,7 +2159,11 @@ class SyncService:
                                     task["group"],
                                     task["member"],
                                 )
-                        except (SessionExpiredError, RefreshFailedError):
+                        except (
+                            SessionExpiredError,
+                            RefreshFailedError,
+                            StorageFullError,
+                        ):
                             raise
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
@@ -2140,7 +2184,11 @@ class SyncService:
                                 task["member"],
                                 media_queue=media_queue,
                             )
-                        except (SessionExpiredError, RefreshFailedError):
+                        except (
+                            SessionExpiredError,
+                            RefreshFailedError,
+                            StorageFullError,
+                        ):
                             raise
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
@@ -2278,6 +2326,8 @@ class SyncService:
                 run_error: Exception | None = None
                 group_errors: list[tuple[int, BaseException]] = []
                 for gid, res in zip(group_ids, all_group_results):
+                    if isinstance(res, StorageFullError):
+                        continue  # ends the run below; not a room left out
                     if isinstance(res, (SessionExpiredError, RefreshFailedError)):
                         run_error = run_error or res
                         continue
@@ -2306,6 +2356,9 @@ class SyncService:
                         f"first error (group {first_gid}): {first_err}"
                     )
                     run_error.__cause__ = first_err  # read by failure_code
+                # Before a lost session: nothing more can be saved either way.
+                if disk_full is not None:
+                    run_error = disk_full
 
                 # New-message totals come from the collector (messages that
                 # were not on disk before), never from sync_member's return
@@ -2388,6 +2441,7 @@ class SyncService:
                     raise run_error
 
                 # Phase 3: Media Download (Queued)
+                phase = "downloading"
                 phase3_t0 = time.monotonic()
                 # Every item must stay inside this service's folder: pysaka
                 # built its path from remote ids (security audit 2026-11-13).
@@ -2506,6 +2560,7 @@ class SyncService:
                 # Phase 3 ran to completion (single failed downloads do not
                 # raise; Verify & Fix covers them): the scanned rooms' media
                 # is queued and fetched, so the scans can be recorded.
+                phase = "saving"
                 self._mark_scanned_rooms(scan_complete_gids)
                 # S3: the deferred backfill / letter media went through phase 3;
                 # pysaka now sets their flags and cursors where every file is on
@@ -2594,6 +2649,7 @@ class SyncService:
                 )
 
                 # Off the critical path too: the sync's own results are saved.
+                phase = "media_metadata"
                 for media_dir in sorted(media_dirs):
                     await self._fill_media_metadata(media_dir)
 
@@ -2695,6 +2751,13 @@ class SyncService:
                 origin=error_origin(e),
             )
             code = failure_code(e)
+            if code == "storage":
+                logger.error(
+                    "sync_stopped",
+                    service=self._service,
+                    reason="storage",
+                    phase=phase,
+                )
             progress.error(code, code=code)
             return False
         finally:

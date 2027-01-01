@@ -15,9 +15,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import aiohttp
 import pytest
 import time_machine
-from pysaka import ApiError, RateLimitedError, SessionExpiredError, SyncManager
+from pysaka import (
+    ApiError,
+    RateLimitedError,
+    SessionExpiredError,
+    StorageFullError,
+    SyncManager,
+)
 from structlog.testing import capture_logs
 
+from backend.api import sync as sync_api
 from backend.api.profile import ProfileResponse
 from backend.api.progress import ProgressManager, SyncProgress
 from backend.services import first_sync, session_store
@@ -1127,3 +1134,115 @@ async def test_a_default_loaded_over_a_file_does_not_mark_an_account_without_roo
     assert saved == {}
     (line,) = [e for e in logs if e["event"] == "first_sync_not_marked"]
     assert line["reason"] == "metadata_unreadable"
+
+
+# --- the output drive is full ------------------------------------------------------
+
+
+def _assert_stopped_for_storage(
+    done: bool,
+    progress: MagicMock,
+    saved: dict[str, Any],
+    logs: list[Any],
+    *,
+    phase: str,
+) -> None:
+    assert done is False
+    progress.error.assert_called_once_with("storage", code="storage")
+    progress.complete.assert_not_called()
+    # Only the early save ran: nothing says this run happened.
+    assert saved["last_sync"] == BEFORE
+    assert "last_partial_sync" not in saved
+    assert MARKER not in saved
+    assert LEFT_OUT not in saved
+    (line,) = [e for e in logs if e["event"] == "sync_stopped"]
+    assert (line["reason"], line["phase"]) == ("storage", phase)
+    events = {e["event"] for e in logs}
+    assert not events & {"group_sync_failed", "sync_left_out"}
+
+
+def _second_room_still_fetching(manager: MagicMock) -> None:
+    """Room 200 is still fetching its timeline when room 100 gets its own."""
+    rows = manager.client.get_messages.return_value
+
+    async def get_messages(_session, group_id, **_kwargs):
+        for _ in range(1 if group_id == 100 else 5):
+            await asyncio.sleep(0)
+        return rows
+
+    manager.client.get_messages = AsyncMock(side_effect=get_messages)
+
+
+@pytest.mark.asyncio
+async def test_full_disk_in_a_room_stops_the_run_at_once(tmp_path):
+    rooms = [_room(100), _room(200)]
+    manager = _manager(rooms)
+    _second_room_still_fetching(manager)
+    manager.sync_member = AsyncMock(side_effect=StorageFullError())
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    assert manager.client.get_messages.await_count == 2  # both rooms had started
+    manager.sync_member.assert_awaited_once()
+    assert manager.sync_member.await_args.args[1]["id"] == 100
+    manager.process_media_queue.assert_not_awaited()
+    _assert_stopped_for_storage(done, progress, saved, logs, phase="syncing")
+
+
+async def _full_disk_in_a_member_step(tmp_path: Path, step: str) -> None:
+    rooms = [_room(100), _room(200)]
+    manager = _manager(rooms)
+    _second_room_still_fetching(manager)
+    setattr(manager, step, AsyncMock(side_effect=StorageFullError()))
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    manager.sync_member.assert_awaited_once()
+    _assert_stopped_for_storage(done, progress, saved, logs, phase="syncing")
+
+
+@pytest.mark.asyncio
+async def test_full_disk_in_the_backfill_stops_the_run(tmp_path):
+    await _full_disk_in_a_member_step(tmp_path, "backfill_past_messages")
+
+
+@pytest.mark.asyncio
+async def test_full_disk_in_the_letters_sync_stops_the_run(tmp_path):
+    await _full_disk_in_a_member_step(tmp_path, "sync_letters")
+
+
+@pytest.mark.asyncio
+async def test_full_disk_in_the_media_phase_stops_after_that_chunk(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    member_dir = tmp_path / "日向坂46" / "messages" / "100 r" / "1 m"
+    _files_that_fail(manager, member_dir, list(range(1, 121)))  # three chunks
+    manager.process_media_queue = AsyncMock(side_effect=StorageFullError())
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    assert manager.process_media_queue.await_count == 1
+    _assert_stopped_for_storage(done, progress, saved, logs, phase="downloading")
+
+
+@pytest.mark.asyncio
+async def test_full_disk_while_filling_in_media_data_is_not_swallowed(tmp_path):
+    svc = SyncService()
+    on_write = MagicMock()
+    item = (10, "voice", tmp_path / "10.m4a")
+    with (
+        patch.object(svc, "_media_without_metadata", return_value=[item]),
+        patch.object(svc, "_probe_media", return_value={10: {"media_duration": 1}}),
+        patch.object(
+            svc, "_save_media_metadata", AsyncMock(side_effect=StorageFullError())
+        ),
+        pytest.raises(StorageFullError),
+    ):
+        await svc._fill_media_metadata(tmp_path, on_write)
+    on_write.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_full_disk_in_verify_reports_storage():
+    progress = ProgressManager()
+    service = MagicMock(verify_and_fix_media=AsyncMock(side_effect=StorageFullError()))
+    with (
+        patch.object(sync_api, "progress_manager", progress),
+        patch.object(sync_api, "get_sync_service", return_value=service),
+    ):
+        await sync_api.run_verify_task(SERVICE_ID)
+    assert progress.get(SERVICE_ID).get_status()["error_code"] == "storage"
