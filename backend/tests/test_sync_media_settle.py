@@ -56,11 +56,15 @@ def _picture(message_id: int, published_at: str) -> dict[str, Any]:
 def _client(asked: list[str]) -> MagicMock:
     """Every file is fetched except ``REFUSED``, which is answered with 403."""
 
-    async def get_media(_session: Any, url: str) -> tuple[int, bytes, None, None]:
+    async def get_media(
+        _session: Any, url: str, part: Path
+    ) -> tuple[int, int, None, None]:
+        # pysaka 0.5.3 streams a body into ``part`` and answers with its size.
         asked.append(url.rsplit("/", 1)[-1])
         if url.endswith(f"/{REFUSED}.jpg"):
-            return 403, b"", None, None
-        return 200, b"picture", None, None
+            return 403, 0, None, None
+        part.write_bytes(b"picture")
+        return 200, len(b"picture"), None, None
 
     real = Client(access_token="tok")
     real._get_media = get_media
