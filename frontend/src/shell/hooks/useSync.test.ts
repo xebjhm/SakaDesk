@@ -1199,6 +1199,39 @@ describe('useSync', () => {
             await waitFor(() => expect(bodies).toEqual([{ services: ['hinatazaka46'], blocking: false }]))
         })
 
+        it('a start refused for the missing folder is made once more after that hold, and only after it', async () => {
+            const bodies: unknown[] = []
+            let missing = true
+            const onFolderMissing = vi.fn()
+            vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = String(input)
+                if (url.includes('/api/sync/start-all')) {
+                    bodies.push(JSON.parse(String(init?.body)))
+                    return missing ? reply({ code: 'folder_missing' }, 409) : reply({ sequence_id: 's1', results: {} })
+                }
+                if (url.includes('/api/sync/queue')) return reply({ running: null, queued: [], sequence: null })
+                return reply({ state: 'running', phase: 'syncing', completed: 0, total: 1 })
+            }))
+            const options = { ...defaultOptions, onFolderMissing }
+            const { rerender } = renderHook((props: typeof options) => useSync(props), { initialProps: options })
+            await waitFor(() => expect(onFolderMissing).toHaveBeenCalledTimes(1))
+            await act(async () => {})
+            // Refused, but the gate says nothing of a missing folder: no second try.
+            rerender({ ...options, gatedServices: [] })
+            expect(bodies).toHaveLength(1)
+
+            rerender({ ...options, holdAutomaticStarts: 'folder_missing' })
+            expect(bodies).toHaveLength(1)
+            missing = false
+            rerender({ ...options, holdAutomaticStarts: null })
+            await waitFor(() => expect(bodies).toHaveLength(2))
+            expect(bodies[1]).toEqual({ services: ['hinatazaka46'], blocking: false })
+            rerender({ ...options, holdAutomaticStarts: 'folder_missing' })
+            rerender({ ...options, holdAutomaticStarts: null })
+            await act(async () => {})
+            expect(bodies).toHaveLength(2)
+        })
+
         it('a sequence from before a reload is found although the window renders meanwhile', async () => {
             let answerQueue!: (r: unknown) => void
             vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => String(input).includes('/api/sync/queue')

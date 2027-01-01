@@ -12,6 +12,7 @@ import type { SyncProgress } from '../../features/messages/MessagesFeature';
 import type { SequentialSyncInfo } from '../hooks/useSync';
 import { SESSION_CODES, type FirstSyncScreen } from '../firstSyncScreen';
 import { IDLE_PROGRESS, useSyncProgressStore } from '../syncProgressStore';
+import { GateQuietRow, type QuitState } from './GateQuietRow';
 
 /** The ways forward of the sync screen while the first-sync gate is locked. */
 export interface SyncGateActions {
@@ -23,8 +24,7 @@ export interface SyncGateActions {
     signInNeeded: boolean;
     /** No numbers to show just now: a run ended and its result is still being read, or the next group follows. */
     checking: boolean;
-    /** `busy`: asked to quit, the app is closing. `unavailable`: it did not close. */
-    quit: 'idle' | 'busy' | 'unavailable';
+    quit: QuitState;
 }
 
 export interface SyncModalProps {
@@ -111,15 +111,9 @@ const GateFooter: React.FC<{ gate: SyncGateActions; report: boolean; primary?: R
                     {primary}
                 </div>
             )}
-            <div className="flex flex-col gap-1 border-t border-subtle pt-3">
-                <div data-testid="sync-gate-quiet" className="flex flex-wrap items-center justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={gate.onSignOut}>{t('sync.gate.signOut')}</Button>
-                    <Button variant="ghost" size="sm" loading={gate.quit === 'busy'} onClick={gate.onQuit}>{t('sync.gate.quit')}</Button>
-                </div>
-                <p aria-live="polite" className="text-right text-caption text-secondary">
-                    {t(gate.quit === 'unavailable' ? 'sync.gate.quitUnavailable' : 'sync.gate.quitHint')}
-                </p>
-            </div>
+            <GateQuietRow quit={gate.quit} onQuit={gate.onQuit} hint={t('sync.gate.quitHint')}>
+                <Button variant="ghost" size="sm" onClick={gate.onSignOut}>{t('sync.gate.signOut')}</Button>
+            </GateQuietRow>
         </div>
     );
 };

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '../../../utils/classnames';
-import { Users, CloudOff, RefreshCw } from 'lucide-react';
+import { Users, CloudOff, LogIn, MessageCircle, RefreshCw } from 'lucide-react';
 import type { MemberInfo } from '../../../types';
 import { formatName, getShortName } from '../../../utils';
 import { UI_CONSTANTS } from '../../../config/uiConstants';
@@ -8,6 +8,7 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Spinner } from '../../..
 import { useTranslation } from '../../../i18n';
 import { useFeatureActive } from '../../../design/featureActive';
 import { computeUnreadByPath } from '../utils/unreadCap';
+import { memberListEmptyState } from '../utils/memberListEmptyState';
 import { persisted } from '../../../core/persistence/persisted';
 import { useVisiblePolling } from '../../../hooks/useVisiblePolling';
 import { clientLog } from '../../../utils/clientLog';
@@ -52,6 +53,14 @@ interface SidebarProps {
     paused?: boolean;
     /** The stored sign-in of `activeService` cannot be read just now: the sync pill says so. */
     signInUnreadable?: boolean;
+    /** `activeService` has a sign-in that works; undefined: not known. An empty list then says what to do. */
+    signedIn?: boolean;
+    /** Opens the sign-in dialog of `activeService`. */
+    onSignIn?: () => void;
+    /** A sync of `activeService` runs or is queued (`isSyncing`: of whichever group's progress is on show). */
+    groupSyncing?: boolean;
+    /** Rooms the latest full sync of `activeService` could not save; the next one tries them again. */
+    roomsOwed?: number;
 }
 
 function formatRelativeTime(isoTime: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
@@ -110,7 +119,7 @@ type GroupsResponse = GroupInfo[] | {
     given_up_files?: Record<string, number>;
 };
 
-const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused, signInUnreadable = false }) => {
+const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused, signInUnreadable = false, signedIn, onSignIn, groupSyncing = false, roomsOwed = 0 }) => {
     const { t } = useTranslation();
     const [groups, setGroups] = useState<GroupInfo[]>([]);
     // Resized variant matched to the screen: 64 CSS px × device pixel ratio, rounded up to an allowed width.
@@ -409,6 +418,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     const offlineGroups = sortGroups(filteredGroups.filter(g => g.is_active === false && !g.is_graduated));
     const graduatedGroups = sortGroups(filteredGroups.filter(g => g.is_graduated && !g.is_group_chat));
 
+    const empty = memberListEmptyState({ loading, loadFailed: loadError, hasRooms: groups.length > 0, signedIn, syncing: groupSyncing });
+
     const renderGroupGrid = (groupList: GroupInfo[], isGraduated = false) => (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-x-2 gap-y-4">
             {groupList.map(group => {
@@ -482,19 +493,36 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
 
             {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. pb-20 / pb-24: the pill has one / two extra lines. */}
             <div className={`flex-1 overflow-y-auto px-2 ${pillExtraLines === 2 ? 'pb-24' : pillExtraLines === 1 ? 'pb-20' : 'pb-16'}`}>
-                {loading ? (
+                {roomsOwed > 0 && empty !== 'loading' && empty !== 'load_failed' && (
+                    <p data-testid="rooms-owed" className="px-4 py-1 text-center text-caption text-secondary">{t('memberList.roomsOwed', { count: roomsOwed })}</p>
+                )}
+                {empty === 'loading' ? (
                     <div className="flex flex-col items-center gap-2 p-6 text-center text-small text-secondary">
                         <Spinner size="md" tone="accent" decorative />
                         <span>{t('memberList.loadingConversations')}</span>
                     </div>
-                ) : loadError && groups.length === 0 ? (
+                ) : empty === 'load_failed' ? (
                     <EmptyState
                         icon={<CloudOff />}
                         title={t('memberList.loadFailedTitle')}
                         description={t('memberList.loadFailedBody')}
                         action={<Button variant="secondary" size="sm" onClick={retryLoad}>{t('common.retry')}</Button>}
                     />
-                ) : groups.length === 0 ? (
+                ) : empty === 'signed_out' ? (
+                    <EmptyState
+                        icon={<LogIn />}
+                        title={t('memberList.emptySignedOut')}
+                        action={onSignIn && <Button variant="secondary" size="sm" onClick={onSignIn}>{t('login.connectAccount')}</Button>}
+                    />
+                ) : empty === 'syncing' ? (
+                    <EmptyState icon={<RefreshCw />} title={t('memberList.emptySyncing')} />
+                ) : empty === 'no_subscription' ? (
+                    <EmptyState
+                        icon={<MessageCircle />}
+                        title={t('memberList.emptyNoSubscription')}
+                        action={onSyncNow && <Button variant="secondary" size="sm" onClick={onSyncNow}>{t('sync.syncNow')}</Button>}
+                    />
+                ) : empty === 'unknown' ? (
                     <div className="p-6 text-center text-small text-secondary">
                         {t('memberList.noConversations')}
                     </div>

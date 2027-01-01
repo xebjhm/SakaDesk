@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { clientLog } from '../utils/clientLog';
-import { OUTPUT_DIR_ERROR_CODES, outputDirErrorKey, pickOutputFolder, saveErrorKey, setupFolderErrorKey } from './outputFolder';
+import { OUTPUT_DIR_ERROR_CODES, outputDirErrorKey, pickOutputFolder, saveErrorKey, setupFolderErrorKey, shortenPath } from './outputFolder';
 
 vi.mock('../utils/clientLog', async (orig) => ({ ...(await orig<typeof import('../utils/clientLog')>()), clientLog: vi.fn() }));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(clientLog).mockClear(); });
@@ -54,6 +54,18 @@ describe('saveErrorKey', () => {
     it('is the generic save failure for anything else', async () => {
         await expect(saveErrorKey({ json: async () => ({ detail: 'pinned failure' }) })).resolves.toBe('settings.saveFailed');
         await expect(saveErrorKey({ json: async () => { throw new SyntaxError('not json'); } })).resolves.toBe('settings.saveFailed');
+    });
+});
+
+describe('shortenPath', () => {
+    it('leaves a short path as it is', () => {
+        expect(shortenPath('E:\\バックアップ🌸')).toBe('E:\\バックアップ🌸');
+    });
+
+    it('takes out the middle of a long one, never half a character', () => {
+        const short = shortenPath(`E:\\${'🌸'.repeat(60)}\\SakaDesk`);
+        expect(Array.from(short)).toHaveLength(48);
+        expect(short).toMatch(/^E:\\🌸+…🌸+\\SakaDesk$/u);
     });
 });
 

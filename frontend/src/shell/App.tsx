@@ -34,7 +34,7 @@ import { needsSignIn, useAddedServices } from './hooks/useAddedServices'
 import { useBackendSyncWatcher } from './hooks/useBackendSyncWatcher'
 import { useSettings } from './hooks/useSettings'
 import { useCtrlWheelZoom, uiZoomOf } from './uiZoom'
-import { LiveSyncModal, SetupWizard, SettingsModal, LoginModal, TosDialog, EntryBackdrop, FirstSyncToast, SettingsErrorToast } from './components'
+import { LiveSyncModal, SetupWizard, SettingsModal, LoginModal, TosDialog, EntryBackdrop, FolderMissingScreen, FirstSyncToast, SettingsErrorToast } from './components'
 import { BrandScope } from '../design/brandScope'
 import { setupFolderErrorKey } from './outputFolder'
 import { getLoginPhase } from './components/loginLock'
@@ -75,6 +75,7 @@ function App() {
     const {
         isAuthenticated,
         authCheckComplete,
+        authStatus,
         setAuthError,
         connectedServices,
         signedInServices,
@@ -102,6 +103,7 @@ function App() {
         setSetupBlogFullBackup,
         saveSettings,
         handleSelectFolder,
+        changeOutputFolder,
         folderErrorKey,
         openSettingsModal,
         settingsReadFailed,
@@ -391,6 +393,22 @@ function App() {
     const { connectPromptService, closeConnectPrompt, checkAfterSave } =
         useAddedServices({ ready: prefsHydrated, prefsLoaded, checkAuth });
 
+    /** Opens the sign-in dialog of a service; `expired`: it had a sign-in before. */
+    const askSignIn = useCallback((service: string, expired: boolean) => {
+        setClosedLoginPrompt(null);
+        setFirstSignInService(expired ? null : service);
+        setDisconnectedLoginService(service);
+    }, []);
+    // "Connect account" in the empty member list.
+    const signInActive = useCallback(() => {
+        const service = useAppStore.getState().activeService;
+        if (service) askSignIn(service, isServiceDisconnected(service));
+    }, [askSignIn, isServiceDisconnected]);
+    // Unknown while no status has been read, and while the stored sign-in cannot be read.
+    const activeSignedIn = !activeService || !authStatus || isStoreUnavailable(activeService)
+        ? undefined
+        : signedInServices.includes(activeService) && !activeDisconnected;
+
     // A sync the user starts may ask to sign in again, also after they closed that dialog. On a
     // service that reads neither connected nor renewing, the status is read again first: without a
     // usable sign-in, or while the stored one cannot be read for a while, the dialog opens instead of
@@ -401,14 +419,12 @@ function App() {
         if (service && !isServiceConnected(service) && !isServiceRenewing(service)) {
             const statuses = await checkAfterSave();
             if (statuses && (needsSignIn(statuses[service]) || statuses[service]?.store_unavailable)) {
-                const expired = isServiceDisconnected(service) || statuses[service]?.session_expired === true;
-                setFirstSignInService(expired ? null : service);
-                setDisconnectedLoginService(service);
+                askSignIn(service, isServiceDisconnected(service) || statuses[service]?.session_expired === true);
                 return;
             }
         }
         await startSync(false, service ?? undefined);
-    }, [startSync, isServiceConnected, isServiceRenewing, isServiceDisconnected, checkAfterSave]);
+    }, [startSync, isServiceConnected, isServiceRenewing, isServiceDisconnected, checkAfterSave, askSignIn]);
 
     // Mirror the oshi list to backend settings, only once the saved state has
     // loaded (never overwrite the backend with the empty startup map).
@@ -523,23 +539,24 @@ function App() {
         activeService,
         checked: runChecked,
     }) : null;
-    // Without its folder there is nothing a sync could show, and nothing to try again.
+    // Without its folder there is nothing a sync could show: the missing-folder screen takes over. A
+    // save that failed there is told there, so no toast of it is left over once the folder is back.
+    const folderMissingShown = gate.state === 'folder_missing' && !isOnboarding;
     useEffect(() => {
-        if (gate.state === 'folder_missing') setShowSyncModal(false);
-    }, [gate.state, setShowSyncModal]);
+        if (gate.state !== 'folder_missing') return;
+        setShowSyncModal(false);
+        return clearSettingsError;
+    }, [gate.state, setShowSyncModal, clearSettingsError]);
 
     const firstSyncActions = useFirstSyncActions({
         lockedServices: firstSyncLocked ? gate.services : [],
+        folderMissing: folderMissingShown,
         service: screen?.service ?? null,
         // "Try again" shows only for a group that is connected. One that can not start after all is
         // read again: the screen then waits for it or asks for a login, and it starts by itself once
         // it connects.
         retry: () => { if (!startFirstSyncAgain()) void checkAuth(); },
-        signIn: (service) => {
-            setClosedLoginPrompt(null);
-            setFirstSignInService(null);
-            setDisconnectedLoginService(service);
-        },
+        signIn: (service) => askSignIn(service, true),
         report: () => setShowReportModal(true),
         signOut: async (service) => {
             const others = gate.services.filter(other => other !== service);
@@ -768,6 +785,21 @@ function App() {
                         gate={firstSyncLocked ? firstSyncActions : undefined}
                     />
                 )}
+                {folderMissingShown && (
+                    <FolderMissingScreen
+                        folder={appSettings?.output_dir ?? ''}
+                        errorKey={setupFolderErrorKey(folderErrorKey, settingsErrorKey)}
+                        onRetry={refreshGate}
+                        onChangeFolder={async () => {
+                            const outcome = await changeOutputFolder();
+                            if (outcome === 'saved') await refreshGate();
+                            return outcome;
+                        }}
+                        onReport={firstSyncActions.onReport}
+                        quit={firstSyncActions.quit}
+                        onQuit={firstSyncActions.onQuit}
+                    />
+                )}
                 {signOutQuestion && (
                     <ConfirmDialog
                         open
@@ -921,6 +953,9 @@ function App() {
                                 syncVersion={syncVersion}
                                 onSyncNow={syncNow}
                                 signInUnreadable={!!activeService && isStoreUnavailable(activeService)}
+                                signedIn={activeSignedIn}
+                                onSignIn={signInActive}
+                                roomsOwed={activeService ? gate.leftOutRooms[activeService] : undefined}
                             />
                         }
                     />

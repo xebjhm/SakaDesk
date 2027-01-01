@@ -431,6 +431,11 @@ export function useSync({
     const handledRunIdRef = useRef<Record<string, number>>({});
     // Track which services have already been synced on startup (to sync newly connected services)
     const syncedServicesRef = useRef<Set<string>>(new Set());
+    // Services whose sync was refused, or ended, because the output folder is missing. Once the
+    // folder is back (`holdAutomaticStarts` was `folder_missing` and is let go) they count as not
+    // synced yet, so the start-up effect starts each of them once more.
+    const folderMissedRef = useRef<Set<string>>(new Set());
+    const folderWasMissingRef = useRef(false);
     // --- Refs to break dependency cascades ---
     // These allow callbacks and effects to read the latest values
     // without including them in dependency arrays, preventing the
@@ -689,7 +694,10 @@ export function useSync({
                         // The dialog words the code (SD-CONTRACT-07). The backend's
                         // own text (maybe an exception's) stops here.
                         updateProgress({ state: 'error', detail: i18n.t('sync.error'), detail_code: data.error_code ?? null });
-                        if (data.error_code === 'folder_missing') onFolderMissingRef.current?.();
+                        if (data.error_code === 'folder_missing') {
+                            folderMissedRef.current.add(service);
+                            onFolderMissingRef.current?.();
+                        }
                     }
                     isPollingRef.current[service] = false;
                     blockingRef.current[service] = false;
@@ -786,7 +794,10 @@ export function useSync({
                     pollSyncProgress(targetService, blocking);
                 } else {
                     log(`${targetService}: failed to start`, data.detail);
-                    if (isFolderMissing(response.status, data)) onFolderMissingRef.current?.();
+                    if (isFolderMissing(response.status, data)) {
+                        folderMissedRef.current.add(targetService);
+                        onFolderMissingRef.current?.();
+                    }
                     // No poller owns this start: a modal request from a skipped start ends here.
                     blockingRef.current[targetService] = false;
                     if (currentProgress?.state !== 'running') {
@@ -1101,7 +1112,10 @@ export function useSync({
                 const body = await res.json().catch(() => null) as { code?: unknown } | null;
                 const folderMissing = isFolderMissing(res.status, body);
                 clientLog('sync_start_all_failed', { reason: folderMissing ? 'folder_missing' : `http_${res.status}` });
-                if (folderMissing) onFolderMissingRef.current?.();
+                if (folderMissing) {
+                    services.forEach(s => folderMissedRef.current.add(s));
+                    onFolderMissingRef.current?.();
+                }
                 return null;
             }
             const data = await res.json().catch(() => null) as { sequence_id?: unknown } | null;
@@ -1276,7 +1290,8 @@ export function useSync({
         return () => { cancelled = true; };
     }, [canResume, resumeChecked, unmountSignal, openDialog]);
 
-    // Effect 1: Startup sync — one-time per newly connected service, in the background.
+    // Effect 1: Startup sync — one-time per newly connected service, in the background, and once more
+    // for a service that the missing output folder kept from syncing (`folderMissedRef`).
     // Only fires when app is fully configured (output_dir set) to avoid premature sync
     // that triggers SESSION_EXPIRED errors during onboarding, and once a sequence from before a
     // reload has been looked for. Groups in `gatedServices` are left to the first-sync gate, and
@@ -1285,6 +1300,14 @@ export function useSync({
     const holdLoggedRef = useRef(false);
     useEffect(() => {
         if (holdAutomaticStarts !== 'folder_missing') holdLoggedRef.current = false;
+        else folderWasMissingRef.current = true;
+        // Only after a hold for the missing folder, never on a refusal alone: no loop while the
+        // backend refuses a start that the gate would allow.
+        if (holdAutomaticStarts === null && folderWasMissingRef.current) {
+            folderWasMissingRef.current = false;
+            folderMissedRef.current.forEach(s => syncedServicesRef.current.delete(s));
+            folderMissedRef.current.clear();
+        }
         if (!isAuthenticated || !appSettings?.is_configured || !resumeChecked) return;
         // Not while a sequential sync is running: this runs again when it has ended.
         if (followedSequence || activeSequenceRef.current !== null) return;

@@ -1,7 +1,7 @@
 /**
  * The buttons of the first-sync screen: try again, sign in again, report, sign out of the group on
- * show, and quit. It holds what those need between a press and its result (the sign-out question,
- * the quit that was asked for) and drops it when the gate opens. Each press leaves one
+ * show, and quit. Report and quit also serve the missing-folder screen. It holds what those need between a press and its result (the sign-out question,
+ * the quit that was asked for) and drops it when its screen goes. Each press leaves one
  * `gate_action` breadcrumb (a sign-out: when it is confirmed, not when the question opens); a sign-out
  * or a quit that did not happen leaves another with its `outcome`.
  *
@@ -20,9 +20,11 @@ interface SignOutQuestion {
     failed: boolean;
 }
 
-export function useFirstSyncActions({ lockedServices, service, retry, signIn, report, signOut }: {
+export function useFirstSyncActions({ lockedServices, folderMissing = false, service, retry, signIn, report, signOut }: {
     /** The groups the sync screen holds; empty while it is not on show. */
     lockedServices: string[];
+    /** The missing-folder screen is on show. */
+    folderMissing?: boolean;
     /** The group on show: the one that "sign in again" and "sign out" mean. */
     service: string | null;
     retry: () => void;
@@ -35,16 +37,17 @@ export function useFirstSyncActions({ lockedServices, service, retry, signIn, re
     const [quit, setQuit] = useState<'idle' | 'busy' | 'unavailable'>('idle');
     const quitTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
-    const locked = lockedServices.length > 0;
+    const shown = lockedServices.length > 0 ? 'sync' : folderMissing ? 'folder' : null;
     // A group that left meanwhile (its sync completed) has nothing to ask any more.
     const asked = question && lockedServices.includes(question.service) ? question : null;
     useEffect(() => {
         if (question && !asked) setQuestion(null);
     }, [question, asked]);
     useEffect(() => {
-        if (!locked) setQuit('idle');
+        // A new screen starts without the quit of the one before.
+        setQuit('idle');
         return () => clearTimeout(quitTimerRef.current);
-    }, [locked]);
+    }, [shown]);
 
     const onQuit = useCallback(async () => {
         clientLog('gate_action', { action: 'quit' });

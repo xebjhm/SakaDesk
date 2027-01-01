@@ -73,7 +73,7 @@ describe('login dialog: Google Chrome', () => {
         chrome(false);
         const open = vi.spyOn(window, 'open').mockReturnValue(null);
         dialog({ onReport: vi.fn() });
-        expect(await screen.findByText(i18n.t('login.chromeNotFound'))).toBeInTheDocument();
+        expect(await screen.findByText(i18n.t('login.chromeNeeded'))).toBeInTheDocument();
         expect(screen.queryByRole('alert')).toBeNull();
         expect(screen.queryByText(i18n.t('login.chromeOpens'))).toBeNull();
         expect(report()).toBeNull();
@@ -92,6 +92,7 @@ describe('login dialog: Google Chrome', () => {
         await userEvent.click(connect());
         expect((await screen.findByRole('alert')).textContent).toBe(i18n.t('login.chromeNotFound'));
         expect(screen.getAllByText(i18n.t('login.chromeNotFound'))).toHaveLength(1);
+        expect(screen.queryByText(i18n.t('login.chromeNeeded'))).toBeNull();
         expect(getChrome()).toBeInTheDocument();
         expect(report()).toBeInTheDocument();
         expect(clientLog).toHaveBeenCalledWith('login_failure', { reason: 'chrome_not_found' });
@@ -101,9 +102,60 @@ describe('login dialog: Google Chrome', () => {
         chrome(value);
         dialog();
         await checked(result);
-        expect(screen.queryByText(i18n.t('login.chromeNotFound'))).toBeNull();
+        expect(screen.queryByText(i18n.t('login.chromeNeeded'))).toBeNull();
         expect(getChrome()).toBeNull();
         expect(screen.getByText(i18n.t('login.chromeOpens'))).toBeInTheDocument();
+    });
+
+    it('drops the notice once the sign-in window opened and was closed', async () => {
+        chrome(false);
+        loginAnswers({ detail: 'Login failed', code: 'login_closed' }, 401);
+        dialog();
+        expect(await screen.findByText(i18n.t('login.chromeNeeded'))).toBeInTheDocument();
+        await userEvent.click(connect());
+        expect((await screen.findByRole('alert')).textContent).toBe(i18n.t('login.failedClosed'));
+        expect(screen.queryByText(i18n.t('login.chromeNeeded'))).toBeNull();
+        expect(getChrome()).toBeNull();
+    });
+
+    /** The first check is answered "missing" only once `release` is called; later ones say "present". */
+    function heldFirstCheck() {
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const calls = { count: 0 };
+        server.use(http.get('/api/auth/browser', async () => {
+            calls.count += 1;
+            if (calls.count > 1) return HttpResponse.json({ chrome: true });
+            await gate;
+            return HttpResponse.json({ chrome: false });
+        }));
+        /** Releases the held answer and gives it time to arrive. */
+        const answer = async () => {
+            release();
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        };
+        return { calls, answer };
+    }
+
+    it('ignores an answer that arrives after the service changed', async () => {
+        const check = heldFirstCheck();
+        const props = { featureId: 'messages' as const, onClose: vi.fn(), onSuccess: vi.fn() };
+        const { rerender } = render(<LoginModal serviceId="hinatazaka46" {...props} />);
+        await waitFor(() => expect(check.calls.count).toBe(1));
+        rerender(<LoginModal serviceId="sakurazaka46" {...props} />);
+        await checked('present');
+        await check.answer();
+        expect(screen.queryByText(i18n.t('login.chromeNeeded'))).toBeNull();
+        expect(clientLog).not.toHaveBeenCalledWith('chrome_preflight', { result: 'missing' });
+    });
+
+    it('ignores an answer that arrives after the dialog closed', async () => {
+        const check = heldFirstCheck();
+        const { unmount } = dialog();
+        await waitFor(() => expect(check.calls.count).toBe(1));
+        unmount();
+        await check.answer();
+        expect(clientLog).not.toHaveBeenCalledWith('chrome_preflight', expect.anything());
     });
 
     it('shows nothing and logs unknown when the check fails', async () => {

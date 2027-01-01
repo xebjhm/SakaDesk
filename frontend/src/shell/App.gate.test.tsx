@@ -292,6 +292,11 @@ async function running() {
     await screen.findByText('1 / 4', undefined, SLOW);
     return screen.getByRole('dialog', SYNC_DIALOG);
 }
+const CHANGE = 'Choose another folder';
+/** The saves of the output folder (the app also saves other settings by itself). */
+const folderSaves = () => saves.filter((body) => 'output_dir' in body);
+/** The screen for a save folder that cannot be found. */
+const folderDialog = () => screen.findByRole('dialog', { name: i18n.t('folderMissing.title') }, SLOW);
 const feature = (service: string) => useAppStore.getState().activeFeatures[service];
 
 describe('the first-sync gate at start-up', () => {
@@ -347,14 +352,15 @@ describe('the first-sync gate at start-up', () => {
         await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: false }]));
     });
 
-    it('a missing folder shows the entry backdrop alone and starts nothing', async () => {
+    it('a missing folder shows its own screen over the entry backdrop and starts nothing', async () => {
         folderMissing = true;
         start();
-        expect(await screen.findByTestId('entry-backdrop')).toBeInTheDocument();
+        expect(buttons(await folderDialog())).toEqual([REPORT, CHANGE, RETRY, QUIT]);
+        expect(screen.getByTestId('entry-backdrop')).toBeInTheDocument();
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('first_sync_gate', { state: 'folder_missing', services: 0 }));
         await startUpHeld();
         expect(screen.queryByTestId('layout')).toBeNull();
-        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
         expect(startAll).toEqual([]);
         expect(starts).toEqual([]);
     });
@@ -736,15 +742,96 @@ describe('the ways forward on the first-sync screen', () => {
 });
 
 describe('the output folder', () => {
-    it('a first sync that ends because the folder is gone shows that state, without a sync dialog', async () => {
+    it('a first sync that ends because the folder is gone shows the missing-folder screen in place of the sync dialog', async () => {
         start();
         await running();
         folderMissing = true;
         endRun(SVC, 'folder_missing', 'pending');
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('first_sync_gate', { state: 'folder_missing', services: 1 }), SLOW);
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await folderDialog();
+        await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
         expect(screen.getByTestId('entry-backdrop')).toBeInTheDocument();
         expect(screen.queryByTestId('layout')).toBeNull();
+    });
+
+    it('Retry asks again: still missing says so, and a pending group starts its blocking sync once the folder is back', async () => {
+        folderMissing = true;
+        start();
+        const dialog = await folderDialog();
+        const asked = statusCalls;
+        await press(dialog, RETRY);
+        expect(await within(dialog).findByText(i18n.t('folderMissing.stillMissing'), undefined, SLOW)).toBeInTheDocument();
+        expect(statusCalls).toBeGreaterThan(asked);
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'retry', outcome: 'still_missing' });
+        expect(screen.queryByTestId('layout')).toBeNull();
+        expect(startAll).toEqual([]);
+
+        folderMissing = false;
+        await press(dialog, RETRY);
+        expect(await syncDialog()).toBeInTheDocument();
+        await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: true }]), SLOW);
+        expect(screen.queryByRole('dialog', { name: i18n.t('folderMissing.title') })).toBeNull();
+        await sequenceReadOn();
+        expect(startAll).toHaveLength(1);
+        expect(starts).toEqual([]);
+    }, 15_000);
+
+    it('a complete group refused for the missing folder gets one background sync once the folder is back', async () => {
+        status[SVC] = 'complete';
+        folderVanishes = true;
+        start();
+        const dialog = await folderDialog();
+        expect(startAll).toHaveLength(1);
+
+        folderVanishes = folderMissing = false;
+        await press(dialog, RETRY);
+        expect(await screen.findByTestId('layout', undefined, SLOW)).toBeInTheDocument();
+        await waitFor(() => expect(startAll).toHaveLength(2), SLOW);
+        expect(startAll[1]).toEqual({ services: [SVC], blocking: false });
+        // Its end reads the status again, which decides the gate anew: still no further start.
+        const asked = statusCalls;
+        endRun(SVC, 'complete', 'complete');
+        await waitFor(() => expect(statusCalls).toBeGreaterThan(asked), SLOW);
+        expect(startAll).toHaveLength(2);
+        expect(starts).toEqual([]);
+    }, 15_000);
+
+    it('choosing another folder saves it, and the empty one is a first sync', async () => {
+        folderMissing = true;
+        status[SVC] = 'complete';
+        start();
+        const dialog = await folderDialog();
+        picked = 'D:\\空のフォルダ🌸';
+        folderMissing = false;
+        status[SVC] = 'pending';
+        await press(dialog, CHANGE);
+        expect(await syncDialog()).toBeInTheDocument();
+        expect(folderSaves()).toEqual([{ output_dir: picked }]);
+        await waitFor(() => expect(startAll).toEqual([{ services: [SVC], blocking: true }]), SLOW);
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'change_folder', outcome: 'saved' });
+    }, 15_000);
+
+    it('a folder that cannot be used says why, saves nothing and keeps the screen', async () => {
+        server.use(http.post('*/api/settings/select-folder', () => HttpResponse.json({ path: null, error: 'network' })));
+        folderMissing = true;
+        start();
+        const dialog = await folderDialog();
+        await press(dialog, CHANGE);
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(i18n.t('settings.outputDirError.network'));
+        expect(folderSaves()).toEqual([]);
+        expect(screen.queryByTestId('layout')).toBeNull();
+    });
+
+    it('the missing-folder screen can report a problem, and says how to close the app when Quit does not work', async () => {
+        folderMissing = true;
+        quitStatus = 503;
+        start();
+        const dialog = await folderDialog();
+        await press(dialog, QUIT);
+        expect(await within(dialog).findByText(i18n.t('sync.gate.quitUnavailable'))).toBeInTheDocument();
+        await press(dialog, REPORT);
+        expect(await screen.findByRole('dialog', { name: i18n.t('reportFlow.title') })).toBeInTheDocument();
+        expect(clientLog).toHaveBeenCalledWith('gate_action', { action: 'report' });
     });
 
     it('a change to an empty folder in Settings is a first sync', async () => {

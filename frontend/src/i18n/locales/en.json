@@ -237,7 +237,7 @@
     "premiumFeatureDesc": "{{feature}} is a premium feature that requires logging in with your {{service}} account.",
     "credentialsSaved": "Your credentials will be securely stored on your device.",
     "connectAccount": "Connect Account",
-    "loginFailed": "Login failed or cancelled",
+    "loginFailed": "The sign-in didn't go through this time. Please try once more.",
     "yodelJpOnlyTitle": "Yodel is available in Japan only",
     "yodelJpOnlyMessage": "Yodel's service is offered only within Japan, so it can't be reached from where you are now. To log in, please connect to the internet from Japan, then try again.",
     "loginAnyway": "Log in anyway",
@@ -254,9 +254,10 @@
     "step": "Sign-in {{current}} of {{total}}",
     "chromeOpens": "A Google Chrome window opens for signing in and closes by itself when it is done.",
     "failedClosed": "The sign-in window was closed before it finished. You can try again whenever you like.",
-    "failedTimeout": "The sign-in took a little too long and was closed. Please try once more.",
+    "failedTimeout": "Signing in took a little longer than expected, so the window was closed. Please try once more.",
     "failedOffline": "The sign-in page could not be reached. Please check the connection and try again.",
-    "getChrome": "Get Google Chrome"
+    "getChrome": "Get Google Chrome",
+    "chromeNeeded": "Signing in uses Google Chrome, which doesn't seem to be on this PC yet. Installing it first should help."
   },
   "tos": {
     "title": "Terms of Service",
@@ -376,8 +377,15 @@
     "resumedSaved_other": "{{count, number}} files from last time are already saved.",
     "phaseResuming": "Continuing from last time",
     "mediaInTray": "You can close the window; SakaDesk carries on from the tray.",
-    "mediaKeepOpen": "Please keep the window open; minimizing it is fine.",
+    "mediaKeepOpen": "It is best to leave the window open; minimizing it is fine.",
     "mediaKeepRunning": "If you can, leave SakaDesk and the PC on until this is done."
+  },
+  "folderMissing": {
+    "title": "The save folder can't be found",
+    "body": "{{folder}} is not available right now. If it is on an external drive, connect it and try again. SakaDesk has not deleted anything.",
+    "change": "Choose another folder",
+    "changeHint": "What is already saved stays in the old folder; a new folder starts from the beginning.",
+    "stillMissing": "The folder doesn't seem to be available yet. Please try again in a moment."
   },
   "about": {
     "title": "About",
@@ -507,6 +515,11 @@
     "title": "Talk",
     "loadingConversations": "Loading conversations...",
     "noConversations": "No conversations found.",
+    "emptySignedOut": "Sign in to see the messages of the members you subscribe to.",
+    "emptySyncing": "Your messages are being saved. They will appear here shortly.",
+    "emptyNoSubscription": "No messages were found for this account. If you have just subscribed, try syncing again in a moment.",
+    "roomsOwed_one": "{{count}} conversation is not saved yet. It is tried again at every sync.",
+    "roomsOwed_other": "{{count}} conversations are not saved yet. They are tried again at every sync.",
     "loadFailedTitle": "Could not load conversations",
     "loadFailedBody": "Your saved messages are safe. Try again in a moment.",
     "online": "Online",

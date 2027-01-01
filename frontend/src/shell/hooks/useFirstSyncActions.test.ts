@@ -44,6 +44,21 @@ describe('useFirstSyncActions', () => {
         expect(result.current.quit).toBe('unavailable');
     });
 
+    it('a quit that did not work on the missing-folder screen is not told on the sync screen after it', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
+        const { result, rerender } = renderHook(
+            ({ folderMissing }: { folderMissing: boolean }) => useFirstSyncActions({
+                lockedServices: folderMissing ? [] : ['a'], folderMissing, service: 'a', retry: vi.fn(), signIn: vi.fn(), report: vi.fn(), signOut,
+            }),
+            { initialProps: { folderMissing: true } },
+        );
+        act(() => { result.current.onQuit(); });
+        await flush();
+        expect(result.current.quit).toBe('unavailable');
+        rerender({ folderMissing: false });
+        expect(result.current.quit).toBe('idle');
+    });
+
     it('a sign-out is logged when it is confirmed, not when it is asked or cancelled, and a failed one says so', async () => {
         const { result } = mount();
         act(() => { result.current.onSignOut(); });

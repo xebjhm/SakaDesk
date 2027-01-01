@@ -62,14 +62,14 @@ test('login: gradient, error, light header', async ({ page }) => {
   await shot(page, 'login-hinatazaka46')
   state.loginStatus = 500
   await first.getByRole('button', { name: 'Connect Account' }).click()
-  await expect(first.getByText('Login failed or cancelled')).toBeVisible()
+  await expect(first.getByText("The sign-in didn't go through this time. Please try once more.")).toBeVisible()
   await shot(page, 'login-error')
   await first.getByRole('button', { name: 'Maybe Later' }).click()
   // Both dialogs share one name: wait for the first to go, then for the second group's own text.
   const second = page.getByRole('dialog', { name: 'Connect Your Account?' })
   await expect(second).toContainText('櫻坂46')
   await expect(second).not.toContainText('日向坂46')
-  await expect(second.getByText('Login failed or cancelled')).toHaveCount(0)
+  await expect(second.getByText("The sign-in didn't go through this time. Please try once more.")).toHaveCount(0)
   await shot(page, 'login-sakurazaka46')
 })
 

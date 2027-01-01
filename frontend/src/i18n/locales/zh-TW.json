@@ -237,7 +237,7 @@
     "premiumFeatureDesc": "{{feature}} 是付費功能，需要登入您的 {{service}} 帳戶。",
     "credentialsSaved": "您的憑證將安全儲存在您的裝置上。",
     "connectAccount": "連接帳戶",
-    "loginFailed": "登入失敗或已取消",
+    "loginFailed": "這次沒有順利登入，請再試一次。",
     "yodelJpOnlyTitle": "yodel 僅限日本境內使用",
     "yodelJpOnlyMessage": "yodel 的服務僅在日本境內提供，因此無法從你目前的位置連線。若要登入，請先切換到日本的網路連線，然後再試一次。",
     "loginAnyway": "仍要登入",
@@ -256,7 +256,8 @@
     "failedClosed": "登入視窗在完成之前就關閉了。想再試的時候隨時可以重來。",
     "failedTimeout": "登入花的時間有點久，視窗已經關閉。請再試一次。",
     "failedOffline": "連不上登入頁面，請確認網路後再試一次。",
-    "getChrome": "取得 Google Chrome"
+    "getChrome": "取得 Google Chrome",
+    "chromeNeeded": "登入時會使用 Google Chrome，這台電腦似乎還沒有安裝。先安裝好再登入會比較安心。"
   },
   "tos": {
     "title": "服務條款",
@@ -374,9 +375,16 @@
     "textPhaseNote": "正在讀取訊息。這一步完成後，就能顯示大約還需要多久。",
     "resumedSaved": "上次已經存好 {{count, number}} 個檔案。",
     "phaseResuming": "接續上次的進度",
-    "mediaInTray": "關閉視窗後，SakaDesk 會留在系統匣繼續儲存。",
-    "mediaKeepOpen": "視窗先留著會比較安心，可以縮到最小。",
+    "mediaInTray": "可以先關閉視窗，SakaDesk 會留在系統匣繼續儲存。",
+    "mediaKeepOpen": "視窗先不用關，縮到最小也沒關係。",
     "mediaKeepRunning": "完成之前，SakaDesk 和電腦先開著會比較安心。"
+  },
+  "folderMissing": {
+    "title": "找不到儲存資料夾",
+    "body": "目前無法使用 {{folder}}。如果它在外接硬碟上，請接上後再試一次。SakaDesk 沒有刪除任何資料。",
+    "change": "改用其他資料夾",
+    "changeHint": "已經存下來的內容會留在原本的資料夾；換到新資料夾會從頭開始。",
+    "stillMissing": "好像還是找不到資料夾，請過一會兒再試一次。"
   },
   "about": {
     "title": "關於",
@@ -506,6 +514,10 @@
     "title": "聊天",
     "loadingConversations": "正在載入對話...",
     "noConversations": "找不到對話。",
+    "emptySignedOut": "登入後，就能看到你訂閱的成員的訊息。",
+    "emptySyncing": "訊息正在儲存中，稍後就會出現在這裡。",
+    "emptyNoSubscription": "這個帳號目前沒有找到訊息。如果剛訂閱不久，請稍後再同步一次。",
+    "roomsOwed_other": "還有 {{count}} 個對話沒有存到，每次同步都會再試一次。",
     "loadFailedTitle": "無法載入對話",
     "loadFailedBody": "已儲存的訊息沒有遺失，請稍後再試。",
     "online": "線上",

@@ -119,7 +119,7 @@ describe('login (D2d)', () => {
         render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={vi.fn()} isFreshPrompt />);
         await userEvent.click(screen.getByRole('button', { name: 'Connect Account' }));
         const alert = await screen.findByRole('alert');
-        expect(alert).toHaveTextContent('Login failed or cancelled');
+        expect(alert).toHaveTextContent(i18n.t('login.loginFailed'));
         expect(alert).toHaveClass('text-status-danger');
         expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'login', outcome: 'error', reason: 'failed' });
     });
@@ -176,7 +176,7 @@ describe('login stale state (D2d)', () => {
         const props = { featureId: 'messages' as const, onClose: vi.fn(), onSuccess: vi.fn(), isFreshPrompt: true };
         const { rerender } = render(<LoginModal serviceId="hinatazaka46" {...props} />);
         await userEvent.click(screen.getByRole('button', { name: 'Connect Account' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Login failed or cancelled');
+        expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('login.loginFailed'));
         rerender(<LoginModal serviceId="sakurazaka46" {...props} />);
         expect(screen.queryByRole('alert')).toBeNull();
         expect(screen.getByRole('button', { name: 'Connect Account' })).toBeEnabled();

@@ -76,6 +76,9 @@ export interface SaveOptions {
     postBlogBackup?: boolean;
 }
 
+/** How `changeOutputFolder` ended. */
+export type FolderChange = 'saved' | 'not_picked' | 'refused';
+
 /** Return type for the useSettings hook. */
 export interface UseSettingsReturn {
     /** Current app settings (output dir, etc.), or null while they have not been read */
@@ -112,6 +115,12 @@ export interface UseSettingsReturn {
     saveSettings: (updates: Partial<AppSettings>, options?: SaveOptions) => Promise<boolean>;
     /** Open the native folder picker; a chosen folder fills the field, a failure sets `folderErrorKey`. A result that arrives after the Settings dialog opened or closed, or after the folder was saved, is dropped. */
     handleSelectFolder: () => Promise<void>;
+    /**
+     * Open the same picker and save the chosen folder at once (the missing-folder screen has no Save
+     * button). `not_picked`: closed without a choice, or the picker failed or was superseded;
+     * `refused`: the save did not work. The reasons are in `folderErrorKey` and `settingsErrorKey`.
+     */
+    changeOutputFolder: () => Promise<FolderChange>;
     /** Open settings modal; settings that are not loaded yet are read again */
     openSettingsModal: () => void;
 }
@@ -259,16 +268,27 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         }
     }, [applyFirstSettings]);
 
-    const handleSelectFolder = useCallback(async () => {
+    /** Runs the picker; the chosen folder, or null when there is none to use. */
+    const pickFolder = useCallback(async (): Promise<string | null> => {
         const epoch = pickEpochRef.current;
         const { path, errorKey } = await pickOutputFolder();
         if (epoch !== pickEpochRef.current) {
             clientLog('output_folder_pick_ignored', { reason: 'superseded' });
-            return;
+            return null;
         }
         setFolderErrorKey(errorKey);
         if (path) setOutputDirInput(path);
+        return path;
     }, []);
+
+    const handleSelectFolder = useCallback(async (): Promise<void> => { await pickFolder(); }, [pickFolder]);
+
+    const changeOutputFolder = useCallback(async (): Promise<FolderChange> => {
+        setSettingsErrorKey(null);
+        const path = await pickFolder();
+        if (path === null) return 'not_picked';
+        return await saveSettings({ output_dir: path }) ? 'saved' : 'refused';
+    }, [pickFolder, saveSettings]);
 
     // Settings opens or closes: a picked but unsaved folder must not linger (its grant
     // expires anyway), so the field shows the saved folder again and a pick in flight is dropped.
@@ -319,6 +339,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         setSetupBlogFullBackup,
         saveSettings,
         handleSelectFolder,
+        changeOutputFolder,
         openSettingsModal,
     };
 }

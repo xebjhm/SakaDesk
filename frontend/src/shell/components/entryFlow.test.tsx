@@ -161,7 +161,7 @@ describe('login dialog', () => {
         const onSuccess = vi.fn();
         render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={onSuccess} isFreshPrompt />);
         await userEvent.click(screen.getByRole('button', { name: 'Connect Account' }));
-        expect(await screen.findByText('Login failed or cancelled')).toBeInTheDocument();
+        expect(await screen.findByText(i18n.t('login.loginFailed'))).toBeInTheDocument();
         expect(onSuccess).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'Connect Account' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Maybe Later' })).toBeEnabled();

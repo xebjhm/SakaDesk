@@ -129,8 +129,9 @@ interface LoginModalProps {
  * (`finishing`), Cancel and Close are blocked with a reason: the single-session login is kept.
  *
  * Google Chrome: on open (and for another service) it asks whether Chrome is installed, without
- * holding anything back. Only "not installed" shows something: the Chrome sentence and a link to
- * get it, with the sign-in button still enabled (the check can be wrong).
+ * holding anything back. Only "not installed" shows something: a sentence, handed to the polite
+ * announcer too, and a link to get Chrome, with the sign-in button still enabled (the check can be
+ * wrong).
  *
  * A failure says which way it went (closed, took too long, no connection, no Chrome, else
  * failed), with the way to report it. Logs `chrome_preflight` and `login_failure`.
@@ -230,9 +231,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
     // Nothing waits for this answer; one that comes after the dialog closed or moved to another
     // service is dropped.
+    // The request's key is this dialog's own: another mounted dialog's question does not abort it.
     useEffect(() => {
         const controller = new AbortController();
-        void pollJson<{ chrome?: boolean | null }>('chrome_preflight', '/api/auth/browser', {
+        void pollJson<{ chrome?: boolean | null }>(`chrome_preflight${titleId}`, '/api/auth/browser', {
             signal: controller.signal,
             replace: true,
         }).then((answer) => {
@@ -242,7 +244,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             setChromeMissing(chrome === false);
         });
         return () => controller.abort();
-    }, [serviceId]);
+    }, [serviceId, titleId]);
 
     // One login at a time for the whole app (single-session token): the lock is taken
     // synchronously on the first click, before the Yodel geo check, so a second click (in this
@@ -488,7 +490,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                                 {/* Information before any sign-in, an alert once one failed for it: keyed, so the alert is a new element. */}
                                 {error === 'chrome_not_found'
                                     ? <p key="alert" role="alert" className="text-small text-primary">{t('login.chromeNotFound')}</p>
-                                    : <p key="notice" className="text-small text-primary">{t('login.chromeNotFound')}</p>}
+                                    : <p key="notice" className="text-small text-primary">{t('login.chromeNeeded')}</p>}
                                 <Button variant="ghost" size="sm" onClick={() => openExternal(CHROME_URL, 'login')}>
                                     {t('login.getChrome')}
                                 </Button>
@@ -527,7 +529,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </div>
                 </div>
             </Modal>
-            <LiveRegion message={storeUnavailable ? t('login.storeUnavailable') : ''} />
+            {/* One message, so that neither sentence replaces the other. */}
+            <LiveRegion
+                message={[
+                    storeUnavailable ? t('login.storeUnavailable') : '',
+                    chromeMissing && error === null ? t('login.chromeNeeded') : '',
+                ].filter(Boolean).join(' ')}
+            />
             {/* The warning is its own portal: hand it this login's group so it does not inherit the screen behind (spec §4). */}
             <ScopeContext.Provider value={{ scope: 'group', style: scopeStyle }}>
                 <ConfirmDialog
