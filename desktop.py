@@ -183,7 +183,8 @@ KEEP_ALIVE_TIMEOUT_S = 600
 # Global reference so cleanup can signal graceful shutdown
 _uvicorn_server: uvicorn.Server | None = None
 
-# True once the app is quitting. Set by the tray's Quit item, by the
+# True once the app is quitting. Set by the tray's Quit item, by the page's
+# quit (POST /api/app/quit, which runs the same handler), by the
 # session-end guard (Windows shutdown, logoff, installer close) and by main()
 # right after the GUI loop returns. Read by the closing handler (lets the
 # window close), the toast-click handlers (open chat, memories, login: they
@@ -200,8 +201,8 @@ TRAY_HINT_GUARD_DELAY_S = 0.5
 def _mark_quitting() -> None:
     """Remember that the app is quitting.
 
-    Called by the tray's Quit item, the session-end guard and main() after the
-    GUI loop returns. The closing handler, the toast-click handlers, the call
+    Called by the tray's Quit item, the page's quit (``POST /api/app/quit``),
+    the session-end guard and main() after the GUI loop returns. The closing handler, the toast-click handlers, the call
     popup and the tray-hint guard read the flag (see ``_quitting``).
     """
     global _quitting
@@ -681,7 +682,7 @@ def make_open_window_handler(window, focus_fn):
 
 
 def make_quit_handler(*, mark_quitting, stop_tray, destroy_popup, destroy_window):
-    """Build the tray Quit handler.
+    """Build the Quit handler of the tray and of ``POST /api/app/quit``.
 
     Runs ``mark_quitting``, ``stop_tray``, ``destroy_popup`` and
     ``destroy_window`` in that order. The popup is destroyed before the main

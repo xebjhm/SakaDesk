@@ -60,12 +60,33 @@ def test_quit_without_a_handler_answers_503():
     ]
 
 
-def test_a_failing_quit_handler_is_logged():
+def test_a_failing_quit_handler_is_logged_and_can_be_retried():
+    workers: list[threading.Thread] = []
+    started = threading.Semaphore(0)
+
     def handler() -> None:
+        workers.append(threading.current_thread())
+        started.release()
         raise RuntimeError("boom")
 
+    app_control.register_quit(handler)
     with capture_logs() as logs:
-        app_control._run(handler)
+        for attempt in range(2):
+            assert app_control.request_quit() is True
+            assert started.acquire(timeout=5)
+            workers[attempt].join(timeout=5)
+            assert not workers[attempt].is_alive()
 
-    (failed,) = [e for e in logs if e["event"] == "app_quit_failed"]
-    assert failed["error_type"] == "RuntimeError"
+    assert len(workers) == 2
+    failed = [e for e in logs if e["event"] == "app_quit_failed"]
+    assert [e["error_type"] for e in failed] == ["RuntimeError", "RuntimeError"]
+
+
+def test_a_foreign_origin_cannot_quit():
+    ran = threading.Event()
+    app_control.register_quit(ran.set)
+
+    res = client.post("/api/app/quit", headers={"Origin": "http://evil.example"})
+
+    assert res.status_code == 403
+    assert not ran.wait(timeout=0.2)

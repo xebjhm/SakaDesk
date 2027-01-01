@@ -28,9 +28,11 @@ def register_quit(handler: Callable[[], None]) -> None:
 def request_quit() -> bool:
     """Run the registered quit handler on a worker thread, without waiting.
 
-    False when nothing is registered (logs ``app_quit_unavailable``). The
-    handler is started at most once: a later request is also True, starts
-    nothing and logs ``app_quit_skipped`` (``reason="already_requested"``).
+    False when nothing is registered (logs ``app_quit_unavailable``) or the
+    thread cannot be started (logs ``app_quit_failed``). While a quit is
+    requested, a later request is also True, starts nothing and logs
+    ``app_quit_skipped`` (``reason="already_requested"``). A failure clears
+    the request, so the next one tries again.
     """
     global _requested
     with _lock:
@@ -43,16 +45,30 @@ def request_quit() -> bool:
     if repeated:
         logger.info("app_quit_skipped", reason="already_requested")
         return True
-    threading.Thread(target=_run, args=(handler,), name="app-quit", daemon=True).start()
+    try:
+        threading.Thread(
+            target=_run, args=(handler,), name="app-quit", daemon=True
+        ).start()
+    except Exception as e:
+        _fail(e)
+        return False
     return True
 
 
 def _run(handler: Callable[[], None]) -> None:
-    """Run ``handler``; a failure logs ``app_quit_failed`` (``error_type``)."""
+    """Run ``handler``; a failure is handled by ``_fail``."""
     try:
         handler()
     except Exception as e:
-        logger.warning("app_quit_failed", error_type=type(e).__name__)
+        _fail(e)
+
+
+def _fail(error: Exception) -> None:
+    """Clear the request and log ``app_quit_failed`` (``error_type``)."""
+    global _requested
+    with _lock:
+        _requested = False
+    logger.warning("app_quit_failed", error_type=type(error).__name__)
 
 
 def _reset_for_tests() -> None:
