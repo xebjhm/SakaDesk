@@ -457,5 +457,68 @@ async def test_login_answers_401_when_a_store_that_can_be_read_refuses_the_sign_
     with capture_logs() as logs:
         response = await _sign_in_over_the_api(lambda: tm)
     assert response.status_code == 401
-    assert response.json() == {"detail": "Login failed"}
+    assert response.json() == {"detail": "Login failed", "code": "login_failed"}
     assert _not_stored_lines(logs) == []
+
+
+# ---------------------------------------------------------------------------
+# The Chrome check before login, and why a login failed.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("state", [True, False, None])
+def test_browser_endpoint_reports_each_state(state):
+    with patch.object(auth_api, "chrome_installed", return_value=state):
+        response = client.get("/api/auth/browser")
+    assert response.status_code == 200
+    assert response.json() == {"chrome": state}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        ("closed", "login_closed"),
+        ("timeout", "login_timeout"),
+        ("offline", "login_offline"),
+        ("error", "login_failed"),
+        (None, "login_failed"),
+    ],
+)
+async def test_login_answers_with_the_reason(reason, code):
+    async def fake_login(**kwargs):
+        if reason is not None:
+            kwargs["on_failure"](reason)
+        return None
+
+    with patch("backend.services.auth_service.BrowserAuth") as mock_auth:
+        mock_auth.login = AsyncMock(side_effect=fake_login)
+        with capture_logs() as logs:
+            async with _async_client() as ac:
+                response = await ac.post(f"/api/auth/login?service={SERVICE}")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Login failed", "code": code}
+    assert [e for e in logs if e["event"] == "browser_login_failed"] == [
+        {
+            "event": "browser_login_failed",
+            "log_level": "warning",
+            "service": SERVICE,
+            "code": code,
+        }
+    ]
+    # Read once by the route: nothing is left for a later login.
+    assert SERVICE not in auth_api.auth_service._login_failures
+
+
+@pytest.mark.asyncio
+async def test_login_that_raises_answers_login_failed():
+    with patch("backend.services.auth_service.BrowserAuth") as mock_auth:
+        mock_auth.login = AsyncMock(side_effect=RuntimeError("C:\\Users\\花子"))
+        with capture_logs() as logs:
+            async with _async_client() as ac:
+                response = await ac.post(f"/api/auth/login?service={SERVICE}")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Login failed", "code": "login_failed"}
+    (line,) = [e for e in logs if e["event"] == "Login error"]
+    assert line["code"] == "login_failed"
+    assert "花子" not in str(logs)
