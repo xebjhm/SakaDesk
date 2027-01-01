@@ -367,7 +367,7 @@
       "signOutConfirm": "What has been saved so far stays on this PC. You can sign in again any time and the sync picks up from there.",
       "signOutFailed": "The sign-out hasn't gone through yet. Please try again in a moment.",
       "endedTitle": "The first sync is not finished yet",
-      "endedDetail": "Some conversations could not be read this time. Trying again usually gets them.",
+      "endedDetail": "Some conversations could not be read this time. Please try again; if it keeps happening, waiting a little first may help.",
       "signInPending": "Your sign-in is being checked. This needs an internet connection, and the sync carries on by itself after that.",
       "stallHint": "It has been quiet for a moment. The connection may be slow; it will carry on by itself. If it stays like this, you can report it.",
       "quit": "Quit SakaDesk",
