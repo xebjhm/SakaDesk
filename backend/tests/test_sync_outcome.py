@@ -1057,3 +1057,73 @@ async def test_a_marker_found_on_disk_takes_over_the_rooms_left_out(tmp_path):
 
     stored = json.loads(svc.metadata_file.read_text(encoding="utf-8"))
     assert stored == {"groups": {}, MARKER: BEFORE, "first_sync_left_out_rooms": 1}
+
+
+# --- a partial run that does not count -------------------------------------------
+
+
+def _room_100_failing(rooms: list[dict[str, Any]], error: Exception) -> MagicMock:
+    manager = _manager(rooms)
+    result = manager.client.get_messages.return_value
+    manager.client.get_messages = _failing_for(100, error, result)
+    return manager
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(RateLimitedError("x"), "rate_limited"), (_offline(), "network")],
+)
+async def test_a_partial_run_with_a_failure_not_the_rooms_own_never_counts(
+    tmp_path, error, reason
+):
+    rooms = [_room(100), _room(200)]
+    saved: dict[str, Any] = {}
+    for _ in range(2):
+        manager = _room_100_failing(rooms, error)
+        done, _, saved, logs = await _sync(tmp_path, manager, rooms, **saved)
+        assert done is True
+        (line,) = [e for e in logs if e["event"] == "first_sync_run_not_counted"]
+        assert (line["reason"], line["service"]) == (reason, SERVICE_ID)
+    assert MARKER not in saved
+    assert LEFT_OUT not in saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["backfill_past_messages", "sync_letters"])
+async def test_a_network_failure_after_the_timeline_never_counts(tmp_path, step):
+    rooms = [_room(100)]
+    saved: dict[str, Any] = {}
+    for _ in range(2):
+        manager = _manager(rooms)
+        setattr(manager, step, AsyncMock(side_effect=ConnectionError("private")))
+        done, _, saved, _ = await _sync(tmp_path, manager, rooms, **saved)
+        assert done is True
+    assert MARKER not in saved
+    assert LEFT_OUT not in saved
+
+
+@pytest.mark.asyncio
+async def test_a_marked_service_counts_the_rooms_a_network_failure_left_out(tmp_path):
+    rooms = [_room(100), _room(200)]
+    done, _, saved, _ = await _sync(
+        tmp_path, _room_100_failing(rooms, _offline()), rooms, **{MARKER: BEFORE}
+    )
+    assert done is True
+    assert saved[MARKER] == BEFORE
+    assert saved["first_sync_left_out_rooms"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_default_loaded_over_a_file_does_not_mark_an_account_without_rooms(
+    tmp_path,
+):
+    path = _metadata_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text('{"groups": {}}', encoding="utf-8")
+    # Readable at both checks; only the load itself answered the default.
+    done, _, saved, logs = await _sync(tmp_path, _manager([]), [], last_sync=None)
+    assert done is True
+    assert saved == {}
+    (line,) = [e for e in logs if e["event"] == "first_sync_not_marked"]
+    assert line["reason"] == "metadata_unreadable"

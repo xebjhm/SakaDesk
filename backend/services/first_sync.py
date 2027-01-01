@@ -125,10 +125,7 @@ def _keep_marker(metadata: dict[str, Any], path: Path, service: str) -> None:
     if not _is_marked(stored):
         return
     metadata[MARKER_KEY] = stored[MARKER_KEY]
-    # The rooms a run left out are now those the service opened with.
-    left_out = metadata.pop(LEFT_OUT_KEY, None)
-    if isinstance(left_out, dict) and isinstance(left_out.get("gids"), list):
-        metadata[OPENED_WITH_KEY] = len(left_out["gids"])
+    _close_left_out(metadata)
     logger.info("first_sync_marker_kept", service=service)
 
 
@@ -147,6 +144,19 @@ async def keeping_marker(
     async with _recognition_lock:
         await asyncio.to_thread(_keep_marker, metadata, path, service)
         yield
+
+
+def is_marked(metadata: dict[str, Any]) -> bool:
+    """True when ``metadata`` has the marker."""
+    return _is_marked(metadata)
+
+
+def _close_left_out(metadata: dict[str, Any]) -> None:
+    """For a marker set elsewhere than :func:`record_run`: the rooms a run left
+    out become those the service opened with. No ``LEFT_OUT_KEY`` stays."""
+    left_out = metadata.pop(LEFT_OUT_KEY, None)
+    if isinstance(left_out, dict) and isinstance(left_out.get("gids"), list):
+        metadata[OPENED_WITH_KEY] = len(left_out["gids"])
 
 
 def _folder_gone(output_dir: Path, root_seen: Optional[str]) -> bool:
@@ -202,7 +212,8 @@ def record_run(
     earlier value is kept). With rooms left out and no marker yet, the marker is
     set once a second run in a row leaves out no room the run before did not.
     With the marker set, ``OPENED_WITH_KEY`` holds how many rooms this run left
-    out (absent when none); the marker is never unset.
+    out (absent when none) and there is no ``LEFT_OUT_KEY``; the marker is
+    never unset.
     ``service`` only names the service in the log lines.
     """
     if not left_out_gids:
@@ -213,6 +224,7 @@ def record_run(
             logger.info("first_sync_marked", service=service, left_out_rooms=0)
         return True
     if _is_marked(metadata):
+        metadata.pop(LEFT_OUT_KEY, None)
         metadata[OPENED_WITH_KEY] = len(left_out_gids)
         logger.info(
             "first_sync_left_out_after_marked",
@@ -240,6 +252,7 @@ def record_run(
     )
     if runs < _RUNS_BEFORE_OPENING:
         return False
+    metadata.pop(LEFT_OUT_KEY, None)
     metadata[MARKER_KEY] = now_iso
     metadata[OPENED_WITH_KEY] = len(left_out_gids)
     logger.info("first_sync_marked", service=service, left_out_rooms=len(left_out_gids))
@@ -281,6 +294,7 @@ def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[boo
         # The sync expects "groups" in every metadata file it reads.
         metadata = {"groups": {}}
     metadata[MARKER_KEY] = now_iso
+    _close_left_out(metadata)
     try:
         atomic_write_json(path, metadata)
     except (OSError, ValueError) as e:

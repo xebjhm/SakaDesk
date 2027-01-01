@@ -552,6 +552,20 @@ class SyncService:
                 error_type=type(e).__name__,
             )
 
+    def _default_over_file(self, metadata: dict[str, Any]) -> bool:
+        """True when ``metadata`` is ``load_metadata``'s default although the
+        stored file exists: it could not be read.
+
+        The default has an explicit ``last_sync: None``; a save leaves the key
+        out instead.
+        """
+        return (
+            "last_sync" in metadata
+            and metadata["last_sync"] is None
+            and self.metadata_file is not None
+            and self.metadata_file.exists()
+        )
+
     async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> bool:
         """Save what phase 1 learned (room state, unread counts, member entries)
         before the long phases, so a run that stops later does not lose it.
@@ -566,17 +580,15 @@ class SyncService:
         """
         early = dict(metadata)
         try:
+            if self._default_over_file(early):
+                logger.warning(
+                    "sync_metadata_early_save_skipped",
+                    service=self._service,
+                    reason="stored_unreadable",
+                )
+                return False
             if "last_sync" in early and early["last_sync"] is None:
-                # load_metadata gives an explicit None for "no file" and for
-                # "file unreadable"; an early save itself leaves the key out.
-                if self.metadata_file is not None and self.metadata_file.exists():
-                    logger.warning(
-                        "sync_metadata_early_save_skipped",
-                        service=self._service,
-                        reason="stored_unreadable",
-                    )
-                    return False
-                del early["last_sync"]
+                del early["last_sync"]  # no file yet: never written as None
             await self.save_metadata(early)
         except Exception as e:
             logger.warning(
@@ -592,6 +604,26 @@ class SyncService:
         )
         return True
 
+    def _run_counts(self, errors: list[BaseException], rooms: int) -> bool:
+        """Whether a run that left ``rooms`` rooms out counts for the marker.
+
+        Only when every failure behind them is the room's own (``failure_code``
+        ``server_error`` or ``sync_failed``); otherwise logs
+        ``first_sync_run_not_counted``.
+        """
+        other = {
+            failure_code(e) if isinstance(e, Exception) else "cancelled" for e in errors
+        } - {"server_error", "sync_failed"}
+        if not other:
+            return True
+        logger.info(
+            "first_sync_run_not_counted",
+            service=self._service,
+            rooms=rooms,
+            reason=",".join(sorted(other)),
+        )
+        return False
+
     async def _record_failed_run(
         self,
         metadata: dict[str, Any],
@@ -602,22 +634,20 @@ class SyncService:
     ) -> None:
         """Count a run in which every room that was tried failed, for the marker.
 
-        It counts as a full run with those rooms left out when every failure
-        is the room's own (``failure_code`` ``server_error`` or
-        ``sync_failed``), so a room that always fails does not keep the
+        It counts as a full run with those rooms left out under the rule of
+        :meth:`_run_counts`, so a room that always fails does not keep the
         service ``pending`` for ever. Nothing is saved when the early save was
         not made: the stored file may be one that could not be read. Never
         fails the run: its own error is the outcome.
         """
-        other = {
-            failure_code(e) if isinstance(e, Exception) else "cancelled" for e in errors
-        } - {"server_error", "sync_failed"}
-        if other or not saved_early:
+        if not self._run_counts(errors, len(left_out_gids)):
+            return
+        if not saved_early:
             logger.info(
                 "first_sync_run_not_counted",
                 service=self._service,
-                reasons=sorted(other) or ["metadata_not_saved"],
                 rooms=len(left_out_gids),
+                reason="metadata_not_saved",
             )
             return
         try:
@@ -1162,6 +1192,8 @@ class SyncService:
         # With the files that failed, they decide whether the end may be called
         # complete and whether ``last_sync`` moves.
         left_out_gids: set[int] = set()
+        # The failures behind them, for the first-sync marker (_run_counts).
+        room_errors: list[BaseException] = []
         left_out: dict[str, int] | None = None
         # C3: a popup call reserved by _notify_new_messages; dispatched after
         # its voice downloads, or abandoned if the run stops first.
@@ -1280,12 +1312,10 @@ class SyncService:
                     reason = None
                     if not (isinstance(raw_groups, list) and not raw_groups):
                         reason = "groups_answer_malformed"
-                    elif metadata_unreadable or await asyncio.to_thread(
-                        first_sync.metadata_unreadable,
-                        self.metadata_file,
-                        self._service,
-                    ):
-                        reason = "metadata_unreadable"  # the file is left alone
+                    else:
+                        metadata = await self.load_metadata(self.metadata_file)
+                        if metadata_unreadable or self._default_over_file(metadata):
+                            reason = "metadata_unreadable"  # the file is left alone
                     if reason is not None:
                         logger.warning(
                             "first_sync_not_marked",
@@ -1293,7 +1323,6 @@ class SyncService:
                             reason=reason,
                         )
                     else:
-                        metadata = await self.load_metadata(self.metadata_file)
                         first_sync.record_run(
                             metadata,
                             set(),
@@ -1349,7 +1378,6 @@ class SyncService:
                         "unread_count": int(g.get("unread_count", 0)),
                     }
 
-                members_errors: list[BaseException] = []
                 rooms_read = 0
                 for g in groups:
                     # S2: the discovering bar moves once per group handled
@@ -1375,7 +1403,7 @@ class SyncService:
                             status_code=getattr(e, "status_code", None),
                         )
                         left_out_gids.add(g["id"])
-                        members_errors.append(e)
+                        room_errors.append(e)
                         continue
                     rooms_read += 1
                     members = _int_id_rows(
@@ -1431,16 +1459,16 @@ class SyncService:
 
                 # Not one open room answered: nothing can be synced, so this is
                 # a failure, never a sync that completed with nothing to do.
-                if members_errors and rooms_read == 0:
+                if room_errors and rooms_read == 0:
                     await self._record_failed_run(
                         metadata,
-                        members_errors,
+                        room_errors,
                         left_out_gids,
                         saved_early=saved_early,
                     )
                     raise RuntimeError(
                         "No room's member list could be read"
-                    ) from members_errors[0]
+                    ) from room_errors[0]
 
                 # Global Media Queue
                 media_queue: list[dict[str, Any]] = []
@@ -1560,6 +1588,7 @@ class SyncService:
                     # Nothing fetched, so no cursor moves and no scan mark: the
                     # next sync retries the room (and its scan) from scratch.
                     deferred_gids.append(gid)
+                    room_errors.append(RateLimitedError("room deferred"))
                     left_out_gids.add(gid)
                     # Count its members as handled so the member bar completes.
                     progress.update(n_tasks)
@@ -1932,6 +1961,7 @@ class SyncService:
                             raise
                         extra_members = []
                         left_out_gids.add(gid)
+                        room_errors.append(e)
                     extra_members = _int_id_rows(
                         extra_members, kind="member", service=self._service
                     )
@@ -2095,6 +2125,7 @@ class SyncService:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
                             left_out_gids.add(gid)
+                            room_errors.append(e)
                             logger.warning(
                                 "past_backfill_failed",
                                 member_id=member_id,
@@ -2115,6 +2146,7 @@ class SyncService:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
                             left_out_gids.add(gid)
+                            room_errors.append(e)
                             logger.warning(
                                 "letters_sync_failed",
                                 member_id=member_id,
@@ -2252,6 +2284,7 @@ class SyncService:
                     if isinstance(res, BaseException):
                         group_errors.append((gid, res))
                         left_out_gids.add(gid)
+                        room_errors.append(res)
                         logger.error(
                             "group_sync_failed",
                             group_id=gid,
@@ -2348,7 +2381,7 @@ class SyncService:
                     if all_failed:
                         await self._record_failed_run(
                             metadata,
-                            members_errors + [err for _, err in group_errors],
+                            room_errors,
                             left_out_gids,
                             saved_early=saved_early,
                         )
@@ -2534,9 +2567,16 @@ class SyncService:
                     first_sync.mark_unreadable_archive(
                         metadata, now_iso, service=self._service
                     )
-                first_sync.record_run(
-                    metadata, left_out_gids, now_iso, service=self._service
-                )
+                # A run with a failure that is not a room's own (network,
+                # disk, rate limit) says nothing about an unfinished first sync.
+                if (
+                    not left_out_gids
+                    or first_sync.is_marked(metadata)
+                    or self._run_counts(room_errors, len(left_out_gids))
+                ):
+                    first_sync.record_run(
+                        metadata, left_out_gids, now_iso, service=self._service
+                    )
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and

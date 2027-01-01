@@ -84,6 +84,7 @@ def test_same_rooms_failing_twice_opens_with_a_count():
         assert record_run(meta, {9}, T2, service=SERVICE) is True  # no new failure
     assert meta["first_sync_completed_at"] == T2
     assert meta["first_sync_left_out_rooms"] == 1
+    assert "first_sync_left_out" not in meta
     assert [(e["event"], e["service"]) for e in logs] == [
         ("first_sync_left_out_run", SERVICE),
         ("first_sync_marked", SERVICE),
@@ -255,3 +256,27 @@ def test_a_failed_write_is_skipped(tmp_path, monkeypatch):
     assert _read(path) == {"last_sync": T1}
     (event,) = [e for e in logs if e["event"] == "first_sync_stamp_failed"]
     assert (event["service"], event["error_type"]) == (SERVICE, "OSError")
+
+
+def test_a_marked_service_keeps_no_left_out_record():
+    meta: dict = {
+        "first_sync_completed_at": T1,
+        "first_sync_left_out": {"gids": [5], "runs": 1},
+    }
+    assert record_run(meta, {9}, T2) is True
+    assert meta == {"first_sync_completed_at": T1, "first_sync_left_out_rooms": 1}
+
+
+def test_stamping_turns_the_left_out_record_into_a_count(tmp_path):
+    path = _write(
+        tmp_path,
+        SERVICE,
+        "sync_metadata.json",
+        {"last_partial_sync": T1, "first_sync_left_out": {"gids": [5, 9], "runs": 1}},
+    )
+    assert stamp_existing(tmp_path, T2) == ([SERVICE], [])
+    assert _read(path) == {
+        "last_partial_sync": T1,
+        "first_sync_completed_at": T2,
+        "first_sync_left_out_rooms": 2,
+    }
