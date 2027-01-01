@@ -34,6 +34,8 @@ export interface EntryState {
   authed: Set<string>
   /** Groups whose session ended: /api/auth/status says so until they log in again. */
   expired: Set<string>
+  /** Groups whose token is being renewed: signed in, but they cannot sync just now. */
+  renewing: Set<string>
   /** Status POST /api/auth/login answers (200, or e.g. 500 for a failed login). */
   loginStatus: number
   /** What /api/auth/geo-availability answers for Yodel. */
@@ -53,8 +55,10 @@ export interface EntryState {
   pickedFolder: string
   /** Free bytes /api/settings/free-space answers (null: the drive cannot be read). */
   freeBytes: number | null
-  /** /api/sync/first-status per service. A run that ends in `complete` turns `pending` into `complete`. */
+  /** /api/sync/first-status per service. A run that ends in `complete` turns `pending` into `complete`, unless the group is in `staysPending`. */
   firstStatus: Record<string, FirstSyncStatus>
+  /** Groups whose run leaves a room out: it ends in `complete`, and the first sync is still pending. */
+  staysPending: Set<string>
   /** The output folder cannot be found: every status is `folder_missing` and every sync start is refused. */
   folderMissing: boolean
   /** /api/sync/progress per service (idle when missing); tests change it to move a sync on or to end it. A start after an ended run sets it to RUNNING. */
@@ -116,6 +120,7 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
   const state: EntryState = {
     authed: new Set(authedAtStart),
     expired: new Set(),
+    renewing: new Set(),
     loginStatus: 200,
     geoBlocked: false,
     loginCalls: [],
@@ -140,6 +145,7 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
         [s, opts.configured && authedAtStart.includes(s) ? 'complete' : 'pending'])),
       ...opts.firstStatus,
     },
+    staysPending: new Set(),
     folderMissing: opts.folderMissing ?? false,
     progress: {},
     syncStarts: [],
@@ -182,11 +188,15 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
 
   // Auth: the catch-all first (later routes win), then the paths the app uses.
   await page.route('**/api/auth/**', (route) => route.abort('blockedbyclient'))
-  // Only a login after a lost session has an expiry here: the app takes such a group as signed in
-  // again only when its token is a new one. It is real time, which a spec with a fixed clock must not get.
+  // A group that is simply signed in has no expiry here: this is real time, which a spec with a fixed
+  // clock must not get. An expired token has one, and the login after it another: the app takes such
+  // a group as signed in again only when its token is a new one.
+  const pinnedAt = Math.floor(Date.now() / 1000)
   const expiresAt = new Map<string, number>()
   const authOf = (service: string) => {
-    if (state.expired.has(service)) return { authenticated: false, token_expired: true, session_expired: true }
+    const expiredToken = { authenticated: false, token_expired: true, expires_at: pinnedAt - 60 }
+    if (state.expired.has(service)) return { ...expiredToken, session_expired: true }
+    if (state.renewing.has(service)) return expiredToken
     const expires = expiresAt.get(service)
     return { authenticated: state.authed.has(service), ...(expires !== undefined ? { expires_at: expires } : {}) }
   }
@@ -258,7 +268,7 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
 
   await page.route((url) => url.pathname === '/api/sync/first-status', (route) => {
     for (const s of known) {
-      if (state.progress[s]?.state === 'complete' && state.firstStatus[s] === 'pending') state.firstStatus[s] = 'complete'
+      if (state.progress[s]?.state === 'complete' && state.firstStatus[s] === 'pending' && !state.staysPending.has(s)) state.firstStatus[s] = 'complete'
     }
     return route.fulfill({
       json: {
@@ -319,7 +329,7 @@ export async function pinEntry(page: Page, opts: EntryOptions = {}): Promise<Ent
           completed,
           failed: failures,
           error_codes: Object.fromEntries(failures.map((s) => [s, state.progress[s].error_code ?? 'sync_failed'])),
-          left_out: { rooms: 0, files: 0 },
+          left_out: { rooms: completed.filter((s) => state.staysPending.has(s)).length, files: 0 },
         },
       },
     })

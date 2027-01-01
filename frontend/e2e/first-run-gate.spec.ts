@@ -24,11 +24,17 @@ const pinPending = (page: Page, opts: EntryOptions = {}) =>
     tosAccepted: true, tourSeen: true, configured: true, services: [H], authed: [H], firstStatus: { [H]: 'pending' }, ...opts,
   })
 
-/** The sync dialog with the numbers of a running sync, and no app behind it. */
-async function expectHeld(page: Page) {
-  await expect(dialog(page, 'Scanning Groups').getByText('5 / 20')).toBeVisible(SLOW)
+/** No app behind the dialog, and no button that would leave it for the app. Call it once the dialog is there. */
+async function expectNoWayPast(page: Page) {
   await expect(page.getByTestId('entry-backdrop')).toBeVisible()
   await expect(rail(page)).toHaveCount(0)
+  for (const name of ['Done', 'Cancel']) await expect(button(page, name)).toHaveCount(0)
+}
+
+/** The sync dialog with the numbers of a running sync. */
+async function expectHeld(page: Page) {
+  await expect(dialog(page, 'Scanning Groups').getByText('5 / 20')).toBeVisible(SLOW)
+  await expectNoWayPast(page)
 }
 
 async function expectOpen(page: Page) {
@@ -47,14 +53,31 @@ async function openRunning(page: Page, state: EntryState) {
   expect(state.startAll).toEqual([{ services: [H], blocking: true }])
 }
 
+/** Every request that the page has sent by now has reached its mock: requests are answered in order. */
+const requestsSettled = (page: Page) => page.evaluate(async () => { await fetch('/api/auth/browser') })
+
+/** Lets the run of a group end, and waits for the first-sync status that the app reads after it. */
+async function endRun(page: Page, state: EntryState, service: string, end: Record<string, unknown>) {
+  const reread = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/sync/first-status', SLOW)
+  state.progress[service] = end
+  await (await reread).response()
+}
+
+const FAILED = "Sync didn't finish"
+
+/** Lets the first sync that runs end with this error code. */
+async function failRun(page: Page, state: EntryState, code: string) {
+  await endRun(page, state, H, failed(code))
+  const ended = dialog(page, FAILED)
+  await expect(ended).toBeVisible(SLOW)
+  await expectNoWayPast(page)
+  return ended
+}
+
 /** Opens the app on a first sync and lets it end with this error code. */
 async function openFailed(page: Page, state: EntryState, code: string) {
   await openRunning(page, state)
-  state.progress[H] = failed(code)
-  const ended = dialog(page, "Sync didn't finish")
-  await expect(ended).toBeVisible(SLOW)
-  await expect(rail(page)).toHaveCount(0)
-  return ended
+  return failRun(page, state, code)
 }
 
 /** From now on, each page remembers whether the app was ever there, however briefly. */
@@ -133,15 +156,18 @@ test.describe('start-up', () => {
 })
 
 test.describe('no group signed in', () => {
+  const noMessagesOnDisk = (page: Page) =>
+    page.route('**/api/content/groups*', (route) => route.fulfill({ json: { groups: [], last_sync: {} } }))
+
   /** In the login dialog of a group that was never signed in, opened from the app. */
   async function signIn(page: Page) {
     await button(dialog(page, 'Login Required'), 'Login').click()
   }
 
-  // PRODUCT-GAP: after a setup without a sign-in the app opens on Blogs, and the Messages icon opens
-  // the login dialog, so the signed-out empty state is not what this path shows; the next test has it.
-  test('a skipped sign-in opens the app after the setup; a later one from the rail leads to the sync dialog', async ({ page }) => {
+  /** A first launch up to the app, with the sign-in skipped and nothing on disk. */
+  async function skipSignIn(page: Page) {
     const state = await pinEntry(page, { tosAccepted: true, tourSeen: true })
+    await noMessagesOnDisk(page)
     state.progress[H] = RUNNING
     await page.goto('/')
     await page.getByRole('button', { name: /日向坂46/ }).click()
@@ -154,7 +180,28 @@ test.describe('no group signed in', () => {
     await expectOpen(page)
     await expectFeature(page, 'Blogs')
     expect(state.startAll).toEqual([])
+    return state
+  }
 
+  // PRODUCT-GAP: the Messages icon opens the login dialog, not the signed-out empty state that the
+  // list has for this. This pins what the app does now; the owner has not decided about it.
+  test('a skipped sign-in, then the Messages icon: its login leads to the sync dialog, then to Messages', async ({ page }) => {
+    const state = await skipSignIn(page)
+    await button(page.getByRole('navigation', { name: 'Features' }), 'Messages').click()
+    await signIn(page)
+    await expectHeld(page)
+    expect(state.loginCalls).toEqual([H])
+    expect(state.startAll).toEqual([{ services: [H], blocking: true }])
+
+    state.progress[H] = COMPLETE
+    await expectOpen(page)
+    await expectFeature(page, 'Messages')
+    expect(state.startAll).toHaveLength(1)
+    expect(state.starts).toEqual([])
+  })
+
+  test('a skipped sign-in, then the menu of the group: its login leads to the sync dialog', async ({ page }) => {
+    const state = await skipSignIn(page)
     await button(rail(page), '日向坂46').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Connect Account' }).click()
     await signIn(page)
@@ -164,16 +211,17 @@ test.describe('no group signed in', () => {
     expect(state.starts).toEqual([])
   })
 
-  test('Messages without a sign-in says so, and its sign-in leads to the sync dialog', async ({ page }) => {
+  test('the empty Messages list offers the sign-in, which leads to the sync dialog', async ({ page }) => {
     const state = await pinPending(page, { authed: [] })
-    await page.route('**/api/content/groups*', (route) => route.fulfill({ json: { groups: [], last_sync: {} } }))
+    await noMessagesOnDisk(page)
     state.progress[H] = RUNNING
     await page.goto('/')
     await expectOpen(page)
-    await expect(page.getByText('Sign in to see the messages of the members you subscribe to.')).toBeVisible(SLOW)
+    const connect = button(page, 'Connect Account')
+    await expect(connect).toBeVisible(SLOW)
     expect(state.startAll).toEqual([])
 
-    await button(page, 'Connect Account').click()
+    await connect.click()
     await signIn(page)
     await expectHeld(page)
     expect(state.startAll).toEqual([{ services: [H], blocking: true }])
@@ -203,7 +251,7 @@ test.describe('while it runs', () => {
     await expect(sync.getByText('60 / 100')).toBeVisible(SLOW)
     await expect(sync.getByText('60 files from last time are already saved.')).toBeVisible()
     await expect(sync.getByTestId('sync-overall-step')).toHaveText('Step 1 of 3')
-    await expect(rail(page)).toHaveCount(0)
+    await expectNoWayPast(page)
   })
 
   const IN_TRAY = 'You can close the window; SakaDesk carries on from the tray.'
@@ -217,7 +265,7 @@ test.describe('while it runs', () => {
       const sync = dialog(page, 'Downloading Media')
       await expect(sync.getByTestId('sync-media-warning')).toContainText(shown, SLOW)
       await expect(sync.getByText(absent)).toHaveCount(0)
-      await expect(rail(page)).toHaveCount(0)
+      await expectNoWayPast(page)
     })
   }
 
@@ -241,6 +289,7 @@ test.describe('a first sync that fails', () => {
     const state = await pinPending(page)
     const ended = await openFailed(page, state, 'network')
     await expect(ended.getByText('The connection was interrupted. Please check your internet and try again.')).toBeVisible()
+    await requestsSettled(page)
     expect(state.startAll).toHaveLength(1)
 
     await button(ended, 'Retry').click()
@@ -249,6 +298,40 @@ test.describe('a first sync that fails', () => {
     expect(state.starts).toEqual([])
     state.progress[H] = COMPLETE
     await expectOpen(page)
+  })
+
+  test('a run that leaves a room out ends with the group still locked: Retry, and no start by itself', async ({ page }) => {
+    const state = await pinPending(page)
+    state.staysPending.add(H)
+    await openRunning(page, state)
+    await endRun(page, state, H, COMPLETE)
+    const ended = dialog(page, 'Synced, with some left for next time')
+    await expect(button(ended, 'Retry')).toBeVisible(SLOW)
+    await expectNoWayPast(page)
+    await requestsSettled(page)
+    expect(state.startAll).toHaveLength(1)
+
+    state.staysPending.delete(H)
+    await button(ended, 'Retry').click()
+    await expectHeld(page)
+    expect(state.startAll).toEqual([{ services: [H], blocking: true }, { services: [H], blocking: true }])
+    state.progress[H] = COMPLETE
+    await expectOpen(page)
+    expect(state.starts).toEqual([])
+  })
+
+  test('a reload on the failure starts the sync once more; when that fails too, Retry is there again', async ({ page }) => {
+    const state = await pinPending(page)
+    await openFailed(page, state, 'network')
+    await page.reload()
+    await expectHeld(page)
+    expect(state.startAll).toHaveLength(2)
+
+    const again = await failRun(page, state, 'network')
+    await expect(button(again, 'Retry')).toBeVisible()
+    await requestsSettled(page)
+    expect(state.startAll).toEqual([{ services: [H], blocking: true }, { services: [H], blocking: true }])
+    expect(state.starts).toEqual([])
   })
 
   test('network: Report opens the report dialog, and closing it returns to the failure', async ({ page }) => {
@@ -283,9 +366,14 @@ test.describe('a first sync that fails', () => {
     expect(state.quits).toBe(1)
 
     state.quitStatus = 202
+    const answered = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/app/quit')
     await button(ended, 'Quit SakaDesk').click()
-    await expect.poll(() => state.quits).toBe(2)
+    expect((await answered).status()).toBe(202)
+    await requestsSettled(page)
+    // Busy until the app closes: the answer was not taken for a failure.
+    await expect(ended.getByTestId('sync-gate-quiet').locator('button[aria-busy="true"]')).toHaveCount(1)
     await expect(unavailable).toHaveCount(0)
+    expect(state.quits).toBe(2)
     await expect(rail(page)).toHaveCount(0)
   })
 
@@ -296,7 +384,6 @@ test.describe('a first sync that fails', () => {
     for (const name of ['Retry', 'Report a problem or idea', 'Sign out of this group', 'Quit SakaDesk']) {
       await expect(button(ended, name)).toBeEnabled()
     }
-    for (const name of ['Done', 'Cancel']) await expect(button(page, name)).toHaveCount(0)
   })
 
   test('the session expires: the login opens over the backdrop, and a new login starts the sync again', async ({ page }) => {
@@ -317,7 +404,55 @@ test.describe('a first sync that fails', () => {
     expect(state.starts).toEqual([])
   })
 
-  test('one of two locked groups expires: Sign in again means that group, also when the other is complete', async ({ page }) => {
+  test('opened again with an expired session: Sign in again for that group, and its login starts the sync', async ({ page }) => {
+    const state = await pinPending(page)
+    state.progress[H] = RUNNING
+    state.expired.add(H)
+    await page.goto('/')
+    const ended = dialog(page, FAILED)
+    await expect(button(ended, 'Sign in again')).toBeVisible(SLOW)
+    await expect(button(ended, 'Retry')).toHaveCount(0)
+    await expectNoWayPast(page)
+    await requestsSettled(page)
+    expect(state.startAll).toEqual([])
+
+    await button(ended, 'Sign in again').click()
+    const login = dialog(page, 'Session Expired')
+    await expect(login).toContainText('日向坂46')
+    await button(login, 'Login').click()
+    await expectHeld(page)
+    expect(state.loginCalls).toEqual([H])
+    expect(state.startAll).toEqual([{ services: [H], blocking: true }])
+    expect(state.starts).toEqual([])
+  })
+
+  test('two groups still locked: Sign in again means the expired one, not the active one that waits for its token', async ({ page }) => {
+    const state = await pinPending(page, { services: [H, S], authed: [H, S], firstStatus: { [H]: 'pending', [S]: 'pending' } })
+    state.progress[S] = RUNNING
+    state.renewing.add(H)
+    state.expired.add(S)
+    await page.goto('/')
+    const ended = dialog(page, FAILED)
+    await expect(button(ended, 'Sign in again')).toBeVisible(SLOW)
+    await expectNoWayPast(page)
+    expect(state.startAll).toEqual([])
+
+    await button(ended, 'Sign in again').click()
+    const login = dialog(page, 'Session Expired')
+    await expect(login).toContainText('櫻坂46')
+    await button(login, 'Login').click()
+    await expectHeld(page)
+    expect(state.loginCalls).toEqual([S])
+    expect(state.startAll).toEqual([{ services: [S], blocking: true }])
+
+    // That group is done, and the other one still holds the screen.
+    await endRun(page, state, S, COMPLETE)
+    await expect(dialog(page, 'Getting ready to sync…')).toBeVisible(SLOW)
+    await expectNoWayPast(page)
+    expect(state.startAll).toHaveLength(1)
+  })
+
+  test('one of two locked groups expires and the other completes: Sign in again means the expired one', async ({ page }) => {
     const state = await pinPending(page, { services: [H, S], authed: [H, S], firstStatus: { [H]: 'pending', [S]: 'pending' } })
     state.progress[H] = RUNNING
     state.progress[S] = RUNNING
@@ -331,9 +466,9 @@ test.describe('a first sync that fails', () => {
     await expect(chip).toContainText('日向坂46 (2/2)', SLOW)
     state.progress[H] = COMPLETE
 
-    const ended = dialog(page, "Sync didn't finish")
+    const ended = dialog(page, FAILED)
     await expect(ended).toBeVisible(SLOW)
-    await expect(rail(page)).toHaveCount(0)
+    await expectNoWayPast(page)
     await button(ended, 'Sign in again').click()
     const login = dialog(page, 'Session Expired')
     await expect(login).toContainText('櫻坂46')
@@ -356,7 +491,7 @@ test.describe('the save folder is missing', () => {
     await page.goto('/')
     const screen = dialog(page, MISSING)
     await expect(screen).toBeVisible(SLOW)
-    await expect(rail(page)).toHaveCount(0)
+    await expectNoWayPast(page)
     for (const name of ['Retry', 'Choose another folder', 'Report a problem or idea', 'Quit SakaDesk']) {
       await expect(button(screen, name)).toBeEnabled()
     }
@@ -369,6 +504,47 @@ test.describe('the save folder is missing', () => {
     await button(screen, 'Retry').click()
     await expectOpen(page)
     await expect.poll(() => state.startAll).toEqual([{ services: [H], blocking: false }])
+  })
+
+  test('it goes while the first sync runs: the folder screen, and the sync starts again once it is back', async ({ page }) => {
+    const state = await pinPending(page)
+    await openRunning(page, state)
+    state.folderMissing = true
+    await endRun(page, state, H, failed('folder_missing'))
+    const screen = dialog(page, MISSING)
+    await expect(screen).toBeVisible(SLOW)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expectNoWayPast(page)
+    await requestsSettled(page)
+    expect(state.startAll).toHaveLength(1)
+
+    state.folderMissing = false
+    await button(screen, 'Retry').click()
+    await expectHeld(page)
+    expect(state.startAll).toEqual([{ services: [H], blocking: true }, { services: [H], blocking: true }])
+    expect(state.starts).toEqual([])
+  })
+
+  test('a start that is refused for it shows the folder screen, and the sync starts once it is back', async ({ page }) => {
+    const state = await pinPending(page)
+    const ended = await openFailed(page, state, 'network')
+    await requestsSettled(page)
+    state.folderMissing = true
+    await button(ended, 'Retry').click()
+    const screen = dialog(page, MISSING)
+    await expect(screen).toBeVisible(SLOW)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expectNoWayPast(page)
+    await requestsSettled(page)
+    // The refused one is the second; no other follows while the folder is missing.
+    expect(state.startAll).toHaveLength(2)
+
+    state.folderMissing = false
+    await button(screen, 'Retry').click()
+    await expectHeld(page)
+    expect(state.startAll).toHaveLength(3)
+    expect(state.startAll[2]).toEqual({ services: [H], blocking: true })
+    expect(state.starts).toEqual([])
   })
 
   test('another, empty folder is saved and is a first sync', async ({ page }) => {
@@ -391,20 +567,46 @@ test.describe('a small, scaled window', () => {
   const SIZE = { width: 911, height: 512 }
   test.use({ viewport: SIZE, deviceScaleFactor: 1.5 })
 
-  /** The dialog fits the window, and each of these can be scrolled to and pressed. */
-  async function expectReachable(box: Locator, actions: Locator[]) {
+  /**
+   * What keeps the user from pressing this element of a dialog; null when nothing does. It scrolls
+   * only what a user can scroll: the nearest box around it with `overflow-y: auto` or `scroll`.
+   * Playwright's own scrolling would also move a box that merely clips (`overflow: hidden`).
+   */
+  const obstacle = (action: Locator) => action.evaluate((el) => {
+    const frame = el.closest('[role="dialog"]')!
+    let scroller = el.parentElement
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller === frame ? null : scroller.parentElement
+    }
+    if (scroller) {
+      const [inner, outer] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()]
+      scroller.scrollTop += (inner.top + inner.bottom - outer.top - outer.bottom) / 2
+    }
+    const at = el.getBoundingClientRect()
+    // Half a pixel for rounding at 1.5 device pixels.
+    const inside = (box: DOMRect) =>
+      at.top >= box.top - 0.5 && at.left >= box.left - 0.5 && at.bottom <= box.bottom + 0.5 && at.right <= box.right + 0.5
+    if (!inside(frame.getBoundingClientRect())) return 'cut off by the dialog'
+    if (scroller && !inside(scroller.getBoundingClientRect())) return 'cut off by the scrolling part'
+    const hit = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2)
+    return el.contains(hit) ? null : 'covered by something else'
+  })
+
+  /** The dialog fits the window and cuts nothing off, and the user can get to each of these. */
+  async function expectReachable(page: Page, box: Locator, parts: Record<string, Locator>) {
+    await expect(rail(page)).toHaveCount(0)
+    // Polled: the dialog opens with a short animation.
     await expect.poll(async () => {
       const at = await box.boundingBox()
-      // Half a pixel for rounding at 1.5 device pixels.
       return !!at && at.x >= -0.5 && at.y >= -0.5 && at.x + at.width <= SIZE.width + 0.5 && at.y + at.height <= SIZE.height + 0.5
     }, { message: 'the dialog fits the window' }).toBe(true)
-    for (const action of actions) {
-      await action.scrollIntoViewIfNeeded()
-      await expect(action).toBeInViewport({ ratio: 0.99 })
-      // Nothing covers it: a trial click checks that without pressing it.
-      await action.click({ trial: true })
+    // The dialog itself clips what does not fit. A pixel for rounding.
+    await expect.poll(() => box.evaluate((el) => el.scrollHeight - el.clientHeight), { message: 'height that the dialog cuts off' }).toBeLessThanOrEqual(1)
+    for (const [name, part] of Object.entries(parts)) {
+      await expect.poll(() => obstacle(part), { message: `what keeps the user from "${name}"` }).toBeNull()
     }
   }
+  const buttons = (scope: Locator, names: string[]) => Object.fromEntries(names.map((name) => [name, button(scope, name)]))
 
   test('the running and the failed first sync', async ({ page }) => {
     const state = await pinPending(page)
@@ -413,12 +615,10 @@ test.describe('a small, scaled window', () => {
     const running = dialog(page, 'Downloading Media')
     await expect(running.getByText('100 / 500')).toBeVisible(SLOW)
     const always = ['Report a problem or idea', 'Sign out of this group', 'Quit SakaDesk']
-    await expectReachable(running, always.map((name) => button(running, name)))
+    await expectReachable(page, running, { 'the step line': running.getByTestId('sync-overall-step'), ...buttons(running, always) })
 
-    state.progress[H] = failed('storage')
-    const ended = dialog(page, "Sync didn't finish")
-    await expect(ended).toBeVisible(SLOW)
-    await expectReachable(ended, ['Retry', ...always].map((name) => button(ended, name)))
+    const ended = await failRun(page, state, 'storage')
+    await expectReachable(page, ended, buttons(ended, ['Retry', ...always]))
   })
 
   test('the missing save folder', async ({ page }) => {
@@ -426,7 +626,7 @@ test.describe('a small, scaled window', () => {
     await page.goto('/')
     const screen = dialog(page, "The save folder can't be found")
     await expect(screen).toBeVisible(SLOW)
-    await expectReachable(screen, ['Retry', 'Choose another folder', 'Report a problem or idea', 'Quit SakaDesk'].map((name) => button(screen, name)))
+    await expectReachable(page, screen, buttons(screen, ['Retry', 'Choose another folder', 'Report a problem or idea', 'Quit SakaDesk']))
   })
 
   test('the folder setup with what to know before the start', async ({ page }) => {
@@ -438,8 +638,8 @@ test.describe('a small, scaled window', () => {
     await expect(setup.getByRole('heading', { name: 'Before you start' })).toBeVisible()
     const space = setup.getByText('Free on this drive: 50.0 GB')
     await expect(space).toBeVisible()
-    await space.scrollIntoViewIfNeeded()
-    await expect(space).toBeInViewport()
-    await expectReachable(setup, [button(setup, 'Browse'), setup.getByRole('checkbox'), button(setup, 'Start Using SakaDesk')])
+    await expectReachable(page, setup, {
+      ...buttons(setup, ['Browse', 'Start Using SakaDesk']), 'the free space': space, 'the blog backup': setup.getByRole('checkbox'),
+    })
   })
 })
