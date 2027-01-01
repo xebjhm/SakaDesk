@@ -39,17 +39,21 @@ UNC path: the user mapped it, and only the typed UNC form is refused. A value
 already saved is not held to these rules (an archive in use must keep
 working); :func:`lexical_problem` and :func:`deep_problem` let a reader log
 what looks wrong.
+
+Free space on the folder's drive is measured here too (:func:`free_space`). It
+only warns: no folder and no sync is refused because of it.
 """
 
 from __future__ import annotations
 
 import ntpath
 import os
+import shutil
 import tempfile
 import threading
 import time
 from pathlib import Path, PureWindowsPath
-from typing import Optional
+from typing import Any, Optional
 
 from backend.services.platform import get_app_data_dir
 
@@ -57,6 +61,8 @@ MAX_OUTPUT_DIR_CHARS = 1024
 MAX_GRANTS = 8
 GRANT_LIFETIME_SECONDS = 600.0
 """How long a pick stays usable."""
+LOW_FREE_BYTES = 2 * 1024**3
+"""Less free space than this on the archive's drive is reported as low."""
 
 _now = time.monotonic
 """The grant clock (tests replace it)."""
@@ -239,6 +245,34 @@ def check_output_dir(raw: object) -> str:
     if not _writable(normal):
         raise OutputDirRejected("not_writable")
     return str(normal)
+
+
+def free_space(path: Path) -> tuple[Optional[int], Optional[int]]:
+    """``(free bytes, total bytes)`` of the drive that holds ``path``.
+
+    Measured at the nearest existing ancestor (``path`` itself when it exists),
+    so nothing is created. ``(None, None)`` on any ``OSError``. Blocking (a
+    sleeping or network drive): never call it on the event loop.
+    """
+    try:
+        folder = next((p for p in (path, *path.parents) if p.exists()), path)
+        usage = shutil.disk_usage(folder)
+    except OSError:
+        return None, None
+    return usage.free, usage.total
+
+
+def space_log_fields(free_bytes: Optional[int]) -> dict[str, Any]:
+    """``free_gb`` (whole GiB, rounded down; None when unknown) and ``low``
+    (under :data:`LOW_FREE_BYTES`; False when unknown)."""
+    if free_bytes is None:
+        return {"free_gb": None, "low": False}
+    return {"free_gb": free_bytes // 1024**3, "low": free_bytes < LOW_FREE_BYTES}
+
+
+def free_space_log_fields(path: Path) -> dict[str, Any]:
+    """:func:`space_log_fields` of :func:`free_space` for ``path``. Blocking."""
+    return space_log_fields(free_space(path)[0])
 
 
 def _expire_locked(now: float) -> None:

@@ -5,6 +5,7 @@ Uses platform-appropriate paths for Windows deployment.
 """
 
 import asyncio
+import os
 import sys
 import threading
 import time
@@ -192,14 +193,18 @@ _MEMORIES_NOTIFY_KEYS = (
 )
 
 
+def _saved_or_default_output_dir(config: dict[str, Any]) -> str:
+    """The saved ``output_dir`` text exactly (POST compares against it), else the default."""
+    saved = config.get("output_dir")
+    if isinstance(saved, str) and saved.strip():
+        return saved
+    return get_default_output_dir()
+
+
 def _settings_response(config: dict[str, Any]) -> SettingsResponse:
     """Build the response from a loaded config (defaults already merged)."""
-    saved = config.get("output_dir")
     return SettingsResponse(
-        # The saved text exactly (POST compares against it), else the default.
-        output_dir=saved
-        if isinstance(saved, str) and saved.strip()
-        else get_default_output_dir(),
+        output_dir=_saved_or_default_output_dir(config),
         auto_sync_enabled=config["auto_sync_enabled"],
         sync_interval_minutes=config["sync_interval_minutes"],
         adaptive_sync_enabled=config["adaptive_sync_enabled"],
@@ -314,6 +319,26 @@ def _output_dir_refused(reason: str, source: str) -> HTTPException:
     )
 
 
+def _output_dir_source(raw: str, current: object) -> str:
+    """Why a page may name the folder ``raw``, or raise HTTP 400 ``not_picked``.
+
+    ``current`` (the saved value), ``default`` or ``picker`` (a fresh, unused
+    pick, which this does not use up). ``current`` is the saved ``output_dir``
+    as loaded. No filesystem call.
+    """
+    if (
+        isinstance(current, str)
+        and current
+        and output_dir_policy.same_dir(raw, current)
+    ):
+        return "current"
+    if output_dir_policy.same_dir(raw, get_default_output_dir()):
+        return "default"
+    if output_dir_policy.has_grant(raw):
+        return "picker"
+    raise _output_dir_refused("not_picked", "api")
+
+
 async def _accept_output_dir(raw: str) -> Optional[str]:
     """The value to save for a requested ``output_dir``, ``None`` for "keep what is saved", or raise HTTP 400 (security audit 2026-11-13).
 
@@ -334,32 +359,64 @@ async def _accept_output_dir(raw: str) -> Optional[str]:
     (``reason``, ``source``); never the path.
     """
     config = await _store_load()
-    current = config.get("output_dir")
-    if (
-        isinstance(current, str)
-        and current
-        and output_dir_policy.same_dir(raw, current)
-    ):
+    source = _output_dir_source(raw, config.get("output_dir"))
+    if source == "current":
         logger.info("output_dir_accepted", source="current")
         return None
-    if output_dir_policy.same_dir(raw, get_default_output_dir()):
-        source = "default"
-        candidate = raw
-    elif output_dir_policy.has_grant(raw):
-        source = "picker"
-        # Atomic and authoritative: the has_grant above is only a cheap early exit.
+    candidate = raw
+    if source == "picker":
+        # Atomic and authoritative: has_grant is only a cheap early exit.
         granted = output_dir_policy.take_grant(raw)
         if granted is None:
             raise _output_dir_refused("not_picked", "api")
         candidate = granted
-    else:
-        raise _output_dir_refused("not_picked", "api")
     try:
         value = await asyncio.to_thread(output_dir_policy.check_output_dir, candidate)
     except output_dir_policy.OutputDirRejected as e:
         raise _output_dir_refused(e.reason, source) from None
     logger.info("output_dir_accepted", source=source)
     return value
+
+
+@router.get("/free-space")
+async def get_free_space(path: Optional[str] = None) -> dict[str, Any]:
+    """Free space on the drive of ``path`` (default: the saved or default output folder).
+
+    A sent ``path`` must be one ``POST /api/settings`` could save: the saved
+    folder (no check), or the default folder or a fresh pick that passes
+    ``output_dir_policy.lexical_problem`` and ``deep_problem``; else 400
+    ``output_dir_rejected`` with that ``reason``. Nothing is created or written
+    (so ``not_writable`` is never answered) and a pick is not used up.
+
+    Answers ``{"path", "free_bytes", "total_bytes", "low"}``; ``path`` is the
+    one sent, or the folder used. The figures are null, and ``low`` False, when
+    the drive cannot be read. It only warns. Logs ``free_space_checked``
+    (``free_gb``, ``low``) at debug; never the path.
+    """
+    config = await _store_load()
+    if path is None:
+        folder = _saved_or_default_output_dir(config)
+    else:
+        folder = path
+        source = _output_dir_source(path, config.get("output_dir"))
+        if source != "current":
+            # The refusing part of check_output_dir, without its write probe.
+            reason = output_dir_policy.lexical_problem(path) or await asyncio.to_thread(
+                output_dir_policy.deep_problem, path
+            )
+            if reason is not None:
+                raise _output_dir_refused(reason, source)
+    free, total = await asyncio.to_thread(
+        output_dir_policy.free_space, Path(os.path.normpath(folder))
+    )
+    fields = output_dir_policy.space_log_fields(free)
+    logger.debug("free_space_checked", **fields)
+    return {
+        "path": folder,
+        "free_bytes": free,
+        "total_bytes": total,
+        "low": fields["low"],
+    }
 
 
 @router.post("", response_model=SettingsResponse)
