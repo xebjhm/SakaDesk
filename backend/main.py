@@ -46,6 +46,12 @@ from backend.services.report_trail import attach_trail  # noqa: E402
 
 attach_trail(log_dir)
 
+# Which versions and what kind of machine this log is from, before the imports
+# below can fail.
+from backend.services.desktop_runtime import log_app_start_info  # noqa: E402
+
+log_app_start_info()
+
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402
@@ -688,9 +694,12 @@ app = AppWithSecurityHeaders(
 from backend.api.errors import (  # noqa: E402
     CodedHTTPException,
     coded_http_exception_handler,
+    unhandled_request_handler,
 )
 
 app.add_exception_handler(CodedHTTPException, coded_http_exception_handler)
+# Anything no route handled: a log line and a coded 500.
+app.add_exception_handler(Exception, unhandled_request_handler)
 
 
 def _is_own_origin(origin: str, host: str) -> bool:

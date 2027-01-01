@@ -3,6 +3,7 @@
 The frontend keys off a stable ``code`` to show a localized, actionable message,
 so errors carry a machine code in addition to the (English, log-friendly)
 ``detail``. ``detail`` stays a plain string for backward compatibility.
+``unhandled_request_handler`` answers, and logs, whatever no route handled.
 """
 
 from typing import Tuple, cast
@@ -10,6 +11,7 @@ from typing import Tuple, cast
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 import httpx
+import structlog
 
 from pysaka import (
     ApiError,
@@ -23,6 +25,9 @@ from backend.services.ai_errors import (
     is_key_rejection,
     is_outside_plan,
 )
+from backend.services.desktop_runtime import error_fields
+
+logger = structlog.get_logger(__name__)
 
 
 class CodedHTTPException(HTTPException):
@@ -41,6 +46,30 @@ async def coded_http_exception_handler(
     return JSONResponse(
         status_code=coded.status_code,
         content={"detail": coded.detail, "code": coded.code},
+    )
+
+
+async def unhandled_request_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Log ``unhandled_request_error`` and answer 500 with ``code="internal"``.
+
+    The line has the method, the route's template (``unmatched`` when no route
+    matched), never the path or query, and where the error was raised
+    (``origin``, ``trace``) without its text.
+    """
+    # Imported here: the coordinator is a service this module does not need.
+    from backend.services.sync_coordinator import error_origin
+
+    route = getattr(request.scope.get("route"), "path", None)
+    logger.error(
+        "unhandled_request_error",
+        method=request.method,
+        route=route or "unmatched",
+        origin=error_origin(exc),
+        **error_fields(exc),
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal Server Error", "code": "internal"},
     )
 
 
