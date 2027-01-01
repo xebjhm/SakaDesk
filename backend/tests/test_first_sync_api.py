@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -13,6 +14,7 @@ from backend.api import settings as settings_api
 from backend.main import app
 from backend.services import first_sync, output_dir_policy, shutdown_state
 from backend.services.auto_sync_scheduler import AutoSyncScheduler
+from backend.services.blog_service import BlogBackupManager
 from backend.services.first_sync import recognise_existing_installs, service_status
 from backend.services.service_utils import get_all_services, get_service_display_name
 from backend.services.settings_store import load_config
@@ -337,7 +339,12 @@ def test_start_is_refused_while_the_folder_is_missing(
 def test_start_goes_on_when_the_folder_was_never_used(
     tmp_settings, tmp_path, fake_coordinator
 ):
-    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path / "new"))
+    _configure(
+        tmp_settings,
+        is_configured=True,
+        output_dir=str(tmp_path / "new"),
+        first_sync_gate=1,
+    )
 
     response = client.post(f"/api/sync/start?service={SERVICE}")
 
@@ -430,7 +437,12 @@ def test_start_up_recognises_before_the_start_up_jobs(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_sync_records_the_folder_it_used(tmp_settings, tmp_path):
-    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+    _configure(
+        tmp_settings,
+        is_configured=True,
+        output_dir=str(tmp_path),
+        first_sync_gate=1,
+    )
     mock_client = MagicMock()
     mock_client.access_token = "tok"
     mock_client.refresh_if_needed = AsyncMock()
@@ -470,3 +482,218 @@ async def test_a_folder_that_cannot_be_saved_does_not_raise(tmp_path):
     assert [(e["event"], e["error_type"]) for e in logs] == [
         ("output_root_seen_not_saved", "PermissionError")
     ]
+
+
+# ── deferred installs ───────────────────────────────────────────────
+
+
+def test_a_deferred_install_is_folder_missing_and_start_is_refused(
+    tmp_settings, tmp_path, fake_coordinator
+):
+    away = tmp_path / "外付け"
+    _configure(tmp_settings, is_configured=True, output_dir=str(away))
+    assert asyncio.run(recognise_existing_installs()) == "deferred"
+
+    assert _status() == {
+        "configured": True,
+        "folder_missing": True,
+        "services": _every("folder_missing"),
+    }
+    response = client.post(f"/api/sync/start?service={SERVICE}")
+
+    assert (response.status_code, response.json()["code"]) == (409, "folder_missing")
+    fake_coordinator.enqueue.assert_not_called()
+    assert not away.exists()
+
+
+def test_a_folder_that_comes_back_is_recognised_without_a_restart(
+    tmp_settings, tmp_path
+):
+    away = tmp_path / "外付け"
+    _configure(tmp_settings, is_configured=True, output_dir=str(away))
+    assert asyncio.run(recognise_existing_installs()) == "deferred"
+
+    _write(away, SERVICE, "sync_metadata.json", {"last_sync": T1})
+
+    assert _status()["services"][SERVICE]["status"] == "complete"
+    assert json.loads(tmp_settings.read_text(encoding="utf-8"))["first_sync_gate"] == 1
+
+
+def test_a_lock_that_clears_reads_complete_never_pending(
+    tmp_settings, tmp_path, monkeypatch
+):
+    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+    # No metadata, and a state file that is held: only the recognition reads it.
+    locked = _write(
+        tmp_path, SERVICE, "sync_state.json", {"room_7": {"history_scanned_at": T1}}
+    )
+    real_read_text = Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if self == locked:
+            raise PermissionError("held")
+        return real_read_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as held:
+        held.setattr(Path, "read_text", read_text)
+        services = _status()["services"]
+    assert services[SERVICE]["status"] == "unknown"
+    assert services[OTHER]["status"] == "pending"
+
+    assert _status()["services"][SERVICE]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_two_callers_do_not_stamp_at_once(tmp_settings, tmp_path, monkeypatch):
+    monkeypatch.setattr(first_sync, "_recognition_lock", asyncio.Lock())
+    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+
+    outcomes = await asyncio.gather(
+        recognise_existing_installs(), recognise_existing_installs()
+    )
+
+    assert sorted(outcomes) == ["already", "stamped"]
+
+
+# ── a change of folder ──────────────────────────────────────────────
+
+
+def _configured_on(tmp_settings: Path, folder: Path) -> None:
+    folder.mkdir()
+    _configure(
+        tmp_settings,
+        is_configured=True,
+        output_dir=str(folder),
+        output_root_seen=str(folder),
+        first_sync_gate=1,
+    )
+
+
+def test_a_change_to_another_archive_reads_complete(tmp_settings, tmp_path):
+    _configured_on(tmp_settings, tmp_path / "first")
+    other = tmp_path / "other"
+    _write(other, SERVICE, "sync_metadata.json", {"last_sync": T1})
+
+    _first_save(other)
+
+    assert _status()["services"][SERVICE]["status"] == "complete"
+    saved = json.loads(tmp_settings.read_text(encoding="utf-8"))
+    assert saved["output_root_seen"] == str(other)
+
+
+def test_a_change_to_an_empty_folder_reads_pending_then_missing(tmp_settings, tmp_path):
+    _configured_on(tmp_settings, tmp_path / "first")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    _first_save(empty)
+    assert _status()["services"] == _every("pending")
+
+    empty.rmdir()
+    assert _status()["services"] == _every("folder_missing")
+
+
+# ── failures ────────────────────────────────────────────────────────
+
+
+def test_a_save_answers_200_when_the_recognition_fails(
+    tmp_settings, tmp_path, monkeypatch
+):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    monkeypatch.setattr(
+        first_sync, "stamp_existing", MagicMock(side_effect=RuntimeError("boom"))
+    )
+
+    with capture_logs() as logs:
+        _first_save(archive)
+
+    assert [
+        e["error_type"] for e in logs if e["event"] == "first_sync_saved_folder_failed"
+    ] == ["RuntimeError"]
+
+
+def test_the_scheduler_is_woken_after_the_recognition(
+    tmp_settings, tmp_path, monkeypatch
+):
+    order: list[str] = []
+
+    async def recognise(config) -> None:
+        order.append("recognise")
+
+    monkeypatch.setattr(first_sync, "recognise_saved_folder", recognise)
+    monkeypatch.setattr(settings_api, "wake_scheduler", lambda: order.append("wake"))
+    folder = tmp_path / "archive"
+    output_dir_policy.grant(str(folder))
+
+    response = client.post(
+        "/api/settings",
+        json={"output_dir": str(folder), "sync_interval_minutes": 30},
+    )
+
+    assert response.status_code == 200
+    assert order == ["recognise", "wake"]
+
+
+def test_start_up_goes_on_when_the_recognition_raises(monkeypatch):
+    async def recognise() -> str:
+        raise PermissionError("held")
+
+    monkeypatch.setattr(first_sync, "recognise_existing_installs", recognise)
+    try:
+        with capture_logs() as logs, TestClient(app) as started:
+            assert started.get("/api/sync/queue").status_code != 500
+    finally:
+        shutdown_state.reset_for_tests()
+
+    assert [
+        e["error_type"]
+        for e in logs
+        if e["event"] == "first_sync_gate_migration_failed"
+    ] == ["PermissionError"]
+
+
+# ── verify and the blog backup ──────────────────────────────────────
+
+
+def _configure_missing(tmp_settings: Path, folder: Path) -> None:
+    _configure(
+        tmp_settings,
+        is_configured=True,
+        output_dir=str(folder),
+        output_root_seen=str(folder),
+        first_sync_gate=1,
+    )
+
+
+@pytest.mark.asyncio
+async def test_verify_refuses_a_missing_folder(tmp_settings, tmp_path):
+    missing = tmp_path / "外付け"
+    _configure_missing(tmp_settings, missing)
+    tracker = MagicMock()
+
+    with patch("backend.services.sync_service.progress_manager") as progress:
+        progress.get.return_value = tracker
+        await SyncService().verify_and_fix_media()
+
+    tracker.error.assert_called_once_with("folder_missing", code="folder_missing")
+    tracker.complete.assert_not_called()
+    assert not missing.exists()
+
+
+@pytest.mark.asyncio
+async def test_the_blog_backup_skips_a_missing_folder(tmp_settings, tmp_path):
+    missing = tmp_path / "外付け"
+    _configure_missing(tmp_settings, missing)
+
+    with (
+        patch("backend.services.blog_service.BlogService") as service,
+        capture_logs() as logs,
+    ):
+        await BlogBackupManager()._run_backup(SERVICE, threading.Event())
+
+    service.assert_not_called()
+    assert [
+        (e["service"], e["reason"]) for e in logs if e["event"] == "blog_backup_skipped"
+    ] == [(SERVICE, "folder_missing")]
+    assert not missing.exists()

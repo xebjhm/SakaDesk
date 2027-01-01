@@ -372,8 +372,9 @@ async def update_settings(update: SettingsUpdate):
     and nothing in the request is saved. Posting the saved folder leaves
     ``output_dir`` untouched; saving a new one forgets every other pick.
 
-    The save that first sets ``is_configured`` then recognises an archive
-    already in the folder (``first_sync.recognise_first_setup``).
+    The save that first sets ``is_configured``, and every accepted change of
+    folder, then recognises an archive already there
+    (``first_sync.recognise_saved_folder``).
 
     Every accepted field is saved in one write, or none is. A null field is
     ignored, except ``translation_target_language``: sent as null it is cleared.
@@ -455,9 +456,9 @@ async def update_settings(update: SettingsUpdate):
 
     config = await _store_update(_apply)
 
-    if first_setup:
+    if first_setup or new_output_dir is not None:
         # Before the scheduler is woken, so no sync runs in between.
-        await first_sync.recognise_first_setup(config)
+        await first_sync.recognise_saved_folder(config)
 
     if new_output_dir is not None:
         output_dir_policy.clear_grants()  # a pick is for one save

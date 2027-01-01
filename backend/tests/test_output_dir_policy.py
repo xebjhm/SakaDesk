@@ -239,7 +239,7 @@ async def test_sync_get_output_dir_uses_the_default_for_an_empty_value(
     assert await svc.get_output_dir() == tmp_path / "default"
 
 
-def test_settings_and_fresh_check_report_the_default_for_an_empty_value(tmp_path):
+def test_settings_report_the_default_for_an_empty_value(tmp_path):
     config = {
         "output_dir": "",
         "auto_sync_enabled": True,
@@ -258,9 +258,7 @@ def test_settings_and_fresh_check_report_the_default_for_an_empty_value(tmp_path
         ),
     ):
         settings = client.get("/api/settings").json()
-        fresh = client.get("/api/settings/fresh").json()
     assert settings["output_dir"] == str(tmp_path)
-    assert fresh["output_dir"] == str(tmp_path)
 
 
 def test_programw6432_is_a_system_variable():

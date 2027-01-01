@@ -7,7 +7,7 @@ the backend so syncing continues while the window is hidden in the tray.
 
 Decision order for each tick (the first match is the logged ``reason``):
 ``shutting_down`` -> ``disabled`` -> ``not_configured`` -> ``folder_missing``
-(the used output folder is gone; also logs ``sync_skipped``) -> ``sequence_active``
+(``first_sync.archive_folder_missing``; also logs ``sync_skipped``) -> ``sequence_active``
 (a first-launch / start-all sequence is running in the sync coordinator) ->
 ``not_selected`` (the service is not on the rail: removed, or never added; when
 the selection cannot be read every service counts as selected) ->

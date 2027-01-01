@@ -5658,6 +5658,15 @@ class BlogBackupManager:
             return
 
         try:
+            from backend.services import first_sync
+
+            # Every trigger comes through here; a backup would make a missing
+            # output folder again.
+            if await first_sync.saved_folder_missing():
+                logger.info(
+                    "blog_backup_skipped", service=service, reason="folder_missing"
+                )
+                return
             logger.info(f"Standalone blog backup started for {service}")
             result = await self._sync_until_stopped(service, cancel_event)
             outcome = result if isinstance(result, dict) else {}

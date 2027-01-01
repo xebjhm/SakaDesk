@@ -138,8 +138,8 @@ def _enqueue_response(service: str, result, running_detail: str) -> dict:
 
 
 async def _refuse_if_folder_missing(endpoint: str) -> None:
-    """409 ``folder_missing`` while the used output folder is gone: a sync would
-    make it again, empty."""
+    """409 ``folder_missing`` while the output folder is missing
+    (``first_sync.archive_folder_missing``): a sync would make it again, empty."""
     if await first_sync.archive_folder_missing(await load_config()):
         logger.warning("sync_refused", endpoint=endpoint, reason="folder_missing")
         raise CodedHTTPException(409, "folder_missing", "output folder missing")

@@ -5,9 +5,11 @@ so it belongs to the archive, not to the app settings. This module alone
 decides the status of a service.
 
 Two settings keys, neither with a default (absent means "never decided"):
-``GATE_KEY`` (1 once installs that synced before the marker existed have been
-recognised, at a start-up or at the first folder save) and ``ROOT_SEEN_KEY``
-(the output folder a sync has used, or whose archive was recognised).
+``GATE_KEY`` (1 once the archive in the output folder has been recognised, see
+:func:`recognise_existing_installs` and :func:`recognise_saved_folder`) and
+``ROOT_SEEN_KEY`` (an output folder that a sync has made or used, or that was
+there when its archive was recognised at a start-up, before a status or a sync,
+or at a folder save).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from typing import Any, Literal, Optional
 
 import structlog
 
+from backend.services import settings_store
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import get_default_output_dir
 from backend.services.settings_store import load_config, update_config
@@ -48,6 +51,8 @@ _METADATA_FILE = "sync_metadata.json"
 _STATE_FILE = "sync_state.json"
 # Runs in a row with the same rooms left out after which the marker is set.
 _RUNS_BEFORE_OPENING = 2
+# One recognition (check, stamp, save the keys) at a time.
+_recognition_lock = asyncio.Lock()
 
 
 def _service_file(output_dir: Path, service: str, name: str) -> Path:
@@ -83,7 +88,7 @@ def _is_marked(metadata: dict[str, Any]) -> bool:
 
 
 def _folder_gone(output_dir: Path, root_seen: Optional[str]) -> bool:
-    """True when a sync has used ``output_dir`` before and it is gone. Blocking."""
+    """True when ``output_dir`` is the recorded folder and it is gone. Blocking."""
     if root_seen != str(output_dir):
         return False
     try:
@@ -97,7 +102,7 @@ def service_status(
 ) -> FirstSyncStatus:
     """The first-sync status of ``service`` in ``output_dir``.
 
-    ``root_seen`` is the output folder a sync has used before: when it is this
+    ``root_seen`` is the recorded folder (``ROOT_SEEN_KEY``): when it is this
     folder and the folder is gone, the answer is ``folder_missing``. Blocking.
     """
     if _folder_gone(output_dir, root_seen):
@@ -259,16 +264,57 @@ def _is_reachable(output_dir: Path) -> bool:
         return False
 
 
-async def archive_folder_missing(config: Mapping[str, Any]) -> bool:
-    """True when ``config`` is configured and its output folder, used before, is gone.
-
-    No sync may start then: it would make the folder again, empty. Touches the
-    disk only once a folder has been recorded.
-    """
-    root_seen = config.get(ROOT_SEEN_KEY)
-    if not config.get("is_configured") or not root_seen:
+def _needs_folder_check(config: Mapping[str, Any]) -> bool:
+    if not config.get("is_configured"):
         return False
-    return await asyncio.to_thread(_folder_gone, _output_dir(config), root_seen)
+    unrecognised = GATE_KEY not in config and bool(config.get("output_dir"))
+    return unrecognised or bool(config.get(ROOT_SEEN_KEY))
+
+
+def _is_folder_missing(config: Mapping[str, Any]) -> bool:
+    """The rule of :func:`archive_folder_missing`. Blocking."""
+    if not _needs_folder_check(config):
+        return False
+    output_dir = _output_dir(config)
+    if GATE_KEY not in config and config.get("output_dir"):
+        # A new setup gets the key at its first save, so this is an older or a
+        # deferred install: its archive is away, not absent.
+        return not _is_reachable(output_dir)
+    return _folder_gone(output_dir, config.get(ROOT_SEEN_KEY))
+
+
+async def archive_folder_missing(config: Mapping[str, Any]) -> bool:
+    """True when ``config`` is configured and its output folder is missing.
+
+    Missing: the recorded folder (``ROOT_SEEN_KEY``) is gone, or a saved folder
+    that was never recognised (no ``GATE_KEY``) cannot be reached. Nothing that
+    writes the archive may start then: it would make the folder again, empty.
+    Touches the disk only in those two cases.
+    """
+    if not _needs_folder_check(config):
+        return False
+    return await asyncio.to_thread(_is_folder_missing, config)
+
+
+async def saved_folder_missing() -> bool:
+    """:func:`archive_folder_missing` of the saved settings, for another event loop.
+
+    The blog backup thread cannot use ``load_config`` (its lock belongs to the
+    server's loop). Settings that cannot be read give False. Never raises for
+    an unreadable file.
+    """
+
+    def check() -> bool:
+        path = settings_store.get_settings_path()
+        config: Any = settings_store.memory_only_settings(path)
+        if config is None:
+            try:
+                config = settings_store.read_settings_file(path)
+            except (OSError, ValueError):
+                return False
+        return isinstance(config, dict) and _is_folder_missing(config)
+
+    return await asyncio.to_thread(check)
 
 
 async def record_root_seen(output_dir: Path, seen: Optional[str]) -> None:
@@ -290,67 +336,102 @@ async def record_root_seen(output_dir: Path, seen: Optional[str]) -> None:
 
 
 async def recognise_existing_installs() -> str:
-    """Once per install: mark the services that synced before the marker existed.
+    """Until ``GATE_KEY`` is saved: mark the services that synced before the marker.
 
-    Returns and logs (``first_sync_gate_migration``, ``outcome``) one of:
-    ``already`` (``GATE_KEY`` present), ``fresh`` (not configured; nothing is
-    written, :func:`recognise_first_setup` does it at the first folder save), ``deferred`` (the output
-    folder cannot be reached, or a service was skipped: the key is not written
-    and the next start tries again; ``skipped`` counts the services) or
-    ``stamped`` (``GATE_KEY`` and ``ROOT_SEEN_KEY`` are saved in one write).
+    Runs at start-up, and again through :func:`recognise_if_due`. Returns and
+    logs (``first_sync_gate_migration``, ``outcome``) one of: ``already``
+    (``GATE_KEY`` present), ``fresh`` (not configured; nothing is written,
+    :func:`recognise_saved_folder` does it at the first folder save),
+    ``deferred`` (the output folder cannot be reached, or a service was
+    skipped: the key is not written and the next call tries again; ``skipped``
+    counts the services) or ``stamped`` (``GATE_KEY`` and ``ROOT_SEEN_KEY`` are
+    saved in one write).
     """
-    config = await load_config()
-    if GATE_KEY in config:
-        return _migration_outcome("already")
-    if not config.get("is_configured"):
-        return _migration_outcome("fresh")
-    output_dir = _output_dir(config)
-    if not await asyncio.to_thread(_is_reachable, output_dir):
-        return _migration_outcome("deferred")
-    skipped = await _stamp_then_mark(output_dir, reachable=True)
-    if skipped:
-        return _migration_outcome("deferred", skipped=skipped)
-    return _migration_outcome("stamped")
+    outcome, _ = await _recognise()
+    return outcome
 
 
-async def recognise_first_setup(config: Mapping[str, Any]) -> None:
-    """The same, at the save that first configured the app (``config``).
+async def _recognise() -> tuple[str, list[str]]:
+    """:func:`recognise_existing_installs`, with the services it skipped."""
+    async with _recognition_lock:
+        config = await load_config()
+        if GATE_KEY in config:
+            return _migration_outcome("already"), []
+        if not config.get("is_configured"):
+            return _migration_outcome("fresh"), []
+        output_dir = _output_dir(config)
+        if not await asyncio.to_thread(_is_reachable, output_dir):
+            return _migration_outcome("deferred"), []
+        skipped = await _stamp_then_mark(output_dir, reachable=True)
+        if skipped:
+            return _migration_outcome("deferred", skipped=len(skipped)), skipped
+        return _migration_outcome("stamped"), []
 
-    An archive already in the chosen folder (a reinstall, lost settings) is
+
+async def recognise_if_due(config: Mapping[str, Any]) -> list[str]:
+    """Try the recognition again while ``config`` is configured without ``GATE_KEY``.
+
+    Called before a status is answered and before a sync starts. Returns the
+    services it could not settle (all of them when it failed, with one
+    ``first_sync_gate_migration_failed``): their archive may predate the
+    marker. Cheap, and nothing is read, when not due. Never raises.
+    """
+    if not config.get("is_configured") or GATE_KEY in config:
+        return []
+    try:
+        _, skipped = await _recognise()
+    except Exception as e:
+        logger.warning("first_sync_gate_migration_failed", error_type=type(e).__name__)
+        return get_all_services()
+    return skipped
+
+
+async def recognise_saved_folder(config: Mapping[str, Any]) -> None:
+    """The same for the folder just saved: the first save, or a change of folder.
+
+    An archive already there (a reinstall, lost settings, another archive) is
     recognised; a folder not made yet has nothing to stamp and gets
-    ``GATE_KEY`` alone. With a service skipped, no key is written and the next
-    start-up tries again. Never raises: the folder save has already happened.
+    ``GATE_KEY`` alone. With a service skipped the key is not kept, so that the
+    next start, status or sync tries again. Never raises: the folder save has
+    already happened.
     """
     try:
-        output_dir = _output_dir(config)
-        reachable = await asyncio.to_thread(_is_reachable, output_dir)
-        skipped = await _stamp_then_mark(output_dir, reachable=reachable)
+        async with _recognition_lock:
+            output_dir = _output_dir(config)
+            reachable = await asyncio.to_thread(_is_reachable, output_dir)
+            skipped = await _stamp_then_mark(output_dir, reachable=reachable)
     except Exception as e:
-        logger.warning("first_sync_first_setup_failed", error_type=type(e).__name__)
+        logger.warning("first_sync_saved_folder_failed", error_type=type(e).__name__)
         return
     logger.info(
-        "first_sync_first_setup",
+        "first_sync_saved_folder",
         outcome="deferred" if skipped else "gate_set",
-        skipped=skipped,
+        skipped=len(skipped),
     )
 
 
-async def _stamp_then_mark(output_dir: Path, *, reachable: bool) -> int:
+async def _stamp_then_mark(output_dir: Path, *, reachable: bool) -> list[str]:
     """Stamp the archive in a reachable ``output_dir``, then save the keys.
 
-    Returns how many services were skipped; with any, no key is saved.
-    ``ROOT_SEEN_KEY`` is saved (with ``GATE_KEY``, in one write) only for a
+    Returns the skipped services. ``GATE_KEY`` is saved when there are none and
+    removed otherwise. ``ROOT_SEEN_KEY`` is saved (in the same write) only for a
     reachable folder.
     """
-    keys: dict[str, Any] = {GATE_KEY: 1}
+    skipped: list[str] = []
     if reachable:
         now_iso = datetime.now(timezone.utc).isoformat()
         _, skipped = await asyncio.to_thread(stamp_existing, output_dir, now_iso)
+
+    def save(saved: dict[str, Any]) -> None:
+        if reachable:
+            saved[ROOT_SEEN_KEY] = str(output_dir)
         if skipped:
-            return len(skipped)
-        keys[ROOT_SEEN_KEY] = str(output_dir)
-    await update_config(lambda saved: saved.update(keys))
-    return 0
+            saved.pop(GATE_KEY, None)
+        else:
+            saved[GATE_KEY] = 1
+
+    await update_config(save)
+    return skipped
 
 
 def _migration_outcome(outcome: str, **counts: int) -> str:
@@ -373,19 +454,28 @@ async def first_status() -> dict[str, Any]:
     """``{"configured", "folder_missing", "services"}`` for every known service.
 
     ``services`` maps each service id to ``{"status", "left_out_rooms"}``. Not
-    configured: every status is ``pending`` and nothing is read from disk.
+    configured: every status is ``pending`` and nothing is read from disk. A
+    recognition that is due runs first; a service it could not settle is
+    ``unknown`` rather than ``pending``.
     """
     config = await load_config()
     configured = bool(config.get("is_configured"))
+    unsettled = await recognise_if_due(config)
     if configured:
+        config = await load_config()
+    if not configured or await archive_folder_missing(config):
+        status = "folder_missing" if configured else "pending"
+        services = {
+            service: {"status": status, "left_out_rooms": 0}
+            for service in get_all_services()
+        }
+    else:
         services = await asyncio.to_thread(
             _service_entries, _output_dir(config), config.get(ROOT_SEEN_KEY)
         )
-    else:
-        services = {
-            service: {"status": "pending", "left_out_rooms": 0}
-            for service in get_all_services()
-        }
+        for service in unsettled:
+            if services[service]["status"] == "pending":
+                services[service]["status"] = "unknown"
     folder_missing = any(
         entry["status"] == "folder_missing" for entry in services.values()
     )

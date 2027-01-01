@@ -142,7 +142,11 @@ class TestStartSyncGuards:
                 svc,
                 "load_app_settings",
                 new_callable=AsyncMock,
-                return_value={"is_configured": True, "output_dir": "/tmp/test"},
+                return_value={
+                    "is_configured": True,
+                    "output_dir": "/tmp/test",
+                    "first_sync_gate": 1,
+                },
             ),
             patch.object(
                 svc,

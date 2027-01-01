@@ -1151,6 +1151,9 @@ class SyncService:
                 )
                 progress.error("folder_missing", code="folder_missing")
                 return False
+            # An archive from before the marker is recognised before this run
+            # records a sync of its own.
+            await first_sync.recognise_if_due(app_settings)
 
             self._resolve_service_paths(app_settings)
             assert self.metadata_file is not None  # set by _resolve_service_paths
@@ -2942,6 +2945,8 @@ class SyncService:
     async def verify_and_fix_media(self) -> dict[str, Any]:
         """Scan every member's messages.json for missing media (absent/0-byte) and
         backfill it using fresh timeline URLs. One-click, per-service, idempotent.
+        With the output folder missing it ends with error code
+        ``folder_missing``.
 
         A run that reached a repair step (it may have written media and
         ``messages.json``) ends, whatever its end, like a sync that did not
@@ -3008,6 +3013,13 @@ class SyncService:
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
                 progress.error("not_configured", code="not_configured")
+                return totals
+
+            if await first_sync.archive_folder_missing(app_settings):
+                logger.warning(
+                    "verify_skipped", service=self._service, reason="folder_missing"
+                )
+                progress.error("folder_missing", code="folder_missing")
                 return totals
 
             self._resolve_service_paths(app_settings)
