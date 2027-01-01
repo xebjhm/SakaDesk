@@ -1132,6 +1132,14 @@ async def test_an_unreadable_list_never_stops_a_sync_and_is_removed(tmp_path):
 HERS_AT, LATER_AT = "2026-11-20T05:00:00Z", "2026-11-20T09:00:00Z"
 
 
+def _dropped(logs: list[Any]) -> dict[str, int]:
+    """The reasons of ``owed_media_dropped`` that counted a file."""
+    reasons = ("on_disk", "given_up", "cursor_held", "room_closed", "room_read")
+    lines = _events(logs, "owed_media_dropped")
+    assert len(lines) <= 1
+    return {r: line[r] for line in lines for r in reasons if line[r]}
+
+
 async def _killed_with_an_unlisted_authors_newest_picture(
     tmp_path: Path, *, url: str | None = None
 ) -> _Archive:
@@ -1178,9 +1186,11 @@ async def test_an_unlisted_authors_expired_link_is_renewed_by_the_read(tmp_path)
         tmp_path, url="https://cdn.example/11.jpg?Expires=1000"
     )
     archive.rows[100][1]["file"] = "https://cdn.example/11.jpg"
-    assert await archive.run() == ["11.jpg"]
+    with capture_logs() as logs:
+        assert await archive.run() == ["11.jpg"]
     assert archive.windows[-1] == [_minus_overlap(HERS_AT)]
     assert not archive.owed.exists()
+    assert _dropped(logs) == {"on_disk": 1}
 
 
 @pytest.mark.parametrize("expired", [False, True])
@@ -1213,13 +1223,88 @@ async def test_every_save_names_the_files_only_the_list_remembers(tmp_path, room
     if room == "closed":
         rooms.append({**_room(9), "state": "closed"})
     manager.client.get_groups = AsyncMock(return_value=rooms)
-    await _sync(tmp_path, manager, rooms)
+    _, _, _, logs = await _sync(tmp_path, manager, rooms)
     saved = [_ids(c.args[0]) for c in manager.save_owed_media.call_args_list]
     # After the resuming phase, after room 7, before the downloads.
     assert saved[:3] == [[1], [7000, 1], [7000, 1]]
     # A closed room never brings the file back, so it is not kept for ever.
     assert saved[3:] == ([[1]] if room == "unknown" else [])
     assert order.count("clear_owed_media") == (0 if room == "unknown" else 1)
+    assert _dropped(logs) == ({} if room == "unknown" else {"room_closed": 1})
+
+
+async def test_a_carried_file_that_was_given_up_leaves_the_list(tmp_path):
+    manager, _ = _owing(tmp_path)
+    owed = manager.load_owed_media.side_effect()["items"][0]
+    owed["state_key"] = "9_5"
+    manager.sync_state = {"9_5": {"last_sync_ts": owed["timestamp"]}}
+    manager.given_up_media = MagicMock(
+        return_value=[{"group_id": 9, "member_id": 5, "message_id": 1}]
+    )
+    _, _, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert _dropped(logs) == {"given_up": 1}
+    assert not _events(logs, "owed_media_kept")
+    manager.clear_owed_media.assert_called_once_with()
+
+
+async def test_a_stop_saves_the_queue_and_the_carried_files_once_each(tmp_path):
+    manager, order = _owing(tmp_path, items=2)
+    elsewhere, hers = manager.load_owed_media.side_effect()["items"]
+    elsewhere["state_key"], hers["state_key"] = "9_5", "7_5"
+    manager.sync_state = {
+        key: {"last_sync_ts": hers["timestamp"]} for key in ("9_5", "7_5")
+    }
+
+    async def sync_member(_session, _group, _member, queue, **_kwargs):
+        queue.append(_item(tmp_path, 7, 7000))
+        queue.append(dict(hers))  # the read queued hers again
+        raise SessionExpiredError("expired")
+
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    with pytest.raises(SessionExpiredError):
+        await _sync(tmp_path, manager, [_room(7)])
+    saved = [_ids(c.args[0]) for c in manager.save_owed_media.call_args_list]
+    assert saved == [[1, 2], [7000, 2, 1]]
+    assert "clear_owed_media" not in order
+
+
+async def test_a_file_whose_message_is_no_longer_offered_is_dropped(tmp_path):
+    archive = await _killed_with_an_unlisted_authors_newest_picture(tmp_path)
+    archive.rows[100].pop(1)
+    with capture_logs() as logs:
+        assert await archive.run(fails=("11.jpg",)) == []
+    assert archive.windows[-1] == [_minus_overlap(HERS_AT)]
+    assert _dropped(logs) == {"room_read": 1}
+    assert not archive.owed.exists()
+
+
+async def test_a_file_that_holds_her_cursor_again_needs_no_list(tmp_path):
+    archive = await _killed_with_an_unlisted_authors_newest_picture(tmp_path)
+    archive.rows[100].append(_row(13, EXTRA["id"], "2026-11-20T06:00:00Z"))
+    with capture_logs() as logs:
+        assert await archive.run(fails=("11.jpg",)) == []
+    assert _dropped(logs) == {"cursor_held": 1}
+    assert not archive.owed.exists()
+    assert await archive.run() == ["11.jpg"]
+
+
+@pytest.mark.parametrize("stored", ["no_entry", "no_cursor"])
+async def test_an_unlisted_author_without_a_stored_cursor_is_carried(tmp_path, stored):
+    archive = await _killed_with_an_unlisted_authors_newest_picture(tmp_path)
+    key = f"100_{EXTRA['id']}"
+    state = archive.manager()
+    if stored == "no_entry":
+        del state.sync_state[key]
+    else:
+        del state.sync_state[key]["last_sync_ts"]
+    assert state.save_sync_state()
+
+    with capture_logs() as logs:
+        assert await archive.run(fails=("11.jpg",)) == []
+    (line,) = _events(logs, "owed_media_unprotected")
+    assert (line["rooms"], line["files"]) == (1, 1)
+    assert archive.windows[-1] == [_minus_overlap(HERS_AT)]
+    assert await archive.run() == ["11.jpg"]
 
 
 # --- the free space at the start ---------------------------------------------------

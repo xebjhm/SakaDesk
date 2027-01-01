@@ -187,9 +187,10 @@ def _unprotected_media(
     """The files of ``items`` that are missing and that nothing but the owed list
     brings back: no ordinary read of the room asks for them again.
 
-    Those of an author outside ``listed`` (the rooms' API member lists) whose
-    cursor is stored without a hold. pysaka writes no hold when the file belongs
-    to her newest message, and the room's window then follows the other members.
+    Those of an author outside ``listed`` (the rooms' API member lists) without a
+    cursor hold: pysaka writes none when the file belongs to her newest message,
+    and the room's window then follows the other members. An author without a
+    stored entry or cursor has nothing that reaches back to it either.
     A file older than her cursor is left out: reading its message again would not
     queue it. So is an item without a ``state_key`` (past messages, letter cards:
     their own flags stay unset). Looks at the disk for the files it returns only.
@@ -205,10 +206,12 @@ def _unprotected_media(
         if (int(room), int(author)) in listed:
             continue
         entry = manager.sync_state.get(state_key)
+        if entry is None:
+            entry = {}
         if not isinstance(entry, dict) or entry.get("media_hold_release_ts"):
             continue
         cursor = entry.get("last_sync_ts")
-        if not isinstance(cursor, str) or timestamp < cursor:
+        if isinstance(cursor, str) and timestamp < cursor:
             continue
         if not media_file_is_present(item["path"]):
             found.append(item)
@@ -940,30 +943,58 @@ class SyncService:
         carried: list[dict[str, Any]],
         listed: set[_MemberKey],
         *,
-        unread: Callable[[int], bool],
+        read: set[int],
+        closed: set[int],
     ) -> list[dict[str, Any]]:
         """What stays in the owed list after phase 3: the missing files that no
         later read would ask for again (:func:`_unprotected_media`).
 
-        From ``queue`` those pysaka has not given up. From ``carried`` only those
-        of rooms this run did not read (``unread``): a room that was read had its
-        chance to queue the file again, and a closed room never will.
+        Files pysaka has given up do not stay. A ``carried`` file that was not
+        queued again stays only when its room was not read: a room in ``read``
+        had its chance to queue it, and a ``closed`` one never will.
+        The ``carried`` files that do not stay are counted by reason
+        (``owed_media_dropped``): ``on_disk``, ``given_up``, ``cursor_held`` (queued
+        again, and now her cursor waits for it), ``room_closed``, ``room_read``.
         """
         if self.manager is None:
             raise RuntimeError("SyncManager not initialized")
-        waiting = [i for i in carried if unread(_room_of(i))]
+
+        def file_of(item: dict[str, Any]) -> tuple[Any, Any]:
+            return item.get("state_key"), item.get("message_id")
+
+        waiting = [i for i in carried if _room_of(i) not in read | closed]
         kept = _unprotected_media(self.manager, _with_carried(queue, waiting), listed)
-        if kept:
-            given_up = await self._given_up_media(self.manager) or set()
-            kept = [
-                i
-                for i in kept
-                if (
-                    *(int(part) for part in i["state_key"].split("_")),
-                    i.get("message_id"),
-                )
-                not in given_up
-            ]
+        given_up: set[tuple[Any, Any]] = set()
+        if kept or carried:
+            given_up = {
+                (f"{gid}_{mid}", message_id)
+                for gid, mid, message_id in await self._given_up_media(self.manager)
+                or ()
+            }
+        kept = [i for i in kept if file_of(i) not in given_up]
+
+        staying = {file_of(i) for i in kept}
+        queued = {file_of(i): i for i in queue}
+        dropped = dict.fromkeys(
+            ("on_disk", "given_up", "cursor_held", "room_closed", "room_read"), 0
+        )
+        for item in carried:
+            file = file_of(item)
+            if file in staying:
+                continue
+            # Queued again, its folder may have another name by now.
+            if media_file_is_present(queued.get(file, item)["path"]):
+                dropped["on_disk"] += 1
+            elif file in given_up:
+                dropped["given_up"] += 1
+            elif file in queued:
+                dropped["cursor_held"] += 1
+            elif _room_of(item) in closed:
+                dropped["room_closed"] += 1
+            else:
+                dropped["room_read"] += 1
+        if any(dropped.values()):
+            logger.info("owed_media_dropped", service=self._service, **dropped)
         return kept
 
     async def _save_owed_media(self, queue: list[dict[str, Any]]) -> bool:
@@ -1739,7 +1770,6 @@ class SyncService:
                 progress.set_completed(len(groups))
                 # Build task list
                 tasks = []
-                room_ids = {g["id"] for g in groups}
                 metadata = await self.load_metadata(self.metadata_file)
 
                 phase = "discovering"
@@ -3071,7 +3101,8 @@ class SyncService:
                     media_queue,
                     carried,
                     listed,
-                    unread=lambda gid: gid in left_out_gids or gid not in room_ids,
+                    read=set(tasks_by_group) - left_out_gids,
+                    closed={g["id"] for g in groups if g.get("state") == "closed"},
                 )
                 if kept:
                     logger.info(
