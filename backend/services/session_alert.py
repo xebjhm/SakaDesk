@@ -16,9 +16,10 @@ allows one renewal attempt every ``MARKED_RETRY_SECONDS``, so a session that was
 only unreachable (offline) recovers by itself: the caller calls ``clear`` when
 that retry refreshes the token for real (outcome ``ok``), which removes the
 badge and the tooltip line. A completed sync clears only ``refresh_failed``
-marks (``clear_unless_expired``): pysaka reads a persistent 401/403 as "no
-groups", so a sync that completes proves nothing about an ``expired`` mark. State is in memory for this app run. Logs ids,
-kinds and reasons only.
+marks (``clear_unless_expired``). pysaka raises when the room list is refused (a
+lasting 401, a 403) and never answers "no groups" for it, so a completed sync
+did reach the service; an ``expired`` mark still waits for the login or logout.
+State is in memory for this app run. Logs ids, kinds and reasons only.
 """
 
 from __future__ import annotations

@@ -1,6 +1,7 @@
 """The first-sync marker and the status of a service."""
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,8 @@ from structlog.testing import capture_logs
 
 from backend.services import first_sync
 from backend.services.first_sync import (
+    ALL_FAILED_MIN_GAP_SECONDS,
+    ALL_FAILED_RUNS_TO_OPEN,
     left_out_rooms,
     record_run,
     service_status,
@@ -256,6 +259,87 @@ def test_a_failed_write_is_skipped(tmp_path, monkeypatch):
     assert _read(path) == {"last_sync": T1}
     (event,) = [e for e in logs if e["event"] == "first_sync_stamp_failed"]
     assert (event["service"], event["error_type"]) == (SERVICE, "OSError")
+
+
+# --- runs that read no room ------------------------------------------------------
+
+
+def _at(seconds: int) -> str:
+    return (datetime.fromisoformat(T1) + timedelta(seconds=seconds)).isoformat()
+
+
+def _empty_run(meta: dict, seconds: int, gids: frozenset[int] = frozenset({5})) -> bool:
+    return record_run(meta, set(gids), _at(seconds), service=SERVICE, no_room_read=True)
+
+
+def test_all_failed_runs_open_only_when_well_apart():
+    assert (ALL_FAILED_RUNS_TO_OPEN, ALL_FAILED_MIN_GAP_SECONDS) == (3, 600)
+    meta: dict = {}
+    assert _empty_run(meta, 0) is False
+    assert _empty_run(meta, 600) is False
+    assert meta["first_sync_left_out"] == {
+        "gids": [5],
+        "runs": 2,
+        "empty_runs": 2,
+        "empty_at": _at(600),
+    }
+    assert _empty_run(meta, 1200) is True
+    assert meta == {
+        "first_sync_completed_at": _at(1200),
+        "first_sync_left_out_rooms": 1,
+    }
+
+
+@pytest.mark.parametrize("counted", [1, 2])
+def test_an_all_failed_run_too_soon_changes_nothing(counted):
+    meta: dict = {}
+    for n in range(counted):
+        _empty_run(meta, n * 600)
+    before = json.loads(json.dumps(meta))
+    last = (counted - 1) * 600
+    with capture_logs() as logs:
+        assert _empty_run(meta, last + 5) is False
+        assert _empty_run(meta, last + 599) is False
+    assert meta == before
+    assert [(e["event"], e["reason"], e["service"], e["rooms"]) for e in logs] == [
+        ("first_sync_run_not_counted", "too_soon", SERVICE, 1)
+    ] * 2
+    # The gap is counted from the last counted run, not from the last try.
+    assert _empty_run(meta, last + 600) is (counted == 2)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{}, {"empty_runs": 2, "empty_at": "x"}, {"empty_runs": 2, "empty_at": T2}],
+    ids=["none", "not_a_time", "in_the_future"],
+)
+def test_without_a_usable_time_an_all_failed_run_is_the_first(fields):
+    meta: dict = {"first_sync_left_out": {"gids": [5], "runs": 1, **fields}}
+    assert _empty_run(meta, 0) is False
+    record = meta["first_sync_left_out"]
+    assert (record["empty_runs"], record["empty_at"]) == (1, _at(0))
+
+
+def test_an_all_failed_run_after_a_partial_one_is_the_first_of_its_kind():
+    meta: dict = {}
+    record_run(meta, {5}, _at(0))
+    assert _empty_run(meta, 1) is False
+    assert meta["first_sync_left_out"]["empty_runs"] == 1
+
+
+def test_a_partial_run_after_an_all_failed_one_keeps_its_own_rule():
+    meta: dict = {}
+    _empty_run(meta, 0, frozenset({5, 9}))
+    assert record_run(meta, {9}, _at(1)) is True  # rooms were read
+    assert meta["first_sync_left_out_rooms"] == 1
+
+
+def test_a_new_failing_room_starts_the_all_failed_count_again():
+    meta: dict = {}
+    _empty_run(meta, 0)
+    _empty_run(meta, 600)
+    assert _empty_run(meta, 1200, frozenset({5, 9})) is False
+    assert meta["first_sync_left_out"]["empty_runs"] == 1
 
 
 def test_a_marked_service_keeps_no_left_out_record():

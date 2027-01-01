@@ -37,6 +37,7 @@ from backend.tests.test_sync_outcome import (
     MARKER,
     MEMBERS,
     _assert_stopped_for_storage,
+    _failing_for,
     _manager,
     _room,
     _sync,
@@ -306,6 +307,25 @@ async def test_the_popup_voice_stays_in_the_list_and_in_the_tracker(tmp_path):
     assert ids(built.call_args) == [10, 11]
     settled = [ids(c) for c in built.return_value.settle.call_args_list]
     assert settled == [[10], [11], [10, 11]]
+
+
+async def test_the_popup_voice_shares_the_runs_connection_question(tmp_path):
+    member_dir = tmp_path / "日向坂46" / "messages" / "1 g" / "2 m"
+    manager, seen = popup._manager(member_dir, items=[(10, "voice"), (11, "picture")])
+    real = SyncService._download_media
+    probes: list[Any] = []
+
+    async def download(self, *args, connection_probe=None, **kwargs):
+        probes.append(connection_probe)
+        await real(self, *args, connection_probe=connection_probe, **kwargs)
+
+    with patch.object(SyncService, "_download_media", download):
+        _, tasks = await popup._run(tmp_path, manager)
+    await popup._close(tasks)
+    assert seen == [[10], [11]]
+    voice, rest = probes
+    assert isinstance(voice, ConnectionProbe)
+    assert voice is rest
 
 
 async def test_a_full_disk_while_settling_stops_the_run(tmp_path):
@@ -1378,7 +1398,6 @@ def _assert_stopped_for_network(
     progress.complete.assert_not_called()
     assert saved["last_sync"] == BEFORE
     assert "last_partial_sync" not in saved
-    assert MARKER not in saved
     assert LEFT_OUT not in saved
     (line,) = _events(logs, "sync_stopped")
     assert (line["reason"], line["phase"]) == ("network", "downloading")
@@ -1394,6 +1413,7 @@ async def test_a_chunk_with_no_success_ends_the_run_as_network(tmp_path):
     assert manager.process_media_queue.await_count == 1
     manager.client.get_profile.assert_awaited_once()
     _assert_stopped_for_network(done, progress, saved, logs)
+    assert saved[MARKER] > BEFORE  # every room was read
     manager.clear_owed_media.assert_not_called()
     assert len(manager.save_owed_media.call_args.args[0]) == 150
     manager.settle_media_run.assert_not_called()
@@ -1418,6 +1438,7 @@ async def test_a_connection_lost_midway_stops_after_the_first_empty_chunk(tmp_pa
     done, progress, saved, logs = await _sync(tmp_path, manager, [_room(7)])
     assert calls == 2
     _assert_stopped_for_network(done, progress, saved, logs)
+    assert saved[MARKER] > BEFORE  # every room was read
     (line,) = _events(logs, "media_connection_lost")
     assert (line["processed"], line["remaining"]) == (100, 50)
 
@@ -1433,6 +1454,53 @@ async def test_a_question_without_an_answer_in_time_is_a_lost_connection(tmp_pat
     with patch(f"{SS}.CONNECTION_PROBE_TIMEOUT", 0.01):
         done, progress, saved, logs = await _sync(tmp_path, manager, [_room(7)])
     _assert_stopped_for_network(done, progress, saved, logs)
+    assert saved[MARKER] > BEFORE  # every room was read
+
+
+async def test_a_first_sync_cut_off_in_the_downloads_opens_without_a_last_sync(
+    tmp_path,
+):
+    manager, _ = _recording(tmp_path, [7], files=60)
+    _offline(manager)
+    done, progress, saved, logs = await _sync(
+        tmp_path, manager, [_room(7)], last_sync=None
+    )
+    assert done is False
+    progress.error.assert_called_once_with("network", code="network")
+    assert isinstance(saved[MARKER], str)
+    assert "last_sync" not in saved
+    assert len(_events(logs, "first_sync_marked")) == 1
+    assert len(manager.save_owed_media.call_args.args[0]) == 60
+    manager.clear_owed_media.assert_not_called()
+
+
+async def test_a_lost_connection_with_a_room_left_out_sets_no_marker(tmp_path):
+    manager, _ = _recording(tmp_path, [7, 8], files=60)
+    rows = manager.client.get_messages.return_value
+    manager.client.get_messages = _failing_for(8, ApiError("private", 503), rows)
+    _offline(manager)
+    rooms = [_room(7), _room(8)]
+    done, progress, saved, logs = await _sync(tmp_path, manager, rooms)
+    _assert_stopped_for_network(done, progress, saved, logs)
+    assert MARKER not in saved
+
+
+async def test_a_marker_that_cannot_be_saved_keeps_the_network_outcome(tmp_path):
+    manager, _ = _recording(tmp_path, [7], files=60)
+    _offline(manager)
+    real = SyncService._save_stopped_run
+
+    async def save(self, *args, **kwargs):
+        self.save_metadata = AsyncMock(side_effect=PermissionError("private"))
+        await real(self, *args, **kwargs)
+
+    with patch.object(SyncService, "_save_stopped_run", save):
+        done, progress, saved, logs = await _sync(tmp_path, manager, [_room(7)])
+    _assert_stopped_for_network(done, progress, saved, logs)
+    assert MARKER not in saved
+    (line,) = _events(logs, "first_sync_mark_failed")
+    assert line["error_type"] == "PermissionError"
+    assert "private" not in str(logs)
 
 
 @pytest.mark.parametrize(
@@ -1592,6 +1660,7 @@ async def test_only_an_answer_that_is_there_is_remembered(tmp_path):
     done, progress, saved, logs = await _sync(tmp_path, manager, [_room(7)])
     assert manager.client.get_profile.await_count == 2
     _assert_stopped_for_network(done, progress, saved, logs)
+    assert saved[MARKER] > BEFORE  # every room was read
     assert len(_events(logs, "media_connection_lost")) == 2
     manager.clear_owed_media.assert_not_called()
 

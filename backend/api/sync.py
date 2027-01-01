@@ -47,10 +47,9 @@ async def run_sync_task(service: str, include_inactive: bool, force_resync: bool
 
     Only a sync that completed (``start_sync`` returned True) counts: it calls
     ``session_alert.clear_unless_expired`` (resets strikes and cooldown and
-    removes a ``refresh_failed`` mark; an ``expired`` mark stays, because pysaka
-    reads a persistent 401/403 as "no groups"). A no-op (already running, not
-    configured) or a swallowed generic failure logs
-    ``sync_session_success_skipped`` instead.
+    removes a ``refresh_failed`` mark; an ``expired`` mark stays until a login
+    or logout). A no-op (already running, not configured) or a swallowed generic
+    failure logs ``sync_session_success_skipped`` instead.
     """
     sync_service = get_sync_service(service)
     progress = progress_manager.get(service)

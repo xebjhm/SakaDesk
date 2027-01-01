@@ -563,6 +563,31 @@ async def test_two_callers_do_not_stamp_at_once(tmp_settings, tmp_path, monkeypa
     assert sorted(outcomes) == ["already", "stamped"]
 
 
+@pytest.mark.asyncio
+async def test_a_status_waits_for_a_save_in_progress(
+    tmp_settings, tmp_path, monkeypatch
+):
+    lock = asyncio.Lock()
+    monkeypatch.setattr(first_sync, "_recognition_lock", lock)
+    _configure(
+        tmp_settings,
+        is_configured=True,
+        output_dir=str(tmp_path),
+        output_root_seen=str(tmp_path),
+        first_sync_gate=1,
+    )
+    path = _write(tmp_path, SERVICE, "sync_metadata.json", "{")  # not readable now
+
+    async with lock:  # as ``keeping_marker`` does around a sync's save
+        asked = asyncio.create_task(first_sync.first_status())
+        done, _ = await asyncio.wait({asked}, timeout=0.2)
+        assert not done
+        path.write_text(json.dumps({"first_sync_completed_at": T1}), encoding="utf-8")
+
+    answer = await asyncio.wait_for(asked, timeout=5)
+    assert answer["services"][SERVICE]["status"] == "complete"
+
+
 # ── a change of folder ──────────────────────────────────────────────
 
 

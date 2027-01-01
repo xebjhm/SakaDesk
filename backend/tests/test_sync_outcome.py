@@ -904,17 +904,22 @@ def _offline() -> ApiError:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("what", ["get_members", "get_messages"])
-async def test_one_room_account_failing_twice_for_room_reasons_opens_with_a_count(
+async def test_one_room_account_failing_three_times_well_apart_opens_with_a_count(
     tmp_path, what
 ):
     rooms = [_room(100)]
     saved: dict[str, Any] = {}
-    for run in (1, 2):
+    start = datetime(2027, 1, 2, tzinfo=timezone.utc)
+    # The second run comes seconds after the first (a retry): not counted.
+    for seconds in (0, 5, 600, 1200):
         manager = _all_unread(rooms, ApiError("private", 503), what)
-        done, progress, saved, _ = await _sync(tmp_path, manager, rooms, **saved)
+        with time_machine.travel(start + timedelta(seconds=seconds), tick=False):
+            done, progress, saved, logs = await _sync(tmp_path, manager, rooms, **saved)
         assert done is False  # still an error to the user
         progress.error.assert_called_once_with("server_error", code="server_error")
-        assert (MARKER in saved) is (run == 2)
+        assert (MARKER in saved) is (seconds == 1200)
+        skipped = [e for e in logs if e["event"] == "first_sync_run_not_counted"]
+        assert [e["reason"] for e in skipped] == ["too_soon"] * (seconds == 5)
     assert saved["first_sync_left_out_rooms"] == 1
     assert saved["last_sync"] == BEFORE
 
@@ -976,8 +981,9 @@ async def test_a_failed_run_between_two_partial_runs_does_not_advance_the_count(
 @pytest.mark.parametrize("answer", [None, {"id": 1}, [{"id": "../x"}]])
 async def test_a_malformed_room_list_does_not_set_the_marker(tmp_path, answer):
     done, progress, saved, logs = await _sync(tmp_path, _manager(answer), [])
-    assert done is True
-    progress.complete.assert_called_once_with()
+    assert done is False
+    progress.error.assert_called_once_with("server_error", code="server_error")
+    progress.complete.assert_not_called()
     assert saved == {}
     (line,) = [e for e in logs if e["event"] == "first_sync_not_marked"]
     assert line["reason"] == "groups_answer_malformed"

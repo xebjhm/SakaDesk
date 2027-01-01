@@ -40,7 +40,9 @@ logger = structlog.get_logger(__name__)
 FirstSyncStatus = Literal["complete", "pending", "unknown", "folder_missing"]
 
 MARKER_KEY = "first_sync_completed_at"
-# Rooms the latest unfinished first sync left out: {"gids": [int], "runs": int}.
+# Rooms the latest counted run of an unfinished first sync left out:
+# {"gids": [int], "runs": int}. A run that read no room adds "empty_runs" (such
+# runs in a row) and "empty_at" (its time).
 LEFT_OUT_KEY = "first_sync_left_out"
 # How many rooms the latest full run left out, once the marker is set.
 OPENED_WITH_KEY = "first_sync_left_out_rooms"
@@ -54,8 +56,14 @@ _METADATA_FILE = "sync_metadata.json"
 _STATE_FILE = "sync_state.json"
 # Runs in a row with the same rooms left out after which the marker is set.
 _RUNS_BEFORE_OPENING = 2
-# One recognition (check, stamp, save the keys) or metadata save of a sync at a
-# time, so neither writes over what the other has just written.
+# The same for runs that read no room at all (a maintenance page, an outage):
+# this many, each at least this long after the one counted before.
+ALL_FAILED_RUNS_TO_OPEN = 3
+ALL_FAILED_MIN_GAP_SECONDS = 600
+# One recognition (check, stamp, save the keys), metadata save of a sync or read
+# for a status at a time: no write goes over what another has just written, and
+# no status reads a file while it is being replaced (on Windows that fails).
+# Not reentrant: nothing that holds it may ask for a status.
 _recognition_lock = asyncio.Lock()
 
 
@@ -199,18 +207,34 @@ def left_out_rooms(output_dir: Path, service: str) -> int:
     return count if type(count) is int and count > 0 else 0
 
 
+def _seconds_between(earlier: Any, later: str) -> Optional[float]:
+    """Seconds from ``earlier`` to ``later``; None when either is not a time
+    with a zone, or ``earlier`` is the later one (the clock was set back)."""
+    try:
+        gap = datetime.fromisoformat(later) - datetime.fromisoformat(earlier)
+    except (TypeError, ValueError):
+        return None
+    seconds = gap.total_seconds()
+    return seconds if seconds >= 0 else None
+
+
 def record_run(
     metadata: dict[str, Any],
     left_out_gids: set[int],
     now_iso: str,
     *,
     service: Optional[str] = None,
+    no_room_read: bool = False,
 ) -> bool:
-    """Note a run that went through all phases; True when the marker is set after it.
+    """Note a counted run; True when the marker is set after it.
 
     Edits ``metadata`` in place. With no room left out the marker is set (an
     earlier value is kept). With rooms left out and no marker yet, the marker is
     set once a second run in a row leaves out no room the run before did not.
+    A run with ``no_room_read`` follows a stricter rule, whatever came before
+    it: the marker is set at the ``ALL_FAILED_RUNS_TO_OPEN``-th such run in a
+    row, and one within ``ALL_FAILED_MIN_GAP_SECONDS`` of the one before changes
+    nothing (``first_sync_run_not_counted reason=too_soon``).
     With the marker set, ``OPENED_WITH_KEY`` holds how many rooms this run left
     out (absent when none) and there is no ``LEFT_OUT_KEY``; the marker is
     never unset.
@@ -233,9 +257,20 @@ def record_run(
         )
         return True
 
-    runs = 1
+    runs = empty_runs = 1
     previous = metadata.get(LEFT_OUT_KEY)
     if isinstance(previous, dict):
+        gap = None
+        if no_room_read:
+            gap = _seconds_between(previous.get("empty_at"), now_iso)
+            if gap is not None and gap < ALL_FAILED_MIN_GAP_SECONDS:
+                logger.info(
+                    "first_sync_run_not_counted",
+                    service=service,
+                    rooms=len(left_out_gids),
+                    reason="too_soon",
+                )
+                return False
         gids, count = previous.get("gids"), previous.get("runs")
         if (
             isinstance(gids, list)
@@ -243,14 +278,24 @@ def record_run(
             and all(gid in gids for gid in left_out_gids)
         ):
             runs = count + 1
-    metadata[LEFT_OUT_KEY] = {"gids": sorted(left_out_gids), "runs": runs}
+            empty = previous.get("empty_runs")
+            if gap is not None and type(empty) is int:
+                empty_runs = empty + 1
+    record: dict[str, Any] = {"gids": sorted(left_out_gids), "runs": runs}
+    if no_room_read:
+        record |= {"empty_runs": empty_runs, "empty_at": now_iso}
+    metadata[LEFT_OUT_KEY] = record
     logger.info(
         "first_sync_left_out_run",
         service=service,
         rooms=len(left_out_gids),
-        runs=runs,
+        runs=empty_runs if no_room_read else runs,
+        no_room_read=no_room_read,
     )
-    if runs < _RUNS_BEFORE_OPENING:
+    if no_room_read:
+        if empty_runs < ALL_FAILED_RUNS_TO_OPEN:
+            return False
+    elif runs < _RUNS_BEFORE_OPENING:
         return False
     metadata.pop(LEFT_OUT_KEY, None)
     metadata[MARKER_KEY] = now_iso
@@ -614,9 +659,11 @@ async def first_status() -> dict[str, Any]:
             for service in get_all_services()
         }
     else:
-        services = await asyncio.to_thread(
-            _service_entries, _output_dir(config), config.get(ROOT_SEEN_KEY)
-        )
+        # A read during a sync's save would answer "unknown" for one poll.
+        async with _recognition_lock:
+            services = await asyncio.to_thread(
+                _service_entries, _output_dir(config), config.get(ROOT_SEEN_KEY)
+            )
         # A file may have become readable since the retry: not yet settled.
         held = {*unsettled, *_unsettled(config)}
         if GATE_KEY not in config and config.get("output_dir"):

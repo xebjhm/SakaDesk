@@ -761,9 +761,10 @@ class SyncService:
     ) -> None:
         """Count a run in which every room that was tried failed, for the marker.
 
-        It counts as a full run with those rooms left out under the rule of
-        :meth:`_run_counts`, so a room that always fails does not keep the
-        service ``pending`` for ever. Nothing is saved when the early save was
+        It counts under the rule of :meth:`_run_counts`, as a run that read no
+        room (``first_sync.record_run``: several, well apart, are needed), so
+        rooms that always fail do not keep the service ``pending`` for ever and
+        a short outage does not open it. Nothing is saved when the early save was
         not made: the stored file may be one that could not be read. Never
         fails the run: its own error is the outcome.
         """
@@ -777,6 +778,52 @@ class SyncService:
                 reason="metadata_not_saved",
             )
             return
+        await self._save_stopped_run(
+            metadata,
+            left_out_gids,
+            no_room_read=True,
+            failed_event="first_sync_run_not_saved",
+        )
+
+    async def _mark_history_read(
+        self, metadata: dict[str, Any], *, saved_early: bool
+    ) -> None:
+        """Set the first-sync marker for a run whose downloads were cut off after
+        every room was read: the history is on disk, only files are missing.
+
+        Nothing is done when the marker is there, or (``first_sync_not_marked``)
+        when the early save was not made: the stored file may be one that could
+        not be read. ``last_sync`` is not touched. Never fails the run: a save
+        that fails only logs ``first_sync_mark_failed``.
+        """
+        if first_sync.is_marked(metadata):
+            return
+        if not saved_early:
+            logger.info(
+                "first_sync_not_marked",
+                service=self._service,
+                reason="metadata_not_saved",
+            )
+            return
+        await self._save_stopped_run(
+            metadata,
+            set(),
+            no_room_read=False,
+            failed_event="first_sync_mark_failed",
+        )
+
+    async def _save_stopped_run(
+        self,
+        metadata: dict[str, Any],
+        left_out_gids: set[int],
+        *,
+        no_room_read: bool,
+        failed_event: str,
+    ) -> None:
+        """Record a run that ends with an error for the marker, and save.
+
+        A failure only logs ``failed_event``: the run's own error is the outcome.
+        """
         try:
             if metadata.get("last_sync") is None:
                 metadata.pop("last_sync", None)  # never written as None
@@ -785,11 +832,12 @@ class SyncService:
                 left_out_gids,
                 datetime.now(timezone.utc).isoformat(),
                 service=self._service,
+                no_room_read=no_room_read,
             )
             await self.save_metadata(metadata)
         except Exception as e:
             logger.warning(
-                "first_sync_run_not_saved",
+                failed_event,
                 service=self._service,
                 error_type=type(e).__name__,
             )
@@ -1646,7 +1694,8 @@ class SyncService:
         including "no groups" and a run that left some rooms or files for the
         next sync), which proves the session works. Returns False
         when a sync was already running, configuration is incomplete, the used
-        output folder is gone (error code ``folder_missing``), or a
+        output folder is gone (error code ``folder_missing``), the room list
+        holds no usable row (``server_error``), or a
         generic error was swallowed (reported through ``progress.error``).
         ``SessionExpiredError`` / ``RefreshFailedError`` / cancellation raise.
 
@@ -1661,8 +1710,9 @@ class SyncService:
         A connection that goes away during the downloads of phase 3
         (``MediaConnectionLost``, see :meth:`_download_media`) ends the run the
         same way with error code ``network`` (``sync_stopped``): the files still
-        owed stay listed, no failed try is settled, and neither ``last_sync`` nor
-        the first-sync marker moves. While resuming it only ends those downloads.
+        owed stay listed, no failed try is settled and ``last_sync`` does not
+        move. The first-sync marker is set when no room was left out
+        (:meth:`_mark_history_read`). While resuming it only ends those downloads.
         A media host that is down while the API answers is not detected. A loss
         inside a chunk where some files landed, or in a last chunk under
         ``MEDIA_LOST_CHUNK_MIN``, ends as "complete with files left out".
@@ -1877,6 +1927,9 @@ class SyncService:
                             service=self._service,
                             reason=reason,
                         )
+                        if reason == "groups_answer_malformed":
+                            # Not a sync of nothing: the answer was not usable.
+                            raise ApiError("No usable row in the room list")
                     else:
                         first_sync.record_run(
                             metadata,
@@ -3176,6 +3229,7 @@ class SyncService:
                             on_item=on_item,
                             media_run=media_run,
                             tracker=tracker,
+                            connection_probe=connection,
                         )
                         voice_downloaded = downloaded[0]
                     logger.info(
@@ -3193,14 +3247,21 @@ class SyncService:
                 if media_count:
                     logger.info("Downloading media files", media_count=media_count)
 
-                    await self._download_media(
-                        session,
-                        to_download,
-                        on_item=on_item,
-                        media_run=media_run,
-                        tracker=tracker,
-                        connection_probe=connection,
-                    )
+                    try:
+                        await self._download_media(
+                            session,
+                            to_download,
+                            on_item=on_item,
+                            media_run=media_run,
+                            tracker=tracker,
+                            connection_probe=connection,
+                        )
+                    except MediaConnectionLost:
+                        if not left_out_gids:
+                            await self._mark_history_read(
+                                metadata, saved_early=saved_early
+                            )
+                        raise
 
                     # Files answered with 403 count as a failed try only when this
                     # sync fetched another file. Before the given-up list is read
