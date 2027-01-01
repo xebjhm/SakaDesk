@@ -12,8 +12,11 @@ import { cspDirectiveCode as codeSlug } from '../security/cspViolations';
 const MAX_EVENTS = 10;
 const WINDOW_MS = 60_000;
 
-/** A V8 (`at fn (url:line:col)`) or `fn@url:line:col` stack frame in a script URL. */
-const STACK_FRAME = /^(?:\s+at\s.*?|[^\s@]*@)((?:https?|file):\/\/[^\s()]+):(\d+):(\d+)\)?$/;
+/**
+ * A V8 stack frame (`at url:line:col` or `at fn (url:line:col)`) in a script URL. Whitespace
+ * or `(` must precede the scheme, so the http part of a `blob:http://…` frame never matches.
+ */
+const STACK_FRAME = /^\s*at (?:.*?[\s(])?((?:https?|file):\/\/[^\s()]+):(\d+):(\d+)\)?$/;
 
 /** The only values `name` takes, besides `unknown`. */
 const BUILT_IN_NAMES = new Set([
@@ -77,8 +80,11 @@ function rejectionFields(event: Event): ClientLogFields {
     const reason: unknown = (event as PromiseRejectionEvent).reason;
     const name = errorCode(reason);
     if (!isThrown(reason) || typeof reason.stack !== 'string') return { name };
-    // V8 starts the stack with `Name: message`: skip it, so a message that reads like a
-    // frame is never parsed.
+    // V8 (the app's WebView2) starts the stack with `Name: message`, and only `at ` lines
+    // after it are read. While `message` is as constructed, no message text is parsed. If it
+    // was changed afterwards the old header cannot be found, and an old message line that
+    // itself reads as an `at ` frame would be taken: that can still only yield a script
+    // base name and two numbers, never other text.
     const header = reason.message ? reason.stack.indexOf(`: ${reason.message}`) : -1;
     const frames = header < 0 ? reason.stack : reason.stack.slice(header + 2 + reason.message.length);
     for (const text of frames.split('\n')) {
@@ -95,16 +101,18 @@ export function installGlobalErrorLog(target: EventTarget = window): void {
 
     let sent: number[] = [];
     let busy = false;
-    const record = (kind: 'js_error' | 'js_rejection', read: () => ClientLogFields) => {
+    const record = (kind: 'js_error' | 'js_rejection', event: Event) => {
         // An error raised while one is being recorded is not recorded in turn.
         if (busy) return;
         busy = true;
         try {
+            // The message is only compared here, never sent.
+            if (kind === 'js_error' && RESIZE_NOTICE.test((event as ErrorEvent).message)) return;
             const now = Date.now();
             sent = sent.filter((at) => now - at < WINDOW_MS && at <= now);
             if (sent.length < MAX_EVENTS) {
                 sent.push(now);
-                clientLog(kind, read());
+                clientLog(kind, kind === 'js_error' ? errorFields(event) : rejectionFields(event));
             }
         } catch {
             // A handler that throws would raise the very event it listens for, and
@@ -113,11 +121,6 @@ export function installGlobalErrorLog(target: EventTarget = window): void {
             busy = false;
         }
     };
-    target.addEventListener('error', (event) => {
-        // The message is only compared here, never sent.
-        if (RESIZE_NOTICE.test((event as ErrorEvent).message)) return;
-        record('js_error', () => errorFields(event));
-    });
-    target.addEventListener('unhandledrejection', (event) =>
-        record('js_rejection', () => rejectionFields(event)));
+    target.addEventListener('error', (event) => record('js_error', event));
+    target.addEventListener('unhandledrejection', (event) => record('js_rejection', event));
 }

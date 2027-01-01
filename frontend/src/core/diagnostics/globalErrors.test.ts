@@ -56,6 +56,41 @@ describe('installGlobalErrorLog', () => {
         });
     });
 
+    it.each([
+        'data:text/javascript,throw new Error()',
+        'blob:http://127.0.0.1:8000/1b4e28ba-2fa1-11d2-883f-0016d3cca427',
+    ])('sends no script for %s', (filename) => {
+        installed().dispatchEvent(errorEvent({ filename }));
+        expect(vi.mocked(clientLog).mock.calls).toEqual([
+            ['js_error', { name: 'typeerror', line: 10, col: 5 }],
+        ]);
+    });
+
+    it('sends only the base name of a file URL', () => {
+        installed().dispatchEvent(errorEvent({ filename: 'file:///C:/Users/somebody/AppData/x.js' }));
+        expect(vi.mocked(clientLog).mock.calls[0][1]?.script).toBe('x');
+    });
+
+    it.each([
+        '    at blob:http://127.0.0.1:8000/1b4e28ba-2fa1:1:5',
+        '    at run (blob:http://127.0.0.1:8000/1b4e28ba-2fa1:1:5)',
+    ])('takes nothing from a blob frame: %s', (frame) => {
+        const reason = new TypeError(SECRET);
+        reason.stack = `TypeError: ${SECRET}\n${frame}`;
+        installed().dispatchEvent(rejection(reason));
+        expect(vi.mocked(clientLog).mock.calls).toEqual([['js_rejection', { name: 'typeerror' }]]);
+    });
+
+    it('reads only `at ` lines when the message changed after construction', () => {
+        const reason = new Error('changed');
+        reason.stack = 'Error: original\nload@http://localhost/private-name.js:1:2\n'
+            + '    at http://localhost:3000/assets/chunk.js:7:3';
+        installed().dispatchEvent(rejection(reason));
+        expect(clientLog).toHaveBeenCalledWith('js_rejection', {
+            name: 'error', script: 'chunk', line: 7, col: 3,
+        });
+    });
+
     it('logs a rejection whose reason is not an Error as unknown', () => {
         installed().dispatchEvent(rejection({ message: SECRET, constructor: { name: SECRET } }));
         expect(vi.mocked(clientLog).mock.calls).toEqual([['js_rejection', { name: 'unknown' }]]);
@@ -106,12 +141,16 @@ describe('installGlobalErrorLog', () => {
     });
 
     it('neither throws nor logs again when logging fails', () => {
-        const target = installed();
+        const target = new EventTarget();
+        const add = vi.spyOn(target, 'addEventListener');
+        installGlobalErrorLog(target);
+        // Called directly: `dispatchEvent` would report a listener's throw, not pass it on.
+        const onError = add.mock.calls.find(([type]) => type === 'error')?.[1] as EventListener;
         vi.mocked(clientLog).mockImplementation(() => {
             target.dispatchEvent(errorEvent());
             throw new Error('log down');
         });
-        expect(() => target.dispatchEvent(errorEvent())).not.toThrow();
+        expect(() => onError(errorEvent())).not.toThrow();
         expect(clientLog).toHaveBeenCalledTimes(1);
         // The shared test teardown logs too: it must not meet the throwing stand-in.
         vi.mocked(clientLog).mockReset();
