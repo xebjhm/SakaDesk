@@ -1288,7 +1288,8 @@ class SyncService:
         length / mute fill (``media_data_fill_stopped``).
 
         An interrupted run keeps what it finished: a room read for the first
-        time is marked as read in phase 2, each member's cursor moves as her
+        time is marked as read in phase 2 (after phase 3 when an author outside
+        its member list queued media), each member's cursor moves as her
         media lands, and the media still owed is saved (``save_owed_media``)
         after every room, before the downloads and when the run stops early.
         The list is removed once phase 3 has run to its end.
@@ -1313,12 +1314,14 @@ class SyncService:
         self._task = asyncio.current_task()
         progress = progress_manager.get(self._service)
         # Rooms whose one-time history scan archived every author's messages
-        # in phase 2 and in which someone had a cursor before this run. Marked
-        # scanned only after phase 3 (media) finishes, so a sync that stops
-        # before then scans them again and their recovered photos/videos are
-        # not stranded: those older than the cursor do not hold it. A room read
-        # for the first time is marked in phase 2 (see _mark_scanned_rooms).
-        scan_complete_gids: list[int] = []
+        # in phase 2, but with media that a later sync might not ask for again,
+        # each with the reason: someone had a cursor before this run (older
+        # files do not hold it: ``earlier_cursors``) or an extra author queued
+        # media (``extra_author_media``). Marked scanned only after phase 3
+        # (media) finishes, so a sync that stops before then scans them again
+        # and those files are not stranded. Every other room is marked in
+        # phase 2 (see _mark_scanned_rooms).
+        scan_complete_gids: dict[int, Optional[str]] = {}
         # Every media file this run queued.
         media_queue: list[dict[str, Any]] = []
         # Whether the saved list of owed media needs nothing more from this
@@ -1753,13 +1756,20 @@ class SyncService:
                 # at a time, each with the queue as it is at its turn, so an older
                 # and shorter list never lands last.
                 owed_lock = asyncio.Lock()
+                # Length of the queue in the last successful save. Nothing leaves
+                # the queue in phase 2, so the same length is the same files.
+                owed_saved_items = 0
 
                 async def save_owed_after_room() -> None:
+                    nonlocal owed_saved_items
                     async with owed_lock:
-                        # Nothing queued, or a full drive: the run is stopping
-                        # and saves once more at its end.
-                        if media_queue and disk_full is None:
-                            await self._save_owed_media(media_queue)
+                        # Nothing queued since then, or a full drive: the run is
+                        # stopping and saves once more at its end.
+                        items = len(media_queue)
+                        if items == owed_saved_items or disk_full is not None:
+                            return
+                        if await self._save_owed_media(media_queue):
+                            owed_saved_items = items
 
                 def defer_room(
                     gid: int, scan: bool, n_tasks: int
@@ -2213,10 +2223,12 @@ class SyncService:
                     # API members' sync_member results, for SVC-I2 below.
                     api_counts: dict[int, Any] = {}
                     scan_new = 0
+                    extra_queued_media = False
                     for idx, (task, member_ts) in enumerate(run_list):
                         stop_if_disk_full()
                         is_extra = idx >= n_api
                         member_id = task["member"]["id"]
+                        member_queue_start = len(media_queue)
                         member_prefetched = all_messages
 
                         # SVC-I9: bound the FIRST sync of a cursor-less member to
@@ -2390,6 +2402,12 @@ class SyncService:
                                 error_type=type(e).__name__,
                             )
                         deferred_media[0] += len(media_queue) - queued_before
+                        # Messages, past messages and letter cards alike. The
+                        # queue is shared and only grows here, so a file of
+                        # another room may count too (the mark is then only
+                        # later than needed), but hers is never missed.
+                        if is_extra and len(media_queue) > member_queue_start:
+                            extra_queued_media = True
                         members_in_progress.pop((gid, member_id), None)
                         m_name = task["member"]["name"]
                         if scan_holder[0] is None:
@@ -2403,11 +2421,15 @@ class SyncService:
                     # The one-time scan counts as done only once every
                     # author's messages in the fetched timeline are on disk;
                     # otherwise the next sync scans again. A complete room is
-                    # marked here only when nobody in it had a cursor before:
-                    # then every queued file holds its author's cursor, and the
-                    # next sync asks for it again whatever happens now. Rows
-                    # older than an earlier cursor do not hold it, so a room
-                    # with one is marked after phase 3 (its media).
+                    # marked here only when the next sync asks for every queued
+                    # file again whatever happens now: nobody in it had a cursor
+                    # before, and only listed members queued media. They are
+                    # synced every time, from a window that starts at or before
+                    # their cursors. Otherwise it is marked after phase 3 (its
+                    # media): rows older than an earlier cursor do not hold it,
+                    # and an extra author is synced only when the window has
+                    # rows of hers, while her newest message, her past messages
+                    # and her letter cards leave no hold that would widen it.
                     if scan:
                         complete = await self.manager.room_archive_complete(
                             group, all_messages
@@ -2415,10 +2437,14 @@ class SyncService:
                         first_read = not extra_cursors and all(
                             ts is None for _, ts in run_list
                         )
-                        if complete and first_read:
-                            self._mark_scanned_rooms([gid], when="after_history")
+                        if complete and first_read and not extra_queued_media:
+                            self._mark_scanned_rooms({gid: None}, when="after_history")
                         elif complete:
-                            scan_complete_gids.append(gid)
+                            scan_complete_gids[gid] = (
+                                "extra_author_media"
+                                if first_read
+                                else "earlier_cursors"
+                            )
                         else:
                             # pysaka logs which author is incomplete and why.
                             logger.warning("room_history_scan_incomplete", group_id=gid)
@@ -2941,7 +2967,7 @@ class SyncService:
             # sees it complete.
             call_abort_reason = "cancelled"
             logger.warning("Sync cancelled", service=self._service)
-            self._defer_scan_marks(scan_complete_gids, "cancelled")
+            self._defer_scan_marks(list(scan_complete_gids), "cancelled")
             self._log_deferred_skip(deferred_media[0], deferred_finalized, "cancelled")
             with contextlib.suppress(Exception):
                 progress.error("CANCELLED")
@@ -2954,7 +2980,7 @@ class SyncService:
             # which the frontend keys on to open the re-login modal (SVC-I1).
             # A generic progress.error here would make those detail
             # strings unreachable, so re-raise instead.
-            self._defer_scan_marks(scan_complete_gids, type(e).__name__)
+            self._defer_scan_marks(list(scan_complete_gids), type(e).__name__)
             self._log_deferred_skip(
                 deferred_media[0], deferred_finalized, type(e).__name__
             )
@@ -2962,7 +2988,7 @@ class SyncService:
                 await self._save_owed_media_on_stop(media_queue)
             raise
         except Exception as e:
-            self._defer_scan_marks(scan_complete_gids, type(e).__name__)
+            self._defer_scan_marks(list(scan_complete_gids), type(e).__name__)
             self._log_deferred_skip(
                 deferred_media[0], deferred_finalized, type(e).__name__
             )
@@ -3279,22 +3305,25 @@ class SyncService:
                 error_type=type(e).__name__,
             )
 
-    def _mark_scanned_rooms(self, gids: list[int], *, when: str) -> None:
+    def _mark_scanned_rooms(self, gids: dict[int, Optional[str]], *, when: str) -> None:
         """Record the one-time history scan of each room in ``gids`` as done.
 
         ``when`` names the rule that applied (logged with each room as
         ``room_history_marked``): ``after_history``, right after the room's scan
-        in phase 2, for a room in which nobody had a cursor before the run; or
-        ``after_media``, once phase 3 (media download) has finished, for a room
-        in which someone had. A room whose mark
-        cannot be saved (an exception, or ``mark_history_scanned`` returning
-        False) is logged and simply scanned again next sync; it never
-        fails the sync. ``gids`` is emptied, so a later error in this run does
-        not report these rooms as deferred.
+        in phase 2, for a room in which nobody had a cursor before the run and no
+        author outside its member list queued media; or ``after_media``, once
+        phase 3 (media download) has finished, for every other room. The value of
+        each room is why it had to wait, logged as ``reason``
+        (``earlier_cursors`` or ``extra_author_media``; None: not logged).
+
+        A room whose mark cannot be saved (an exception, or
+        ``mark_history_scanned`` returning False) is logged and simply scanned
+        again next sync; it never fails the sync. ``gids`` is emptied, so a
+        later error in this run does not report these rooms as deferred.
         """
         if self.manager is None:
             raise RuntimeError("SyncManager not initialized")
-        for gid in gids:
+        for gid, reason in gids.items():
             try:
                 saved = self.manager.mark_history_scanned(gid)
             except Exception as e:
@@ -3310,7 +3339,12 @@ class SyncService:
                 logger.warning("room_history_scan_mark_failed", group_id=gid)
                 continue
             logger.info("room_history_scan_marked", group_id=gid)
-            logger.info("room_history_marked", group_id=gid, when=when)
+            logger.info(
+                "room_history_marked",
+                group_id=gid,
+                when=when,
+                **({"reason": reason} if reason else {}),
+            )
         gids.clear()
 
     @staticmethod

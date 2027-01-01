@@ -32,6 +32,8 @@ from backend.tests.test_sync_service_core import (
 pytestmark = pytest.mark.asyncio
 
 SS = "backend.services.sync_service"
+# Posts in the room but is not in its member list (graduated).
+EXTRA = {"id": 5, "name": "月丘 みのり"}
 
 
 def _item(tmp_path: Path, gid: int, mid: int) -> dict[str, Any]:
@@ -106,6 +108,7 @@ async def test_first_read_room_is_marked_before_the_media_phase(tmp_path):
     manager.mark_history_scanned.assert_called_once_with(7)
     (line,) = _events(logs, "room_history_marked")
     assert (line["group_id"], line["when"]) == (7, "after_history")
+    assert "reason" not in line
 
 
 @pytest.mark.parametrize("who", ["listed", "extra_without_a_hold"])
@@ -122,6 +125,46 @@ async def test_room_with_earlier_cursors_is_marked_only_after_the_media_phase(
     assert order.index("mark_history_scanned:8") > order.index("process_media_queue")
     (line,) = _events(logs, "room_history_marked")
     assert (line["group_id"], line["when"]) == (8, "after_media")
+    assert line["reason"] == "earlier_cursors"
+
+
+@pytest.mark.parametrize(
+    "queued_by", [None, "sync_member", "backfill_past_messages", "sync_letters"]
+)
+async def test_an_extra_authors_media_delays_the_mark_of_a_first_read_room(
+    tmp_path, queued_by
+):
+    """No later sync has to ask for it: she is synced only when she has rows in
+    the window, and nothing says that media of hers is missing."""
+    manager, order = _recording(tmp_path, [7])
+    manager.extra_room_members = AsyncMock(return_value=[EXTRA])
+    listed_sync = manager.sync_member.side_effect
+
+    def queues(step: str) -> Any:
+        async def call(session, group, member, media_queue=None, **kwargs):
+            if member["id"] != EXTRA["id"]:
+                if step == "sync_member":
+                    return await listed_sync(session, group, member, media_queue)
+                return 0
+            if step == queued_by:
+                media_queue.append(_item(tmp_path, 7, 7999))
+            return 1 if step == "sync_member" else 0
+
+        return AsyncMock(side_effect=call)
+
+    for step in ("sync_member", "backfill_past_messages", "sync_letters"):
+        setattr(manager, step, queues(step))
+    _, _, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    (line,) = _events(logs, "room_history_marked")
+    marked_early = order.index("mark_history_scanned:7") < order.index(
+        "process_media_queue"
+    )
+    assert marked_early is (queued_by is None)
+    assert (line["when"], line.get("reason")) == (
+        ("after_history", None)
+        if queued_by is None
+        else ("after_media", "extra_author_media")
+    )
 
 
 async def test_incomplete_room_is_not_marked_at_all(tmp_path):
@@ -272,6 +315,15 @@ async def test_owed_list_is_saved_per_room_and_cleared_at_the_end(tmp_path):
         return save(queue)
 
     manager.save_owed_media = MagicMock(side_effect=saving)
+    rows = manager.client.get_messages.return_value
+
+    async def get_messages(_session, gid, **_kwargs):
+        # Each room queues its file only once the one before is being saved.
+        while manager.save_owed_media.call_count < gids.index(gid):
+            await asyncio.sleep(0.001)
+        return rows
+
+    manager.client.get_messages = AsyncMock(side_effect=get_messages)
     await _sync(tmp_path, manager, [_room(gid) for gid in gids])
     assert manager.save_owed_media.call_count == len(gids) + 1
     assert order[-1] != "save_owed_media" and "clear_owed_media" in order
@@ -300,8 +352,38 @@ async def test_saves_never_overlap_and_never_shrink(tmp_path):
 
     manager.save_owed_media = MagicMock(side_effect=save)
     await _sync(tmp_path, manager, [_room(gid) for gid in gids])
-    assert overlapped == [False] * 4
+    # How many depends on which rooms finish during a save: one that held their
+    # files too is not repeated. The last is the save before the downloads.
+    assert len(landed) >= 2
     assert landed == sorted(landed) and landed[-1] == 3
+    assert not any(overlapped)
+
+
+@pytest.mark.parametrize("first_save", [True, False])
+async def test_a_room_that_queued_nothing_saves_only_what_is_not_saved_yet(
+    tmp_path, first_save
+):
+    manager, _ = _recording(tmp_path, [7, 8])
+    queueing = manager.sync_member.side_effect
+
+    async def sync_member(session, group, member, queue, **kwargs):
+        if group["id"] == 8:
+            return 1
+        return await queueing(session, group, member, queue, **kwargs)
+
+    rows = manager.client.get_messages.return_value
+
+    async def get_messages(_session, gid, **_kwargs):
+        while gid == 8 and not manager.save_owed_media.called:
+            await asyncio.sleep(0.001)
+        return rows
+
+    manager.client.get_messages = AsyncMock(side_effect=get_messages)
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    manager.save_owed_media = MagicMock(side_effect=[first_save, True, True])
+    await _sync(tmp_path, manager, [_room(7), _room(8)])
+    # Room 7, room 8 only when 7's save failed, and before the downloads.
+    assert manager.save_owed_media.call_count == (2 if first_save else 3)
 
 
 async def test_a_run_without_media_saves_no_list(tmp_path):
@@ -454,78 +536,191 @@ async def test_a_stop_after_the_list_was_cleared_saves_nothing(tmp_path):
     assert order[-1] == "clear_owed_media"
 
 
-# --- two runs on pysaka's real SyncManager -----------------------------------------
+# --- several runs on pysaka's real SyncManager --------------------------------------
+
+
+def _row(mid: int, author: int, at: str, *, picture: bool = False) -> dict[str, Any]:
+    row = _make_message(mid, author, at)
+    if not picture:
+        return {**row, "type": "text"}
+    url = f"https://cdn.example/{mid}.jpg"
+    return {**row, "type": "picture", "text": "", "file": url}
+
+
+class _Archive:
+    """Only the client is a stand-in, and every run reads from the disk what the
+    last one left. ``rows`` is each room's timeline."""
+
+    def __init__(self, tmp_path: Path, rows: dict[int, list[dict[str, Any]]]) -> None:
+        self.tmp_path = tmp_path
+        self.folder = tmp_path / "日向坂46"
+        self.folder.mkdir()
+        self.owed = self.folder / SyncManager.OWED_MEDIA_FILE
+        self.rows = rows
+        self.rooms = [_room(gid) for gid in rows]
+        # The ``since_ts`` of every timeline request, by run.
+        self.windows: list[list[str | None]] = []
+        self.client = _manager(self.rooms).client
+        self.client.get_past_messages = AsyncMock(return_value=[])
+        self.client.get_letters = AsyncMock(return_value=[])
+        self.client.get_member = AsyncMock(return_value=EXTRA)
+        self.client.take_unavailable_reason = MagicMock(return_value=None)
+        self.client.get_messages = AsyncMock(side_effect=self._get_messages)
+
+    async def _get_messages(self, _session, gid, since_ts=None, **_kwargs):
+        self.windows[-1].append(since_ts)
+        return [
+            r
+            for r in self.rows[gid]
+            if since_ts is None or r["published_at"] >= since_ts
+        ]
+
+    def manager(self) -> SyncManager:
+        return SyncManager(self.client, self.folder)
+
+    async def run(
+        self, *, fails: tuple[str, ...] = (), killed_at: tuple[str, ...] = ()
+    ) -> list[str]:
+        """One sync; the names of the files it fetched. A file of ``fails`` is
+        not fetched, one of ``killed_at`` cancels the run."""
+        fetched: list[str] = []
+
+        async def download(_session, _url, path, *_args, **_kwargs):
+            if path.name in killed_at:
+                raise asyncio.CancelledError
+            if path.name in fails:
+                return False
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"picture")
+            fetched.append(path.name)
+            return True
+
+        self.client.download_file = AsyncMock(side_effect=download)
+        self.windows.append([])
+        manager = self.manager()
+        manager._archive_profile_images_safely = AsyncMock()  # messages only
+        sync = _run_start_sync(
+            SyncService(),
+            self.tmp_path,
+            groups=self.rooms,
+            members=MEMBERS,
+            mock_manager=manager,
+        )
+        if killed_at:
+            with pytest.raises(asyncio.CancelledError):
+                await sync
+        else:
+            assert await sync is True
+        return fetched
 
 
 async def test_second_run_after_a_kill_reads_no_finished_room_again(tmp_path):
-    """Only the client is a stand-in: what survives the kill is on the disk."""
-    rooms = [_room(100), _room(200)]
-    archive = tmp_path / "日向坂46"
-    archive.mkdir()
-    owed = archive / SyncManager.OWED_MEDIA_FILE
-    client = _manager(rooms).client
-    client.get_past_messages = AsyncMock(return_value=[])
     picture_at, text_at = "2026-11-20T05:00:00Z", "2026-11-20T06:00:00Z"
-
-    async def get_messages(_session, gid, since_ts=None, **_kwargs):
-        rows = [
-            {
-                **_make_message(gid + 1, 1, picture_at),
-                "type": "picture",
-                "text": "",
-                "file": f"https://cdn.example/{gid + 1}.jpg",
-            },
-            {**_make_message(gid + 2, 1, text_at), "type": "text"},
-        ]
-        return [r for r in rows if since_ts is None or r["published_at"] >= since_ts]
-
-    async def download(_session, _url, path, *_args, **_kwargs):
-        path.write_bytes(b"picture")
-        return True
-
-    async def run() -> SyncManager:
-        client.get_messages = AsyncMock(side_effect=get_messages)
-        manager = SyncManager(client, archive)  # reads what the last run left
-        # Keep the run to messages: no profile images or letters requests.
-        manager._archive_profile_images_safely = AsyncMock()
-        manager.sync_letters = AsyncMock(return_value=0)
-        try:
-            await _run_start_sync(
-                SyncService(),
-                tmp_path,
-                groups=rooms,
-                members=MEMBERS,
-                mock_manager=manager,
-            )
-        finally:
-            windows.append(
-                [c.kwargs["since_ts"] for c in client.get_messages.await_args_list]
-            )
-        return manager
-
-    windows: list[list[str | None]] = []
-    client.download_file = AsyncMock(side_effect=asyncio.CancelledError())
-    with pytest.raises(asyncio.CancelledError):
-        await run()
-    assert windows[0] == [None, None]
-    stored = json.loads(owed.read_text(encoding="utf-8"))
+    archive = _Archive(
+        tmp_path,
+        {
+            gid: [_row(gid + 1, 1, picture_at, picture=True), _row(gid + 2, 1, text_at)]
+            for gid in (100, 200)
+        },
+    )
+    await archive.run(killed_at=("101.jpg", "201.jpg"))
+    assert archive.windows[0] == [None, None]
+    stored = json.loads(archive.owed.read_text(encoding="utf-8"))
     assert sorted(i["message_id"] for i in stored["items"]) == [101, 201]
     assert stored["complete"] is True
-    state = SyncManager(client, archive)
+    state = archive.manager()
     assert state.history_scanned(100) and state.history_scanned(200)
     assert state.get_last_ts(100, 1) == picture_at  # held by its picture
 
-    client.download_file = AsyncMock(side_effect=download)
-    await run()
-    full_reads_in_run_2 = sum(1 for since in windows[1] if since is None)
+    assert sorted(await archive.run()) == ["101.jpg", "201.jpg"]
+    full_reads_in_run_2 = sum(1 for since in archive.windows[1] if since is None)
     assert full_reads_in_run_2 == 0
-    assert windows[1] == [_minus_overlap(picture_at)] * 2
-    assert client.download_file.await_count == 2
-    assert not owed.exists()
-    state = SyncManager(client, archive)
+    assert archive.windows[1] == [_minus_overlap(picture_at)] * 2
+    assert not archive.owed.exists()
+    state = archive.manager()
     for gid in (100, 200):
         assert state.get_last_ts(gid, 1) == text_at
         assert "media_hold_release_ts" not in state.sync_state[f"{gid}_1"]
+
+
+@pytest.mark.parametrize("what", ["only_post", "letter", "past"])
+async def test_an_extra_authors_media_is_fetched_after_a_kill(tmp_path, what):
+    """Her posts are far older than the listed member's cursor, and nothing in
+    the stored state says that a file of hers is missing."""
+    hers = _row(11, EXTRA["id"], "2026-11-01T01:00:00Z", picture=what == "only_post")
+    archive = _Archive(tmp_path, {100: [hers, _row(12, 1, "2026-11-20T09:00:00Z")]})
+    missing = "11.jpg"
+    if what == "letter":
+        missing = "900.jpg"
+        written_at = "2026-10-30T00:00:00Z"
+        archive.client.get_letters = AsyncMock(
+            return_value=[
+                {
+                    "id": 900,
+                    "member_id": EXTRA["id"],
+                    "text": "手紙🌸",
+                    "file": "https://cdn.example/letters/900.jpg",
+                    "created_at": written_at,
+                    "updated_at": written_at,
+                }
+            ]
+        )
+    elif what == "past":
+        missing = "3.jpg"
+        past = _row(3, EXTRA["id"], "2026-10-31T00:00:00Z", picture=True)
+        archive.client.get_past_messages = AsyncMock(return_value=[past])
+
+    await archive.run(killed_at=(missing,))
+    assert not archive.manager().history_scanned(100)
+    archive.owed.unlink()  # it must not depend on the list
+
+    assert await archive.run() == [missing]
+    assert archive.manager().history_scanned(100)
+
+
+@pytest.mark.parametrize("not_landed", [None, 30])
+async def test_a_kill_after_two_chunks_leaves_the_cursor_at_the_oldest_missing_file(
+    tmp_path, not_landed
+):
+    def at(n: int) -> str:
+        return f"2026-11-20T{5 + n // 60:02d}:{n % 60:02d}:00Z"
+
+    pictures = [_row(1000 + n, 1, at(n), picture=True) for n in range(150)]
+    newest = "2026-11-20T09:00:00Z"
+    archive = _Archive(tmp_path, {100: [*pictures, _row(2000, 1, newest)]})
+    fails = () if not_landed is None else (f"{1000 + not_landed}.jpg",)
+    fetched = await archive.run(
+        fails=fails, killed_at=tuple(f"{1000 + n}.jpg" for n in range(100, 150))
+    )
+    assert len(fetched) == 100 - len(fails)
+    state = archive.manager()
+    oldest_missing = 100 if not_landed is None else not_landed
+    assert state.get_last_ts(100, 1) == at(oldest_missing)
+    assert state.sync_state["100_1"]["media_hold_release_ts"] == newest
+
+
+async def test_an_extra_authors_held_file_is_fetched_by_the_next_run(tmp_path):
+    held_at = "2026-11-01T01:00:00Z"
+    archive = _Archive(
+        tmp_path,
+        {
+            100: [
+                _row(11, EXTRA["id"], held_at, picture=True),
+                _row(12, EXTRA["id"], "2026-11-01T02:00:00Z"),
+                _row(13, 1, "2026-11-20T09:00:00Z"),
+            ]
+        },
+    )
+    assert await archive.run(fails=("11.jpg",)) == []
+    state = archive.manager()
+    assert state.history_scanned(100)
+    assert state.get_last_ts(100, EXTRA["id"]) == held_at
+
+    assert await archive.run() == ["11.jpg"]
+    assert archive.windows == [[None], [_minus_overlap(held_at)]]
+    # Nothing holds her cursor now, so the window follows the listed member.
+    assert await archive.run() == []
+    assert archive.windows[2] == [_minus_overlap("2026-11-20T09:00:00Z")]
 
 
 # --- the free space at the start ---------------------------------------------------
