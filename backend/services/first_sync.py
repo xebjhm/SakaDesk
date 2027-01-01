@@ -26,7 +26,7 @@ FirstSyncStatus = Literal["complete", "pending", "unknown", "folder_missing"]
 MARKER_KEY = "first_sync_completed_at"
 # Rooms the latest unfinished first sync left out: {"gids": [int], "runs": int}.
 LEFT_OUT_KEY = "first_sync_left_out"
-# How many rooms were left out when the marker was set in spite of them.
+# How many rooms the latest full run left out, once the marker is set.
 OPENED_WITH_KEY = "first_sync_left_out_rooms"
 
 _METADATA_FILE = "sync_metadata.json"
@@ -73,7 +73,7 @@ def service_status(
     """The first-sync status of ``service`` in ``output_dir``.
 
     ``root_seen`` is the output folder a sync has used before: when it is this
-    folder and the folder is gone, the answer is ``folder_missing``.
+    folder and the folder is gone, the answer is ``folder_missing``. Blocking.
     """
     if root_seen == str(output_dir):
         try:
@@ -92,7 +92,10 @@ def service_status(
 
 
 def left_out_rooms(output_dir: Path, service: str) -> int:
-    """How many rooms were left out when the marker was set; 0 when none or unknown."""
+    """How many rooms the latest full run left out, for a service with the marker.
+
+    0 when none or unknown. Blocking.
+    """
     path = _service_file(output_dir, service, _METADATA_FILE)
     metadata, _ = _read_object(path, service)
     count = (metadata or {}).get(OPENED_WITH_KEY)
@@ -111,15 +114,24 @@ def record_run(
     Edits ``metadata`` in place. With no room left out the marker is set (an
     earlier value is kept). With rooms left out and no marker yet, the marker is
     set once a second run in a row leaves out no room the run before did not.
+    With the marker set, ``OPENED_WITH_KEY`` holds how many rooms this run left
+    out (absent when none); the marker is never unset.
     ``service`` only names the service in the log lines.
     """
     if not left_out_gids:
         metadata.pop(LEFT_OUT_KEY, None)
+        metadata.pop(OPENED_WITH_KEY, None)
         if not _is_marked(metadata):
             metadata[MARKER_KEY] = now_iso
             logger.info("first_sync_marked", service=service, left_out_rooms=0)
         return True
     if _is_marked(metadata):
+        metadata[OPENED_WITH_KEY] = len(left_out_gids)
+        logger.info(
+            "first_sync_left_out_after_marked",
+            service=service,
+            rooms=len(left_out_gids),
+        )
         return True
 
     runs = 1
@@ -156,18 +168,26 @@ def _has_scanned_room(state: dict[str, Any]) -> bool:
     )
 
 
-def _stamp_service(output_dir: Path, service: str, now_iso: str) -> bool:
-    """Write the marker for a service that synced before it existed; True if written."""
+def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[bool]:
+    """Write the marker for a service that synced before it existed.
+
+    True if written, False if there is nothing to write, None if a file could
+    not be read or the marker could not be written.
+    """
     path = _service_file(output_dir, service, _METADATA_FILE)
     metadata, readable = _read_object(path, service)
-    if not readable or (metadata is not None and _is_marked(metadata)):
+    if not readable:
+        return None
+    if metadata is not None and _is_marked(metadata):
         return False
     synced = metadata is not None and bool(
         metadata.get("last_sync") or metadata.get("last_partial_sync")
     )
     if not synced:
         state_path = _service_file(output_dir, service, _STATE_FILE)
-        state, _ = _read_object(state_path, service)
+        state, readable = _read_object(state_path, service)
+        if not readable:
+            return None
         if state is None or not _has_scanned_room(state):
             return False
     if metadata is None:
@@ -182,21 +202,27 @@ def _stamp_service(output_dir: Path, service: str, now_iso: str) -> bool:
             service=service,
             error_type=type(e).__name__,
         )
-        return False
+        return None
     return True
 
 
-def stamp_existing(output_dir: Path, now_iso: str) -> list[str]:
+def stamp_existing(output_dir: Path, now_iso: str) -> tuple[list[str], list[str]]:
     """Mark the services under ``output_dir`` that synced before the marker existed.
 
     A service counts when its metadata records a sync (``last_sync`` or
     ``last_partial_sync``) or its ``sync_state.json`` records a scanned room.
-    Returns the services stamped; unreadable files are skipped.
+    Returns ``(stamped, skipped)``: the services stamped now, and those skipped
+    because a file that exists could not be read or the marker could not be
+    written. A service already marked, or with no sign of a sync, is in neither.
+    Blocking.
     """
-    stamped = [
-        service
-        for service in get_all_services()
-        if _stamp_service(output_dir, service, now_iso)
-    ]
+    stamped: list[str] = []
+    skipped: list[str] = []
+    for service in get_all_services():
+        written = _stamp_service(output_dir, service, now_iso)
+        if written is None:
+            skipped.append(service)
+        elif written:
+            stamped.append(service)
     logger.info("first_sync_existing_stamped", services=len(stamped))
-    return stamped
+    return stamped, skipped
