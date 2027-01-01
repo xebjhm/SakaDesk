@@ -1,6 +1,7 @@
 # Pre-launch UX readiness — design
 
-Date: 2027-01-01. Status: draft, awaiting the owner's approval.
+Date: 2027-01-01. Status: approved by the owner on 2027-01-01; all eight
+decisions below were taken as recommended.
 
 ## Intent
 
@@ -360,7 +361,7 @@ Ordered by benefit:
   `frontend/e2e/entry-flow.spec.ts`, `website/tests/static.test.ts`.
 - Tags v0.5.0–v0.6.2 are taken; the next app release is 0.6.3 or later.
 
-## Owner decisions still open
+## Owner decisions (all settled 2027-01-01: the recommended option of each)
 
 1. The gate opens when every room's history is read, even if some media files
    failed. (Recommended; the strict reading can lock a user out for days.)
