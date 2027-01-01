@@ -251,8 +251,12 @@
     "chromeNotFound": "登录时会打开一个 Google Chrome 窗口，但这台电脑找不到 Chrome。请先安装 Google Chrome，再试一次。",
     "storeUnavailable": "目前读不到存放登录信息的地方。可以直接登录，或稍等一会儿再试一次。",
     "keptForThisRun": "目前已登录。下次打开 SakaDesk 时，可能会再请你登录一次。",
-    "step": "第 {{current}} / {{total}} 步",
-    "chromeOpens": "登录时会打开一个 Google Chrome 窗口，完成后会自己关闭。"
+    "step": "登录 {{current}} / {{total}}",
+    "chromeOpens": "登录时会打开一个 Google Chrome 窗口，完成后会自动关闭。",
+    "failedClosed": "登录窗口在完成之前就关闭了。想再试的时候随时可以重来。",
+    "failedTimeout": "登录花的时间有点久，窗口已经关闭。请再试一次。",
+    "failedOffline": "连不上登录页面，请确认网络后再试一次。",
+    "getChrome": "获取 Google Chrome"
   },
   "tos": {
     "title": "服务条款",
@@ -278,17 +282,19 @@
     "outputFolderPlaceholder": "C:\\Users\\YourName\\SakaDesk-data",
     "outputFolderHint": "消息和照片会保存在这里。如需改用其他文件夹，请点击“浏览”。",
     "folderRequired": "请先选择文件夹",
-    "downloadBlogsOffline": "下载 Blog 以供搜索",
+    "downloadBlogsOffline": "Blog 完整备份",
     "downloadBlogsHint": "把所有 Blog 文章保存到这台电脑，就能全文搜索。会需要比较多的时间和空间。",
     "startUsing": "开始使用 SakaDesk",
     "before": {
       "title": "开始之前",
       "takesTime": "第一次同步需要一些时间。",
-      "depends": "订阅的成员越多、订阅得越久，或是网络较慢时，会需要更久。如果开启 Blog 完整备份，会在同步之后接着进行。",
-      "background": "同步期间可以先关闭窗口，只要 SakaDesk 还在系统托盘，同步就会继续进行。",
-      "resumes": "如果中途停下来，下次会从那里接着进行。",
-      "space": "照片、视频和语音会占用空间。这个磁盘目前可用：{{free}}",
-      "spaceOnly": "照片、视频和语音会占用空间。"
+      "depends": "订阅的成员比较多、订阅的时间比较长，或是网络比较慢时，会需要久一点。如果开启 Blog 完整备份，会在同步之后开始。",
+      "background": "同步期间可以先关闭窗口，SakaDesk 会留在系统托盘继续同步。",
+      "resumes": "如果中途停下来，下次会接着上次的进度继续。",
+      "space": "照片、视频和语音会占用空间。这个磁盘目前的可用空间：{{free}}",
+      "spaceOnly": "照片、视频和语音会占用空间。",
+      "dependsSignedOut": "订阅的成员比较多、订阅的时间比较长，或是网络比较慢时，会需要久一点。如果开启 Blog 完整备份，会马上开始。",
+      "backgroundKeepOpen": "同步期间，SakaDesk 先开着会比较安心，窗口可以最小化。"
     }
   },
   "sync": {
@@ -305,7 +311,7 @@
     "members": "成员",
     "files": "文件",
     "items": "项目",
-    "downloadingMedia": "正在保存照片、视频和语音。只要 SakaDesk 还在系统托盘，就可以关闭窗口。完成之前，请先让 SakaDesk 和电脑继续开着。",
+    "downloadingMedia": "正在保存照片、视频和语音。",
     "processing": "处理中...",
     "scan": "扫描",
     "download": "下载",
@@ -364,10 +370,13 @@
       "quitHint": "下次打开时，同步会从停下来的地方接着进行。",
       "quitUnavailable": "请从系统托盘图标退出 SakaDesk。"
     },
-    "overallStep": "第 {{number}} / 3 步",
+    "overallStep": "步骤 {{number}} / 3",
     "textPhaseNote": "正在读取消息。这一步完成后，就能显示大约还需要多久。",
-    "resumedSaved": "上次已经保存好 {{count}} 个文件。",
-    "phaseResuming": "从上次接着进行"
+    "resumedSaved": "上次已经保存好 {{count, number}} 个文件。",
+    "phaseResuming": "接着上次的进度",
+    "mediaInTray": "关闭窗口后，SakaDesk 会留在系统托盘继续保存。",
+    "mediaKeepOpen": "窗口先留着会比较安心，可以最小化。",
+    "mediaKeepRunning": "完成之前，SakaDesk 和电脑先开着会比较安心。"
   },
   "about": {
     "title": "关于",
@@ -640,7 +649,7 @@
     "footerNote": "Blog 可自由浏览。使用消息和其他高级功能需要登录。",
     "selectService": "选择服务以开始使用",
     "nextSteps": "接下来会请你登录、选择文件夹，然后进行第一次同步。",
-    "needs": "使用消息功能需要你自己的订阅，这台电脑上也要有 Google Chrome。"
+    "needs": "使用消息功能，需要你自己有订阅，这台电脑上也要装有 Google Chrome。"
   },
   "serviceRail": {
     "label": "群组",

@@ -27,38 +27,16 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { createStore } from 'zustand';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { useAppStore } from '../../store/appStore';
 import { SERVICE_FEATURES } from '../../config/features';
 import { forgetListSnapshots } from '../../features/messages/listSnapshotStore';
+import { appSettingsStore, useAppSettings } from '../appSettingsStore';
 import { pickOutputFolder, saveErrorKey } from '../outputFolder';
 import { clientLog, type ClientLogFields } from '../../utils/clientLog';
 import { breadcrumbCode } from '../../utils/breadcrumbCode';
 
-/**
- * The one copy of the app settings the page holds. `useSettings` loads and saves it, and empties
- * it on unmount, so only one component (App) may mount that hook. Components read it with
- * `useAppSettings`.
- */
-export const appSettingsStore = createStore<{ appSettings: AppSettings | null }>()(() => ({ appSettings: null }));
-
-/**
- * The current app settings, for a component they are not passed to (the rail's UpgradeIcon).
- *
- * Follows the store through ordinary React state, not `useSyncExternalStore` (zustand's `useStore`):
- * React renders an external store change before the code that awaits `saveSettings` goes on. The
- * first-launch setup closes its wizard there, in the same render as the saved settings.
- */
-export function useAppSettings(): AppSettings | null {
-    const [appSettings, setSnapshot] = useState(() => appSettingsStore.getState().appSettings);
-    useEffect(() => {
-        const follow = () => setSnapshot(appSettingsStore.getState().appSettings);
-        follow(); // a change between the first render and this effect
-        return appSettingsStore.subscribe(follow);
-    }, []);
-    return appSettings;
-}
+export { appSettingsStore, useAppSettings };
 
 function setAppSettings(action: React.SetStateAction<AppSettings | null>): void {
     appSettingsStore.setState((prev) => ({

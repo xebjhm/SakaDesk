@@ -6,7 +6,7 @@ import { Button, Modal, ProgressBar } from '../../design/primitives';
 import { useGroupMarker } from '../../design/useGroupMarker';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { getServiceById } from '../../data/services';
-import { getSyncPhaseName, getSyncUnitLabel, isSyncActive } from '../../utils/syncFormatters';
+import { getSyncTitle, getSyncUnitLabel, isSyncActive } from '../../utils/syncFormatters';
 import { SyncProgressPanel } from '../../core/common/SyncProgressPanel';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 import type { SequentialSyncInfo } from '../hooks/useSync';
@@ -154,7 +154,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ syncProgress, sequentialSy
         ? t('sync.incompleteTitle')
         : isComplete
         ? t('sync.complete')
-        : t('sync.phase', { number: syncProgress.phase_number || 1, name: getSyncPhaseName(syncProgress, t) });
+        : getSyncTitle(syncProgress, t);
     const subtitle = isError
         ? endLine(syncProgress, t)
         : isChecking

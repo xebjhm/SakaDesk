@@ -51,8 +51,9 @@ describe('SyncModal', () => {
 
     it('shows phase name via t() key for scanning phase', () => {
         render(<SyncModal syncProgress={baseProgress} />);
-        // The header calls t('sync.phase', ...) which our mock returns as 'sync.phase'
-        expect(screen.getByText('sync.phase')).toBeInTheDocument();
+        // The step line below has the number, so the title is the phase name alone.
+        expect(screen.getByText('sync.phaseScanning')).toBeInTheDocument();
+        expect(screen.queryByText('sync.phase')).toBeNull();
     });
 
     it('shows download phase with media warning', () => {

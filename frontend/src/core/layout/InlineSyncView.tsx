@@ -7,7 +7,7 @@ import { groupTokens } from '../../design/tokens';
 import { groupScopeStyle } from '../../design/groupScope';
 import { serviceIdToGroupId } from '../../config/colors';
 import { cn } from '../../utils/classnames';
-import { getSyncPhaseName, getSyncUnitLabel } from '../../utils/syncFormatters';
+import { getSyncTitle, getSyncUnitLabel } from '../../utils/syncFormatters';
 import { SyncProgressPanel } from '../common/SyncProgressPanel';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 import { useSyncProgressStore } from '../../shell/syncProgressStore';
@@ -29,7 +29,7 @@ export const InlineSyncView: React.FC<InlineSyncViewProps> = ({ service, syncPro
     const isComplete = syncProgress.phase === 'complete';
     const title = isComplete
         ? t('sync.complete')
-        : t('sync.phase', { number: syncProgress.phase_number || 1, name: getSyncPhaseName(syncProgress, t) });
+        : getSyncTitle(syncProgress, t);
     const subtitle = isComplete
         ? t('sync.syncComplete')
         : syncProgress.total

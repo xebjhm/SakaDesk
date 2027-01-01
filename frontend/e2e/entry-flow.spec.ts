@@ -49,7 +49,7 @@ test('first launch: terms, groups, login, folder, first sync, then the app', asy
   await setup.getByRole('button', { name: 'Start Using SakaDesk' }).click()
   await expect.poll(() => state.settingsSaves).toContainEqual({ output_dir: 'C:\\SakaDesk-データ' })
 
-  const sync = page.getByRole('dialog', { name: /^Phase 1/ })
+  const sync = page.getByRole('dialog', { name: 'Scanning Groups' })
   await expect(sync).toBeVisible({ timeout: 10000 })
   await expect(sync.getByText('5 / 20')).toBeVisible({ timeout: 10000 })
   expect(state.syncStarts).toEqual(['hinatazaka46'])
@@ -93,13 +93,13 @@ test('a newly added group shows the inline sync view while its first sync runs',
   await page.getByRole('button', { name: 'Add Service' }).click()
   await page.getByRole('dialog', { name: 'Add Service' }).getByRole('button', { name: /櫻坂46/ }).click()
   await page.getByRole('dialog', { name: 'Connect Your Account?' }).getByRole('button', { name: 'Connect Account' }).click()
-  await expect(page.getByRole('heading', { name: 'Phase 1: Scanning Groups' })).toBeVisible({ timeout: 10000 })
+  await expect(page.getByRole('heading', { name: 'Scanning Groups' })).toBeVisible({ timeout: 10000 })
   await expect(page.getByText('5 / 20')).toBeVisible()
   expect(state.loginCalls).toEqual(['sakurazaka46'])
   // The already-added group syncs at start-up; each group starts exactly once.
   await expect.poll(() => state.syncStarts).toEqual(['hinatazaka46', 'sakurazaka46'])
   state.progress.sakurazaka46 = COMPLETE
-  await expect(page.getByRole('heading', { name: 'Phase 1: Scanning Groups' })).toHaveCount(0, { timeout: 10000 })  // No late extra start once the first sync completes.
+  await expect(page.getByRole('heading', { name: 'Scanning Groups' })).toHaveCount(0, { timeout: 10000 })  // No late extra start once the first sync completes.
   expect(state.syncStarts).toEqual(['hinatazaka46', 'sakurazaka46'])
 })
 

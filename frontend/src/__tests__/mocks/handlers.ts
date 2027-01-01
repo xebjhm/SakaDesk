@@ -158,6 +158,11 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 })
   }),
 
+  // Whether the sign-in can open its browser (the login dialog asks when it opens)
+  http.get('/api/auth/browser', () => {
+    return HttpResponse.json({ chrome: true })
+  }),
+
   // Call popup ownership (main-window check)
   http.get('/api/call-popup/active', () => {
     return HttpResponse.json({ active: false })

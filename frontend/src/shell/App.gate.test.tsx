@@ -31,7 +31,13 @@ const SVC = 'hinatazaka46';
 const ADDED = 'sakurazaka46';
 const FOLDER = 'C:\\SakaDesk-データ';
 const BUNDLE = 'sakadesk-app-state';
-const SYNC_DIALOG = { name: /sync|Phase|Starting/i };
+/** The dialog of a sync on its way, by any title it can have: starting, waiting in the queue, or a phase of the sync. */
+const SYNC_DIALOG = {
+    name: (name: string) => [
+        ...['sync.starting', 'sync.phaseQueued'].map((key) => i18n.t('sync.phase', { number: 1, name: i18n.t(key) })),
+        ...['sync.phaseScanning', 'sync.phaseDiscovering', 'sync.phaseResuming', 'sync.phaseSyncing', 'sync.phaseDownloading'].map((key) => i18n.t(key)),
+    ].includes(name),
+};
 
 interface Sequence {
     id: string; services: string[]; current_index: number; blocking: boolean;

@@ -439,7 +439,7 @@ describe('setup (R-d)', () => {
         render(<SetupWizard {...props} isValid={false} />);
         expect(screen.getByRole('dialog', { name: 'Welcome to SakaDesk' })).toHaveAttribute('data-scope', 'brand');
         expect(screen.getByTestId('modal-header-icon').querySelector('svg.lucide-folder-open')).not.toBeNull();
-        const checkbox = screen.getByRole('checkbox', { name: /Download blogs for search/ });
+        const checkbox = screen.getByRole('checkbox', { name: /Blog Full Backup/ });
         expect(checkbox).toHaveClass('accent-accent');
         expect(checkbox.closest('label')).toHaveClass('bg-elevated');
     });

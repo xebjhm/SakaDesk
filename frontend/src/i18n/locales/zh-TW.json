@@ -251,8 +251,12 @@
     "chromeNotFound": "登入時會開一個 Google Chrome 視窗，但這台電腦找不到 Chrome。請先安裝 Google Chrome，再試一次。",
     "storeUnavailable": "目前讀不到存放登入資料的地方。可以直接登入，或稍等一下再試一次。",
     "keptForThisRun": "目前已登入。下次開啟 SakaDesk 時，可能會再請你登入一次。",
-    "step": "第 {{current}} / {{total}} 步",
-    "chromeOpens": "登入時會開啟一個 Google Chrome 視窗，完成後會自己關閉。"
+    "step": "登入 {{current}} / {{total}}",
+    "chromeOpens": "登入時會開啟一個 Google Chrome 視窗，完成後會自動關閉。",
+    "failedClosed": "登入視窗在完成之前就關閉了。想再試的時候隨時可以重來。",
+    "failedTimeout": "登入花的時間有點久，視窗已經關閉。請再試一次。",
+    "failedOffline": "連不上登入頁面，請確認網路後再試一次。",
+    "getChrome": "取得 Google Chrome"
   },
   "tos": {
     "title": "服務條款",
@@ -278,17 +282,19 @@
     "outputFolderPlaceholder": "C:\\Users\\YourName\\SakaDesk-data",
     "outputFolderHint": "訊息和照片會儲存在這裡。如要改用其他資料夾，請按「瀏覽」。",
     "folderRequired": "請先選擇資料夾",
-    "downloadBlogsOffline": "下載 Blog 以供搜尋",
+    "downloadBlogsOffline": "Blog 完整備份",
     "downloadBlogsHint": "把所有 Blog 文章存到這台電腦，就能全文搜尋。會需要比較多的時間和空間。",
     "startUsing": "開始使用 SakaDesk",
     "before": {
       "title": "開始之前",
       "takesTime": "第一次同步需要一些時間。",
-      "depends": "訂閱的成員越多、訂閱得越久，或是網路較慢時，會需要更久。如果開啟 Blog 完整備份，會在同步之後接著進行。",
-      "background": "同步期間可以先關閉視窗，只要 SakaDesk 還在系統匣，同步就會繼續進行。",
-      "resumes": "如果中途停下來，下次會從那裡接著進行。",
-      "space": "照片、影片和語音會占用空間。這個磁碟目前可用：{{free}}",
-      "spaceOnly": "照片、影片和語音會占用空間。"
+      "depends": "訂閱的成員比較多、訂閱的時間比較長，或是網路比較慢時，會需要久一點。如果開啟 Blog 完整備份，會在同步之後開始。",
+      "background": "同步期間可以先關閉視窗，SakaDesk 會留在系統匣繼續同步。",
+      "resumes": "如果中途停下來，下次會接著上次的進度繼續。",
+      "space": "照片、影片和語音會占用空間。這個磁碟目前的可用空間：{{free}}",
+      "spaceOnly": "照片、影片和語音會占用空間。",
+      "dependsSignedOut": "訂閱的成員比較多、訂閱的時間比較長，或是網路比較慢時，會需要久一點。如果開啟 Blog 完整備份，會馬上開始。",
+      "backgroundKeepOpen": "同步期間，SakaDesk 先開著會比較安心，視窗可以縮到最小。"
     }
   },
   "sync": {
@@ -305,7 +311,7 @@
     "members": "成員",
     "files": "檔案",
     "items": "項目",
-    "downloadingMedia": "正在儲存照片、影片和語音。只要 SakaDesk 還在系統匣，就可以關閉視窗。完成之前，請先讓 SakaDesk 和電腦繼續開著。",
+    "downloadingMedia": "正在儲存照片、影片和語音。",
     "processing": "處理中...",
     "scan": "掃描",
     "download": "下載",
@@ -364,10 +370,13 @@
       "quitHint": "下次開啟時，同步會從停下來的地方接著進行。",
       "quitUnavailable": "請從系統匣圖示結束 SakaDesk。"
     },
-    "overallStep": "第 {{number}} / 3 步",
+    "overallStep": "步驟 {{number}} / 3",
     "textPhaseNote": "正在讀取訊息。這一步完成後，就能顯示大約還需要多久。",
-    "resumedSaved": "上次已經存好 {{count}} 個檔案。",
-    "phaseResuming": "從上次接著進行"
+    "resumedSaved": "上次已經存好 {{count, number}} 個檔案。",
+    "phaseResuming": "接續上次的進度",
+    "mediaInTray": "關閉視窗後，SakaDesk 會留在系統匣繼續儲存。",
+    "mediaKeepOpen": "視窗先留著會比較安心，可以縮到最小。",
+    "mediaKeepRunning": "完成之前，SakaDesk 和電腦先開著會比較安心。"
   },
   "about": {
     "title": "關於",
@@ -640,7 +649,7 @@
     "footerNote": "Blog 可自由瀏覽。使用訊息和其他進階功能需要登入。",
     "selectService": "選擇服務以開始使用",
     "nextSteps": "接下來會請你登入、選擇資料夾，然後進行第一次同步。",
-    "needs": "使用訊息功能需要你自己的訂閱，這台電腦上也要有 Google Chrome。"
+    "needs": "使用訊息功能，需要你自己有訂閱，這台電腦上也要裝有 Google Chrome。"
   },
   "serviceRail": {
     "label": "群組",

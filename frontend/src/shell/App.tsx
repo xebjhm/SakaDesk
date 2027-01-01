@@ -792,6 +792,7 @@ function App() {
                             await handleLoginSuccess(loginCarouselService);
                             advanceLoginCarousel();
                         }}
+                        onReport={() => setShowReportModal(true)}
                         isFreshPrompt={true}
                         step={{ current: loginCarouselIndex + 1, total: loginCarousel?.length ?? 1 }}
                     />
@@ -806,7 +807,9 @@ function App() {
                         onSelectFolder={handleSelectFolder}
                         onComplete={handleSetupComplete}
                         isValid={!!outputDirInput.trim()}
+                        signedIn={signedInServices.length > 0}
                         folderErrorKey={setupFolderErrorKey(folderErrorKey, settingsErrorKey)}
+                        onReport={() => setShowReportModal(true)}
                     />
                 )}
 
@@ -876,6 +879,7 @@ function App() {
                         }}
                         onSuccess={() => handleLoginSuccess(loginPromptService)}
                         isDisconnected={loginPromptService !== firstSignInService}
+                        onReport={() => setShowReportModal(true)}
                     />
                 )}
 
@@ -886,6 +890,7 @@ function App() {
                         featureId="messages"
                         onClose={closeConnectPrompt}
                         onSuccess={() => handleLoginSuccess(connectPromptService)}
+                        onReport={() => setShowReportModal(true)}
                         isFreshPrompt={true}
                     />
                 )}

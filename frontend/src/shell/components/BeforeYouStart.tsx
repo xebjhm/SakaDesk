@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import { logDialogLoad } from '../../design/dialog/dialogLog';
+import { useClosesToTray } from '../appSettingsStore';
 import { formatBytes } from '../../utils/formatBytes';
 
 export interface BeforeYouStartProps {
@@ -8,6 +9,10 @@ export interface BeforeYouStartProps {
     folder: string | null;
     /** `setup`: every point, before the first sync. `sync`: the short form, while it runs. */
     variant: 'setup' | 'sync';
+    /** `setup`: a group is signed in, so a sync follows and the blog backup waits for it. Without one the backup starts at once. */
+    signedIn?: boolean;
+    /** `sync`: leave out what closing the window does, as the media notice already says it. */
+    omitWindow?: boolean;
 }
 
 /**
@@ -40,20 +45,21 @@ function useFreeSpace(folder: string | null): number | null {
 
 /**
  * What to expect of the first sync, as a quiet list: that it takes a while, what makes it longer,
- * that the window can be closed, that it resumes, and what it does with the disk. It states no
+ * what closing the window does (by the close-to-tray setting), that it resumes, and what it does with the disk. It states no
  * duration and no needed size, as nobody has measured one; the only figure is the free space of
  * the chosen drive, left out (its sentence stays) while it is not known.
  */
-export const BeforeYouStart: React.FC<BeforeYouStartProps> = ({ folder, variant }) => {
+export const BeforeYouStart: React.FC<BeforeYouStartProps> = ({ folder, variant, signedIn = true, omitWindow = false }) => {
     const { t, i18n } = useTranslation();
     const titleId = useId();
     const free = useFreeSpace(variant === 'setup' ? folder : null);
+    const background = t(useClosesToTray() ? 'setup.before.background' : 'setup.before.backgroundKeepOpen');
     const points = variant === 'sync'
-        ? [t('setup.before.takesTime'), t('setup.before.background')]
+        ? [t('setup.before.takesTime'), ...(omitWindow ? [] : [background])]
         : [
             t('setup.before.takesTime'),
-            t('setup.before.depends'),
-            t('setup.before.background'),
+            t(signedIn ? 'setup.before.depends' : 'setup.before.dependsSignedOut'),
+            background,
             t('setup.before.resumes'),
             free === null ? t('setup.before.spaceOnly') : t('setup.before.space', { free: formatBytes(free, i18n.language) }),
         ];

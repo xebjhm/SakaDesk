@@ -5,9 +5,10 @@ import { useTranslation } from '../../i18n';
 import { cn } from '../../utils/classnames';
 import { ProgressBar, Spinner } from '../../design/primitives';
 import { useLoadingStages } from '../../design/loading';
+import { useClosesToTray } from '../../shell/appSettingsStore';
 import { useSyncStall } from '../../shell/hooks/useSyncStall';
 import { BeforeYouStart } from '../../shell/components/BeforeYouStart';
-import { formatSyncEta, formatSyncTime, formatSyncSpeedParts, getSyncDetail } from '../../utils/syncFormatters';
+import { formatSyncEta, formatSyncTime, formatSyncSpeedParts, getSyncDetail, getSyncOverallStep } from '../../utils/syncFormatters';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 
 const PHASE_ORDER = ['scanning', 'discovering', 'resuming', 'syncing', 'downloading', 'complete'];
@@ -17,9 +18,6 @@ const PHASE_ORDER = ['scanning', 'discovering', 'resuming', 'syncing', 'download
  * (nothing to sync or download, verify or repair) is real progress, not scanning.
  */
 const SCAN_PHASES: ReadonlySet<string> = new Set(['', 'starting', 'scanning', 'discovering', 'queued']);
-
-/** The step of three each phase of a sync belongs to. Verify and repair number theirs differently, so they have none. */
-const OVERALL_STEP: Readonly<Record<string, number>> = { scanning: 1, discovering: 1, resuming: 1, syncing: 2, downloading: 3 };
 
 export interface SyncProgressPanelProps {
     progress: SyncProgress;
@@ -57,6 +55,7 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, 
     // the "checking for new messages" explanation would be wrong there.
     const showScanExplanation = scanning && progress.state !== 'queued' && scanStage === 'verySlow';
     const stalled = useSyncStall(progress);
+    const closesToTray = useClosesToTray();
     // A running phase with no total (verifying counts members with total 0): the count alone
     // over an indeterminate bar, never "N / 0 · 0 %".
     const unknownTotal = !scanning && progress.state === 'running' && total === 0;
@@ -65,7 +64,7 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, 
     const percent = Math.round(ratio * 100);
     const running = progress.state === 'running';
     const phase = progress.phase ?? '';
-    const overallStep = running ? OVERALL_STEP[phase] : undefined;
+    const overallStep = getSyncOverallStep(progress);
     const resumed = phase === 'resuming' ? progress.resumed ?? 0 : 0;
     const hasPhaseLine = running && (scanning || phase === 'scanning' || phase === 'discovering' || phase === 'resuming' || phase === 'syncing');
     const phaseLine = showScanExplanation ? t('sync.preparingVerySlow')
@@ -140,9 +139,13 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, 
                     className="flex items-start gap-2 rounded-lg border border-semantic-warning bg-semantic-warning-subtle px-4 py-3 text-semantic-warning"
                 >
                     <Spinner size="sm" tone="current" decorative className="mt-0.5 shrink-0" />
-                    <span className="text-small font-semibold">
-                        {t('sync.downloadingMedia')}
-                        {(progress.failed ?? 0) > 0 && ` ${t('sync.filesFailed', { count: progress.failed })}`}
+                    <span className="flex flex-col gap-1 text-small">
+                        <span className="font-semibold">
+                            {t('sync.downloadingMedia')}
+                            {(progress.failed ?? 0) > 0 && ` ${t('sync.filesFailed', { count: progress.failed })}`}
+                        </span>
+                        <span>{t(closesToTray ? 'sync.mediaInTray' : 'sync.mediaKeepOpen')}</span>
+                        <span>{t('sync.mediaKeepRunning')}</span>
                     </span>
                 </div>
             ) : (
@@ -183,7 +186,7 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, 
                 {stalled && <p className="text-small text-secondary">{t('sync.stallHint')}</p>}
             </div>
 
-            {showExpectations && <BeforeYouStart folder={null} variant="sync" />}
+            {showExpectations && <BeforeYouStart folder={null} variant="sync" omitWindow={running && phase === 'downloading'} />}
         </div>
     );
 };

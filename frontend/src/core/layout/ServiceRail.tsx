@@ -352,6 +352,7 @@ export const ServiceRail: React.FC<ServiceRailProps> = ({
                         setLoginService(null);
                     }}
                     isDisconnected={isServiceDisconnected(loginService)}
+                    onReport={onReportIssue}
                 />
             )}
 

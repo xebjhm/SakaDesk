@@ -1,14 +1,20 @@
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../__tests__/mocks/server';
 import i18n from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
+import { appSettingsStore } from '../appSettingsStore';
+import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { BeforeYouStart } from './BeforeYouStart';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 beforeAll(async () => { await i18n.changeLanguage('en'); });
-beforeEach(() => { vi.mocked(clientLog).mockClear(); });
+beforeEach(() => {
+    vi.mocked(clientLog).mockClear();
+    appSettingsStore.setState({ appSettings: { close_to_tray: true } as AppSettings });
+});
+afterEach(() => appSettingsStore.setState({ appSettings: null }));
 
 const FOLDER = 'C:\\SakaDesk-データ';
 const GIB = 1024 ** 3;
@@ -88,6 +94,22 @@ describe('BeforeYouStart before the setup', () => {
         expect(screen.getByText(SPACE_ONLY)).toBeInTheDocument();
         expect(await screen.findByText(/7\.0 GB/)).toBeInTheDocument();
         expect(asked).toEqual([FOLDER, other]);
+    });
+
+    it('says that the blog backup starts at once when no group is signed in', () => {
+        const { rerender } = render(<BeforeYouStart folder={null} variant="setup" />);
+        expect(screen.getByText(/starts after the sync\.$/)).toBeInTheDocument();
+        rerender(<BeforeYouStart folder={null} variant="setup" signedIn={false} />);
+        expect(screen.queryByText(/after the sync/)).toBeNull();
+        expect(screen.getByText(/starts right away\.$/)).toBeInTheDocument();
+    });
+
+    it('follows the close-to-tray setting', () => {
+        render(<BeforeYouStart folder={null} variant="setup" />);
+        expect(screen.getByText(i18n.t('setup.before.background'))).toBeInTheDocument();
+        act(() => appSettingsStore.setState({ appSettings: { close_to_tray: false } as AppSettings }));
+        expect(screen.queryByText(i18n.t('setup.before.background'))).toBeNull();
+        expect(screen.getByText(i18n.t('setup.before.backgroundKeepOpen'))).toBeInTheDocument();
     });
 
     it('asks nothing while no folder is chosen', async () => {

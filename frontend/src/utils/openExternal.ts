@@ -13,7 +13,7 @@
 import { clientLog } from './clientLog';
 import { isLoopbackHost } from './loopbackHost';
 
-export type ExternalLinkSurface = 'blog_post' | 'message' | 'report';
+export type ExternalLinkSurface = 'blog_post' | 'message' | 'report' | 'login';
 export type ExternalLinkResult = 'opened' | 'blocked';
 
 export function openExternal(href: string | null | undefined, surface: ExternalLinkSurface): ExternalLinkResult {

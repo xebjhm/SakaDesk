@@ -14,6 +14,10 @@ interface SetupWizardProps {
     isValid: boolean;
     /** i18n key of the last folder-picker failure (`settings.outputDirError.*`), shown under the field; null when none. */
     folderErrorKey?: string | null;
+    /** Opens the report dialog; with it, a folder error is followed by "Report a problem". */
+    onReport?: () => void;
+    /** A group is signed in, so its first sync follows the setup. */
+    signedIn?: boolean;
 }
 
 /**
@@ -31,6 +35,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     onComplete,
     isValid,
     folderErrorKey = null,
+    onReport,
+    signedIn = true,
 }) => {
     const { t } = useTranslation();
     const inputId = useId();
@@ -98,9 +104,14 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 {folderErrorKey && (
                     <p id={folderErrorId} role="alert" className="text-caption text-status-danger">{t(folderErrorKey)}</p>
                 )}
+                {folderErrorKey && onReport && (
+                    <Button variant="ghost" size="sm" className="self-start" onClick={onReport}>
+                        {t('reportFlow.menu')}
+                    </Button>
+                )}
             </div>
 
-            <BeforeYouStart folder={outputDirInput.trim() || null} variant="setup" />
+            <BeforeYouStart folder={outputDirInput.trim() || null} variant="setup" signedIn={signedIn} />
 
             {/* Blog sync option (e4e4118: near-white gray box, blue checkbox; now elevated fill, ink checkbox) */}
             <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-elevated p-4">

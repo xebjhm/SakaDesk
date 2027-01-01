@@ -7,6 +7,9 @@ import { groupScopeStyle } from '../../design/groupScope';
 import { ScopeContext } from '../../design/scopeContext';
 import { logDialogLoad } from '../../design/dialog/dialogLog';
 import { logWait, useLoadingStages } from '../../design/loading';
+import { clientLog } from '../../utils/clientLog';
+import { openExternal } from '../../utils/openExternal';
+import { pollJson } from '../../utils/pollJson';
 import { serviceIdToGroupId } from '../../config/colors';
 import { getServiceById } from '../../data/services';
 import { FEATURE_DEFINITIONS } from '../../config/features';
@@ -34,14 +37,16 @@ import {
     unlockLogin,
 } from './loginLock';
 
-/** The `detail` code of an error answer, or null (never shown or logged as text). */
-async function readDetail(res: Response): Promise<string | null> {
+/** The `detail` and `code` of an error answer, each null when absent (never shown or logged as text). */
+async function readError(res: Response): Promise<{ detail: string | null; code: string | null }> {
     try {
-        const body: unknown = await res.json();
-        const detail = (body as { detail?: unknown } | null)?.detail;
-        return typeof detail === 'string' ? detail : null;
+        const body = (await res.json()) as { detail?: unknown; code?: unknown } | null;
+        return {
+            detail: typeof body?.detail === 'string' ? body.detail : null,
+            code: typeof body?.code === 'string' ? body.code : null,
+        };
     } catch {
-        return null;
+        return { detail: null, code: null };
     }
 }
 
@@ -58,8 +63,27 @@ async function readStored(res: Response): Promise<boolean> {
     }
 }
 
-/** Why a login did not work: `chrome_not_found` (the backend's code) or anything else. */
-type LoginFailure = 'failed' | 'chrome_not_found';
+/** Where Google Chrome, which the sign-in opens, is had from. */
+const CHROME_URL = 'https://www.google.com/chrome/';
+
+/**
+ * Why a login did not work: `chrome_not_found` (the backend's `detail`), `closed`, `timeout` or
+ * `offline` (the `code` of its 401 answer) or anything else.
+ */
+type LoginFailure = 'failed' | 'chrome_not_found' | 'closed' | 'timeout' | 'offline';
+
+const FAILURE_BY_CODE: Partial<Record<string, LoginFailure>> = {
+    login_closed: 'closed',
+    login_timeout: 'timeout',
+    login_offline: 'offline',
+};
+
+const FAILURE_KEY: Record<Exclude<LoginFailure, 'chrome_not_found'>, string> = {
+    failed: 'login.loginFailed',
+    closed: 'login.failedClosed',
+    timeout: 'login.failedTimeout',
+    offline: 'login.failedOffline',
+};
 
 /** A login stopped by Cancel: the dialog breadcrumb plus `ui_wait` with how long it had waited since `started`. */
 function logCancelled(started: number | null): void {
@@ -91,6 +115,8 @@ interface LoginModalProps {
     isFreshPrompt?: boolean;   // true for gentle "connect your account?" prompt after adding service
     /** Place in a run of several logins (first launch); not shown when there is only one. */
     step?: { current: number; total: number };
+    /** Opens the report dialog; with it, a failure line is followed by "Report a problem". */
+    onReport?: () => void;
 }
 
 /**
@@ -101,6 +127,13 @@ interface LoginModalProps {
  * cancel the login (`cancelLogin`: abort, backend cancel, unlock) and close. A cancel is not a
  * failure (no error text). Staged copy appears at 3 s and 10 s. Once the login answered OK
  * (`finishing`), Cancel and Close are blocked with a reason: the single-session login is kept.
+ *
+ * Google Chrome: on open (and for another service) it asks whether Chrome is installed, without
+ * holding anything back. Only "not installed" shows something: the Chrome sentence and a link to
+ * get it, with the sign-in button still enabled (the check can be wrong).
+ *
+ * A failure says which way it went (closed, took too long, no connection, no Chrome, else
+ * failed), with the way to report it. Logs `chrome_preflight` and `login_failure`.
  *
  * What it says about storing the sign-in:
  * - While the store of the shown service's sign-in does not answer (`isStoreUnavailable`), the
@@ -130,6 +163,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     isDisconnected = false,
     isFreshPrompt = false,
     step,
+    onReport,
 }) => {
     const { t } = useTranslation();
     const titleId = useId();
@@ -156,6 +190,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     onCloseRef.current = onClose;
     const [error, setError] = useState<LoginFailure | null>(null);
     const [showGeoWarning, setShowGeoWarning] = useState(false);
+    // The check on open said that Google Chrome is not installed.
+    const [chromeMissing, setChromeMissing] = useState(false);
 
     // The service this dialog currently shows; a login that finishes for another one is stale.
     const currentServiceRef = useRef(serviceId);
@@ -191,6 +227,22 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         mountedRef.current = true;
         return () => { mountedRef.current = false; };
     }, []);
+
+    // Nothing waits for this answer; one that comes after the dialog closed or moved to another
+    // service is dropped.
+    useEffect(() => {
+        const controller = new AbortController();
+        void pollJson<{ chrome?: boolean | null }>('chrome_preflight', '/api/auth/browser', {
+            signal: controller.signal,
+            replace: true,
+        }).then((answer) => {
+            if (controller.signal.aborted || answer.status === 'aborted') return;
+            const chrome = answer.status === 'ok' ? answer.data?.chrome : null;
+            clientLog('chrome_preflight', { result: chrome === true ? 'present' : chrome === false ? 'missing' : 'unknown' });
+            setChromeMissing(chrome === false);
+        });
+        return () => controller.abort();
+    }, [serviceId]);
 
     // One login at a time for the whole app (single-session token): the lock is taken
     // synchronously on the first click, before the Yodel geo check, so a second click (in this
@@ -241,14 +293,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     return;
                 }
             }
-            const detail = res && !res.ok ? await readDetail(res) : null;
+            const { detail, code } = res && !res.ok ? await readError(res) : { detail: null, code: null };
             if (res?.status === 409 && detail === 'login_cancelled') {
                 // The backend stopped this login (POST /login/cancel): a cancel, not a failure.
                 logCancelled(started);
                 return;
             }
             if (res && !res.ok) {
-                if (detail === 'chrome_not_found') failure = 'chrome_not_found';
+                failure = detail === 'chrome_not_found' ? 'chrome_not_found' : FAILURE_BY_CODE[code ?? ''] ?? 'failed';
                 throw new Error(failure);
             }
             // Answered OK, or a cancel found it completed: the normal success path.
@@ -278,7 +330,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             }
         } catch {
             logDialogLoad('login', 'error', undefined, 'failed');
-            if (currentServiceRef.current === loginService) setError(failure);
+            if (mountedRef.current && currentServiceRef.current === loginService) {
+                clientLog('login_failure', { reason: failure });
+                setError(failure);
+            }
         } finally {
             // A cancelled (or replaced) login is not ours to release.
             if (ownsLogin(gen)) unlockLogin();
@@ -376,6 +431,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             });
 
     const scopeStyle = groupScopeStyle(groupId);
+    // A sign-in window that was closed, timed out or found no connection did open: Chrome is there.
+    const saysNoChrome = error === 'chrome_not_found' || (chromeMissing && (error === null || error === 'failed'));
 
     return (
         <>
@@ -414,8 +471,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             <p className="text-caption text-muted">{t('login.step', { current: step.current, total: step.total })}</p>
                         )}
                         <p className="text-body text-secondary">{description}</p>
-                        {/* The error below says the same of a PC without Chrome. */}
-                        {error !== 'chrome_not_found' && <p className="text-small text-secondary">{t('login.chromeOpens')}</p>}
+                        {/* The Chrome sentence below says the same of a PC without Chrome. */}
+                        {!saysNoChrome && <p className="text-small text-secondary">{t('login.chromeOpens')}</p>}
                         {storeUnavailable && <p className="text-body text-secondary">{t('login.storeUnavailable')}</p>}
 
                         {(stage === 'slow' || stage === 'verySlow' || cancelSlow) && (
@@ -426,14 +483,27 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             </p>
                         )}
 
-                        {error === 'chrome_not_found' && (
-                            <p role="alert" className="text-small text-primary">{t('login.chromeNotFound')}</p>
+                        {saysNoChrome && (
+                            <div className="flex flex-col items-start gap-2">
+                                {/* Information before any sign-in, an alert once one failed for it: keyed, so the alert is a new element. */}
+                                {error === 'chrome_not_found'
+                                    ? <p key="alert" role="alert" className="text-small text-primary">{t('login.chromeNotFound')}</p>
+                                    : <p key="notice" className="text-small text-primary">{t('login.chromeNotFound')}</p>}
+                                <Button variant="ghost" size="sm" onClick={() => openExternal(CHROME_URL, 'login')}>
+                                    {t('login.getChrome')}
+                                </Button>
+                            </div>
                         )}
-                        {error === 'failed' && (
+                        {error !== null && error !== 'chrome_not_found' && (
                             <p role="alert" className="flex items-center gap-2 text-small text-status-danger">
                                 <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-                                {t('login.loginFailed')}
+                                {t(FAILURE_KEY[error])}
                             </p>
+                        )}
+                        {error !== null && onReport && (
+                            <Button variant="ghost" size="sm" className="self-start" onClick={onReport}>
+                                {t('reportFlow.menu')}
+                            </Button>
                         )}
 
                         <div className="flex gap-3">
