@@ -27,7 +27,7 @@ from pysaka import (
 from pysaka.credentials import get_token_manager
 from pysaka.media import get_audio_metadata
 from pysaka.utils import media_file_is_present
-from backend.api.progress import progress_manager
+from backend.api.progress import SyncProgress, progress_manager
 from backend.services import desktop_bridge, media_pregen, refresh_gate, session_store
 from backend.services.auth_service import renew_through_gate
 from backend.services.background_tasks import track_background_task
@@ -752,6 +752,111 @@ class SyncService:
             if tracker is not None:
                 tracker.settle(chunk)  # on the loop: it changes the sync state
 
+    async def _resume_owed_media(
+        self, session: aiohttp.ClientSession, progress: SyncProgress
+    ) -> set[Path]:
+        """Download what an earlier run still owed (``save_owed_media``), then
+        remove that list. Returns the member folders of the files it asked for.
+
+        Call it before the run's first ``sync_member``: from then on a cursor may
+        be held for other files, and the run's own saves replace the list. The
+        ``resuming`` phase is shown only when there is a file to download, and its
+        bar starts at the files that are already on disk. Expired and refused
+        entries are not part of it, only of the log line (``owed_media_resumed``).
+
+        Cursors move on only when the list is whole (``complete``); otherwise
+        (``owed_media_tracker_skipped``) they stay held, and the history read
+        asks for the files again. That is also how a file that fails here comes
+        back, so failures are only logged. No room is marked as read and no
+        backfill or letters flag is set here.
+
+        Whatever the download raises (a cancel, a full drive) propagates
+        (``owed_media_resume_stopped``) and leaves the list as it was.
+        """
+        manager = self.manager
+        if manager is None:
+            raise RuntimeError("SyncManager not initialized")
+        loaded = await asyncio.to_thread(manager.load_owed_media)
+        # Not a dict: older mocks/managers. No file, or one that cannot be read
+        # (logged by pysaka), has a total of 0; a save or phase 3's end replaces it.
+        if not isinstance(loaded, dict) or not loaded["total"]:
+            logger.debug(
+                "owed_media_resume_skipped", service=self._service, reason="no_list"
+            )
+            return set()
+        # The same security check as phase 3's queue.
+        items = await asyncio.to_thread(
+            self._contained_media, loaded["items"], phase="resume"
+        )
+        downloaded = failed = 0
+        if items:
+            tracker = None
+            if loaded["complete"]:
+                # Every file still owed, also those not downloaded here: a file
+                # it does not know cannot hold a cursor.
+                tracker = MediaCursorTracker(
+                    manager, loaded["items"] + loaded["expired_items"]
+                )
+            else:
+                logger.info(
+                    "owed_media_tracker_skipped",
+                    service=self._service,
+                    reason="incomplete",
+                )
+            saved = loaded["saved"]
+            progress.start_phase(
+                "resuming",
+                "Finishing Earlier Downloads",
+                1,
+                saved + len(items),
+                "files",
+            )
+            progress.set_resumed(saved)
+            progress.set_completed(saved)
+
+            async def on_item(ok: bool) -> None:
+                nonlocal downloaded, failed
+                if ok:
+                    downloaded += 1
+                else:
+                    failed += 1
+                progress.set_completed(saved + downloaded + failed)
+
+            try:
+                # Its own MediaRun, never settled: a link of an earlier run may
+                # answer 403 only because it is old, which must not count toward
+                # giving the file up.
+                await self._download_media(
+                    session,
+                    items,
+                    on_item=on_item,
+                    media_run=MediaRun(),
+                    tracker=tracker,
+                )
+            except BaseException as e:
+                logger.warning(
+                    "owed_media_resume_stopped",
+                    service=self._service,
+                    error_type=type(e).__name__,
+                    items=len(items),
+                    downloaded=downloaded,
+                    failed=failed,
+                )
+                raise
+        logger.info(
+            "owed_media_resumed",
+            service=self._service,
+            total=loaded["total"],
+            saved=loaded["saved"],
+            expired=loaded["expired"],
+            refused=loaded["refused"],
+            complete=loaded["complete"],
+            downloaded=downloaded,
+            failed=failed,
+        )
+        await session_store.finish_off_loop(manager.clear_owed_media)
+        return {Path(i["member_dir"]) for i in items if i.get("member_dir")}
+
     async def _save_owed_media(self, queue: list[dict[str, Any]]) -> bool:
         """Save ``queue`` as the list of media still owed, for the next run.
 
@@ -1293,6 +1398,11 @@ class SyncService:
         media lands, and the media still owed is saved (``save_owed_media``)
         after every room, before the downloads and when the run stops early.
         The list is removed once phase 3 has run to its end.
+
+        A run that finds such a list downloads those files first, between phases
+        1 and 2 (``resuming``, see :meth:`_resume_owed_media`), and then removes
+        it, so most rooms need only their newest messages. A run that stops in
+        that phase leaves the list as it was.
         """
         if self.running:
             # The coordinator runs one job at a time, so this means a stale flag:
@@ -1322,7 +1432,8 @@ class SyncService:
         # and those files are not stranded. Every other room is marked in
         # phase 2 (see _mark_scanned_rooms).
         scan_complete_gids: dict[int, Optional[str]] = {}
-        # Every media file this run queued.
+        # Every media file this run queued. Not what an earlier run still owed
+        # (_resume_owed_media): while this is empty no stop replaces its list.
         media_queue: list[dict[str, Any]] = []
         # Whether the saved list of owed media needs nothing more from this
         # run: it holds the whole queue, or the downloads are over.
@@ -1631,6 +1742,11 @@ class SyncService:
                     raise RuntimeError(
                         "No room's member list could be read"
                     ) from room_errors[0]
+
+                # What an earlier run still owed. Before the first sync_member,
+                # and the cursors it releases narrow the windows of phase 2.
+                phase = "resuming"
+                resumed_dirs = await self._resume_owed_media(session, progress)
 
                 # Phase 2: Sync Members (Group-Level Timeline Fetch)
                 # Instead of fetching the group timeline once per member (N API calls),
@@ -2695,9 +2811,10 @@ class SyncService:
                 # does not know cannot hold a cursor.
                 tracker = MediaCursorTracker(self.manager, media_queue)
                 media_count = len(media_queue)
-                # Members with media in this run; a run that stopped during
-                # downloads left files of theirs without length / mute data.
-                media_dirs = {
+                # Members with media in this run, resumed files included; a run
+                # that stopped during downloads left files of theirs without
+                # length / mute data.
+                media_dirs = resumed_dirs | {
                     Path(item["member_dir"])
                     for item in media_queue
                     if item.get("member_dir")

@@ -190,3 +190,57 @@ class TestHonestProgress:
         time_machine.shift(120)  # stalled
         status = p.get_status()
         assert status["speed"] == pytest.approx(200 / 140, rel=0.01)
+
+
+class TestResumed:
+    """Files that were on disk before the phase move the bar, not the speed."""
+
+    def _resuming(self, total: int, saved: int) -> SyncProgress:
+        p = SyncProgress()
+        p.start_phase("resuming", "Finishing Earlier Downloads", 1, total, "files")
+        p.set_resumed(saved)
+        p.set_completed(saved)
+        return p
+
+    def test_resuming_phase_has_an_eta_and_resumed_resets_on_the_next_phase(
+        self, time_machine
+    ):
+        time_machine.move_to("2026-11-10T00:00:00Z", tick=False)
+        p = self._resuming(1000, 600)
+        for i in range(1, 41):
+            time_machine.shift(0.5)
+            p.set_completed(600 + i)
+        status = p.get_status()
+        assert (status["completed"], status["resumed"]) == (640, 600)
+        assert status["speed"] == pytest.approx(2.0)
+        assert status["eta_reason"] is None
+        assert 178 <= status["eta_seconds"] <= 181  # 360 left, 2 per second
+        p.start_phase("syncing", "Collecting Metadata", 2, 5, "members")
+        assert p.get_status()["resumed"] == 0
+
+    def test_resumed_files_are_no_evidence_for_an_eta(self, time_machine):
+        time_machine.move_to("2026-11-10T00:00:00Z", tick=False)
+        p = self._resuming(1000, 600)
+        time_machine.shift(12)
+        status = p.get_status()
+        assert status["speed"] == 0
+        assert (status["eta_seconds"], status["eta_reason"]) == (None, "warming_up")
+        p.set_completed(610)  # long enough, but only ten files of its own
+        assert p.get_status()["eta_reason"] == "warming_up"
+
+    def test_the_average_after_a_stall_leaves_resumed_files_out(self, time_machine):
+        time_machine.move_to("2026-11-10T00:00:00Z", tick=False)
+        p = self._resuming(1000, 600)
+        for i in range(1, 41):
+            time_machine.shift(0.5)
+            p.set_completed(600 + i)
+        time_machine.shift(60)  # no sample is left in the window
+        assert p.get_status()["speed"] == pytest.approx(40 / 80)
+
+    @pytest.mark.parametrize("end", ["complete", "error", "reset", "set_queued"])
+    def test_resumed_is_zero_once_the_phase_is_over(self, end):
+        p = self._resuming(10, 6)
+        assert p.get_status()["resumed"] == 6
+        args = {"error": ("network",), "set_queued": (1,)}.get(end, ())
+        getattr(p, end)(*args)
+        assert p.get_status()["resumed"] == 0

@@ -14,6 +14,7 @@ import pytest
 from pysaka import MediaRun, SessionExpiredError, StorageFullError, SyncManager
 from structlog.testing import capture_logs
 
+from backend.api.progress import SyncProgress
 from backend.services.sync_service import SyncService
 from backend.tests import test_sync_call_popup as popup
 from backend.tests.test_sync_outcome import (
@@ -667,7 +668,7 @@ async def test_second_run_after_a_kill_reads_no_finished_room_again(tmp_path):
     assert sorted(await archive.run()) == ["101.jpg", "201.jpg"]
     full_reads_in_run_2 = sum(1 for since in archive.windows[1] if since is None)
     assert full_reads_in_run_2 == 0
-    assert archive.windows[1] == [_minus_overlap(picture_at)] * 2
+    assert archive.windows[1] == [_minus_overlap(text_at)] * 2
     assert not archive.owed.exists()
     state = archive.manager()
     for gid in (100, 200):
@@ -753,6 +754,331 @@ async def test_an_extra_authors_held_file_is_fetched_by_the_next_run(tmp_path):
     # Nothing holds her cursor now, so the window follows the listed member.
     assert await archive.run() == []
     assert archive.windows[2] == [_minus_overlap("2026-11-20T09:00:00Z")]
+
+
+# --- the next run finishes what is owed first ---------------------------------------
+
+
+def _owing(
+    tmp_path: Path, *, items: int = 1, expired: int = 0, **loaded: Any
+) -> tuple[MagicMock, list[str]]:
+    """:func:`_recording` for room 7 with a list of ``items`` + ``expired`` files
+    (message ids from 1 and from 501) that an earlier run saved."""
+    manager, order = _recording(tmp_path, [7])
+    answer = {
+        "items": [_item(tmp_path, 7, 1 + n) for n in range(items)],
+        "expired_items": [_item(tmp_path, 7, 501 + n) for n in range(expired)],
+        "total": items + expired,
+        "saved": 0,
+        "expired": expired,
+        "refused": 0,
+        "complete": True,
+        **loaded,
+    }
+
+    def load() -> dict[str, Any]:
+        order.append("load_owed_media")
+        return answer
+
+    rows = manager.client.get_messages.return_value
+
+    async def get_messages(*_args, **_kwargs):
+        order.append("get_messages")
+        return rows
+
+    manager.load_owed_media = MagicMock(side_effect=load)
+    manager.client.get_messages = AsyncMock(side_effect=get_messages)
+    return manager, order
+
+
+def _watched(manager: MagicMock) -> list[dict[str, Any]]:
+    """The status at the start of every download call, filled during the run."""
+    statuses: list[dict[str, Any]] = []
+    process = manager.process_media_queue.side_effect
+
+    async def watching(session, queue, item_callback=None, run=None):
+        statuses.append(manager.tracker.get_status())
+        return await process(session, queue, item_callback=item_callback, run=run)
+
+    manager.process_media_queue = AsyncMock(side_effect=watching)
+    return statuses
+
+
+async def _sync_with_real_progress(tmp_path: Path, manager: MagicMock) -> Any:
+    """:func:`_sync` shows its progress on a mock; here it is a real tracker."""
+    tracker = manager.tracker = SyncProgress()
+    shown = MagicMock()
+    for name in (
+        "set_resumed",
+        "add_failed",
+        "set_detail",
+        "set_detail_code",
+        "extend_total",
+    ):
+        setattr(shown, name, getattr(tracker, name))
+    service = SyncService()
+    resume = service._resume_owed_media
+
+    async def connected(session, _progress):
+        # _run_start_sync replaces these on the object it is given.
+        for name in ("start_phase", "set_completed", "complete", "update", "error"):
+            setattr(shown, name, getattr(tracker, name))
+        return await resume(session, shown)
+
+    with patch.object(service, "_resume_owed_media", side_effect=connected):
+        assert await _run_start_sync(
+            service,
+            tmp_path,
+            groups=[_room(7)],
+            members=MEMBERS,
+            mock_manager=manager,
+            progress_mock=shown,
+        )
+    return tracker
+
+
+def _ids(items: list[dict[str, Any]]) -> list[int]:
+    return [i["message_id"] for i in items]
+
+
+def _phases(progress: MagicMock) -> list[str]:
+    return [c.args[0] for c in progress.start_phase.call_args_list]
+
+
+async def test_owed_files_are_downloaded_before_any_history_is_read(tmp_path):
+    manager, order = _owing(tmp_path)
+    done, progress, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert done is True
+    assert order.index("process_media_queue") < order.index("get_messages")
+    assert _ids(manager.process_media_queue.await_args_list[0].args[1]) == [1]
+    assert _phases(progress) == [
+        "scanning",
+        "discovering",
+        "resuming",
+        "syncing",
+        "downloading",
+    ]
+    # Not this run's own media: neither saved again nor fetched twice.
+    assert _ids(manager.save_owed_media.call_args.args[0]) == [7000]
+    assert _ids(manager.process_media_queue.await_args_list[1].args[1]) == [7000]
+    (line,) = _events(logs, "owed_media_resumed")
+    keys = ("total", "saved", "expired", "refused", "complete", "downloaded", "failed")
+    assert [line[k] for k in keys] == [1, 0, 0, 0, True, 1, 0]
+
+
+async def test_owed_list_is_cleared_before_the_first_room_is_read(tmp_path):
+    manager, order = _owing(tmp_path)
+    await _sync(tmp_path, manager, [_room(7)])
+    cleared = order.index("clear_owed_media")
+    assert order.index("process_media_queue") < cleared
+    assert cleared < order.index("sync_member:7")
+    assert cleared < order.index("save_owed_media")
+
+
+async def test_progress_starts_at_what_was_already_saved(tmp_path):
+    manager, _ = _owing(tmp_path, items=30, expired=6, total=100, saved=60, refused=4)
+    statuses = _watched(manager)
+    await _sync_with_real_progress(tmp_path, manager)
+    assert statuses[0]["phase"] == "resuming"
+    # Expired and refused files cannot be finished here: not part of the bar.
+    assert statuses[0]["total"] == 90
+    assert statuses[0]["completed"] == 60 and statuses[0]["resumed"] == 60
+    assert statuses[1]["phase"] == "downloading"
+    assert (statuses[1]["completed"], statuses[1]["resumed"]) == (0, 0)
+
+
+async def test_the_resuming_bar_moves_with_every_file_and_ends_full(tmp_path):
+    manager, _ = _owing(tmp_path, items=3, total=5, saved=2)
+
+    async def process(_session, queue, item_callback=None, run=None):
+        for n in range(len(queue)):
+            await item_callback(n != 1)
+        return {}
+
+    manager.process_media_queue = AsyncMock(side_effect=process)
+    _, progress, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    progress_calls = [c.args[0] for c in progress.set_completed.call_args_list]
+    start = progress_calls.index(2)
+    assert progress_calls[start : start + 4] == [2, 3, 4, 5]
+    progress.set_resumed.assert_called_once_with(2)
+    progress.add_failed.assert_not_called()
+    (line,) = _events(logs, "owed_media_resumed")
+    assert (line["downloaded"], line["failed"]) == (2, 1)
+
+
+async def test_no_owed_list_means_no_resuming_phase(tmp_path):
+    manager, order = _owing(tmp_path, items=0)
+    _, progress, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert "resuming" not in _phases(progress)
+    assert manager.process_media_queue.await_count == 1
+    assert order.count("clear_owed_media") == 1  # the one at the end
+    assert not _events(logs, "owed_media_resumed")
+    (line,) = _events(logs, "owed_media_resume_skipped")
+    assert line["reason"] == "no_list"
+
+
+@pytest.mark.parametrize("left", ["expired", "refused", "saved"])
+async def test_a_list_with_nothing_to_download_is_only_cleared(tmp_path, left):
+    counts = {"expired": 2} if left == "expired" else {left: 2, "total": 2}
+    manager, order = _owing(tmp_path, items=0, complete=left != "refused", **counts)
+    _, progress, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert "resuming" not in _phases(progress)
+    assert manager.process_media_queue.await_count == 1
+    assert order.index("clear_owed_media") < order.index("get_messages")
+    (line,) = _events(logs, "owed_media_resumed")
+    assert (line["total"], line[left], line["downloaded"]) == (2, 2, 0)
+
+
+async def test_incomplete_list_downloads_without_a_tracker(tmp_path):
+    manager, order = _owing(tmp_path, complete=False)
+    with patch(f"{SS}.MediaCursorTracker") as built:
+        _, _, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert _ids(manager.process_media_queue.await_args_list[0].args[1]) == [1]
+    built.assert_called_once()  # phase 3's
+    assert _ids(built.call_args.args[1]) == [7000]
+    (line,) = _events(logs, "owed_media_tracker_skipped")
+    assert line["reason"] == "incomplete"
+    assert order.index("clear_owed_media") < order.index("sync_member:7")
+
+
+async def test_expired_items_are_given_to_the_tracker_and_not_downloaded(tmp_path):
+    manager, _ = _owing(tmp_path, items=2, expired=1)
+    with patch(f"{SS}.MediaCursorTracker") as built:
+        await _sync(tmp_path, manager, [_room(7)])
+    assert _ids(built.call_args_list[0].args[1]) == [1, 2, 501]
+    downloads = [_ids(c.args[1]) for c in manager.process_media_queue.await_args_list]
+    assert downloads == [[1, 2], [7000]]
+
+
+async def test_an_owed_file_outside_the_folder_is_not_downloaded_but_still_holds(
+    tmp_path,
+):
+    manager, _ = _owing(tmp_path, items=2)
+    outside = manager.load_owed_media.side_effect()["items"][1]
+    outside["path"] = tmp_path / "other" / "2.jpg"
+    with patch(f"{SS}.MediaCursorTracker") as built:
+        _, _, _, logs = await _sync(tmp_path, manager, [_room(7)])
+    assert _ids(manager.process_media_queue.await_args_list[0].args[1]) == [1]
+    assert _ids(built.call_args_list[0].args[1]) == [1, 2]
+    (line,) = _events(logs, "media_item_rejected")
+    assert (line["phase"], line["count"]) == ("resume", 1)
+
+
+async def test_owed_run_is_not_settled_toward_given_up(tmp_path):
+    manager, _ = _owing(tmp_path)
+    await _sync(tmp_path, manager, [_room(7)])
+    resuming, downloading = [
+        c.kwargs["run"] for c in manager.process_media_queue.await_args_list
+    ]
+    assert isinstance(resuming, MediaRun) and resuming is not downloading
+    (settled,) = manager.settle_media_run.call_args_list
+    assert settled.args[0] is downloading
+
+
+async def test_dead_links_fall_back_to_the_history_read(tmp_path):
+    manager, _ = _owing(tmp_path, items=2)
+    calls = 0
+
+    async def process(_session, queue, item_callback=None, run=None):
+        nonlocal calls
+        calls += 1
+        for _ in queue:
+            await item_callback(calls > 1)  # the links of the list are dead
+        return {}
+
+    async def sync_member(_session, _group, _member, queue, **_kwargs):
+        queue.extend(_item(tmp_path, 7, mid) for mid in (1, 2))
+        return 2
+
+    manager.process_media_queue = AsyncMock(side_effect=process)
+    manager.sync_member = AsyncMock(side_effect=sync_member)
+    tracker = await _sync_with_real_progress(tmp_path, manager)
+    assert _ids(manager.process_media_queue.await_args_list[1].args[1]) == [1, 2]
+    final = tracker.get_status()
+    assert final["state"] == "complete" and final["failed"] == 0
+    assert final["left_out"] is None
+    manager.settle_media_run.assert_called_once()
+
+
+async def test_the_folders_of_resumed_files_get_their_lost_metadata(tmp_path):
+    """A voice that landed just before the kill is not in the list any more, and
+    nothing else queues media for its member in this run."""
+    manager, _ = _owing(tmp_path)
+    manager.sync_member = AsyncMock(return_value=1)
+    with patch.object(SyncService, "_fill_media_metadata", AsyncMock()) as fill:
+        await _sync(tmp_path, manager, [_room(7)])
+    fill.assert_awaited_once_with(_item(tmp_path, 7, 1)["member_dir"])
+
+
+@pytest.mark.parametrize("at", ["download", "settle"])
+async def test_a_full_disk_while_resuming_stops_the_run(tmp_path, at):
+    manager, order = _owing(tmp_path)
+    with patch(f"{SS}.MediaCursorTracker") as built:
+        if at == "download":
+            manager.process_media_queue = AsyncMock(side_effect=StorageFullError())
+        else:
+            built.return_value.settle.side_effect = StorageFullError()
+        done, progress, saved, logs = await _sync(tmp_path, manager, [_room(7)])
+    _assert_stopped_for_storage(done, progress, saved, logs, phase="resuming")
+    assert "get_messages" not in order
+    manager.save_owed_media.assert_not_called()
+    manager.clear_owed_media.assert_not_called()
+    (line,) = _events(logs, "owed_media_resume_stopped")
+    assert line["error_type"] == "StorageFullError"
+
+
+async def test_second_run_finishes_the_owed_files_before_reading_rooms(tmp_path):
+    picture_at, text_at = "2026-11-20T05:00:00Z", "2026-11-20T06:00:00Z"
+    archive = _Archive(
+        tmp_path,
+        {
+            gid: [_row(gid + 1, 1, picture_at, picture=True), _row(gid + 2, 1, text_at)]
+            for gid in (100, 200)
+        },
+    )
+    await archive.run(killed_at=("101.jpg", "201.jpg"))
+    assert archive.owed.exists()
+
+    on_disk_at_read: list[tuple[bool, bool]] = []
+    read = archive.client.get_messages.side_effect
+
+    async def get_messages(*args, **kwargs):
+        pictures = sorted(p.name for p in archive.folder.rglob("*.jpg"))
+        on_disk_at_read.append(
+            (pictures == ["101.jpg", "201.jpg"], archive.owed.exists())
+        )
+        return await read(*args, **kwargs)
+
+    archive.client.get_messages = AsyncMock(side_effect=get_messages)
+    assert sorted(await archive.run()) == ["101.jpg", "201.jpg"]
+    assert on_disk_at_read == [(True, False)] * 2
+    assert archive.windows[1] == [_minus_overlap(text_at)] * 2
+    state = archive.manager()
+    for gid in (100, 200):
+        assert state.get_last_ts(gid, 1) == text_at
+        assert "media_hold_release_ts" not in state.sync_state[f"{gid}_1"]
+
+
+async def test_a_stop_while_resuming_keeps_the_list_as_it_was(tmp_path):
+    archive = _Archive(
+        tmp_path,
+        {
+            100: [
+                _row(101, 1, "2026-11-20T05:00:00Z", picture=True),
+                _row(102, 1, "2026-11-20T06:00:00Z", picture=True),
+            ]
+        },
+    )
+    await archive.run(killed_at=("101.jpg", "102.jpg"))
+    before = archive.owed.read_bytes()
+
+    await archive.run(killed_at=("102.jpg",))
+    assert archive.windows[1] == []  # it never came to the rooms
+    assert archive.owed.read_bytes() == before
+
+    fetched = await archive.run()
+    assert "102.jpg" in fetched
+    assert not archive.owed.exists()
 
 
 # --- the free space at the start ---------------------------------------------------
