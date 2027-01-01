@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A sync that was interrupted carries on where it stopped.** Closing the
+  app or losing the connection no longer sends a long first sync back to the
+  start. Rooms already read are kept, and files still missing are fetched
+  first the next time.
+- **A full drive stops the sync at once.** Before, it kept going and ended
+  with rooms left out; now it stops and says the drive is full.
+- **A lost connection stops the downloads** instead of failing every
+  remaining file one by one. The next sync picks them up.
+- **A blog backup that is stopped keeps the list of posts it had found**, so
+  the next backup does not look them all up again.
+
 ## [0.6.2] - 2027-01-01
 
 ### Changed
