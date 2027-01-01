@@ -16,8 +16,9 @@ recognition could not read or mark; only those are looked at again.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -53,7 +54,8 @@ _METADATA_FILE = "sync_metadata.json"
 _STATE_FILE = "sync_state.json"
 # Runs in a row with the same rooms left out after which the marker is set.
 _RUNS_BEFORE_OPENING = 2
-# One recognition (check, stamp, save the keys) at a time.
+# One recognition (check, stamp, save the keys) or metadata save of a sync at a
+# time, so neither writes over what the other has just written.
 _recognition_lock = asyncio.Lock()
 
 
@@ -87,6 +89,54 @@ def _read_object(path: Path, service: str) -> tuple[Optional[dict[str, Any]], bo
 def _is_marked(metadata: dict[str, Any]) -> bool:
     value = metadata.get(MARKER_KEY)
     return isinstance(value, str) and bool(value)
+
+
+def metadata_unreadable(path: Path, service: str) -> bool:
+    """True when the metadata file at ``path`` is there and cannot be read.
+
+    Blocking.
+    """
+    return not _read_object(path, service)[1]
+
+
+def mark_unreadable_archive(
+    metadata: dict[str, Any], now_iso: str, *, service: str
+) -> None:
+    """Set the marker for an archive whose stored metadata could not be read.
+
+    A damaged file belongs to an archive that was there before, and the save
+    replaces it: without the marker an established service would read
+    ``pending``. Edits ``metadata`` in place.
+    """
+    if _is_marked(metadata):
+        return
+    metadata[MARKER_KEY] = now_iso
+    logger.info("first_sync_marked", service=service, reason="metadata_unreadable")
+
+
+def _keep_marker(metadata: dict[str, Any], path: Path, service: str) -> None:
+    if _is_marked(metadata):
+        return
+    stored, _ = _read_object(path, service)
+    if stored is not None and _is_marked(stored):
+        metadata[MARKER_KEY] = stored[MARKER_KEY]
+        logger.info("first_sync_marker_kept", service=service)
+
+
+@contextlib.asynccontextmanager
+async def keeping_marker(
+    metadata: dict[str, Any], path: Path, service: str
+) -> AsyncIterator[None]:
+    """Around a save of ``metadata`` to ``path``: a marker on disk survives it.
+
+    A recognition may stamp the file between a sync's load and its save. When
+    ``metadata`` has no marker and the file has one, it is copied into
+    ``metadata``; a file that cannot be read changes nothing. No recognition
+    runs until the block ends.
+    """
+    async with _recognition_lock:
+        await asyncio.to_thread(_keep_marker, metadata, path, service)
+        yield
 
 
 def _folder_gone(output_dir: Path, root_seen: Optional[str]) -> bool:
@@ -355,8 +405,8 @@ async def recognise_existing_installs() -> str:
     (``GATE_KEY`` present; services left unsettled are retried, see
     :func:`_retry_unsettled`), ``fresh`` (not configured; nothing is written,
     :func:`recognise_saved_folder` does it at the first folder save),
-    ``deferred`` (the output folder cannot be reached; nothing is written and
-    the next call tries again) or ``stamped`` (``GATE_KEY``, ``ROOT_SEEN_KEY``
+    ``deferred`` (the output folder cannot be reached, before or after
+    stamping; the settings are not written and the next call tries again) or ``stamped`` (``GATE_KEY``, ``ROOT_SEEN_KEY``
     and ``UNSETTLED_KEY`` are saved in one write; ``skipped`` counts the
     unsettled services).
     """
@@ -369,14 +419,17 @@ async def _recognise() -> tuple[str, list[str]]:
     async with _recognition_lock:
         config = await load_config()
         if GATE_KEY in config:
+            before = _unsettled(config)
             left = await _retry_unsettled(config)
-            return _migration_outcome("already"), left
+            return _migration_outcome("already", quiet=left == before), left
         if not config.get("is_configured"):
             return _migration_outcome("fresh"), []
         output_dir = _output_dir(config)
         if not await asyncio.to_thread(_is_reachable, output_dir):
             return _migration_outcome("deferred"), []
-        skipped = await _stamp_then_mark(output_dir, reachable=True)
+        skipped = await _stamp_then_mark(output_dir)
+        if skipped is None:
+            return _migration_outcome("deferred"), []
         return _migration_outcome("stamped", skipped=len(skipped)), skipped
 
 
@@ -385,8 +438,9 @@ async def _retry_unsettled(config: Mapping[str, Any]) -> list[str]:
 
     One that can now be read is stamped if it synced before, and leaves the
     list either way. A settled service is never looked at again, so a first
-    sync in progress stays ``pending``. Logs ``first_sync_unsettled_retry``;
-    the settings are written only when the list changed.
+    sync in progress stays ``pending``. Logs ``first_sync_unsettled_retry``
+    (debug when the list did not change); the settings are written only when
+    it changed.
     """
     unsettled = _unsettled(config)
     if not unsettled:
@@ -397,7 +451,8 @@ async def _retry_unsettled(config: Mapping[str, Any]) -> list[str]:
         return unsettled
     now_iso = datetime.now(timezone.utc).isoformat()
     _, left = await asyncio.to_thread(stamp_existing, output_dir, now_iso, unsettled)
-    logger.info(
+    log = logger.debug if left == unsettled else logger.info
+    log(
         "first_sync_unsettled_retry",
         settled=len(unsettled) - len(left),
         left=len(left),
@@ -442,40 +497,44 @@ async def recognise_saved_folder(config: Mapping[str, Any]) -> None:
     """The same for the folder just saved: the first save, or a change of folder.
 
     An archive already there (a reinstall, lost settings, another archive) is
-    recognised; a folder not made yet has nothing to stamp and gets
-    ``GATE_KEY`` alone. Never raises: the folder save has already happened,
-    and it removed ``GATE_KEY`` for a changed folder, so a failure here leaves
-    the recognition due.
+    recognised. A folder that cannot be reached, before or after stamping, is
+    ``deferred``: nothing is written. Never raises: the folder save has already
+    happened, and it removed ``GATE_KEY`` for a changed folder, so a deferral
+    or a failure here leaves the recognition due.
     """
     try:
         async with _recognition_lock:
             output_dir = _output_dir(config)
-            reachable = await asyncio.to_thread(_is_reachable, output_dir)
-            skipped = await _stamp_then_mark(output_dir, reachable=reachable)
+            skipped = None
+            if await asyncio.to_thread(_is_reachable, output_dir):
+                skipped = await _stamp_then_mark(output_dir)
     except Exception as e:
         logger.warning("first_sync_saved_folder_failed", error_type=type(e).__name__)
+        return
+    if skipped is None:
+        logger.info("first_sync_saved_folder", outcome="deferred")
         return
     logger.info("first_sync_saved_folder", outcome="gate_set", skipped=len(skipped))
 
 
-async def _stamp_then_mark(output_dir: Path, *, reachable: bool) -> list[str]:
-    """Stamp the archive in a reachable ``output_dir``, then save the keys.
+async def _stamp_then_mark(output_dir: Path) -> Optional[list[str]]:
+    """Stamp the archive in ``output_dir`` (reachable when called), save the keys.
 
-    Returns the skipped services, saved as ``UNSETTLED_KEY``. ``ROOT_SEEN_KEY``
-    is saved (in the same write) only for a reachable folder. Nothing is saved
+    Returns the skipped services, saved as ``UNSETTLED_KEY``, or None, with
+    nothing saved, when the folder cannot be reached after stamping (a folder
+    that vanished would read as "nothing to stamp"). Nothing is saved either
     if the output folder was changed meanwhile.
     """
-    skipped: list[str] = []
-    if reachable:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        _, skipped = await asyncio.to_thread(stamp_existing, output_dir, now_iso)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    _, skipped = await asyncio.to_thread(stamp_existing, output_dir, now_iso)
+    if not await asyncio.to_thread(_is_reachable, output_dir):
+        return None
 
     def save(saved: dict[str, Any]) -> None:
         if _output_dir(saved) != output_dir:
             return
         saved[GATE_KEY] = 1
-        if reachable:
-            saved[ROOT_SEEN_KEY] = str(output_dir)
+        saved[ROOT_SEEN_KEY] = str(output_dir)
         if skipped:
             saved[UNSETTLED_KEY] = skipped
         else:
@@ -485,8 +544,9 @@ async def _stamp_then_mark(output_dir: Path, *, reachable: bool) -> list[str]:
     return skipped
 
 
-def _migration_outcome(outcome: str, **counts: int) -> str:
-    logger.info("first_sync_gate_migration", outcome=outcome, **counts)
+def _migration_outcome(outcome: str, *, quiet: bool = False, **counts: int) -> str:
+    log = logger.debug if quiet else logger.info
+    log("first_sync_gate_migration", outcome=outcome, **counts)
     return outcome
 
 
@@ -508,7 +568,9 @@ async def first_status() -> dict[str, Any]:
     configured: every status is ``pending`` and nothing is read from disk. A
     recognition that is due runs first. When it found the saved folder out of
     reach, that one reading makes every status ``folder_missing``; a service it
-    has not settled is ``unknown`` rather than ``pending``.
+    has not settled is ``unknown`` rather than ``pending``. So is every service
+    that would be ``pending`` while the saved folder has no ``GATE_KEY`` (a
+    folder change in progress).
     """
     config = await load_config()
     configured = bool(config.get("is_configured"))
@@ -532,7 +594,12 @@ async def first_status() -> dict[str, Any]:
             _service_entries, _output_dir(config), config.get(ROOT_SEEN_KEY)
         )
         # A file may have become readable since the retry: not yet settled.
-        for service in {*unsettled, *_unsettled(config)}:
+        held = {*unsettled, *_unsettled(config)}
+        if GATE_KEY not in config and config.get("output_dir"):
+            # A folder was saved and is not recognised yet.
+            held = set(services)
+            logger.debug("first_sync_status_held", reason="folder_unrecognised")
+        for service in held:
             if services[service]["status"] == "pending":
                 services[service]["status"] = "unknown"
     folder_missing = any(

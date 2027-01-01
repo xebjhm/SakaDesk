@@ -448,32 +448,39 @@ class SyncService:
         return {"groups": {}, "last_sync": None}
 
     async def save_metadata(self, metadata):
-        """Save sync metadata to the per-service JSON file (atomic write)."""
+        """Save sync metadata to the per-service JSON file (atomic write).
+
+        A first-sync marker stamped in the file since it was loaded is kept
+        (``first_sync.keeping_marker``, which may add it to ``metadata``).
+        """
         import os
 
         if self.metadata_file is None:
             raise RuntimeError("save_metadata called before start_sync")
         self.service_data_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(self.metadata_file.parent), suffix=".tmp"
-        )
-        os.close(fd)
-        try:
-            async with aiofiles.open(tmp_path, "w", encoding="utf-8") as f:
-                await f.write(json.dumps(metadata, ensure_ascii=False, indent=2))
-            # SD-BE-SVC-17: retry the final rename on transient Windows lock
-            # errors (AV / Search indexer holding sync_metadata.json), matching
-            # blog_service / settings_store — a momentary hold must not fail the
-            # whole sync at its very last step and discard the metadata update.
-            # Off the loop (the retries sleep), and finished even when this run
-            # is cancelled: nothing writes after cancel() has returned.
-            await session_store.finish_off_loop(
-                _replace_with_retry, tmp_path, str(self.metadata_file)
+        async with first_sync.keeping_marker(
+            metadata, self.metadata_file, self._service
+        ):
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(self.metadata_file.parent), suffix=".tmp"
             )
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_path)
-            raise
+            os.close(fd)
+            try:
+                async with aiofiles.open(tmp_path, "w", encoding="utf-8") as f:
+                    await f.write(json.dumps(metadata, ensure_ascii=False, indent=2))
+                # SD-BE-SVC-17: retry the final rename on transient Windows lock
+                # errors (AV / Search indexer holding sync_metadata.json), matching
+                # blog_service / settings_store — a momentary hold must not fail the
+                # whole sync at its very last step and discard the metadata update.
+                # Off the loop (the retries sleep), and finished even when this run
+                # is cancelled: nothing writes after cancel() has returned.
+                await session_store.finish_off_loop(
+                    _replace_with_retry, tmp_path, str(self.metadata_file)
+                )
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)
+                raise
 
     async def _given_up_media(
         self, manager: SyncManager
@@ -1157,6 +1164,11 @@ class SyncService:
 
             self._resolve_service_paths(app_settings)
             assert self.metadata_file is not None  # set by _resolve_service_paths
+            # Read before this run writes anything: a damaged file is replaced
+            # at the end, which then must set the first-sync marker.
+            metadata_unreadable = await asyncio.to_thread(
+                first_sync.metadata_unreadable, self.metadata_file, self._service
+            )
             index_writer.enter_context(memory_index_sync_writing(self.service_data_dir))
             writing = True
 
@@ -1217,6 +1229,24 @@ class SyncService:
 
                 if not groups:
                     logger.info("No groups found!")
+                    # Nothing to fetch: the first sync is complete.
+                    metadata = await self.load_metadata(self.metadata_file)
+                    now_iso = datetime.now(timezone.utc).isoformat()
+                    if metadata_unreadable:
+                        first_sync.mark_unreadable_archive(
+                            metadata, now_iso, service=self._service
+                        )
+                    first_sync.record_run(
+                        metadata, set(), now_iso, service=self._service
+                    )
+                    if metadata.get("last_sync") is None:
+                        metadata.pop("last_sync", None)  # never written as None
+                    # The save makes the folder, so it is recorded as used.
+                    self.output_dir.mkdir(parents=True, exist_ok=True)
+                    await first_sync.record_root_seen(
+                        self.output_dir, app_settings.get(first_sync.ROOT_SEEN_KEY)
+                    )
+                    await self.save_metadata(metadata)
                     progress.complete()
                     return True
 
@@ -2423,6 +2453,14 @@ class SyncService:
                 # Files pysaka gave up on hold nothing back, so the sync is
                 # complete; the member list still says how many there are.
                 self._set_given_up(metadata, given_up)
+                # The first-sync marker: rooms left out matter, files do not.
+                if metadata_unreadable:
+                    first_sync.mark_unreadable_archive(
+                        metadata, now_iso, service=self._service
+                    )
+                first_sync.record_run(
+                    metadata, left_out_gids, now_iso, service=self._service
+                )
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and

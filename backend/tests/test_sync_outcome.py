@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import copy
 import errno
+import json
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -119,9 +120,10 @@ async def test_an_unread_room_is_counted_and_last_sync_stays(tmp_path, what):
     assert "private" not in str(line)
 
 
-@pytest.mark.asyncio
-async def test_failed_files_are_counted_and_last_sync_stays(tmp_path):
-    rooms = [_room(100)]
+def _manager_with_a_failing_file(
+    tmp_path: Path, rooms: list[dict[str, Any]]
+) -> MagicMock:
+    """A manager whose one room queues two files, the second of which fails."""
     manager = _manager(rooms)
     member_dir = tmp_path / "日向坂46" / "messages" / "100 r" / "1 m"
 
@@ -147,6 +149,13 @@ async def test_failed_files_are_counted_and_last_sync_stays(tmp_path):
     manager.sync_member = AsyncMock(side_effect=sync_member)
     manager.process_media_queue = AsyncMock(side_effect=process)
     manager.update_message_metadata = AsyncMock()
+    return manager
+
+
+@pytest.mark.asyncio
+async def test_failed_files_are_counted_and_last_sync_stays(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager_with_a_failing_file(tmp_path, rooms)
     done, progress, saved, _ = await _sync(tmp_path, manager, rooms)
     assert done is True
     progress.complete.assert_called_once_with(left_out={"rooms": 0, "files": 1})
@@ -727,3 +736,143 @@ async def test_without_a_store_an_expired_session_is_still_reported(tmp_path):
     (line,) = [e for e in logs if e["event"] == "session_forget_failed"]
     assert line["error_type"] == "CredentialStoreError"
     assert "花子" not in str(logs) and NEW not in str(logs)
+
+
+# --- the first-sync marker -------------------------------------------------------
+
+MARKER = "first_sync_completed_at"
+
+
+def _room_200_unread(rooms: list[dict[str, Any]]) -> MagicMock:
+    manager = _manager(rooms)
+    result = manager.client.get_messages.return_value
+    manager.client.get_messages = _failing_for(200, ApiError("private", 503), result)
+    return manager
+
+
+@pytest.mark.asyncio
+async def test_clean_first_run_sets_the_marker(tmp_path):
+    rooms = [_room(100)]
+    done, _, saved, _ = await _sync(tmp_path, _manager(rooms), rooms, last_sync=None)
+    assert done is True
+    assert saved[MARKER] == saved["last_sync"]
+
+
+@pytest.mark.asyncio
+async def test_files_left_out_still_set_the_marker(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager_with_a_failing_file(tmp_path, rooms)
+    done, progress, saved, _ = await _sync(tmp_path, manager, rooms)
+    assert done is True
+    progress.complete.assert_called_once_with(left_out={"rooms": 0, "files": 1})
+    assert saved[MARKER] > BEFORE
+    assert "first_sync_left_out_rooms" not in saved
+
+
+@pytest.mark.asyncio
+async def test_room_left_out_does_not_set_it_on_the_first_run(tmp_path):
+    rooms = [_room(100), _room(200)]
+    done, _, saved, _ = await _sync(tmp_path, _room_200_unread(rooms), rooms)
+    assert done is True
+    assert MARKER not in saved
+    assert saved["first_sync_left_out"] == {"gids": [200], "runs": 1}
+
+
+@pytest.mark.asyncio
+async def test_second_run_with_the_same_room_left_out_sets_it(tmp_path):
+    rooms = [_room(100), _room(200)]
+    _, _, first, _ = await _sync(tmp_path, _room_200_unread(rooms), rooms)
+    _, _, second, _ = await _sync(tmp_path, _room_200_unread(rooms), rooms, **first)
+    assert second[MARKER] > BEFORE
+    assert second["first_sync_left_out_rooms"] == 1
+
+
+@pytest.mark.asyncio
+async def test_account_without_groups_sets_it(tmp_path):
+    done, progress, saved, _ = await _sync(tmp_path, _manager([]), [])
+    assert done is True
+    progress.complete.assert_called_once_with()
+    assert saved[MARKER] > BEFORE
+    assert saved["last_sync"] == BEFORE
+
+
+@pytest.mark.asyncio
+async def test_cancelled_run_sets_nothing(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    # After phase 3 and before the end-of-run save.
+    manager.finalize_deferred_media = MagicMock(side_effect=asyncio.CancelledError())
+    saved: dict[str, Any] = {}
+    with pytest.raises(asyncio.CancelledError):
+        await _run_start_sync(
+            SyncService(),
+            tmp_path,
+            groups=rooms,
+            members=MEMBERS,
+            mock_manager=manager,
+            metadata=_make_metadata(last_sync=BEFORE),
+            saved=saved,
+        )
+    assert "server_groups" in saved  # the early save ran
+    assert MARKER not in saved
+
+
+@pytest.mark.asyncio
+async def test_session_expired_run_sets_nothing(tmp_path):
+    rooms = [_room(100)]
+    manager = _manager(rooms)
+    manager.client.get_messages = AsyncMock(side_effect=SessionExpiredError("private"))
+    saved: dict[str, Any] = {}
+    with pytest.raises(SessionExpiredError):
+        await _run_start_sync(
+            SyncService(),
+            tmp_path,
+            groups=rooms,
+            members=MEMBERS,
+            mock_manager=manager,
+            metadata=_make_metadata(last_sync=BEFORE),
+            saved=saved,
+        )
+    assert "server_groups" in saved
+    assert MARKER not in saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("account", ["with_a_room_left_out", "without_groups"])
+async def test_unreadable_metadata_of_an_existing_archive_is_marked_complete(
+    tmp_path, account
+):
+    folder = tmp_path / "日向坂46"
+    folder.mkdir()
+    (folder / "sync_metadata.json").write_text("{", encoding="utf-8")
+    rooms = [_room(100), _room(200)] if account == "with_a_room_left_out" else []
+    done, _, saved, logs = await _sync(tmp_path, _room_200_unread(rooms), rooms)
+    assert done is True
+    assert saved[MARKER] > BEFORE
+    (line,) = [e for e in logs if e["event"] == "first_sync_marked"]
+    assert (line["service"], line["reason"]) == (
+        "hinatazaka46",
+        "metadata_unreadable",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_marker_stamped_between_load_and_save_is_kept(tmp_path):
+    svc = SyncService()
+    svc.service_data_dir = tmp_path
+    svc.metadata_file = tmp_path / "sync_metadata.json"
+    svc.metadata_file.write_text('{"groups": {}}', encoding="utf-8")
+    loaded = await svc.load_metadata(svc.metadata_file)
+    # A recognition stamps the file while the run holds its copy.
+    svc.metadata_file.write_text(json.dumps({MARKER: BEFORE}), encoding="utf-8")
+
+    await svc.save_metadata(dict(loaded))  # the early save writes a copy
+    await svc.save_metadata(loaded)
+
+    stored = json.loads(svc.metadata_file.read_text(encoding="utf-8"))
+    assert stored[MARKER] == BEFORE
+
+    svc.metadata_file.write_text("{", encoding="utf-8")
+    await svc.save_metadata({"groups": {}})
+    stored = json.loads(svc.metadata_file.read_text(encoding="utf-8"))
+    assert stored == {"groups": {}}

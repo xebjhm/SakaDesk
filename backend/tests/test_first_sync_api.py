@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shutil
 import threading
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -789,3 +790,52 @@ def test_a_folder_that_reappears_during_a_status_is_not_read_as_pending(
     monkeypatch.setattr(first_sync, "_is_reachable", then_it_returns)
 
     assert _status()["services"] == _every("folder_missing")
+
+
+# ── a folder that is changing or vanishing ──────────────────────────
+
+
+def test_status_during_a_folder_change_is_never_pending(
+    tmp_settings, tmp_path, monkeypatch
+):
+    # The new folder is saved (no gate key) and not recognised yet.
+    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+    _write(tmp_path, OTHER, "sync_metadata.json", {"first_sync_completed_at": T1})
+    monkeypatch.setattr(
+        first_sync, "recognise_if_due", AsyncMock(return_value=("already", []))
+    )
+
+    expected = _every("unknown")
+    expected[OTHER] = {"status": "complete", "left_out_rooms": 0}
+    assert _status()["services"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before", "during"])
+async def test_a_folder_that_vanishes_during_recognition_is_not_settled(
+    tmp_settings, tmp_path, monkeypatch, when
+):
+    archive = tmp_path / "外付け"
+    _write(archive, SERVICE, "sync_metadata.json", {"groups": {}})
+    _configure(tmp_settings, is_configured=True, output_dir=str(archive))
+    real = first_sync.stamp_existing
+
+    def then_it_vanishes(*args, **kwargs):
+        result = real(*args, **kwargs)
+        shutil.rmtree(archive)
+        return result
+
+    if when == "before":
+        shutil.rmtree(archive)
+    else:
+        monkeypatch.setattr(first_sync, "stamp_existing", then_it_vanishes)
+
+    with capture_logs() as logs:
+        await first_sync.recognise_saved_folder(await load_config())
+
+    assert [e["outcome"] for e in logs if e["event"] == "first_sync_saved_folder"] == [
+        "deferred"
+    ]
+    config = await load_config()
+    assert "first_sync_gate" not in config
+    assert "output_root_seen" not in config
