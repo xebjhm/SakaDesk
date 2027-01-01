@@ -318,9 +318,9 @@ it('outside gate mode the dialog still has Cancel and Done', ...);       // Sync
 - Test: `frontend/src/core/diagnostics/globalErrors.test.ts`
 
 **Interfaces:**
-- `installGlobalErrorLog(): void`, called once in `main.tsx` next to the CSP listener. `window` `error` → `clientLog('js_error', { name, source, line, col })`; `unhandledrejection` → `clientLog('js_rejection', { name, source, line, col })`. `name` is the error's constructor name, lower-cased and cut to `[a-z0-9_]{1,40}` (`unknown` when absent). `source` is the script file's base name without its extension, slugged the same way (taken from `event.filename`, or from the first stack line of a rejection). **No message text and no stack is sent.** At most 10 events per minute; further ones are dropped.
+- `installGlobalErrorLog(): void`, called once in `main.tsx` next to the CSP listener. `window` `error` → `clientLog('js_error', { name, script, line, col })`; `unhandledrejection` → `clientLog('js_rejection', { name, script, line, col })`. `name` is the error's constructor name, lower-cased and cut to `[a-z0-9_]{1,40}` (`unknown` when absent). `script` is the script file's base name without its extension, slugged the same way (taken from `event.filename`, or from the first stack line of a rejection). **No message text and no stack is sent.** At most 10 events per minute; further ones are dropped.
 
-- [ ] **Step 1: Write the failing tests:** an `ErrorEvent` with `TypeError` from `/assets/index-abc123.js:10:5` logs `{ name: 'typeerror', source: 'index_abc123', line: 10, col: 5 }`; a rejection with a non-Error reason logs `name: 'unknown'`; the payload never holds the message; the eleventh event within a minute is dropped.
+- [ ] **Step 1: Write the failing tests:** an `ErrorEvent` with `TypeError` from `/assets/index-abc123.js:10:5` logs `{ name: 'typeerror', script: 'index_abc123', line: 10, col: 5 }`; a rejection with a non-Error reason logs `name: 'unknown'`; the payload never holds the message; the eleventh event within a minute is dropped.
 - [ ] **Step 2: Run** — expected: FAIL. **Step 3: Implement. Step 4: Run** — expected: PASS.
 - [ ] **Step 5: Commit** — `feat(logging): record uncaught page errors without their text`
 
