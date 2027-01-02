@@ -244,3 +244,60 @@ class TestResumed:
         args = {"error": ("network",), "set_queued": (1,)}.get(end, ())
         getattr(p, end)(*args)
         assert p.get_status()["resumed"] == 0
+
+
+# ── messages read within one room ───────────────────────────────────
+
+
+def test_read_counts_messages_and_starts_again_with_each_phase():
+    from backend.api.progress import SyncProgress
+
+    p = SyncProgress()
+    p.start_phase("syncing", "Reading", 2, 4, "members")
+    assert p.get_status()["read"] == 0
+    p.add_read(100)
+    p.add_read(53)
+    status = p.get_status()
+    assert (status["read"], status["completed"]) == (153, 0)
+    p.start_phase("downloading", "Saving", 3, 10, "files")
+    assert p.get_status()["read"] == 0
+
+
+def test_read_is_zero_once_the_run_is_over():
+    from backend.api.progress import SyncProgress
+
+    p = SyncProgress()
+    p.start_phase("syncing", "Reading", 2, 4, "members")
+    p.add_read(9)
+    p.error("boom")
+    assert p.get_status()["read"] == 0
+    p.reset()
+    assert p.get_status()["read"] == 0
+
+
+def test_page_counter_adds_only_what_each_page_brought():
+    import pytest
+
+    from backend.api.progress import SyncProgress
+    from backend.services.sync_service import _page_counter
+
+    p = SyncProgress()
+    p.start_phase("syncing", "Reading", 2, 2, "members")
+    checks: list[int] = []
+    first = _page_counter(p, lambda: checks.append(1))
+    second = _page_counter(p, lambda: checks.append(2))
+    first("2027-01-01T00:00:00Z", 100)
+    second("2027-01-01T00:00:00Z", 40)
+    first("2026-12-31T00:00:00Z", 250)
+    first("2026-12-30T00:00:00Z", 250)  # a page with nothing new
+    first(None, None)  # nothing usable: no count, no error
+    assert p.get_status()["read"] == 290
+    assert checks == [1, 2, 1, 1, 1]
+
+    def full() -> None:
+        raise OSError("full")
+
+    stopped = _page_counter(p, full)
+    with pytest.raises(OSError):
+        stopped("2027-01-01T00:00:00Z", 999)
+    assert p.get_status()["read"] == 290

@@ -68,6 +68,7 @@ class SyncProgress:
             self._phase_number = 0
             self._completed = 0
             self._resumed = 0
+            self._read = 0
             self._total = 0
             self._detail = ""
             self._detail_extra = ""
@@ -96,6 +97,7 @@ class SyncProgress:
             self._total = total
             self._completed = 0
             self._resumed = 0
+            self._read = 0
             self._failed = 0
             self._queue_position = None
             self._samples.clear()
@@ -158,6 +160,15 @@ class SyncProgress:
         start_phase."""
         with self._lock:
             self._resumed = n
+
+    def add_read(self, n: int):
+        """Count ``n`` more messages read in this phase.
+
+        ``completed`` counts whole rooms, and one room can take minutes: this
+        is what shows that a long room is still being read. Reset by
+        start_phase."""
+        with self._lock:
+            self._read += n
 
     def add_failed(self, n: int = 1):
         """Count items that were processed but failed (shown next to the bar)."""
@@ -281,6 +292,8 @@ class SyncProgress:
                 "completed": self._completed,
                 # Part of ``completed``; 0 once the phase is over.
                 "resumed": self._resumed if self._state == "running" else 0,
+                # Messages read so far in this phase; 0 once it is over.
+                "read": self._read if self._state == "running" else 0,
                 "total": self._total,
                 "elapsed_seconds": int(elapsed),
                 "run_elapsed_seconds": int(run_elapsed),

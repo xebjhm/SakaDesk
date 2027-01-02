@@ -95,6 +95,8 @@ export interface SyncProgress {
     failed?: number;
     /** Files already on disk when `resuming` began; part of `completed`. 0 in every other phase. */
     resumed?: number;
+    /** Messages read so far in the current phase: moves while one long conversation is read. */
+    read?: number;
     phase?: string;
     phase_name?: string;
     phase_number?: number;

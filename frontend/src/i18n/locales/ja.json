@@ -376,6 +376,7 @@
     },
     "overallStep": "ステップ {{number}} / 3",
     "textPhaseNote": "メッセージを読み込んでいます。残り時間の目安は、このステップのあとに表示できるようになります。",
+    "readSoFar": "これまでに {{read, number}} 件のメッセージを読み込みました。残り時間の目安は、このステップのあとに表示できるようになります。",
     "resumedSaved": "前回までに保存した {{count, number}} 件のファイルは、そのまま残っています。",
     "phaseResuming": "前回の続きを保存中",
     "mediaInTray": "ウィンドウを閉じても、SakaDesk はトレイに残り、保存を続けます。",

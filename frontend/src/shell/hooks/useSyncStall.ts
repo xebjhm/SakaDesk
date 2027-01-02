@@ -4,11 +4,12 @@ import { clientLog } from '../../utils/clientLog';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 
 /**
- * What counts as movement: the phase, the counters and the words the panel shows. Elapsed time,
- * ETA and speed are left out, as they change while nothing gets done.
+ * What counts as movement: the phase, the counters (messages read within one conversation
+ * included) and the words the panel shows. Elapsed time, ETA and speed are left out, as they
+ * change while nothing gets done.
  */
 const movementKey = (p: SyncProgress): string => JSON.stringify([
-    p.phase, p.phase_number, p.completed, p.total, p.failed, p.detail, p.detail_extra, p.detail_code,
+    p.phase, p.phase_number, p.completed, p.total, p.failed, p.read ?? 0, p.detail, p.detail_extra, p.detail_code,
 ]);
 
 /**

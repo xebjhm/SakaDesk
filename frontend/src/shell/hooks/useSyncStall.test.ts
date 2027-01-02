@@ -33,6 +33,18 @@ describe('useSyncStall', () => {
         expect(clientLog).toHaveBeenCalledWith('sync_stall', { phase: 'syncing', seconds: 60 });
     });
 
+    it('counts messages read within one conversation as movement', () => {
+        // One long conversation: `completed` stays put for minutes while its pages come in.
+        const { result, rerender } = render({ ...RUNNING, completed: 0, read: 100 });
+        advance(59_000);
+        rerender({ progress: { ...RUNNING, completed: 0, read: 300 } });
+        advance(59_000);
+        expect(result.current).toBe(false);
+        expect(clientLog).not.toHaveBeenCalled();
+        advance(1_000);
+        expect(result.current).toBe(true);
+    });
+
     it('does not count elapsed time, ETA or speed as movement', () => {
         const { result, rerender } = render();
         advance(30_000);

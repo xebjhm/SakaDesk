@@ -376,6 +376,7 @@
     },
     "overallStep": "步驟 {{number}} / 3",
     "textPhaseNote": "正在讀取訊息。這一步完成後，就能顯示大約還需要多久。",
+    "readSoFar": "目前已讀取 {{read, number}} 則訊息。這一步完成後，就能顯示大約還需要多久。",
     "resumedSaved": "上次已經存好 {{count, number}} 個檔案。",
     "phaseResuming": "接續上次的進度",
     "mediaInTray": "可以先關閉視窗，SakaDesk 會留在系統匣繼續儲存。",

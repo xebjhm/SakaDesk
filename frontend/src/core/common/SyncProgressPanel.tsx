@@ -68,9 +68,11 @@ export const SyncProgressPanel: React.FC<SyncProgressPanelProps> = ({ progress, 
     const phase = progress.phase ?? '';
     const overallStep = getSyncOverallStep(progress);
     const resumed = phase === 'resuming' ? progress.resumed ?? 0 : 0;
+    const read = progress.read ?? 0;
     const hasPhaseLine = running && (scanning || phase === 'scanning' || phase === 'discovering' || phase === 'resuming' || phase === 'syncing');
     const phaseLine = showScanExplanation ? t('sync.preparingVerySlow')
         : resumed > 0 ? t('sync.resumedSaved', { count: resumed })
+        : phase === 'syncing' && read > 0 ? t('sync.readSoFar', { read })
         : phase === 'syncing' ? t('sync.textPhaseNote')
         : null;
     const currentIndex = PHASE_ORDER.indexOf(progress.phase || '');

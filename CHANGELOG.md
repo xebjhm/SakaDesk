@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   running, and how much room the drive has.
 - **A hint appears when a sync has been quiet for a while**, so a slow
   connection no longer looks like a frozen app. The sync screen also shows
-  which step it is on.
+  which step it is on and, while it reads, how many messages it has read.
 - **A sign-in that does not go through says why.** SakaDesk tells a closed
   window, a slow page and a lost connection apart, and says beforehand when
   Google Chrome is missing, with a link to get it.

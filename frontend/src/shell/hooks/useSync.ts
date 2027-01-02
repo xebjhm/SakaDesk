@@ -185,6 +185,7 @@ interface SyncProgressResponse {
     eta_reason?: SyncProgress['eta_reason'];
     failed?: number;
     resumed?: number;
+    read?: number;
     queue_position?: number | null;
     /** Kind of the job the tracker shows ("sync" / "verify"). */
     job_kind?: string | null;
@@ -645,6 +646,7 @@ export function useSync({
                         eta_reason: data.eta_reason ?? null,
                         failed: data.failed ?? 0,
                         resumed: data.resumed ?? 0,
+                        read: data.read ?? 0,
                         speed: data.speed,
                         speed_unit: wordedUnit(data.speed_unit),
                         detail: wordedDetail(data),

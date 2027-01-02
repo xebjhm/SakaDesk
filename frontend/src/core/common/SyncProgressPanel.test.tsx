@@ -267,6 +267,12 @@ describe('SyncProgressPanel expectations', () => {
         expect(line()).toBe(i18n.t('sync.textPhaseNote'));
     });
 
+    it('the text phase shows how many messages were read while one conversation is still open', () => {
+        render(<SyncProgressPanel progress={{ ...RUNNING, completed: 0, read: 9928 }} />);
+        expect(line()).toBe('9,928 messages read so far. The time left can be shown once this step is done.');
+        expect(screen.getByTestId('sync-phase-line')).toHaveClass('min-h-10');
+    });
+
     it('the media notice follows the phase, not its number', () => {
         const { rerender } = render(<SyncProgressPanel progress={{ ...MEDIA, phase_number: undefined }} />);
         expect(screen.getByTestId('sync-media-warning')).toBeInTheDocument();

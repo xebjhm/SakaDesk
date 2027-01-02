@@ -376,6 +376,7 @@
     },
     "overallStep": "Step {{number}} of 3",
     "textPhaseNote": "Reading messages. The time left can be shown once this step is done.",
+    "readSoFar": "{{read, number}} messages read so far. The time left can be shown once this step is done.",
     "resumedSaved": "{{count, number}} file from last time is already saved.",
     "resumedSaved_other": "{{count, number}} files from last time are already saved.",
     "phaseResuming": "Continuing from last time",

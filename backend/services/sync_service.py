@@ -366,6 +366,27 @@ def _room_cursor_with_margin(
     return newest, _iso_cursor(base - timedelta(seconds=SYNC_OVERLAP_SECONDS)), capped
 
 
+def _page_counter(
+    progress: SyncProgress, check: Callable[[], None]
+) -> Callable[..., None]:
+    """A ``get_messages`` page callback for one room: ``check``, then count.
+
+    The SDK calls it after every page with the room's running total; the
+    difference since the last page goes to ``progress.add_read``, so a long
+    room shows movement before it is done. ``check`` runs first and may raise.
+    """
+    seen = 0
+
+    def on_page(_oldest: object = None, count: object = 0) -> None:
+        nonlocal seen
+        check()
+        if isinstance(count, int) and count > seen:
+            progress.add_read(count - seen)
+            seen = count
+
+    return on_page
+
+
 def _int_id_rows(rows: Any, *, kind: str, service: str) -> list[dict[str, Any]]:
     """The rows whose ``id`` is a true ``int`` (security audit 2026-11-13).
 
@@ -2615,7 +2636,9 @@ class SyncService:
                                     gid,
                                     since_ts=None,
                                     page_delay=0,
-                                    progress_callback=stop_if_disk_full,
+                                    progress_callback=_page_counter(
+                                        progress, stop_if_disk_full
+                                    ),
                                 )
                             except StorageFullError:
                                 raise  # a stop, not a failed fetch
@@ -2636,7 +2659,9 @@ class SyncService:
                             session,
                             gid,
                             since_ts=min_since_ts,
-                            progress_callback=stop_if_disk_full,
+                            progress_callback=_page_counter(
+                                progress, stop_if_disk_full
+                            ),
                         )
                     stop_if_disk_full()
                     all_messages = _int_id_rows(
