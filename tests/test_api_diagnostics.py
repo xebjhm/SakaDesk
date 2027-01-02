@@ -223,6 +223,10 @@ class TestDiagnosticsResponseModel:
         assert "auth_status" in data
         assert "config_state" in data
         assert "logs" in data
+        assert data["machine"] and isinstance(data["machine"], dict)
+        assert data["sync"] and isinstance(data["sync"], dict)
+        assert isinstance(data["crash"], str)
+        assert "withheld" in data
 
         # System should have all SystemInfo fields
         system = data["system"]

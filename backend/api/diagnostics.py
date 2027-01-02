@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Literal, Optional, cast
+from typing import Any, Literal, Optional, cast
 import asyncio
 import os
 import platform
@@ -13,6 +13,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import structlog
+from backend.services import diagnostics_facts
+from backend.services.log_excerpt import (
+    crash_tail,
+    entry_level,
+    error_entries,
+    read_lines,
+    withhold_exception_text,
+)
 from backend.services.messages_cache import get_messages_summary
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
@@ -28,11 +36,13 @@ from pysaka import get_jwt_remaining_seconds
 
 from backend.version import APP_VERSION
 from backend.api.report import (
+    RedactionUnavailable,
     _get_nicknames,
     _get_username,
     _indexed_output_dirs,
     _last_sync_errors,
     _sync_error_summary,
+    attachment_scrubber,
     read_stored_sessions,
     scrub_log_line,
 )
@@ -119,18 +129,37 @@ class DiskUsage(BaseModel):
 
 
 class LogsSummary(BaseModel):
-    recent: list[str]  # Last 50 lines
-    errors: list[str]  # All ERROR lines (max 50)
-    warnings: list[str]  # All WARNING lines (max 50)
+    """Scrubbed log text without the text of exceptions (see ``_read_logs``).
+
+    An entry is a log line and the lines that belong to it, such as a traceback,
+    joined with a line end.
+    """
+
+    recent: list[str]  # Last 50 lines of debug.log
+    errors: list[str]  # Last entries at error level or above (max 50)
+    warnings: list[str]  # Last entries at warning level (max 50)
 
 
 class DiagnosticsResponse(BaseModel):
+    """The whole answer of ``GET /api/diagnostics``.
+
+    ``machine`` and ``sync`` are the two parts of ``diagnostics_facts.gather``;
+    ``sync`` is empty when it could not be gathered. ``crash`` is the scrubbed end of
+    the crash log, ``""`` when there is none. ``withheld`` says why the log and crash
+    text was left out because it could not be scrubbed
+    (``report.RedactionUnavailable.cause``), else ``None``.
+    """
+
     system: SystemInfo
     auth_status: AuthStatus
     config_state: dict
     sync_state: SyncState
     disk_usage: DiskUsage
     logs: LogsSummary
+    machine: dict[str, Any]
+    sync: dict[str, Any]
+    crash: str = ""
+    withheld: Optional[str] = None
 
 
 def _format_duration(seconds: int) -> str:
@@ -429,13 +458,80 @@ def _count_messages(service_dir: Path) -> int:
     return total
 
 
+_MAX_SHOWN = 50
+"""Most recent lines, error entries and warning entries in an answer, each."""
+_MAX_ENTRIES_READ = 2000
+"""Entries at warning level or above that are looked through for the two lists, so
+that many of one level do not push out the other."""
+
+
+def _read_logs() -> tuple[LogsSummary, str, Optional[str]]:
+    """The log text, the end of the crash log, and why both were withheld. Blocking.
+
+    SEC-5: diagnostics is reachable without auth, so every line goes through
+    ``report.attachment_scrubber``, and the text of exceptions is left out. When the
+    scrubber is refused, or a line cannot be scrubbed, no text is returned at all and
+    the third value is the refusal's cause (else ``None``). Any other failure gives
+    ``logs_unreadable`` as the only recent line. Errors and warnings come from
+    error.log, or from debug.log when that cannot be read; each file is read from its
+    end (SD-BE-API-01).
+    """
+    empty = LogsSummary(recent=[], errors=[], warnings=[])
+    try:
+        scrub = attachment_scrubber()
+        log_dir = get_logs_dir()
+        if not log_dir.exists():
+            logger.info("diagnostics_logs_skipped", reason="no_log_folder")
+            return empty, "", None
+        # Over all that was read, not the last lines only: those can begin inside
+        # the text of an exception.
+        lines, text_withheld = withhold_exception_text(
+            read_lines(log_dir / "debug.log")
+        )
+        recent = [scrub(line) for line in lines[-_MAX_SHOWN:]]
+        entries = error_entries(log_dir, scrub, limit=_MAX_ENTRIES_READ)
+        warnings = [e for e in entries if entry_level(e) == "warning"]
+        errors = [e for e in entries if entry_level(e) != "warning"]
+        logs = LogsSummary(
+            recent=recent, errors=errors[-_MAX_SHOWN:], warnings=warnings[-_MAX_SHOWN:]
+        )
+        crash = crash_tail(log_dir, scrub)
+    except RedactionUnavailable as e:
+        logger.warning("diagnostics_logs_withheld", reason=e.cause)
+        return empty, "", e.cause
+    except Exception as e:
+        logger.warning("diagnostics_logs_read_failed", error_type=type(e).__name__)
+        # A code: str(e) has paths.
+        return LogsSummary(recent=["logs_unreadable"], errors=[], warnings=[]), "", None
+    logger.info(
+        "diagnostics_logs_read",
+        recent=len(logs.recent),
+        errors=len(logs.errors),
+        warnings=len(logs.warnings),
+        crash_chars=len(crash),
+        debug_text_withheld=text_withheld,
+    )
+    return logs, crash, None
+
+
+async def _gather_facts() -> dict[str, Any]:
+    """``diagnostics_facts.gather()``; with an empty ``sync`` when that raises, so that
+    the rest of the answer still arrives."""
+    try:
+        return await diagnostics_facts.gather()
+    except Exception as e:  # noqa: BLE001 — facts must not cost the panel
+        logger.warning("diagnostics_facts_failed", error_type=type(e).__name__)
+        return {"machine": diagnostics_facts.machine_facts(), "sync": {}}
+
+
 @router.get("", response_model=DiagnosticsResponse)
 async def get_diagnostics(refresh_disk_usage: bool = False):
     """Collect comprehensive system diagnostics for debugging.
 
-    SD-BE-API-01: the gather does blocking keyring reads, a settings-file read
-    and log tail-reads — all off-loaded to a single thread so the endpoint never
-    freezes the event loop.
+    The machine and sync facts are gathered first, on the event loop
+    (``diagnostics_facts.gather``). SD-BE-API-01: the rest does blocking keyring
+    reads, a settings-file read and log tail-reads — all off-loaded to a single
+    thread so the endpoint never freezes the event loop.
 
     L6: the output-folder disk walk is NOT part of the gather (it took ~160 s on
     a 34 GB archive). ``disk_usage`` comes from the background tracker: the
@@ -443,7 +539,8 @@ async def get_diagnostics(refresh_disk_usage: bool = False):
     ``GET /api/diagnostics/disk-usage`` until ``ready`` / ``failed``.
     ``refresh_disk_usage=true`` recomputes a cached result.
     """
-    return await asyncio.to_thread(_collect_diagnostics, refresh_disk_usage)
+    facts = await _gather_facts()
+    return await asyncio.to_thread(_collect_diagnostics, refresh_disk_usage, facts)
 
 
 @router.get("/disk-usage", response_model=DiskUsage)
@@ -476,8 +573,14 @@ def _configured_output_dir() -> Optional[str]:
     return None
 
 
-def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsResponse:
-    """Blocking diagnostics gather — call via ``asyncio.to_thread`` (SD-BE-API-01)."""
+def _collect_diagnostics(
+    refresh_disk_usage: bool = False, facts: Optional[dict[str, Any]] = None
+) -> DiagnosticsResponse:
+    """Blocking diagnostics gather — call via ``asyncio.to_thread`` (SD-BE-API-01).
+
+    ``facts`` is the answer of :func:`_gather_facts`; without it ``machine`` and
+    ``sync`` are empty.
+    """
     # System Info
     sys_info = SystemInfo(
         os=platform.system(),
@@ -617,61 +720,16 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
         sync_state.file_count = disk_usage.file_count
         sync_state.disk_usage_detailed = disk_usage.detailed
 
-    # Logs with categorization
-    # debug.log has everything (recent context); error.log is pre-filtered
-    #
-    # SEC-5: scrub every emitted log line for PII (OS username, cached nicknames)
-    # and token-like/bearer/JWT/long-secret strings before returning it, matching
-    # report.py's redaction. Diagnostics is reachable without auth, so raw log
-    # tails must never leak credentials or paths.
+    logs_summary, crash, withheld = _read_logs()
+
+    # These fields are always shown, also when the log text is withheld: they are
+    # scrubbed with what is known.
     username = _get_username()
     nickname = _get_nicknames()  # every service's nickname, longest first
     known_dirs = [*([output_dir] if output_dir else []), *_indexed_output_dirs()]
 
     def _scrub(line: str) -> str:
         return scrub_log_line(line.strip(), username, nickname, known_dirs)
-
-    logs_summary = LogsSummary(recent=[], errors=[], warnings=[])
-    # SD-BE-API-01: tail-read the logs instead of slurping the whole (possibly
-    # multi-MB DEBUG-level) file. `debug_tail` bounds the work regardless of
-    # total size; it covers both the recent-50 and the error.log-missing fallback.
-    debug_tail: list[str] = []
-    try:
-        log_dir = get_logs_dir()
-        if nickname is None:  # settings unreadable: fail closed, send no log lines
-            logger.warning("diagnostics_logs_withheld", reason="nicknames_unavailable")
-        elif log_dir.exists():
-            # Recent logs from debug.log (last 50 lines)
-            debug_log = log_dir / "debug.log"
-            if debug_log.exists():
-                debug_tail = _tail_lines(debug_log, 2000)
-                logs_summary.recent = [_scrub(line) for line in debug_tail[-50:]]
-
-            # Errors/warnings from dedicated error.log (smaller, faster)
-            error_log = log_dir / "error.log"
-            if error_log.exists():
-                err_lines = _tail_lines(error_log, 2000)
-                errors = [
-                    _scrub(line) for line in err_lines if "[error" in line.lower()
-                ]
-                warnings = [
-                    _scrub(line) for line in err_lines if "[warning" in line.lower()
-                ]
-                logs_summary.errors = errors[-50:]
-                logs_summary.warnings = warnings[-50:]
-            elif debug_log.exists():
-                # Fallback: extract from debug.log if error.log doesn't exist yet
-                errors = [
-                    _scrub(line) for line in debug_tail if "[error" in line.lower()
-                ]
-                warnings = [
-                    _scrub(line) for line in debug_tail if "[warning" in line.lower()
-                ]
-                logs_summary.errors = errors[-50:]
-                logs_summary.warnings = warnings[-50:]
-    except Exception as e:
-        logs_summary.recent.append("logs_unreadable")  # a code: str(e) has paths
-        logger.warning("diagnostics_logs_read_failed", error_type=type(e).__name__)
 
     # The panel shows and copies these as text: the same redaction as the log
     # lines and the bug report (security audit 2026-11-13).
@@ -684,6 +742,7 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
         if isinstance(service_info.last_error, str):
             service_info.last_error = _scrub(service_info.last_error)
 
+    facts = facts or {}
     return DiagnosticsResponse(
         system=sys_info,
         auth_status=auth_status,
@@ -691,4 +750,8 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
         sync_state=sync_state,
         disk_usage=disk_usage,
         logs=logs_summary,
+        machine=facts.get("machine", {}),
+        sync=facts.get("sync", {}),
+        crash=crash,
+        withheld=withheld,
     )

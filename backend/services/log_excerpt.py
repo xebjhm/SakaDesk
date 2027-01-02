@@ -4,7 +4,7 @@ The log files hold free text, paths and ids. :func:`error_entries`,
 :func:`trail_lines`, :func:`crash_tail` and :func:`build_excerpt` return only lines
 that went through the ``scrub`` function they were given (for a report that is
 ``report.attachment_scrubber()``), without the text of exceptions, which can hold
-anything (:func:`_withhold_exception_text`). :func:`read_lines` and :func:`read_entries` return
+anything (:func:`withhold_exception_text`). :func:`read_lines` and :func:`read_entries` return
 the text as it is in the file: their callers take care of both.
 
 Every file is read from its end, a bounded number of bytes, so a large log costs no
@@ -160,7 +160,7 @@ def _without_text(label: str, text: str) -> str:
     return " ".join(parts)
 
 
-def _withhold_exception_text(
+def withhold_exception_text(
     lines: list[str], *, in_text: bool = False
 ) -> tuple[list[str], int]:
     """``lines`` without the text of exceptions, and how many exceptions had some.
@@ -246,7 +246,7 @@ def error_entries(log_dir: Path, scrub: Scrubber, *, limit: int = 60) -> list[st
 
     Read from ``error.log``, or from ``debug.log`` when that one is missing or cannot
     be read. Of each entry the text of exceptions is withheld
-    (:func:`_withhold_exception_text`) and every line is scrubbed.
+    (:func:`withhold_exception_text`) and every line is scrubbed.
     """
     source = "error.log"
     entries = _read_entries(log_dir / source, _MAX_BYTES)
@@ -257,7 +257,7 @@ def error_entries(log_dir: Path, scrub: Scrubber, *, limit: int = 60) -> list[st
     shown: list[str] = []
     withheld = 0
     for entry in kept[-limit:]:
-        lines, count = _withhold_exception_text(entry.split("\n"))
+        lines, count = withhold_exception_text(entry.split("\n"))
         shown.append("\n".join(scrub(line) for line in lines))
         withheld += count
     _log_withheld(source, withheld)
@@ -268,11 +268,9 @@ def trail_lines(log_dir: Path, scrub: Scrubber, *, limit: int = 200) -> list[str
     """The last ``limit`` lines of the trail (``report_trail.log``), each scrubbed.
 
     The trail holds no exception text; should a line have that form, its text is
-    withheld (:func:`_withhold_exception_text`).
+    withheld (:func:`withhold_exception_text`).
     """
-    lines, withheld = _withhold_exception_text(
-        read_lines(log_dir / TRAIL_FILE)[-limit:]
-    )
+    lines, withheld = withhold_exception_text(read_lines(log_dir / TRAIL_FILE)[-limit:])
     _log_withheld(TRAIL_FILE, withheld)
     return [scrub(line) for line in lines]
 
@@ -283,7 +281,7 @@ def crash_tail(log_dir: Path, scrub: Scrubber, *, max_chars: int = 16_000) -> st
     ``crash.log.1``, the older file, is used when ``crash.log`` has no text, is
     missing or cannot be read; ``""`` when neither has text. ``crash.log`` holds
     tracebacks with a header line, whose exception text is withheld
-    (:func:`_withhold_exception_text`), and the plain lines ``faulthandler`` writes.
+    (:func:`withhold_exception_text`), and the plain lines ``faulthandler`` writes.
     When the last line alone is longer than ``max_chars``, the answer is
     :data:`CRASH_TOO_LONG`, with a ``log_excerpt_crash_too_long`` warning.
     """
@@ -293,7 +291,7 @@ def crash_tail(log_dir: Path, scrub: Scrubber, *, max_chars: int = 16_000) -> st
             break
     else:
         return ""
-    lines, withheld = _withhold_exception_text(raw, in_text=cut)
+    lines, withheld = withhold_exception_text(raw, in_text=cut)
     _log_withheld(source, withheld)
     while lines and not lines[-1].strip():
         lines.pop()
