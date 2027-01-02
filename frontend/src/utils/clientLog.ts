@@ -48,7 +48,10 @@ export type ClientLogEvent =
     | 'report_flow'
     | 'auth_recheck_failed'
     | 'startup_notice'
-    | 'tour' | 'key_card';
+    | 'tour' | 'key_card'
+    | 'js_error' | 'js_rejection'
+    | 'first_sync_gate' | 'sync_stall' | 'gate_action'
+    | 'chrome_preflight' | 'login_failure';
 
 export type ClientLogFieldKey =
     | 'service' | 'group_id' | 'member_id' | 'message_id' | 'reason'
@@ -60,7 +63,10 @@ export type ClientLogFieldKey =
     | 'kind' | 'wait_ms'
     | 'grid' | 'first_tile_ms' | 'visible'
     | 'soft' | 'nickname_shown' | 'style'
-    | 'attempt';
+    | 'attempt'
+    | 'name' | 'script' | 'line' | 'col'
+    | 'state' | 'services' | 'seconds' | 'action'
+    | 'result';
 
 export type ClientLogFields = Partial<Record<ClientLogFieldKey, number | boolean | string>>;
 

@@ -73,11 +73,18 @@ describe('setup wizard', () => {
         expect(screen.getByPlaceholderText(i18n.t('setup.outputFolderPlaceholder'))).toHaveAttribute('readonly');
         await userEvent.click(screen.getByRole('button', { name: 'Browse' }));
         expect(p.onSelectFolder).toHaveBeenCalledOnce();
-        await userEvent.click(screen.getByRole('checkbox', { name: /Download blogs for search/ }));
+        await userEvent.click(screen.getByRole('checkbox', { name: /Blog Full Backup/ }));
         expect(p.setSetupBlogFullBackup).toHaveBeenCalledWith(true);
         await userEvent.click(screen.getByRole('button', { name: 'Start Using SakaDesk' }));
         expect(p.onComplete).not.toHaveBeenCalled();
         expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('setup.folderRequired'));
+    });
+
+    it('says what to expect below the folder field, before the blog option', () => {
+        render(<SetupWizard {...props()} />);
+        const before = screen.getByRole('region', { name: 'Before you start' });
+        expect(screen.getByLabelText('Output Folder Path').compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(before.compareDocumentPosition(screen.getByRole('checkbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('Start completes the setup when the folder is valid', async () => {
@@ -154,7 +161,7 @@ describe('login dialog', () => {
         const onSuccess = vi.fn();
         render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={onSuccess} isFreshPrompt />);
         await userEvent.click(screen.getByRole('button', { name: 'Connect Account' }));
-        expect(await screen.findByText('Login failed or cancelled')).toBeInTheDocument();
+        expect(await screen.findByText(i18n.t('login.loginFailed'))).toBeInTheDocument();
         expect(onSuccess).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'Connect Account' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Maybe Later' })).toBeEnabled();
@@ -193,21 +200,37 @@ describe('login dialog', () => {
     });
 });
 
+describe('login dialog: what to expect', () => {
+    const login = (props: Partial<ComponentProps<typeof LoginModal>> = {}) =>
+        render(<LoginModal serviceId="hinatazaka46" featureId="messages" onClose={vi.fn()} onSuccess={vi.fn()} {...props} />);
+
+    it('says that a Chrome window opens; names the step only in a run of several logins', () => {
+        login({ step: { current: 2, total: 3 } });
+        expect(screen.getByText('Sign-in 2 of 3')).toBeInTheDocument();
+        expect(screen.getByText(i18n.t('login.chromeOpens'))).toBeInTheDocument();
+    });
+
+    it.each([[undefined], [{ current: 1, total: 1 }]])('names no step for a single login (%o)', (step) => {
+        login({ step });
+        expect(screen.queryByText(/^Sign-in \d/)).toBeNull();
+    });
+});
+
 describe('sync dialog', () => {
     it('a sequential sync names the service and its place, with the progress', () => {
         render(<SyncModal syncProgress={RUNNING} sequentialSyncInfo={{ total: 3, currentIndex: 1, currentService: 'hinatazaka46', services: ['sakurazaka46', 'hinatazaka46', 'nogizaka46'] }} />);
-        expect(screen.getByRole('dialog', { name: 'Phase 1: Scanning Groups' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Scanning Groups' })).toBeInTheDocument();
         expect(screen.getByText('日向坂46 (2/3)')).toBeInTheDocument();
         expect(screen.getByText('5 / 20')).toBeInTheDocument();
         expect(screen.getByText('25%')).toBeInTheDocument();
         expect(screen.getByText('Fixture detail')).toBeInTheDocument();
     });
 
-    it('the media phase warns not to close, offers Cancel and no Done', async () => {
+    it('the media phase says what it saves, offers Cancel and no Done', async () => {
         const onCancel = vi.fn();
         const onClose = vi.fn();
         render(<SyncModal syncProgress={{ ...RUNNING, phase: 'downloading', phase_number: 3, completed: 100, total: 500 }} onClose={onClose} onCancel={onCancel} />);
-        expect(screen.getByText('Downloading media... Please do not close the app.')).toBeInTheDocument();
+        expect(screen.getByText(i18n.t('sync.downloadingMedia'))).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
         await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(onCancel).toHaveBeenCalledOnce();
@@ -231,7 +254,7 @@ describe('sync dialog', () => {
 describe('inline sync view', () => {
     it.each(['hinatazaka46', 'sakurazaka46'])('%s shows the phase, count, percent and detail', (service) => {
         render(<InlineSyncView service={service} syncProgress={RUNNING} />);
-        expect(screen.getByRole('heading', { name: 'Phase 1: Scanning Groups' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Scanning Groups' })).toBeInTheDocument();
         expect(screen.getByText('5 / 20')).toBeInTheDocument();
         expect(screen.getByText('25%')).toBeInTheDocument();
         expect(screen.getByText('Fixture detail')).toBeInTheDocument();
@@ -239,6 +262,12 @@ describe('inline sync view', () => {
 });
 
 describe('landing page', () => {
+    it('says what comes next and what messages need', () => {
+        render(<LandingPage onComplete={vi.fn()} />);
+        expect(screen.getByText(i18n.t('landing.nextSteps'))).toBeInTheDocument();
+        expect(screen.getByText(i18n.t('landing.needs'))).toBeInTheDocument();
+    });
+
     it('picks groups, counts them and starts with them in click order', async () => {
         const onComplete = vi.fn();
         render(<LandingPage onComplete={onComplete} />);

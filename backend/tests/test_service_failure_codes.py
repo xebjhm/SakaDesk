@@ -4,6 +4,7 @@ Never the exception's text, and never a value that looks like a real answer.
 """
 
 import copy
+import errno
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -15,12 +16,15 @@ from pysaka import (
     RateLimitedError,
     RefreshFailedError,
     SessionExpiredError,
+    StorageFullError,
 )
 from structlog.testing import capture_logs
 
 from backend.api import chat_features, favorites, profile
 from backend.main import app
 from backend.services import session_store
+from backend.services.sync_coordinator import failure_code
+from backend.services.sync_service import MediaConnectionLost
 
 http = TestClient(app)
 SVC = "hinatazaka46"
@@ -435,3 +439,27 @@ def test_a_store_that_cannot_be_opened_is_not_a_lost_sign_in(
     closed_store.assert_not_called()
     assert _line(logs, "credential_store_not_opened")["error_type"] == "RuntimeError"
     assert "not_signed_in" not in repr(logs) and "秘密" not in repr(logs)
+
+
+# --- a full output drive ----------------------------------------------------------
+
+
+def test_storage_full_error_maps_to_storage():
+    assert failure_code(StorageFullError()) == "storage"
+    # As pysaka raises it, and as a caller may wrap it.
+    full = StorageFullError()
+    full.__cause__ = OSError(errno.ENOSPC, "x")
+    assert failure_code(full) == "storage"
+    wrapped = RuntimeError("x")
+    wrapped.__cause__ = StorageFullError()
+    assert failure_code(wrapped) == "storage"
+
+
+# --- a lost connection in the media phase ----------------------------------------
+
+
+def test_a_lost_media_connection_maps_to_network():
+    assert failure_code(MediaConnectionLost()) == "network"
+    wrapped = RuntimeError("x")
+    wrapped.__cause__ = MediaConnectionLost()
+    assert failure_code(wrapped) == "network"

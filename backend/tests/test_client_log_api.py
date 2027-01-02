@@ -1681,3 +1681,105 @@ def test_report_flow_breadcrumb_rejects_typed_text_contact_and_id(fields):
         )
     assert r.status_code == 422
     assert _client_events(logs) == []
+
+
+# --- first-run screens: the gate, stalls, script errors, Chrome check, sign-in ---
+
+
+@pytest.mark.parametrize(
+    ("event", "fields", "level"),
+    [
+        *(
+            ("first_sync_gate", {"state": state, "services": 2}, "info")
+            for state in ("locked", "opened", "folder_missing", "unknown")
+        ),
+        (
+            "first_sync_gate",
+            {"state": "locked", "services": 0, "reason": "no_service"},
+            "info",
+        ),
+        ("sync_stall", {"phase": "media", "seconds": 90}, "warning"),
+        *(
+            ("gate_action", {"action": action}, "info")
+            for action in (
+                "retry",
+                "sign_in",
+                "sign_out",
+                "report",
+                "quit",
+                "change_folder",
+            )
+        ),
+        (
+            "js_error",
+            {"name": "typeerror", "script": "index_4f2a", "line": 12, "col": 345},
+            "warning",
+        ),
+        (
+            "js_rejection",
+            {"name": "aborterror", "script": "vendor", "line": 0, "col": 0},
+            "warning",
+        ),
+        *(
+            ("chrome_preflight", {"result": result}, "info")
+            for result in ("present", "missing", "unknown")
+        ),
+        *(
+            ("login_failure", {"reason": reason}, "info")
+            for reason in (
+                "closed",
+                "timeout",
+                "offline",
+                "failed",
+                "chrome_not_found",
+            )
+        ),
+    ],
+)
+def test_first_run_events_are_accepted(event, fields, level):
+    with capture_logs() as logs:
+        res = client.post("/api/client-log", json={"event": event, "fields": fields})
+    assert res.status_code == 204
+    [entry] = _client_events(logs)
+    assert entry["event"] == event
+    assert entry["log_level"] == level
+    assert {key: entry[key] for key in fields} == fields
+
+
+@pytest.mark.parametrize("event", ["js_error", "js_rejection"])
+def test_script_error_breadcrumbs_reject_a_message(event):
+    with capture_logs() as logs:
+        res = client.post(
+            "/api/client-log",
+            json={
+                "event": event,
+                "fields": {"name": "typeerror", "message": "x_is_undefined"},
+            },
+        )
+    assert res.status_code == 422
+    assert _client_events(logs) == []
+
+
+@pytest.mark.parametrize(
+    ("event", "fields"),
+    [
+        ("first_sync_gate", {"state": "closed"}),
+        ("first_sync_gate", {"services": -1}),
+        ("first_sync_gate", {"services": "2"}),
+        ("sync_stall", {"seconds": True}),
+        ("gate_action", {"action": "delete"}),
+        ("js_error", {"name": "Cannot read 空野 ひかり"}),
+        ("js_error", {"line": "12"}),
+        ("js_error", {"script": "index.js"}),
+        ("js_error", {"source": "index"}),
+        ("js_rejection", {"source": "index"}),
+        ("js_rejection", {"col": -1}),
+        ("chrome_preflight", {"result": "installed"}),
+        ("login_failure", {"reason": "wrong_password"}),
+    ],
+)
+def test_first_run_events_reject_unknown_codes_and_text(event, fields):
+    with capture_logs() as logs:
+        res = client.post("/api/client-log", json={"event": event, "fields": fields})
+    assert res.status_code == 422
+    assert _client_events(logs) == []

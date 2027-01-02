@@ -8,6 +8,7 @@ import '../i18n'
 import { clientLog } from '../utils/clientLog'
 import { bootstrapApiCookie, installApiAuth, sessionStorageOrNull, takeLaunchToken } from '../core/api/launchAuth'
 import { installCspViolationLog } from '../core/security/cspViolations'
+import { installGlobalErrorLog } from '../core/diagnostics/globalErrors'
 import { installCallPopupBridge } from '../features/callPopup/callPopupBridge'
 import { isCallPopupView } from './callPopupRoute'
 import { isDesignView } from '../design/designRoute'
@@ -37,6 +38,8 @@ const apiReady: Promise<void> = launchToken
 // Content-Security-Policy refusals become breadcrumbs. After installApiAuth, so the log request
 // carries the token header (any earlier request would 401).
 installCspViolationLog()
+// Uncaught errors and rejections too, without their text. After installApiAuth for the same reason.
+installGlobalErrorLog()
 
 // Design tokens must exist before the first paint of any entry point.
 applyStaticTokens()

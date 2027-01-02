@@ -37,6 +37,7 @@ export function getSyncPhaseName(
         queued: t('sync.phaseQueued'),
         scanning: t('sync.phaseScanning'),
         discovering: t('sync.phaseDiscovering'),
+        resuming: t('sync.phaseResuming'),
         syncing: t('sync.phaseSyncing'),
         downloading: t('sync.phaseDownloading'),
         verifying: t('sync.phaseVerifying'),
@@ -45,11 +46,35 @@ export function getSyncPhaseName(
     return phaseNameMap[syncProgress.phase || ''] || syncProgress.phase_name || t('sync.starting');
 }
 
+/** The step of three each phase of a sync belongs to. Verify and repair number theirs differently, so they have none. */
+const OVERALL_STEP: Readonly<Record<string, number>> = { scanning: 1, discovering: 1, resuming: 1, syncing: 2, downloading: 3 };
+
+/** The step of three a running sync is at, or undefined (not running, or a phase outside the three). */
+export function getSyncOverallStep(syncProgress: SyncProgress): number | undefined {
+    return syncProgress.state === 'running' ? OVERALL_STEP[syncProgress.phase ?? ''] : undefined;
+}
+
+/**
+ * The title of a sync on its way: the phase name alone where the panel below says "Step N of 3",
+ * else with the phase number.
+ */
+export function getSyncTitle(
+    syncProgress: SyncProgress,
+    t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+    const name = getSyncPhaseName(syncProgress, t);
+    return getSyncOverallStep(syncProgress) === undefined
+        ? t('sync.phase', { number: syncProgress.phase_number || 1, name })
+        : name;
+}
+
 /** Get the localized unit label (members/files/items) for the current phase. */
 export function getSyncUnitLabel(
     syncProgress: SyncProgress,
     t: (key: string) => string,
 ): string {
+    // Earlier files are finished within step 1, whose other phases count items.
+    if (syncProgress.phase === 'resuming') return t('sync.files');
     // The verify/fix flow reuses phase_number 1/2 with different meanings than the
     // regular sync flow (which uses 1/2/3), so disambiguate by phase name first.
     if (syncProgress.phase === 'verifying') return t('sync.members');

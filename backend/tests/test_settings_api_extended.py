@@ -1,4 +1,4 @@
-"""Extended tests for settings API — covers global GET/POST, fresh-install check,
+"""Extended tests for settings API — covers global GET/POST,
 init-service endpoint, and blog backup toggle (the folder picker and output_dir
 binding are in test_settings_output_dir.py).
 
@@ -381,78 +381,6 @@ class TestUpdateSettings:
             )
         assert response.status_code == 200
         assert response.json()["output_dir"] == "/platform/default"
-
-
-# ===========================================================================
-# GET /api/settings/fresh
-# ===========================================================================
-
-
-class TestFreshInstallCheck:
-    """Tests for GET /api/settings/fresh."""
-
-    def test_fresh_when_dir_does_not_exist(self, tmp_path):
-        """is_fresh=True when the output directory does not exist."""
-        missing = tmp_path / "nonexistent"
-        cfg = _default_config(output_dir=str(missing))
-        with _patch_store(load_return=cfg):
-            response = client.get("/api/settings/fresh")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["is_fresh"] is True
-        assert data["output_dir"] == str(missing)
-
-    def test_fresh_when_dir_is_empty(self, tmp_path):
-        """is_fresh=True when the output directory is empty."""
-        cfg = _default_config(output_dir=str(tmp_path))
-        with _patch_store(load_return=cfg):
-            response = client.get("/api/settings/fresh")
-        assert response.status_code == 200
-        assert response.json()["is_fresh"] is True
-
-    def test_fresh_when_only_metadata(self, tmp_path):
-        """is_fresh=True when directory only contains ignored files."""
-        (tmp_path / "sync_metadata.json").write_text("{}", encoding="utf-8")
-        (tmp_path / ".gitkeep").write_text("", encoding="utf-8")
-        cfg = _default_config(output_dir=str(tmp_path))
-        with _patch_store(load_return=cfg):
-            response = client.get("/api/settings/fresh")
-        assert response.status_code == 200
-        assert response.json()["is_fresh"] is True
-
-    def test_not_fresh_when_data_present(self, tmp_path):
-        """is_fresh=False when real data files exist."""
-        (tmp_path / "messages.db").write_text("data", encoding="utf-8")
-        cfg = _default_config(output_dir=str(tmp_path))
-        with _patch_store(load_return=cfg):
-            response = client.get("/api/settings/fresh")
-        assert response.status_code == 200
-        assert response.json()["is_fresh"] is False
-
-    def test_not_fresh_with_metadata_and_data(self, tmp_path):
-        """is_fresh=False even when metadata files are present alongside real data."""
-        (tmp_path / "sync_metadata.json").write_text("{}", encoding="utf-8")
-        (tmp_path / "user_data.json").write_text("{}", encoding="utf-8")
-        cfg = _default_config(output_dir=str(tmp_path))
-        with _patch_store(load_return=cfg):
-            response = client.get("/api/settings/fresh")
-        assert response.status_code == 200
-        assert response.json()["is_fresh"] is False
-
-    def test_uses_default_dir_when_config_missing(self, tmp_path):
-        """Falls back to platform default when output_dir is absent from config."""
-        cfg = _default_config()
-        del cfg["output_dir"]
-        with (
-            _patch_store(load_return=cfg),
-            patch(
-                "backend.api.settings.get_default_output_dir",
-                return_value=str(tmp_path),
-            ),
-        ):
-            response = client.get("/api/settings/fresh")
-        assert response.status_code == 200
-        assert response.json()["output_dir"] == str(tmp_path)
 
 
 class TestSchedulerWake:

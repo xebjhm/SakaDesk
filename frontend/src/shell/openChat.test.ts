@@ -146,6 +146,15 @@ describe('openChat', () => {
     expect(useAppStore.getState().conversationNavCounter).toBe(1)
   })
 
+  it('openChatFromToast opens nothing while the first-run screens hide the app, and says so', () => {
+    const target = { service: 'hinatazaka46', path: PATH, name: 'Member', is_group_chat: false }
+    expect(openChatFromToast(target, () => true)).toBe(false)
+    expect(useAppStore.getState().selectedConversations).toEqual({})
+    const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)
+    expect(body).toEqual({ event: 'notify_open_chat', fields: { delivered: false, reason: 'onboarding', service: 'hinatazaka46' } })
+    expect(openChatFromToast(target, () => false)).toBe(true)
+  })
+
   it('openChatFromToast ignores malformed input without logging', () => {
     vi.spyOn(console, 'debug').mockImplementation(() => {})
     openChatFromToast({ service: 'x' } as never)

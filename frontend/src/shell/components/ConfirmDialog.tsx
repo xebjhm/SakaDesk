@@ -16,6 +16,12 @@ interface ConfirmDialogProps {
     onCancel: () => void;
     /** Breadcrumb surface; `confirm` unless the confirm has its own (reveal all). */
     logId?: DialogLogId;
+    /** 'brand' for a confirm of an app-level screen; by default it follows the opener's context. */
+    scope?: 'inherit' | 'brand';
+    /** The confirmed action is running: the dialog stays open, its button loads and nothing closes it. */
+    busy?: boolean;
+    /** The message says that the action did not work: it is announced. */
+    alert?: boolean;
 }
 
 /** The meaning stays semantic on any header (spec 3.4 icon rule: icon-step fill, border-step outline, text-step glyph). */
@@ -30,12 +36,15 @@ const CONFIRM_BUTTON = { warning: 'warning', danger: 'danger', default: 'primary
 /** In-app confirmation dialog. Escape cancels; at most one emphasised button. The header follows the opener's context. */
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     open, title, message, confirmLabel, cancelLabel, variant = 'default', onConfirm, onCancel, logId = 'confirm',
+    scope = 'inherit', busy = false, alert = false,
 }) => {
     const { t } = useTranslation();
     const cancelRef = useRef<HTMLButtonElement>(null);
     return (
         <Modal
             isOpen={open}
+            scope={scope}
+            dismissible={!busy}
             onClose={onCancel}
             title={title}
             icon={
@@ -48,12 +57,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             className="max-w-md"
             footer={
                 <>
-                    <Button ref={cancelRef} variant="secondary" onClick={onCancel}>{cancelLabel ?? t('common.cancel')}</Button>
-                    <Button variant={CONFIRM_BUTTON[variant]} onClick={onConfirm}>{confirmLabel}</Button>
+                    <Button ref={cancelRef} variant="secondary" disabledReason={busy ? t('sync.pleaseWait') : undefined} onClick={onCancel}>{cancelLabel ?? t('common.cancel')}</Button>
+                    <Button variant={CONFIRM_BUTTON[variant]} loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
                 </>
             }
         >
-            <p className="whitespace-pre-line break-words text-body text-secondary">{message}</p>
+            <p role={alert ? 'alert' : undefined} className="whitespace-pre-line break-words text-body text-secondary">{message}</p>
         </Modal>
     );
 };

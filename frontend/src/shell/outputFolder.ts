@@ -67,11 +67,31 @@ export async function saveErrorKey(res: { json: () => Promise<unknown> }): Promi
     return 'settings.saveFailed';
 }
 
+/** The longest folder path a sentence shows in full. */
+const PATH_SHOWN_MAX = 48;
+
+/** A folder path for use inside a sentence: a long one loses its middle, so the drive and the folder's own name stay. */
+export function shortenPath(path: string): string {
+    const chars = Array.from(path);
+    if (chars.length <= PATH_SHOWN_MAX) return path;
+    const head = Math.floor((PATH_SHOWN_MAX - 1) / 2);
+    return `${chars.slice(0, head).join('')}…${chars.slice(-(PATH_SHOWN_MAX - 1 - head)).join('')}`;
+}
+
 /**
- * The error Setup shows by its folder field: the folder's own, else a generic save failure (Setup
- * saves only the folder). Never another reason: an output-folder refusal already arrives as the
+ * The error that Setup and the missing-folder screen show: the folder's own, else a generic save failure (both
+ * save only the folder, Setup together with the blog choice). Never another reason: an output-folder refusal already arrives as the
  * folder's own key.
  */
 export function setupFolderErrorKey(folderErrorKey: string | null, settingsErrorKey: string | null): string | null {
     return folderErrorKey ?? (settingsErrorKey === 'settings.saveFailed' ? settingsErrorKey : null);
+}
+
+/** Picker problems whose Settings text names the Browse button, which the missing-folder screen does not have. */
+const NAMES_BROWSE: readonly OutputDirErrorCode[] = ['not_picked', 'timeout', 'busy', 'cooldown'];
+
+/** The key that screen shows instead: the same problem, with its own button (`{{button}}`). Any other key stays. */
+export function missingFolderErrorKey(errorKey: string): string {
+    const code = NAMES_BROWSE.find((c) => errorKey === outputDirErrorKey(c));
+    return code ? `folderMissing.pickError.${code}` : errorKey;
 }

@@ -44,7 +44,7 @@ describe('SyncProgressPanel', () => {
 
     it('the media phase row is a semantic warning', () => {
         render(<SyncProgressPanel progress={{ ...RUNNING, phase: 'downloading', phase_number: 3 }} />);
-        const row = screen.getByText('Downloading media... Please do not close the app.').closest('div') as HTMLElement;
+        const row = screen.getByText(/^Saving photos, videos and voice\./).closest('div') as HTMLElement;
         expect(row).toHaveClass('bg-semantic-warning-subtle', 'text-semantic-warning');
     });
 
@@ -55,7 +55,7 @@ describe('SyncProgressPanel', () => {
         expect(screen.getByText('Syncing...').closest('li')).toHaveAttribute('aria-current', 'step');
         expect(dot('Syncing...')).toHaveClass('bg-accent', 'ring-4', 'ring-accent-subtle');
         expect(screen.getByText('Syncing...')).toHaveClass('text-accent-strong');
-        expect(dot('Download')).toHaveClass('bg-control-off');
+        expect(dot(i18n.t('sync.download'))).toHaveClass('bg-control-off');
     });
 
     it('does not rely on colour alone: a check on done steps and a status string on each', () => {
@@ -65,7 +65,7 @@ describe('SyncProgressPanel', () => {
         expect(li('Scan').querySelector('.sr-only')).toHaveTextContent('Done');
         expect(li('Syncing...').querySelector('.sr-only')).toHaveTextContent('Current step');
         expect(li('Syncing...').querySelector('svg')).toBeNull();
-        expect(li('Download').querySelector('.sr-only')).toHaveTextContent('Pending');
+        expect(li(i18n.t('sync.download')).querySelector('.sr-only')).toHaveTextContent('Pending');
     });
 
     it('stacks each stat as a number over its unit so a long unit cannot make a tile taller', () => {
@@ -215,5 +215,97 @@ describe('SyncProgressPanel scanning', () => {
         act(() => { vi.advanceTimersByTime(10_000); });
         expect(screen.queryByText('Checking for new messages. A large archive takes a little longer.')).toBeNull();
         expect(screen.getByText('Waiting for another sync to finish (#2 in line)')).toBeInTheDocument();
+    });
+});
+
+// What a new user is told while it runs (first-run plan).
+describe('SyncProgressPanel expectations', () => {
+    const MEDIA: SyncProgress = { ...RUNNING, phase: 'downloading', phase_number: 3 };
+    const RESUMING: SyncProgress = { ...RUNNING, phase: 'resuming', phase_number: 1, completed: 70, total: 100, resumed: 60, failed: 0 };
+    const step = () => screen.queryByTestId('sync-overall-step')?.textContent ?? null;
+    const line = () => screen.queryByTestId('sync-phase-line')?.textContent ?? null;
+
+    it.each([['scanning', 1], ['discovering', 1], ['resuming', 1], ['syncing', 2], ['downloading', 3]])(
+        'the %s phase is step %i of 3', (phase, number) => {
+            render(<SyncProgressPanel progress={{ ...RUNNING, phase, phase_number: number }} />);
+            expect(step()).toBe(`Step ${number} of 3`);
+        });
+
+    it.each<SyncProgress>([
+        { ...RUNNING, phase: 'verifying', phase_number: 1 },
+        { ...RUNNING, phase: 'repairing', phase_number: 2 },
+        { ...RUNNING, state: 'complete', phase: 'complete', phase_number: 3 },
+        { state: 'queued', phase: 'queued', queue_position: 1 },
+    ])('names no step for $phase', (progress) => {
+        render(<SyncProgressPanel progress={progress} />);
+        expect(step()).toBeNull();
+        expect(line()).toBeNull();
+    });
+
+    it('resuming tells how many files are kept, without adding them to the count, and is the first step', () => {
+        render(<SyncProgressPanel progress={RESUMING} />);
+        expect(line()).toBe('60 files from last time are already saved.');
+        expect(screen.getByText('70 / 100')).toBeInTheDocument();
+        expect(screen.getByText('Scan').closest('li')).toHaveAttribute('aria-current', 'step');
+        expect(screen.getByText('Syncing...').closest('li')).not.toHaveAttribute('aria-current');
+    });
+
+    it('a full bar while resuming does not say that everything is done', () => {
+        render(<SyncProgressPanel progress={{ ...RESUMING, completed: 100 }} />);
+        expect(line()).toBe('60 files from last time are already saved.');
+        expect(screen.queryByTestId('sync-media-warning')).toBeNull();
+    });
+
+    it('says nothing about kept files when there are none, and keeps the room for the line', () => {
+        render(<SyncProgressPanel progress={{ ...RESUMING, resumed: 0 }} />);
+        expect(line()).toBe('');
+        expect(screen.getByTestId('sync-phase-line')).toHaveClass('min-h-10');
+    });
+
+    it('the text phase says why there is no time left yet', () => {
+        render(<SyncProgressPanel progress={RUNNING} />);
+        expect(line()).toBe(i18n.t('sync.textPhaseNote'));
+    });
+
+    it('the text phase shows how many messages were read while one conversation is still open', () => {
+        render(<SyncProgressPanel progress={{ ...RUNNING, completed: 0, read: 9928 }} />);
+        expect(line()).toBe('9,928 messages read so far. The time left can be shown once this step is done.');
+        expect(screen.getByTestId('sync-phase-line')).toHaveClass('min-h-10');
+    });
+
+    it('the media notice follows the phase, not its number', () => {
+        const { rerender } = render(<SyncProgressPanel progress={{ ...MEDIA, phase_number: undefined }} />);
+        expect(screen.getByTestId('sync-media-warning')).toBeInTheDocument();
+        rerender(<SyncProgressPanel progress={{ ...MEDIA, phase: 'repairing' }} />);
+        expect(screen.queryByTestId('sync-media-warning')).toBeNull();
+    });
+
+    it('shows what to expect only when asked to', () => {
+        const { rerender } = render(<SyncProgressPanel progress={RUNNING} />);
+        expect(screen.queryByTestId('before-you-start-sync')).toBeNull();
+        rerender(<SyncProgressPanel progress={RUNNING} showExpectations />);
+        expect(screen.getByTestId('before-you-start-sync')).toHaveTextContent(i18n.t('setup.before.takesTime'));
+    });
+});
+
+describe('SyncProgressPanel stall hint', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('says so politely below the bar once a running sync has been quiet', () => {
+        vi.useFakeTimers();
+        const { container } = render(<SyncProgressPanel progress={RUNNING} />);
+        const region = container.querySelector('[aria-live="polite"]');
+        expect(region).toBeEmptyDOMElement();
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(region).toHaveTextContent(i18n.t('sync.stallHint'));
+    });
+
+    it('speaks of reporting only where the screen offers it', () => {
+        vi.useFakeTimers();
+        const { rerender } = render(<SyncProgressPanel progress={RUNNING} canReport />);
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(screen.getByText(i18n.t('sync.gate.stallHint'))).toHaveTextContent(/report/);
+        rerender(<SyncProgressPanel progress={RUNNING} />);
+        expect(screen.getByText(i18n.t('sync.stallHint'))).not.toHaveTextContent(/report/);
     });
 });

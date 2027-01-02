@@ -17,6 +17,7 @@ import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { clearTranslationCache } from '../../hooks/useMessageTranslation';
 import { apiKeyStatus } from './apiKeyStatus';
 import { AUTO_MODEL, aiRequestLimit, aiSavesSettled, getStoredAiConfig, queueAiSave, readAiConfig, readAiModels, setStoredAiConfig, type AiModels, type StoredAiConfig } from './aiConfigCache';
+import { formatBytes } from '../../utils/formatBytes';
 import { defaultTranslationTarget } from '../../hooks/useTranslationTarget';
 import { persisted } from '../../core/persistence/persisted';
 import { useGroupMarker } from '../../design/useGroupMarker';
@@ -290,13 +291,6 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
         if (await save('outputDir', { output_dir: outputDirInput })) showFolderSaved(t('settings.outputFolderSaved'));
     };
 
-    const formatBytes = (bytes: number): string => {
-        if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-        if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
-        if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-        return `${bytes} B`;
-    };
-
     const loadBlogCacheSize = async () => {
         setBlogSizeLoading(true);
         try {
@@ -311,7 +305,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                     failed += 1;
                 }
             }
-            setBlogCacheSize(totalBytes > 0 ? formatBytes(totalBytes) : null);
+            setBlogCacheSize(totalBytes > 0 ? formatBytes(totalBytes, i18n.language) : null);
             logBatch('settings_blog_cache', failed, selectedServices.length);
         } catch {
             setBlogCacheSize(null);
@@ -922,7 +916,7 @@ const LoadedSettings: React.FC<LoadedSettingsProps> = ({
                                 <Spinner size="sm" tone="muted" label={t('common.loading')} labelVisibility="always" />
                             </span>
                             : mediaStatus
-                                ? t('settings.mediaCacheSize', { size: formatBytes(mediaStatus.cache.thumbs_bytes + mediaStatus.cache.posters_bytes) })
+                                ? t('settings.mediaCacheSize', { size: formatBytes(mediaStatus.cache.thumbs_bytes + mediaStatus.cache.posters_bytes, i18n.language) })
                                 : undefined}
                         control={
                             <Button

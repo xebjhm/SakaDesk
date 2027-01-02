@@ -70,7 +70,11 @@ async def _run(tmp_path: Path, output_dir: str):
             svc,
             "load_app_settings",
             new_callable=AsyncMock,
-            return_value={"is_configured": True, "output_dir": output_dir},
+            return_value={
+                "is_configured": True,
+                "output_dir": output_dir,
+                "first_sync_gate": 1,
+            },
         ),
         patch.object(
             svc,

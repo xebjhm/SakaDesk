@@ -10,7 +10,11 @@ This ensures consistent behavior across CLI and GUI:
 import asyncio
 import collections
 import contextlib
+import importlib
+import os
+import shutil
 import sqlite3
+import sys
 import threading
 import time
 import structlog
@@ -105,6 +109,66 @@ def _is_chrome_missing(error: Exception) -> bool:
     return "distribution 'chrome'" in text and "not found" in text
 
 
+# Why a browser login did not finish: pysaka's reason as the login route's code.
+# Any other reason, or none, is ``LOGIN_FAILED_CODE``.
+_LOGIN_FAILURE_CODES = {
+    "closed": "login_closed",
+    "timeout": "login_timeout",
+    "offline": "login_offline",
+}
+LOGIN_FAILED_CODE = "login_failed"
+
+_CHROME_APP_PATHS_KEY = (
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
+)
+
+
+def chrome_installed() -> Optional[bool]:
+    """Whether Google Chrome, which the sign-in opens, is installed.
+
+    Windows: ``chrome.exe`` under ``Google\\Chrome\\Application`` in Program
+    Files (either one) or the local app data folder, or named by the App Paths
+    registry entry. Other systems: ``google-chrome`` or ``google-chrome-stable``
+    on the PATH. ``None`` when the check itself failed (unknown). Never raises.
+    Logs ``chrome_check`` (``result``: present, missing or unknown; with
+    ``error_type`` when unknown).
+    """
+    try:
+        if sys.platform == "win32":
+            found = _chrome_on_windows()
+        else:
+            found = bool(
+                shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+            )
+    except Exception as e:
+        logger.warning("chrome_check", result="unknown", error_type=type(e).__name__)
+        return None
+    logger.info("chrome_check", result="present" if found else "missing")
+    return found
+
+
+def _chrome_on_windows() -> bool:
+    """The Windows half of ``chrome_installed``; errors propagate to it."""
+    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(variable)
+        if (
+            base
+            and Path(base, "Google", "Chrome", "Application", "chrome.exe").is_file()
+        ):
+            return True
+    winreg = importlib.import_module("winreg")  # Windows only
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, _CHROME_APP_PATHS_KEY) as key:
+                value, _type = winreg.QueryValueEx(key, "")  # the default value
+        except FileNotFoundError:
+            continue
+        # An empty value would read as the current folder: not a file.
+        if Path(str(value).strip('"')).is_file():
+            return True
+    return False
+
+
 def _region_is_blocked(country_code: Optional[str]) -> bool:
     """Yodel's web service is Japan-only. A known non-JP country is blocked; an
     unknown country (the geo-IP lookup failed) is NOT blocked — we fail open so a
@@ -186,6 +250,9 @@ class AuthService:
         self._pending_cancels: "collections.deque[tuple[str, str]]" = collections.deque(
             maxlen=_ATTEMPT_MEMORY
         )
+        # Why each service's last browser login returned False, as a code, until
+        # the login route reads it (``consume_login_failure``).
+        self._login_failures: Dict[str, str] = {}
         # SD-BE-API-04: in-process cache of the loaded session per service.
         # The OS keyring read (Windows Credential Manager) costs hundreds of ms
         # and GET /api/auth/status is polled by the frontend for EVERY service on
@@ -467,6 +534,37 @@ class AuthService:
                 for s in get_all_services()
             }
         }
+
+    async def stored_sign_ins(self) -> list[str]:
+        """The services with a stored session, whatever its state.
+
+        Nothing is renewed and the network is not used: an expired or a dead
+        session still counts, and so does a service that is not on the rail. A
+        store that cannot be read counts as none for that service (one
+        ``stored_sign_in_unread``). Empty in test mode. Never raises.
+        """
+        if is_test_mode():
+            return []
+
+        def read() -> list[str]:
+            found: list[str] = []
+            for service in get_all_services():
+                try:
+                    session = self._load_session_cached(self._get_group(service).value)
+                except Exception as e:
+                    logger.warning(
+                        "stored_sign_in_unread",
+                        service=service,
+                        error_type=type(e).__name__,
+                    )
+                    continue
+                if session:
+                    found.append(service)
+            return found
+
+        found = await asyncio.to_thread(read)
+        logger.info("stored_sign_ins_read", services=len(found))
+        return found
 
     async def _unselected(self) -> frozenset[str]:
         """The services the user does not have on the rail.
@@ -883,7 +981,8 @@ class AuthService:
         still remembered when asked). The
         cached nickname, maybe of another account, is then forgotten. False
         when the browser flow returned nothing or failed, also when a store
-        that can be read refused the credentials. A cancellation (``cancel_login``, a newer
+        that can be read refused the credentials; ``consume_login_failure``
+        then says why. A cancellation (``cancel_login``, a newer
         login superseding this one, or shutdown) re-raises ``CancelledError``;
         the caller tells the user's Cancel apart with ``consume_login_cancel``.
         Once the save of the credentials starts the login can no longer be
@@ -912,6 +1011,10 @@ class AuthService:
             self._active_login_task = asyncio.current_task()
             self._active_login_service = service
             self._active_login_attempt = attempt
+            # pysaka's reason for a login that does not finish. A list of this
+            # call's own, so another login cannot overwrite it, and ``append``
+            # is safe from whichever thread or loop calls back.
+            reasons: list[str] = []
             try:
                 logger.info(
                     "Starting browser login",
@@ -924,6 +1027,7 @@ class AuthService:
                     headless=False,
                     user_data_dir=str(self._session_dir),
                     channel="chrome",
+                    on_failure=reasons.append,
                 )
 
                 if creds:
@@ -945,6 +1049,13 @@ class AuthService:
                     await session_alert.clear(service)
                     return True
 
+                code = _LOGIN_FAILURE_CODES.get(
+                    reasons[0] if reasons else "", LOGIN_FAILED_CODE
+                )
+                logger.warning("browser_login_failed", service=service, code=code)
+                self._login_failures[service] = code
+                return False
+
             except asyncio.CancelledError:
                 logger.info(
                     "browser_login_cancelled",
@@ -959,14 +1070,23 @@ class AuthService:
                     )
                     raise ChromeNotFoundError() from None
                 logger.error(
-                    "Login error", service=service, error_type=type(e).__name__
+                    "Login error",
+                    service=service,
+                    code=LOGIN_FAILED_CODE,
+                    error_type=type(e).__name__,
                 )
+                self._login_failures[service] = LOGIN_FAILED_CODE
                 return False
             finally:
                 if self._active_login_task is asyncio.current_task():
                     self._clear_active_login(finished=attempt)
 
-        return False
+    def consume_login_failure(self, service: str) -> str:
+        """Why the last ``login_with_browser`` of ``service`` returned False, and
+        forget it: ``login_closed``, ``login_timeout``, ``login_offline`` or
+        ``login_failed`` (anything else, also when nothing was noted). Call it
+        right after that False, before awaiting anything else."""
+        return self._login_failures.pop(service, LOGIN_FAILED_CODE)
 
     def _clear_active_login(self, finished: Optional[str] = None) -> None:
         self._active_login_task = None

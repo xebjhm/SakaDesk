@@ -27,38 +27,16 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { createStore } from 'zustand';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import { useAppStore } from '../../store/appStore';
 import { SERVICE_FEATURES } from '../../config/features';
 import { forgetListSnapshots } from '../../features/messages/listSnapshotStore';
+import { appSettingsStore, useAppSettings } from '../appSettingsStore';
 import { pickOutputFolder, saveErrorKey } from '../outputFolder';
 import { clientLog, type ClientLogFields } from '../../utils/clientLog';
 import { breadcrumbCode } from '../../utils/breadcrumbCode';
 
-/**
- * The one copy of the app settings the page holds. `useSettings` loads and saves it, and empties
- * it on unmount, so only one component (App) may mount that hook. Components read it with
- * `useAppSettings`.
- */
-export const appSettingsStore = createStore<{ appSettings: AppSettings | null }>()(() => ({ appSettings: null }));
-
-/**
- * The current app settings, for a component they are not passed to (the rail's UpgradeIcon).
- *
- * Follows the store through ordinary React state, not `useSyncExternalStore` (zustand's `useStore`):
- * React renders an external store change before the code that awaits `saveSettings` goes on. The
- * first-launch setup starts its sync there, and the startup sync effect must not run before that.
- */
-export function useAppSettings(): AppSettings | null {
-    const [appSettings, setSnapshot] = useState(() => appSettingsStore.getState().appSettings);
-    useEffect(() => {
-        const follow = () => setSnapshot(appSettingsStore.getState().appSettings);
-        follow(); // a change between the first render and this effect
-        return appSettingsStore.subscribe(follow);
-    }, []);
-    return appSettings;
-}
+export { appSettingsStore, useAppSettings };
 
 function setAppSettings(action: React.SetStateAction<AppSettings | null>): void {
     appSettingsStore.setState((prev) => ({
@@ -89,6 +67,18 @@ export const SETTINGS_RETRY_DELAYS_MS: readonly number[] = [1000, 3000, 10_000, 
 /** A settings read without an answer for this long counts as failed. */
 export const SETTINGS_READ_TIMEOUT_MS = 15_000;
 
+export interface SaveOptions {
+    /**
+     * False: a saved `blogs_full_backup` sends no start or stop request. The backend starts a
+     * chosen backup after the next completed sync, so it does not compete with the first one.
+     * Default true.
+     */
+    postBlogBackup?: boolean;
+}
+
+/** How `changeOutputFolder` ended. */
+export type FolderChange = 'saved' | 'not_picked' | 'refused';
+
 /** Return type for the useSettings hook. */
 export interface UseSettingsReturn {
     /** Current app settings (output dir, etc.), or null while they have not been read */
@@ -109,6 +99,8 @@ export interface UseSettingsReturn {
     folderErrorKey: string | null;
     /** Dismiss the save error */
     clearSettingsError: () => void;
+    /** Dismiss the save error and the folder problem (the missing-folder screen: on Retry and when it goes) */
+    clearFolderErrors: () => void;
     /** Whether settings modal is visible */
     showSettingsModal: boolean;
     /** Toggle settings modal */
@@ -122,9 +114,15 @@ export interface UseSettingsReturn {
     /** Update blog backup preference */
     setSetupBlogFullBackup: (enabled: boolean) => void;
     /** Save app settings to backend */
-    saveSettings: (updates: Partial<AppSettings>) => Promise<boolean>;
+    saveSettings: (updates: Partial<AppSettings>, options?: SaveOptions) => Promise<boolean>;
     /** Open the native folder picker; a chosen folder fills the field, a failure sets `folderErrorKey`. A result that arrives after the Settings dialog opened or closed, or after the folder was saved, is dropped. */
     handleSelectFolder: () => Promise<void>;
+    /**
+     * Open the same picker and save the chosen folder at once (the missing-folder screen has no Save
+     * button). `not_picked`: closed without a choice, or the picker failed or was superseded;
+     * `refused`: the save did not work. The reasons are in `folderErrorKey` and `settingsErrorKey`.
+     */
+    changeOutputFolder: () => Promise<FolderChange>;
     /** Open settings modal; settings that are not loaded yet are read again */
     openSettingsModal: () => void;
 }
@@ -148,6 +146,10 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
     const settingsReadRef = useRef<object | null>(null);
     const settingsRetryRef = useRef<{ timer?: ReturnType<typeof setTimeout>; count: number }>({ count: 0 });
     const clearSettingsError = useCallback(() => setSettingsErrorKey(null), []);
+    const clearFolderErrors = useCallback(() => {
+        setSettingsErrorKey(null);
+        setFolderErrorKey(null);
+    }, []);
     const [showSettingsModal, setShowSettingsModal] = useState(false);
     const [showSetupWizard, setShowSetupWizard] = useState(false);
     const [setupBlogFullBackup, setSetupBlogFullBackup] = useState(false);
@@ -218,7 +220,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         if (settingsReadRef.current === null) void readSettings();
     }, [readSettings]);
 
-    const saveSettings = useCallback(async (updates: Partial<AppSettings>): Promise<boolean> => {
+    const saveSettings = useCallback(async (updates: Partial<AppSettings>, { postBlogBackup = true }: SaveOptions = {}): Promise<boolean> => {
         // A new save replaces the last error: a success leaves none.
         setSettingsErrorKey(null);
         const savesFolder = 'output_dir' in updates;
@@ -250,10 +252,9 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
             // Only a folder save rewrites the field: a picked but unsaved folder survives other saves.
             if (savesFolder) setOutputDirInput(data.output_dir);
 
-            // Blog backup toggle: start/stop backup on setting change.
-            // During first-launch setup, App.tsx defers saving blogs_full_backup
-            // until after sync completes, so this fires at the right time.
-            if ('blogs_full_backup' in updates && data.is_configured) {
+            // Blog backup toggle: start/stop backup on setting change, unless the caller leaves it
+            // to the backend (the first-launch setup: see `SaveOptions`).
+            if (postBlogBackup && 'blogs_full_backup' in updates && data.is_configured) {
                 const { selectedServices: services } = useAppStore.getState();
                 // Filter to services that actually support blogs (excludes yodel)
                 const blogServices = services.filter(s => SERVICE_FEATURES[s]?.includes('blogs'));
@@ -273,16 +274,27 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         }
     }, [applyFirstSettings]);
 
-    const handleSelectFolder = useCallback(async () => {
+    /** Runs the picker; the chosen folder, or null when there is none to use. */
+    const pickFolder = useCallback(async (): Promise<string | null> => {
         const epoch = pickEpochRef.current;
         const { path, errorKey } = await pickOutputFolder();
         if (epoch !== pickEpochRef.current) {
             clientLog('output_folder_pick_ignored', { reason: 'superseded' });
-            return;
+            return null;
         }
         setFolderErrorKey(errorKey);
         if (path) setOutputDirInput(path);
+        return path;
     }, []);
+
+    const handleSelectFolder = useCallback(async (): Promise<void> => { await pickFolder(); }, [pickFolder]);
+
+    const changeOutputFolder = useCallback(async (): Promise<FolderChange> => {
+        clearFolderErrors();
+        const path = await pickFolder();
+        if (path === null) return 'not_picked';
+        return await saveSettings({ output_dir: path }) ? 'saved' : 'refused';
+    }, [clearFolderErrors, pickFolder, saveSettings]);
 
     // Settings opens or closes: a picked but unsaved folder must not linger (its grant
     // expires anyway), so the field shows the saved folder again and a pick in flight is dropped.
@@ -324,6 +336,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         outputDirInput,
         settingsErrorKey,
         clearSettingsError,
+        clearFolderErrors,
         folderErrorKey,
         showSettingsModal,
         setShowSettingsModal,
@@ -333,6 +346,7 @@ export function useSettings(_isAuthenticated: boolean | null): UseSettingsReturn
         setSetupBlogFullBackup,
         saveSettings,
         handleSelectFolder,
+        changeOutputFolder,
         openSettingsModal,
     };
 }

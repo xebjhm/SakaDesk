@@ -1,6 +1,8 @@
 """Failure lines of the chat and favourite routes carry ids and a type, never text."""
 
+import getpass
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -8,6 +10,8 @@ from fastapi import HTTPException
 from structlog.testing import capture_logs
 
 from backend.api import chat_features, favorites
+from backend.services import desktop_runtime
+from backend.version import APP_VERSION
 
 SVC = "hinatazaka46"
 PRIVATE = "C:\\Users\\花子\\日向坂46\\2 月丘 みのり\\messages.json"
@@ -122,3 +126,33 @@ def test_a_member_file_that_cannot_be_updated_logs_no_path(tmp_path, monkeypatch
     line = _line(logs, "favorite_local_update_failed")
     assert line["error_type"] == "OSError" and line["message_id"] == 7
     _nothing_private(logs)
+
+
+def test_start_up_line_names_versions_and_machine():
+    with capture_logs() as logs:
+        desktop_runtime.log_app_start_info()
+    line = _line(logs, "app_start_info")
+    values = {k: v for k, v in line.items() if k not in ("event", "log_level")}
+    assert set(values) == {
+        "app_version",
+        "sdk_version",
+        "os",
+        "os_build",
+        "locale",
+        "ram_gb",
+        "cpu_count",
+        "frozen",
+    }
+    assert values["app_version"] == APP_VERSION and values["sdk_version"]
+    for value in values.values():
+        assert str(Path.home()) not in str(value)
+        assert getpass.getuser() not in str(value)
+
+
+def test_memory_is_reported_in_whole_gigabytes():
+    def status(reference):
+        reference._obj.ullTotalPhys = 16 * 2**30 - 5 * 2**20  # firmware keeps some
+        return 1
+
+    kernel32 = MagicMock(GlobalMemoryStatusEx=status)
+    assert desktop_runtime.ram_gb(kernel32=kernel32) == 16

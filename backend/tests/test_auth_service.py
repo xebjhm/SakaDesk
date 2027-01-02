@@ -1,10 +1,16 @@
 """Tests for AuthService multi-service support."""
 
 import asyncio
+import contextlib
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from unittest.mock import AsyncMock, patch
-from backend.services.auth_service import AuthService
+from structlog.testing import capture_logs
+
+from backend.services.auth_service import AuthService, chrome_installed
 
 
 @pytest.fixture
@@ -344,3 +350,101 @@ def test_starting_browser_login_log_carries_no_path(auth_service):
         assert isinstance(entry["has_session_dir"], bool)
 
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------------------
+# chrome_installed: the check the screen makes before a login
+# ---------------------------------------------------------------------------
+
+
+def _windows(monkeypatch, tmp_path: Path, registry: dict) -> None:
+    """Pretend to be Windows with empty program folders under ``tmp_path`` and a
+    registry holding ``registry`` (hive name to App Paths default value)."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        monkeypatch.setenv(variable, str(tmp_path / variable))
+
+    def open_key(hive, _path):
+        if hive not in registry:
+            raise FileNotFoundError
+        return contextlib.nullcontext(hive)
+
+    fake = SimpleNamespace(
+        HKEY_LOCAL_MACHINE="HKLM",
+        HKEY_CURRENT_USER="HKCU",
+        OpenKey=open_key,
+        QueryValueEx=lambda key, _name: (registry[key], 1),
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+
+
+def _chrome_lines(logs) -> list[dict]:
+    return [e for e in logs if e["event"] == "chrome_check"]
+
+
+def _checked(result: str) -> dict:
+    return {"event": "chrome_check", "log_level": "info", "result": result}
+
+
+@pytest.mark.parametrize(
+    "variable", ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"]
+)
+def test_chrome_found_in_program_files(monkeypatch, tmp_path, variable):
+    _windows(monkeypatch, tmp_path, {})
+    exe = tmp_path / variable / "Google" / "Chrome" / "Application" / "chrome.exe"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    with capture_logs() as logs:
+        assert chrome_installed() is True
+    assert _chrome_lines(logs) == [_checked("present")]
+
+
+@pytest.mark.parametrize("hive", ["HKLM", "HKCU"])
+def test_chrome_found_through_the_registry(monkeypatch, tmp_path, hive):
+    exe = tmp_path / "別の場所" / "chrome.exe"
+    exe.parent.mkdir()
+    exe.touch()
+    _windows(monkeypatch, tmp_path, {hive: str(exe)})
+    assert chrome_installed() is True
+
+
+@pytest.mark.parametrize("registry", [{}, {"HKLM": ""}, {"HKCU": "gone.exe"}])
+def test_chrome_missing_on_windows(monkeypatch, tmp_path, registry):
+    _windows(monkeypatch, tmp_path, registry)
+    with capture_logs() as logs:
+        assert chrome_installed() is False
+    assert _chrome_lines(logs) == [_checked("missing")]
+
+
+def test_check_that_raises_is_unknown(monkeypatch, tmp_path):
+    _windows(monkeypatch, tmp_path, {})
+
+    def refuse(_hive, _path):
+        raise PermissionError("C:\\Users\\花子")
+
+    monkeypatch.setattr(sys.modules["winreg"], "OpenKey", refuse)
+    with capture_logs() as logs:
+        assert chrome_installed() is None
+    assert _chrome_lines(logs) == [
+        {
+            "event": "chrome_check",
+            "log_level": "warning",
+            "result": "unknown",
+            "error_type": "PermissionError",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("on_path", "expected"),
+    [("google-chrome", True), ("google-chrome-stable", True), (None, False)],
+)
+def test_chrome_on_other_systems_is_looked_up_on_the_path(
+    monkeypatch, on_path, expected
+):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(
+        "backend.services.auth_service.shutil.which",
+        lambda name: "/usr/bin/x" if name == on_path else None,
+    )
+    assert chrome_installed() is expected

@@ -10,6 +10,8 @@ import { useTranslation } from '../../i18n';
 
 export interface FeatureRailProps {
     service: string;
+    /** Opens the report dialog; handed to the login dialog. */
+    onReportIssue?: () => void;
 }
 
 /** Whether messages of `service` are already on disk; false when that cannot be read. */
@@ -33,7 +35,7 @@ async function hasMessagesOnDisk(service: string): Promise<boolean> {
  * Messages already on disk never need a sign-in: for a group that is not signed in, Messages opens
  * the login dialog only when there are none, or when it is already the open feature.
  */
-export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
+export const FeatureRail: React.FC<FeatureRailProps> = ({ service, onReportIssue }) => {
     const { t } = useTranslation();
     const activeFeature = useAppStore((s) => s.getActiveFeature(service));
     const featureOrder = useAppStore(useShallow((s) => s.getFeatureOrder(service)));
@@ -111,6 +113,7 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
                     onClose={() => setLoginModal(null)}
                     onSuccess={handleLoginSuccess}
                     isDisconnected={isServiceDisconnected(service)}
+                    onReport={onReportIssue}
                 />
             )}
         </>

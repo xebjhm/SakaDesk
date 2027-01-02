@@ -17,7 +17,9 @@ vi.mock('../../shell/hooks/useAuth', () => ({
     }),
 }));
 vi.mock('../../shell/components/LoginModal', () => ({
-    LoginModal: ({ featureId }: { featureId: string }) => <div data-testid="login">{featureId}</div>,
+    LoginModal: ({ featureId, onReport }: { featureId: string; onReport?: () => void }) => (
+        <div data-testid="login">{featureId}<button aria-label="report" onClick={onReport} /></div>
+    ),
 }));
 
 /** What `/api/content/groups` finds on disk for a service. */
@@ -117,6 +119,17 @@ describe('FeatureRail', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Messages' }));
         expect(screen.queryByTestId('login')).toBeNull();
         expect(useAppStore.getState().getActiveFeature('hinatazaka46')).toBe('messages');
+    });
+
+    it('hands the way to report to its login dialog', async () => {
+        auth.connected = false;
+        onDisk(() => HttpResponse.json({ groups: [], last_sync: {} }));
+        useAppStore.setState({ activeFeatures: { hinatazaka46: 'blogs' } });
+        const onReportIssue = vi.fn();
+        render(<FeatureRail service="hinatazaka46" onReportIssue={onReportIssue} />);
+        await userEvent.click(screen.getByRole('button', { name: 'Messages' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'report' }));
+        expect(onReportIssue).toHaveBeenCalledOnce();
     });
 
     it('resets the blog view when blogs is clicked', async () => {

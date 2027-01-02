@@ -189,3 +189,43 @@ def test_invalidate_session_unknown_service_is_logged_and_ignored(auth_service):
     assert "hinatazaka46" in auth_service._session_cache
     (skipped,) = [e for e in logs if e["event"] == "auth_cache_invalidate_skipped"]
     assert skipped["reason"] == "unknown_service"
+
+
+# ── stored_sign_ins ─────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_stored_sign_ins_lists_any_stored_session_without_renewing(auth_service):
+    from structlog.testing import capture_logs
+
+    def load(group_value: str):
+        if group_value == "hinatazaka46":
+            return {"access_token": "expired-or-not"}
+        if group_value == "nogizaka46":
+            raise OSError("store away")
+        return None
+
+    with (
+        patch("backend.services.auth_service.is_test_mode", return_value=False),
+        patch.object(auth_service, "_load_session_cached", side_effect=load),
+        patch.object(auth_service, "renew_expired") as renew,
+        capture_logs() as logs,
+    ):
+        assert await auth_service.stored_sign_ins() == ["hinatazaka46"]
+
+    renew.assert_not_called()
+    unread = [e for e in logs if e["event"] == "stored_sign_in_unread"]
+    assert [(e["service"], e["error_type"]) for e in unread] == [
+        ("nogizaka46", "OSError")
+    ]
+    assert "expired-or-not" not in str(logs)
+
+
+@pytest.mark.asyncio
+async def test_stored_sign_ins_is_empty_in_test_mode(auth_service):
+    with (
+        patch("backend.services.auth_service.is_test_mode", return_value=True),
+        patch.object(auth_service, "_load_session_cached") as load,
+    ):
+        assert await auth_service.stored_sign_ins() == []
+    load.assert_not_called()

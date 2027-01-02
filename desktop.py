@@ -89,6 +89,15 @@ def _faces_check_failure(exc: Exception) -> tuple[str, str]:
 _run_updater_self_check(_argv)
 _run_faces_self_check(_argv)
 
+# Only these light imports may come before the hooks.
+from backend.services.desktop_runtime import install_excepthooks  # noqa: E402
+from backend.services.platform import get_logs_dir  # noqa: E402
+
+# Run as the app (not imported): an import below that fails reaches crash.log
+# through sys.excepthook. main() installs the hooks again, which changes nothing.
+if __name__ == "__main__":
+    install_excepthooks(get_logs_dir)
+
 import webview  # noqa: E402
 
 webview.settings["ALLOW_DOWNLOADS"] = True
@@ -115,12 +124,13 @@ from dataclasses import asdict  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any, Callable, Optional  # noqa: E402
 
-# Explicit imports to ensure PyInstaller finds them
-from backend.main import app  # noqa: E402
-from backend.services.platform import get_logs_dir, get_app_data_dir  # noqa: E402
+# Explicit imports to ensure PyInstaller finds them. The backend app itself is
+# imported by _load_backend, inside main()'s crash handler.
+from backend.services.platform import get_app_data_dir  # noqa: E402
 from backend.services import api_auth  # noqa: E402
 from backend.services import window_geometry  # noqa: E402
 from backend.services import desktop_bridge  # noqa: E402
+from backend.services import app_control  # noqa: E402
 from backend.services import session_alert  # noqa: E402
 from backend.services.app_identity import (  # noqa: E402
     ensure_start_menu_shortcut,
@@ -152,13 +162,18 @@ from backend.services.desktop_runtime import (  # noqa: E402
     route_uvicorn_errors,
     running_shutdown_steps,
     update_is_installing,
+    watch_webview2,
 )
 
 # Setup logging
 import structlog  # noqa: E402
 
-# Setup logging (structlog configured in backend.main, but we need a logger here)
+# Setup logging (structlog is configured by backend.main, which _load_backend
+# imports; nothing here logs before that unless that import fails)
 logger = structlog.get_logger()
+
+# The backend's ASGI app; set by _load_backend.
+app: Any = None
 
 # Constants
 HOST = "127.0.0.1"
@@ -182,7 +197,8 @@ KEEP_ALIVE_TIMEOUT_S = 600
 # Global reference so cleanup can signal graceful shutdown
 _uvicorn_server: uvicorn.Server | None = None
 
-# True once the app is quitting. Set by the tray's Quit item, by the
+# True once the app is quitting. Set by the tray's Quit item, by the page's
+# quit (POST /api/app/quit, which runs the same handler), by the
 # session-end guard (Windows shutdown, logoff, installer close) and by main()
 # right after the GUI loop returns. Read by the closing handler (lets the
 # window close), the toast-click handlers (open chat, memories, login: they
@@ -199,8 +215,8 @@ TRAY_HINT_GUARD_DELAY_S = 0.5
 def _mark_quitting() -> None:
     """Remember that the app is quitting.
 
-    Called by the tray's Quit item, the session-end guard and main() after the
-    GUI loop returns. The closing handler, the toast-click handlers, the call
+    Called by the tray's Quit item, the page's quit (``POST /api/app/quit``),
+    the session-end guard and main() after the GUI loop returns. The closing handler, the toast-click handlers, the call
     popup and the tray-hint guard read the flag (see ``_quitting``).
     """
     global _quitting
@@ -680,7 +696,7 @@ def make_open_window_handler(window, focus_fn):
 
 
 def make_quit_handler(*, mark_quitting, stop_tray, destroy_popup, destroy_window):
-    """Build the tray Quit handler.
+    """Build the Quit handler of the tray and of ``POST /api/app/quit``.
 
     Runs ``mark_quitting``, ``stop_tray``, ``destroy_popup`` and
     ``destroy_window`` in that order. The popup is destroyed before the main
@@ -1643,8 +1659,27 @@ def _window_data_to_save(
     return window_geometry.to_saved_dict(rect, maximized=False)
 
 
+def _load_backend() -> None:
+    """Import the backend: configures logging and sets the module's ``app``.
+
+    Called inside ``main``'s crash handler, so a backend that cannot be imported
+    (a damaged install) reaches ``crash.log`` and the error dialog.
+    """
+    global app
+    from backend.main import app as backend_app
+
+    app = backend_app
+
+
 def main() -> None:
+    # First, so nothing that goes wrong from here on is lost.
+    install_excepthooks(get_logs_dir)
     try:
+        _load_backend()
+        # Logging is set up now: a crash.log that could not be opened is tried
+        # again and, if still not, logged where it is kept.
+        install_excepthooks(get_logs_dir)
+
         # Packaged-app hardening (frozen Windows only): keep child processes from
         # flashing a console window, and pin the silent token-refresh to the
         # user's installed browser so it never downloads Chromium at runtime.
@@ -1798,6 +1833,8 @@ def main() -> None:
             on_quit=on_quit,
         )
         tray.start()
+        # A screen without the menu quits through the same handler.
+        app_control.register_quit(on_quit)
         # A toast's "open the window" request works with or without the tray.
         desktop_bridge.set_open_window_handler(show_window)
         if tray.available:
@@ -1832,6 +1869,9 @@ def main() -> None:
 
         # Both windows stay on the app origin; other web links open in the browser.
         _install_navigation_guard(port)
+        # Hooks the same native backend: WebView2 version, scale, failed processes.
+        if platform.system() == "Windows":
+            watch_webview2(nav_guard._load_edgechrome)
 
         # Checked here, not earlier: asking pywebview loads its WinForms backend,
         # which must not happen before the window sizes above are measured.

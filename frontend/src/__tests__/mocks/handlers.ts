@@ -92,6 +92,10 @@ export const handlers = [
   }),
 
   // Settings
+  // The drive cannot be read: no figure in the setup wizard
+  http.get('/api/settings/free-space', () => {
+    return HttpResponse.json({ path: '/tmp/sakadesk_test', free_bytes: null, total_bytes: null, low: false })
+  }),
   http.get('/api/settings', () => {
     return HttpResponse.json({
       output_dir: '/tmp/sakadesk_test',
@@ -108,9 +112,15 @@ export const handlers = [
     return HttpResponse.json({ success: true })
   }),
 
-  // Fresh install check
-  http.get('/api/settings/fresh', () => {
-    return HttpResponse.json({ is_fresh: false })
+  // First-sync gate: every group's first sync is complete
+  http.get('/api/sync/first-status', () => {
+    return HttpResponse.json({
+      configured: true,
+      folder_missing: false,
+      services: Object.fromEntries(['nogizaka46', 'sakurazaka46', 'hinatazaka46', 'yodel'].map(
+        (id) => [id, { status: 'complete', left_out_rooms: 0 }],
+      )),
+    })
   }),
 
   // User profile
@@ -128,6 +138,11 @@ export const handlers = [
     return HttpResponse.json({ state: 'idle' })
   }),
 
+  // Sync queue: nothing runs or waits
+  http.get('/api/sync/queue', () => {
+    return HttpResponse.json({ running: null, queued: [], sequence: null })
+  }),
+
   // Start sync (noop for tests)
   http.post('/api/sync/start', () => {
     return HttpResponse.json({ success: true })
@@ -141,6 +156,11 @@ export const handlers = [
   // UI breadcrumbs (fire-and-forget)
   http.post('/api/client-log', () => {
     return new HttpResponse(null, { status: 204 })
+  }),
+
+  // Whether the sign-in can open its browser (the login dialog asks when it opens)
+  http.get('/api/auth/browser', () => {
+    return HttpResponse.json({ chrome: true })
   }),
 
   // Call popup ownership (main-window check)

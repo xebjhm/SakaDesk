@@ -28,6 +28,13 @@ windowed build has no stderr, so anything not sent to the app's own log is lost:
 - ``route_uvicorn_errors`` sends uvicorn's error log to the app's log.
 - ``LifespanErrorRecorder`` keeps the exception that ended the app's lifespan.
 - ``record_crash`` logs a crash and appends it to ``crash.log``.
+- ``install_excepthooks`` does the same for uncaught errors of any thread and
+  has ``faulthandler`` write a crash of Python itself into ``crash.log``.
+- ``watch_webview2`` logs the WebView2 version and screen scale
+  (``webview_info``) and a failed WebView2 process (``webview_process_failed``).
+
+``log_app_start_info`` says which versions and what kind of machine a log is
+from (``app_start_info``).
 
 And the time budget of a quit (``SERVER_JOIN_TIMEOUT_S`` and its parts), with
 ``run_shutdown_step``, which keeps each lifespan shutdown step inside it.
@@ -38,11 +45,19 @@ And the time budget of a quit (``SERVER_JOIN_TIMEOUT_S`` and its parts), with
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import faulthandler
+import importlib.metadata
 import json
+import locale
 import logging
 import os
+import platform
+import re
 import sqlite3
 import sys
+import threading
+import traceback
 from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -165,8 +180,12 @@ def harden_frozen_windows() -> None:
 # Innermost frames kept in a ``trace`` field.
 _TRACE_FRAMES = 6
 
-# ``crash.log`` and its one older copy (``crash.log.1``) each stay below this.
+# ``crash.log`` is rotated to its one older copy (``crash.log.1``) at this size.
+# ``faulthandler``'s own writes are not counted until the next append or start.
 CRASH_LOG_MAX_BYTES = 256 * 1024
+
+# Held while crash.log is appended to, rotated or (re)opened: any thread can crash.
+_crash_log_lock = threading.Lock()
 
 
 def error_fields(exc: BaseException | None) -> dict[str, Any]:
@@ -325,16 +344,29 @@ def append_crash_log(
     When the file would grow past ``max_bytes`` it first becomes
     ``<name>.1``, replacing the previous one. When that fails (another program
     holds the file) it logs ``crash_log_rotate_failed`` and appends anyway. A
-    single entry longer than the limit keeps its end.
+    single entry longer than the limit keeps its end. A file ``faulthandler``
+    writes to is closed for the rotation (Windows cannot rename an open file)
+    and opened again.
     """
     data = _utf8_tail(text + "\n", max_bytes)
-    if path.exists() and path.stat().st_size + len(data) > max_bytes:
-        try:
-            path.replace(path.with_name(path.name + ".1"))
-        except OSError as e:
-            logger.warning("crash_log_rotate_failed", error_type=type(e).__name__)
-    with path.open("ab") as f:
-        f.write(data)
+    with _crash_log_lock:
+        _rotate_crash_log(path, len(data), max_bytes)
+        with path.open("ab") as f:
+            f.write(data)
+
+
+def _rotate_crash_log(path: Path, incoming: int, max_bytes: int) -> None:
+    """Make ``path`` into ``<name>.1`` when ``incoming`` more bytes would take it
+    past ``max_bytes`` (see ``append_crash_log``). Hold ``_crash_log_lock``."""
+    if not path.exists() or path.stat().st_size + incoming <= max_bytes:
+        return
+    held = _release_fault_log(path)
+    try:
+        path.replace(path.with_name(path.name + ".1"))
+    except OSError as e:
+        logger.warning("crash_log_rotate_failed", error_type=type(e).__name__)
+    if held:
+        _try_enable_fault_log(path)
 
 
 def _utf8_tail(text: str, max_bytes: int) -> bytes:
@@ -352,7 +384,10 @@ def record_crash(exc: BaseException, tb: str, logs_dir: Callable[[], Path]) -> N
     there. Never raises: a file that cannot be written logs
     ``crash_log_write_failed``.
     """
-    logger.error("app_crashed", **error_fields(exc))
+    try:
+        logger.error("app_crashed", **error_fields(exc))
+    except Exception:
+        pass  # The log itself failed (it may not be set up yet): crash.log follows
     try:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         header = f"[{now}] Error: {str(exc)[:2000]}"
@@ -399,3 +434,286 @@ def update_is_installing(within_s: float = UPDATE_HANDOVER_FRESH_S) -> bool:
         outcome = "installing"
     logger.info("update_handover_checked", outcome=outcome, age_s=round(age))
     return outcome == "installing"
+
+
+# --- Errors nothing caught ---
+
+# The open crash.log ``faulthandler`` writes to, for the life of the process.
+_fault_log: Any = None
+# Where the hooks write; the latest ``install_excepthooks`` call decides.
+_hook_logs_dir: Callable[[], Path] | None = None
+_HOOK_MARK = "_saka_crash_hook"
+
+
+def _enable_fault_log(path: Path) -> None:
+    """Have ``faulthandler`` append to ``path``, which stays open."""
+    global _fault_log
+    stream = path.open("ab")
+    faulthandler.enable(file=stream, all_threads=True)
+    old, _fault_log = _fault_log, stream
+    if old is not None:
+        old.close()
+
+
+def _try_enable_fault_log(path: Path) -> None:
+    """``_enable_fault_log`` that logs ``crash_handler_unavailable`` instead of
+    raising."""
+    try:
+        _enable_fault_log(path)
+    except Exception as e:
+        logger.warning("crash_handler_unavailable", error_type=type(e).__name__)
+
+
+def _release_fault_log(path: Path) -> bool:
+    """Close ``faulthandler``'s file when it is ``path``; whether it was."""
+    global _fault_log
+    if _fault_log is None or Path(_fault_log.name) != path:
+        return False
+    faulthandler.disable()
+    _fault_log.close()
+    _fault_log = None
+    return True
+
+
+def _record_uncaught(
+    exc_type: type[BaseException], exc: BaseException | None, tb: Any
+) -> None:
+    """``record_crash`` for what an excepthook was given. Never raises.
+
+    ``KeyboardInterrupt`` and ``SystemExit`` are a stop that was asked for, not
+    a crash: nothing is recorded.
+    """
+    if issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+        return
+    try:
+        if _hook_logs_dir is None:
+            return
+        error = exc if exc is not None else exc_type()
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        record_crash(error, text, _hook_logs_dir)
+    except Exception as e:
+        logger.error("uncaught_record_failed", error_type=type(e).__name__)
+
+
+def install_excepthooks(logs_dir: Callable[[], Path]) -> None:
+    """Record uncaught errors in the log and in ``<logs>/crash.log``.
+
+    ``sys.excepthook`` and ``threading.excepthook`` call ``record_crash`` and
+    then the hook that was there before (``KeyboardInterrupt`` and ``SystemExit``
+    only go to that one). ``faulthandler`` appends what ends Python itself to the
+    same file, which is rotated first when it is over ``CRASH_LOG_MAX_BYTES``.
+    Safe to call again: the hooks are not wrapped twice, the newest ``logs_dir``
+    counts, and a crash.log that could not be opened is tried again. Never raises;
+    one that cannot be opened logs ``crash_handler_unavailable``.
+    """
+    global _hook_logs_dir
+    _hook_logs_dir = logs_dir
+
+    previous = sys.excepthook
+    if not getattr(previous, _HOOK_MARK, False):
+
+        def uncaught(exc_type: Any, exc: Any, tb: Any) -> None:
+            _record_uncaught(exc_type, exc, tb)
+            previous(exc_type, exc, tb)
+
+        setattr(uncaught, _HOOK_MARK, True)
+        sys.excepthook = uncaught
+
+    previous_in_thread = threading.excepthook
+    if not getattr(previous_in_thread, _HOOK_MARK, False):
+
+        def uncaught_in_thread(args: Any) -> None:
+            _record_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
+            previous_in_thread(args)
+
+        setattr(uncaught_in_thread, _HOOK_MARK, True)
+        threading.excepthook = uncaught_in_thread
+
+    try:
+        path = logs_dir() / "crash.log"
+        with _crash_log_lock:
+            if _fault_log is None or Path(_fault_log.name) != path:
+                _rotate_crash_log(path, 0, CRASH_LOG_MAX_BYTES)
+                _enable_fault_log(path)
+    except Exception as e:
+        logger.warning("crash_handler_unavailable", error_type=type(e).__name__)
+
+
+# --- What kind of machine a log is from ---
+
+_LOCALE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
+
+
+class _MemoryStatus(ctypes.Structure):
+    """``MEMORYSTATUSEX`` (sysinfoapi.h)."""
+
+    _fields_ = [
+        ("dwLength", ctypes.c_uint32),
+        ("dwMemoryLoad", ctypes.c_uint32),
+        ("ullTotalPhys", ctypes.c_uint64),
+        ("ullAvailPhys", ctypes.c_uint64),
+        ("ullTotalPageFile", ctypes.c_uint64),
+        ("ullAvailPageFile", ctypes.c_uint64),
+        ("ullTotalVirtual", ctypes.c_uint64),
+        ("ullAvailVirtual", ctypes.c_uint64),
+        ("ullAvailExtendedVirtual", ctypes.c_uint64),
+    ]
+
+
+def ram_gb(*, kernel32: Any = None) -> int | None:
+    """Installed memory in whole GB; ``None`` off Windows or when not readable.
+
+    ``kernel32`` is injectable for tests.
+    """
+    if kernel32 is None and platform.system() != "Windows":
+        return None
+    try:
+        if kernel32 is None:
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        status = _MemoryStatus()
+        status.dwLength = ctypes.sizeof(status)
+        if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        total_bytes = int(status.ullTotalPhys)
+        return round(total_bytes / 2**30)
+    except Exception:
+        return None
+
+
+def locale_tag() -> str | None:
+    """The user's locale as a language tag (``ja-JP``); ``None`` when there is
+    none or it is not readable."""
+    try:
+        if platform.system() == "Windows":
+            buffer = ctypes.create_unicode_buffer(85)  # LOCALE_NAME_MAX_LENGTH
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            name = buffer.value if kernel32.GetUserDefaultLocaleName(buffer, 85) else ""
+        else:
+            name = (locale.getlocale()[0] or "").replace("_", "-")
+    except Exception:
+        return None
+    return name if _LOCALE_TAG.fullmatch(name) else None
+
+
+def log_app_start_info() -> None:
+    """Log ``app_start_info``: versions and machine, no name and no path.
+
+    A value that cannot be read is ``None``. Never raises.
+    """
+    from backend.version import APP_VERSION
+
+    try:
+        sdk_version: str | None = importlib.metadata.version("pysaka")
+    except Exception:
+        sdk_version = None
+    os_name: str | None
+    os_build: str | None
+    try:
+        system = platform.system()
+        if system == "Windows":
+            os_name, os_build = f"{system} {platform.release()}", platform.version()
+        else:
+            os_name, os_build = system, platform.release()
+    except Exception:
+        os_name = os_build = None
+    logger.info(
+        "app_start_info",
+        app_version=APP_VERSION,
+        sdk_version=sdk_version,
+        os=os_name,
+        os_build=os_build,
+        locale=locale_tag(),
+        ram_gb=ram_gb(),
+        cpu_count=os.cpu_count(),
+        frozen=bool(getattr(sys, "frozen", False)),
+    )
+
+
+# --- WebView2 ---
+
+
+def scale_percent(control: Any, *, user32: Any = None) -> int | None:
+    """The screen scale of a WinForms ``control``'s window, in percent.
+
+    From ``GetDpiForWindow`` (the form's ``DeviceDpi`` is not reliable, see
+    ``window_diagnostics``). ``None`` off Windows or when not readable.
+    ``user32`` is injectable for tests.
+    """
+    if user32 is None and platform.system() != "Windows":
+        return None
+    try:
+        if user32 is None:
+            user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        handle = control.Handle
+        to_int = getattr(handle, "ToInt64", None)  # pythonnet IntPtr
+        hwnd = int(to_int()) if to_int is not None else int(handle)
+        dpi = user32.GetDpiForWindow(ctypes.c_void_p(hwnd))
+        return round(dpi * 100 / 96) if dpi else None
+    except Exception:
+        return None
+
+
+def _log_webview_info(control: Any) -> None:
+    """Log ``webview_info``; a value that cannot be read is ``None``."""
+    try:
+        version: str | None = str(control.CoreWebView2.Environment.BrowserVersionString)
+    except Exception:
+        version = None
+    logger.info(
+        "webview_info", webview2_version=version, scale_percent=scale_percent(control)
+    )
+
+
+def _log_process_failed(_sender: Any, args: Any) -> None:
+    """``CoreWebView2.ProcessFailed`` handler: log ``webview_process_failed``.
+
+    ``kind`` is the ``CoreWebView2ProcessFailedKind`` name and ``exit_code`` the
+    process's; either is ``None`` when not readable. Never raises.
+    """
+    try:
+        raw = args.ProcessFailedKind
+        to_string = getattr(raw, "ToString", None)
+        kind: str | None = str(to_string() if to_string is not None else raw)
+    except Exception:
+        kind = None
+    try:
+        exit_code: int | None = int(args.ExitCode)
+    except Exception:
+        exit_code = None
+    logger.error("webview_process_failed", kind=kind, exit_code=exit_code)
+
+
+def watch_webview2(load_backend: Callable[[], Any]) -> bool:
+    """Log WebView2 facts and process failures of every window made from now on.
+
+    ``load_backend`` gives pywebview's EdgeChromium class, whose
+    ``on_webview_ready`` (run on the GUI thread once a window's control has its
+    ``CoreWebView2``) is wrapped: pywebview's own runs first, then the first
+    window logs ``webview_info`` and each one subscribes ``ProcessFailed``.
+    Call before ``webview.start()``. Returns whether the wrapper is in place.
+    Never raises: a failure here or in subscribing logs
+    ``webview_process_hook_unavailable`` and changes nothing else.
+    """
+    try:
+        backend = load_backend()
+        original = backend.on_webview_ready
+    except Exception as e:
+        logger.warning("webview_process_hook_unavailable", error_type=type(e).__name__)
+        return False
+    info_logged = False
+
+    def on_webview_ready(self: Any, sender: Any, args: Any) -> None:
+        nonlocal info_logged
+        original(self, sender, args)
+        if not info_logged:
+            info_logged = True
+            _log_webview_info(sender)
+        try:
+            sender.CoreWebView2.ProcessFailed += _log_process_failed
+        except Exception as e:
+            logger.warning(
+                "webview_process_hook_unavailable", error_type=type(e).__name__
+            )
+
+    backend.on_webview_ready = on_webview_ready
+    return True

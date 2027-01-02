@@ -130,7 +130,11 @@ export async function pinBigRoom(page: Page, opts: PinOptions): Promise<void> {
   // The app queues its start-up sync as one backend sequence (start-all) and reads `sequence_id`;
   // a body without it counts as a failed start, which stays on screen.
   // After the idle progress answer the app asks for a profile refresh, which must not reach the real backend.
-  await page.route((url) => url.pathname === '/api/settings/fresh', (route) => route.fulfill({ json: { is_fresh: false } }))
+  await page.route((url) => url.pathname === '/api/sync/first-status', (route) =>
+    route.fulfill({
+      json: { configured: true, folder_missing: false, services: { [service]: { status: 'complete', left_out_rooms: 0 } } },
+    }),
+  )
   await page.route((url) => url.pathname === '/api/sync/start', (route) => route.fulfill({ json: { status: 'started' } }))
   await page.route((url) => url.pathname === '/api/sync/start-all', (route) =>
     route.fulfill({ json: { sequence_id: 'fixture-sequence', results: {} } }),

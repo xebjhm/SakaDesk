@@ -16,13 +16,14 @@ from typing import Optional
 SPEED_WINDOW_SECONDS = 30.0
 # At most one speed sample per this many seconds (updates arrive per item).
 _SAMPLE_MIN_GAP_SECONDS = 0.5
-# An ETA is given only in a sync's ``downloading`` phase, and only after this much
-# evidence (Verify & Fix's ``repairing`` reports "not_estimable").
+# An ETA is given only in a sync's download phases (_ETA_PHASES), and only after this
+# much evidence from the phase itself: files that were on disk before it
+# (``resumed``) do not count. Verify & Fix's ``repairing`` reports "not_estimable".
 ETA_MIN_ITEMS = 20
 ETA_MIN_SECONDS = 10.0
 # Phases whose unit of work has a predictable cost; every other phase reports
 # eta_reason "not_estimable" (scanning, discovering, collecting metadata...).
-_ETA_PHASES = frozenset({"downloading"})
+_ETA_PHASES = frozenset({"resuming", "downloading"})
 
 
 # SD-CONTRACT-07: sync failures were historically smuggled as magic sentinel
@@ -66,6 +67,8 @@ class SyncProgress:
             self._phase_name = ""
             self._phase_number = 0
             self._completed = 0
+            self._resumed = 0
+            self._read = 0
             self._total = 0
             self._detail = ""
             self._detail_extra = ""
@@ -93,6 +96,8 @@ class SyncProgress:
             self._phase_number = phase_number
             self._total = total
             self._completed = 0
+            self._resumed = 0
+            self._read = 0
             self._failed = 0
             self._queue_position = None
             self._samples.clear()
@@ -146,6 +151,25 @@ class SyncProgress:
             if detail is not None:
                 self._detail = detail
 
+    def set_resumed(self, n: int):
+        """Say that ``n`` files of this phase were on disk before it started.
+
+        Call it right after start_phase and before the first set_completed, whose
+        counts include them. They move the bar but are no evidence of speed: the
+        speed and the ETA are worked out from the other files only. Reset by
+        start_phase."""
+        with self._lock:
+            self._resumed = n
+
+    def add_read(self, n: int):
+        """Count ``n`` more messages read in this phase.
+
+        ``completed`` counts whole rooms, and one room can take minutes: this
+        is what shows that a long room is still being read. Reset by
+        start_phase."""
+        with self._lock:
+            self._read += n
+
     def add_failed(self, n: int = 1):
         """Count items that were processed but failed (shown next to the bar)."""
         with self._lock:
@@ -177,7 +201,9 @@ class SyncProgress:
 
     def _speed(self, now: float, phase_elapsed: float) -> float:
         # Caller holds the lock. Window speed from the oldest sample in the
-        # window to now; below 2 samples, the phase average.
+        # window to now; below 2 samples, the phase average. Resumed files were
+        # not done in this phase: the first sample already holds them, and the
+        # average leaves them out.
         while self._samples and now - self._samples[0][0] > SPEED_WINDOW_SECONDS:
             self._samples.popleft()
         if len(self._samples) >= 2:
@@ -185,7 +211,8 @@ class SyncProgress:
             span = now - t0
             if span > 0:
                 return max(self._completed - c0, 0) / span
-        return self._completed / phase_elapsed if phase_elapsed > 0 else 0.0
+        done = max(self._completed - self._resumed, 0)
+        return done / phase_elapsed if phase_elapsed > 0 else 0.0
 
     def set_result(self, result: dict):
         """Attach a structured summary (rendered by the frontend, i18n-safe)."""
@@ -248,7 +275,7 @@ class SyncProgress:
                 if self._phase not in _ETA_PHASES:
                     eta_reason = "not_estimable"
                 elif (
-                    self._completed < ETA_MIN_ITEMS
+                    self._completed - self._resumed < ETA_MIN_ITEMS
                     or elapsed < ETA_MIN_SECONDS
                     or speed <= 0
                 ):
@@ -263,6 +290,10 @@ class SyncProgress:
                 "phase_name": self._phase_name,
                 "phase_number": self._phase_number,
                 "completed": self._completed,
+                # Part of ``completed``; 0 once the phase is over.
+                "resumed": self._resumed if self._state == "running" else 0,
+                # Messages read so far in this phase; 0 once it is over.
+                "read": self._read if self._state == "running" else 0,
                 "total": self._total,
                 "elapsed_seconds": int(elapsed),
                 "run_elapsed_seconds": int(run_elapsed),

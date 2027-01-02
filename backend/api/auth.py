@@ -9,7 +9,9 @@ from backend.services.auth_service import (
     AuthService,
     ChromeNotFoundError,
     LoginCancelledError,
+    chrome_installed,
 )
+from backend.api.errors import CodedHTTPException
 from backend.services import session_store
 from backend.services.shutdown_state import is_shutting_down
 from backend.services.service_utils import get_service_enum, validate_service
@@ -46,6 +48,16 @@ async def get_status():
     return await auth_service.get_status()
 
 
+@router.get("/browser")
+async def browser():
+    """Whether the sign-in can open its browser: ``{"chrome": true | false | null}``.
+
+    ``null`` when it could not be checked (``chrome_installed``).
+    """
+    # Looks at the disk and the registry: off the event loop.
+    return {"chrome": await asyncio.to_thread(chrome_installed)}
+
+
 @router.post("/login")
 async def login(
     service: str = Query(..., description="Service to login to"),
@@ -71,8 +83,11 @@ async def login(
     back): nothing is known to be stored then. Each false answer logs
     ``login_answered_not_stored`` (warning; ``service``: the id the store
     keeps the session under, ``reason``: what ``not_stored_reason`` said).
-    400 for an unknown service, 401 when the login failed (also when a store
-    that can be read refused the credentials), 503
+    400 for an unknown service, 401
+    ``{"detail": "Login failed", "code": ...}`` when the login failed (``code``:
+    ``login_closed``, ``login_timeout``, ``login_offline`` or, for anything else,
+    also when a store that can be read refused the credentials,
+    ``login_failed``), 503
     ``{"detail": "chrome_not_found"}`` when Google Chrome is not installed, and 409
     ``{"detail": "login_cancelled"}`` when ``POST /login/cancel`` stopped it
     (also when the cancel for ``attempt`` arrived first: no browser opens).
@@ -105,7 +120,9 @@ async def login(
         task.uncancel()
         raise HTTPException(status_code=409, detail="login_cancelled")
     if not success:
-        raise HTTPException(status_code=401, detail="Login failed")
+        raise CodedHTTPException(
+            401, auth_service.consume_login_failure(service), "Login failed"
+        )
     # The read takes the store lock, which can block: off the event loop.
     group = get_service_enum(service).value
     reason = await asyncio.to_thread(session_store.not_stored_reason, group)

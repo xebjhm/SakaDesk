@@ -9,9 +9,12 @@ window is ever opened.
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
+import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,7 +26,7 @@ import time_machine
 from structlog.testing import capture_logs
 
 import desktop
-from backend.services import i18n, upgrade_service
+from backend.services import desktop_runtime, i18n, upgrade_service
 from backend.services.desktop_runtime import (
     UPDATE_HANDOVER_FRESH_S,
     UPDATE_INSTALL_S,
@@ -40,6 +43,28 @@ class _Exit(BaseException):
 
 def _exit(code: int) -> None:
     raise _Exit(code)
+
+
+@pytest.fixture(autouse=True)
+def _own_crash_hooks(monkeypatch):
+    """main() installs crash hooks: give them back afterwards and never take
+    pytest's ``faulthandler`` away."""
+    opened: list[Any] = []
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(
+        desktop_runtime,
+        "faulthandler",
+        SimpleNamespace(
+            enable=lambda file, all_threads: opened.append(file),
+            disable=lambda: None,
+        ),
+    )
+    monkeypatch.setattr(desktop_runtime, "_fault_log", None)
+    monkeypatch.setattr(desktop_runtime, "_hook_logs_dir", None)
+    yield
+    for stream in opened:
+        stream.close()
 
 
 class _EchoStrings(dict[str, str]):
@@ -572,6 +597,8 @@ class TestNoWebView2:
             lambda **_kw: SimpleNamespace(start=nothing, stop=nothing, available=False),
         )
         monkeypatch.setattr(desktop.nav_guard, "webview2_missing", lambda: missing)
+        watched: list[Any] = []
+        monkeypatch.setattr(desktop, "watch_webview2", watched.append)
         monkeypatch.setattr(desktop, "_leave_without_webview2", left)
         monkeypatch.setattr(desktop.webview, "start", opened)
         # Should main() crash, fail here: no real exit, crash.log or dialog.
@@ -581,6 +608,8 @@ class TestNoWebView2:
         with pytest.raises(_Exit if missing else _Opened) as caught:
             desktop.main()
         assert caught.value.args == ((0,) if missing else ())
+        # Hooked before the window loop starts.
+        assert watched == [desktop.nav_guard._load_edgechrome]
 
 
 def test_every_launch_takes_a_free_port_and_ignores_the_old_port_file(
@@ -610,3 +639,49 @@ def test_every_launch_takes_a_free_port_and_ignores_the_old_port_file(
         assert port_file.read_text(encoding="utf-8") == str(saved)
     finally:
         sock.close()
+
+
+def test_the_backend_is_imported_only_inside_main(tmp_path):
+    """A fresh interpreter: the rest of the suite has backend.main loaded."""
+    code = (
+        "import sys, unittest.mock\n"
+        "sys.modules['webview'] = unittest.mock.MagicMock()\n"
+        "import desktop\n"
+        "assert 'backend.main' not in sys.modules\n"
+        "desktop._load_backend()\n"
+        "assert desktop.app is not None\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(desktop.__file__).parent,
+        env={**os.environ, "SAKADESK_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_failing_webview_import_reaches_crash_log(tmp_path):
+    """Run as the app is run; the stand-in ``webview`` fails before any window."""
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "webview.py").write_text(
+        "raise RuntimeError('窓の読み込み失敗')\n", encoding="utf-8"
+    )
+    done = subprocess.run(
+        [sys.executable, str(Path(desktop.__file__))],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(broken),
+            "SAKADESK_DATA_DIR": str(tmp_path / "data"),
+        },
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    assert done.returncode == 1, done.stderr
+    saved = (tmp_path / "data" / "logs" / "crash.log").read_text(encoding="utf-8")
+    assert "窓の読み込み失敗" in saved

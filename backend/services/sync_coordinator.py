@@ -42,7 +42,7 @@ from typing import Any, Awaitable, Callable, Coroutine, Iterable, Optional
 
 import aiohttp
 import structlog
-from pysaka import ApiError, RateLimitedError
+from pysaka import ApiError, RateLimitedError, StorageFullError
 
 from backend.api.progress import ProgressManager, progress_manager
 from backend.services.background_tasks import track_background_task
@@ -73,15 +73,22 @@ def error_origin(exc: BaseException) -> str:
 _DISK_FULL = frozenset({errno.ENOSPC, errno.EDQUOT})
 
 
+class MediaConnectionLost(Exception):
+    """A whole chunk of media downloads failed, the server refused none of it and
+    the service's API gave no answer either: the connection is gone. Raised by
+    the sync service; here, as that module imports this one."""
+
+
 def failure_code(exc: BaseException) -> str:
     """The ``error_code`` that tells the UI why a job failed; never its text.
 
     Each code has one text in the UI, so it is given only where that text is
     true: ``rate_limited``; ``network`` (no answer: offline, timeout, connection
-    cut); ``server_error`` (the service answered, but not usably, e.g. a
-    maintenance page); ``storage`` (the disk is full, nothing else: any other
-    ``OSError`` may be a read, a lock or a file outside the output folder);
-    otherwise ``sync_failed``. Follows ``__cause__``, because pysaka wraps a
+    cut, or :class:`MediaConnectionLost`); ``server_error`` (the service
+    answered, but not usably, e.g. a maintenance page); ``storage`` (the disk is
+    full: pysaka's ``StorageFullError``, or an ``OSError`` that says so; nothing
+    else, as any other ``OSError`` may be a read, a lock or a file outside the
+    output folder); otherwise ``sync_failed``. Follows ``__cause__``, because pysaka wraps a
     network error in a plain ``ApiError``.
     """
     code = "sync_failed"
@@ -89,6 +96,8 @@ def failure_code(exc: BaseException) -> str:
     while current is not None:
         if isinstance(current, RateLimitedError):
             return "rate_limited"
+        if isinstance(current, StorageFullError):
+            return "storage"  # with or without the OSError behind it
         if isinstance(current, aiohttp.ClientResponseError):
             return "server_error"  # it answered: ContentTypeError, a bad status
         # Before OSError, which some of these are subclasses of. A timeout with
@@ -99,6 +108,7 @@ def failure_code(exc: BaseException) -> str:
                 aiohttp.ClientConnectionError,
                 aiohttp.ClientPayloadError,
                 ConnectionError,
+                MediaConnectionLost,
             ),
         ) or (
             isinstance(current, asyncio.TimeoutError)

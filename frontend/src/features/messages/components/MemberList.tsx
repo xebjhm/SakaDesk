@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '../../../utils/classnames';
-import { Users, CloudOff, RefreshCw } from 'lucide-react';
+import { Users, CloudOff, LogIn, MessageCircle, RefreshCw } from 'lucide-react';
 import type { MemberInfo } from '../../../types';
 import { formatName, getShortName } from '../../../utils';
 import { UI_CONSTANTS } from '../../../config/uiConstants';
@@ -8,6 +8,7 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Spinner } from '../../..
 import { useTranslation } from '../../../i18n';
 import { useFeatureActive } from '../../../design/featureActive';
 import { computeUnreadByPath } from '../utils/unreadCap';
+import { memberListEmptyState } from '../utils/memberListEmptyState';
 import { persisted } from '../../../core/persistence/persisted';
 import { useVisiblePolling } from '../../../hooks/useVisiblePolling';
 import { clientLog } from '../../../utils/clientLog';
@@ -52,6 +53,14 @@ interface SidebarProps {
     paused?: boolean;
     /** The stored sign-in of `activeService` cannot be read just now: the sync pill says so. */
     signInUnreadable?: boolean;
+    /** `activeService` has a sign-in that works; undefined: not known. An empty list then says what to do. */
+    signedIn?: boolean;
+    /** Opens the sign-in dialog of `activeService`. */
+    onSignIn?: () => void;
+    /** A sync of `activeService` runs or is queued (`isSyncing`: of whichever group's progress is on show). */
+    groupSyncing?: boolean;
+    /** Rooms the latest full sync of `activeService` could not save; the next one tries them again. */
+    roomsOwed?: number;
 }
 
 function formatRelativeTime(isoTime: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
@@ -110,7 +119,7 @@ type GroupsResponse = GroupInfo[] | {
     given_up_files?: Record<string, number>;
 };
 
-const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused, signInUnreadable = false }) => {
+const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGroupDir, activeService, isSyncing, readStateVersion, onSyncNow, paused, signInUnreadable = false, signedIn, onSignIn, groupSyncing = false, roomsOwed = 0 }) => {
     const { t } = useTranslation();
     const [groups, setGroups] = useState<GroupInfo[]>([]);
     // Resized variant matched to the screen: 64 CSS px × device pixel ratio, rounded up to an allowed width.
@@ -123,6 +132,10 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     // The last groups load failed for real (rejected / failed) while no list was
     // shown: render the error state with Retry, not "No conversations".
     const [loadError, setLoadError] = useState(false);
+    // A sync of this group ended and the list has not been read since: whether it brought rooms is
+    // not known yet, so an empty list still says "syncing". Set during render, so no frame says more.
+    const [listOutdated, setListOutdated] = useState(false);
+    const [wasGroupSyncing, setWasGroupSyncing] = useState(groupSyncing);
     // MessagesFeature stays mounted across a group switch, so this component is
     // not remounted: on an activeService change drop the previous service's list
     // and badges during render (before anything paints) and show the spinner until
@@ -131,10 +144,15 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     const [shownService, setShownService] = useState(activeService);
     if (shownService !== activeService) {
         setShownService(activeService);
+        setListOutdated(false);
         setGroups([]);
         setUnreadCounts({});
         setLoading(true);
         setLoadError(false);
+    }
+    if (wasGroupSyncing !== groupSyncing) {
+        setWasGroupSyncing(groupSyncing);
+        setListOutdated(!groupSyncing && shownService === activeService);
     }
     const givenUpFiles = (activeService && givenUpMap[activeService]) || 0;
     // Lines the idle pill shows under "Last synced"; the list keeps room for them while syncing too.
@@ -178,6 +196,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     // Last logged sidebar_load failure (service:status:outcome); cleared on success.
     const lastFailureLog = useRef<string | null>(null);
     groupsRef.current = groups;
+    const listOutdatedRef = useRef(listOutdated);
+    listOutdatedRef.current = listOutdated;
     // An unchanged answer is logged once per streak (sidebar_load outcome=unchanged), not every tick.
     const unchangedLogged = useRef(false);
     const serviceKey = (base: string, service: string | undefined) => `${base}_${service ?? 'all'}`;
@@ -188,6 +208,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
      */
     const loadGroups = async (replace = false) => {
         const service = activeService;
+        // Only a request made after the sync ended tells what it brought.
+        const afterSync = listOutdatedRef.current;
         const url = service
             ? `/api/content/groups?service=${encodeURIComponent(service)}`
             : '/api/content/groups';
@@ -248,7 +270,10 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
         }
         // A timeout is not an answer: keep the spinner (an empty list would read
         // as data loss) until a later tick succeeds or fails for real.
-        if (result.status !== 'timeout') setLoading(false);
+        if (result.status !== 'timeout') {
+            setLoading(false);
+            if (afterSync) setListOutdated(false);
+        }
     };
 
     const retryLoad = () => {
@@ -334,21 +359,26 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
         { enabled: !paused },
     );
 
-    // Refresh when a sync ends. Only a true -> false transition counts: mount is
+    // Refresh when a sync ends: the one on show, or this group's own (they can differ, and a group
+    // switch is no end of a sync). Only a true -> false transition counts: mount is
     // already covered by the polling hook's immediate load, and a second request
     // would start a concurrent cold scan on the backend. Paused, the load waits:
     // resuming the poll loads at once.
-    const wasSyncing = useRef(isSyncing);
+    const wasSyncing = useRef({ isSyncing, groupSyncing, activeService });
     useEffect(() => {
-        if (wasSyncing.current === true && isSyncing === false) {
+        const was = wasSyncing.current;
+        wasSyncing.current = { isSyncing, groupSyncing, activeService };
+        const groupSyncEnded = was.groupSyncing && !groupSyncing && was.activeService === activeService;
+        // The group's own end may come one render earlier: its request already tells what that sync brought.
+        const shownSyncEnded = was.isSyncing === true && isSyncing === false && !listOutdatedRef.current;
+        if (shownSyncEnded || groupSyncEnded) {
             if (paused) {
                 clientLog('sidebar_load', { ...(activeService ? { service: activeService } : {}), outcome: 'deferred', reason: 'hidden' });
             } else {
                 void loadGroups(true);
             }
         }
-        wasSyncing.current = isSyncing;
-    }, [isSyncing]);
+    }, [isSyncing, groupSyncing, activeService]);
 
     useEffect(() => {
         if (groups.length > 0) checkUnread(groups, true);
@@ -408,6 +438,8 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
     const onlineGroups = sortGroups(filteredGroups.filter(g => g.is_active !== false && !g.is_graduated));
     const offlineGroups = sortGroups(filteredGroups.filter(g => g.is_active === false && !g.is_graduated));
     const graduatedGroups = sortGroups(filteredGroups.filter(g => g.is_graduated && !g.is_group_chat));
+
+    const empty = memberListEmptyState({ loading, loadFailed: loadError, hasRooms: groups.length > 0, signedIn, syncing: groupSyncing || listOutdated, roomsOwed });
 
     const renderGroupGrid = (groupList: GroupInfo[], isGraduated = false) => (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-x-2 gap-y-4">
@@ -482,19 +514,38 @@ const MemberListComponent: React.FC<SidebarProps> = ({ onSelectGroup, selectedGr
 
             {/* Group grid. pb-16 (64 px) = the floating sync pill (32 px: py-1 + the h-6 button) + its bottom-3 offset (12 px) + a 20 px gap; change them together. pb-20 / pb-24: the pill has one / two extra lines. */}
             <div className={`flex-1 overflow-y-auto px-2 ${pillExtraLines === 2 ? 'pb-24' : pillExtraLines === 1 ? 'pb-20' : 'pb-16'}`}>
-                {loading ? (
+                {roomsOwed > 0 && empty === null && (
+                    <p data-testid="rooms-owed" className="px-4 py-1 text-center text-caption text-secondary">{t('memberList.roomsOwed', { count: roomsOwed })}</p>
+                )}
+                {empty === 'loading' ? (
                     <div className="flex flex-col items-center gap-2 p-6 text-center text-small text-secondary">
                         <Spinner size="md" tone="accent" decorative />
                         <span>{t('memberList.loadingConversations')}</span>
                     </div>
-                ) : loadError && groups.length === 0 ? (
+                ) : empty === 'load_failed' ? (
                     <EmptyState
                         icon={<CloudOff />}
                         title={t('memberList.loadFailedTitle')}
                         description={t('memberList.loadFailedBody')}
                         action={<Button variant="secondary" size="sm" onClick={retryLoad}>{t('common.retry')}</Button>}
                     />
-                ) : groups.length === 0 ? (
+                ) : empty === 'signed_out' ? (
+                    <EmptyState
+                        icon={<LogIn />}
+                        title={t('memberList.emptySignedOutTitle')}
+                        description={t('memberList.emptySignedOutBody')}
+                        action={onSignIn && <Button variant="secondary" size="sm" onClick={onSignIn}>{t('common.login')}</Button>}
+                    />
+                ) : empty === 'syncing' ? (
+                    <EmptyState icon={<RefreshCw />} title={t('memberList.emptySyncingTitle')} description={t('memberList.emptySyncingBody')} />
+                ) : empty === 'rooms_owed' || empty === 'no_subscription' ? (
+                    <EmptyState
+                        icon={<MessageCircle />}
+                        title={t(empty === 'rooms_owed' ? 'memberList.emptyRoomsOwedTitle' : 'memberList.emptyNoSubscriptionTitle')}
+                        description={empty === 'rooms_owed' ? t('memberList.roomsOwed', { count: roomsOwed }) : t('memberList.emptyNoSubscriptionBody')}
+                        action={onSyncNow && <Button variant="secondary" size="sm" onClick={onSyncNow}>{t('sync.syncNow')}</Button>}
+                    />
+                ) : empty === 'unknown' ? (
                     <div className="p-6 text-center text-small text-secondary">
                         {t('memberList.noConversations')}
                     </div>

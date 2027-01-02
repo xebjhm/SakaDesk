@@ -16,6 +16,7 @@ import { formatName, DEFAULT_BACKGROUND, loadBackgroundSettings } from '../../ut
 import { cn } from '../../utils/classnames';
 import { ContentSheet } from '../../core/layout/ContentSheet';
 import { selectIsSyncing, useSyncProgressStore } from '../../shell/syncProgressStore';
+import { isSyncActive } from '../../utils/syncFormatters';
 import { useTranslation, Trans } from '../../i18n';
 import { useFeatureActive } from '../../design/featureActive';
 import { useInert } from '../../hooks/useInert';
@@ -92,6 +93,10 @@ export interface SyncProgress {
     eta_reason?: 'not_estimable' | 'warming_up' | null;
     /** Items processed but failed in the current phase (media downloads). */
     failed?: number;
+    /** Files already on disk when `resuming` began; part of `completed`. 0 in every other phase. */
+    resumed?: number;
+    /** Messages read so far in the current phase: moves while one long conversation is read. */
+    read?: number;
     phase?: string;
     phase_name?: string;
     phase_number?: number;
@@ -167,6 +172,9 @@ interface MessagesFeatureProps {
     syncVersion: number; // Increments when sync completes - triggers refresh
     onSyncNow?: () => void; // Manual sync trigger
     signInUnreadable?: boolean; // The active service's stored sign-in cannot be read just now
+    signedIn?: boolean; // The active service has a sign-in that works; undefined: not known
+    onSignIn?: () => void; // Opens the active service's sign-in dialog
+    roomsOwed?: number; // Rooms of the active service that its latest full sync could not save
 }
 
 export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
@@ -174,6 +182,9 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
     syncVersion,
     onSyncNow,
     signInUnreadable,
+    signedIn,
+    onSignIn,
+    roomsOwed,
 }) => {
     const { t } = useTranslation();
     // False while Messages is kept mounted behind another feature (ContentArea, Decision 7 of plan F).
@@ -190,6 +201,8 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
         setSelectedConversation: s.setSelectedConversation,
         getSelectedConversation: s.getSelectedConversation,
     })));
+    // This group's own sync, queued too: `isSyncing` follows the progress on show, which may be another group's.
+    const groupSyncing = useSyncProgressStore((s) => !!activeService && isSyncActive(s.byService[activeService]));
 
     // Chat state
     const [selectedGroupDir, setSelectedGroupDir] = useState<string | undefined>();
@@ -1136,6 +1149,10 @@ export const MessagesFeature: React.FC<MessagesFeatureProps> = ({
                     onSyncNow={onSyncNow}
                     paused={!featureActive}
                     signInUnreadable={signInUnreadable}
+                    signedIn={signedIn}
+                    onSignIn={onSignIn}
+                    groupSyncing={groupSyncing}
+                    roomsOwed={roomsOwed}
                 />
             </div>
 

@@ -66,6 +66,29 @@ def _assert_private(logs: list[Any]) -> None:
     assert "Traceback" not in dumped
 
 
+@pytest.fixture(autouse=True)
+def faults(monkeypatch):
+    """main() and the hook tests install crash hooks: give them back afterwards
+    and never take pytest's ``faulthandler`` away. The list holds the files
+    ``faulthandler`` was given."""
+    enabled: list[Any] = []
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(
+        dr,
+        "faulthandler",
+        SimpleNamespace(
+            enable=lambda file, all_threads: enabled.append(file),
+            disable=lambda: None,
+        ),
+    )
+    monkeypatch.setattr(dr, "_fault_log", None)
+    monkeypatch.setattr(dr, "_hook_logs_dir", None)
+    yield enabled
+    for stream in enabled:
+        stream.close()
+
+
 def _listener() -> socket.socket:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
@@ -627,4 +650,194 @@ class TestPrivateBreadcrumbs:
         (entry,) = _by_event(logs, "instance_mutex_failed")
         assert entry["error_type"] == "OSError"
         assert "exc_info" not in entry
+        _assert_private(logs)
+
+
+class TestUncaughtErrors:
+    def test_thread_exception_reaches_crash_log(self, tmp_path, monkeypatch, faults):
+        passed_on: list[Any] = []
+        monkeypatch.setattr(threading, "excepthook", passed_on.append)
+        dr.install_excepthooks(lambda: tmp_path)
+        dr.install_excepthooks(lambda: tmp_path)
+
+        def fail_in_background():
+            raise RuntimeError(f"裏で失敗 {SECRET_PATH}")
+
+        with capture_logs() as logs:
+            thread = threading.Thread(target=fail_in_background)
+            thread.start()
+            thread.join(timeout=5)
+        saved = (tmp_path / "crash.log").read_text(encoding="utf-8")
+        assert "裏で失敗" in saved and "fail_in_background" in saved
+        (entry,) = _by_event(logs, "app_crashed")
+        assert entry["error_type"] == "RuntimeError"
+        _assert_private(logs)
+        # Installed twice, wrapped once.
+        assert len(passed_on) == 1 and len(faults) == 1
+        assert Path(faults[0].name) == tmp_path / "crash.log"
+
+    def test_a_main_thread_exception_is_recorded_and_passed_on(
+        self, tmp_path, monkeypatch
+    ):
+        passed_on: list[Any] = []
+        monkeypatch.setattr(sys, "excepthook", lambda *args: passed_on.append(args))
+        dr.install_excepthooks(lambda: tmp_path)
+        exc = _raised(ValueError("主の失敗"))
+        sys.excepthook(ValueError, exc, exc.__traceback__)
+        assert "主の失敗" in (tmp_path / "crash.log").read_text(encoding="utf-8")
+        assert passed_on == [(ValueError, exc, exc.__traceback__)]
+
+    def test_rotation_closes_and_reopens_the_fault_log(self, tmp_path, faults):
+        crash_log = tmp_path / "crash.log"
+        dr.install_excepthooks(lambda: tmp_path)
+        dr.append_crash_log(crash_log, "一" * 200, max_bytes=1000)
+        dr.append_crash_log(crash_log, "二" * 200, max_bytes=1000)
+        assert (tmp_path / "crash.log.1").exists()
+        assert len(faults) == 2 and faults[0].closed and not faults[1].closed
+
+    def test_import_failure_of_the_backend_reaches_crash_log_and_the_dialog(
+        self, tmp_path, monkeypatch
+    ):
+        class _Exit(BaseException):
+            pass
+
+        def fake_exit(code):
+            raise _Exit(code)
+
+        shown: list[str] = []
+        monkeypatch.setitem(sys.modules, "backend.main", None)  # the import fails
+        monkeypatch.setattr(desktop, "get_logs_dir", lambda: tmp_path)
+        monkeypatch.setattr(
+            desktop, "show_error_dialog", lambda: shown.append("dialog")
+        )
+        monkeypatch.setattr(desktop, "_kill_children", lambda _children: None)
+        monkeypatch.setattr(desktop.os, "_exit", fake_exit)
+        with capture_logs() as logs, pytest.raises(_Exit) as caught:
+            desktop.main()
+        assert caught.value.args == (1,)
+        assert shown == ["dialog"]
+        (entry,) = _by_event(logs, "app_crashed")
+        assert entry["error_type"] == "ModuleNotFoundError"
+        assert "backend.main" in (tmp_path / "crash.log").read_text(encoding="utf-8")
+
+
+class TestCrashLogUpkeep:
+    def test_an_unopenable_crash_log_is_logged_once_logging_is_set_up(
+        self, tmp_path, monkeypatch
+    ):
+        class _WentOn(BaseException):
+            pass
+
+        def go_on():
+            raise _WentOn
+
+        (tmp_path / "crash.log").mkdir()  # open() fails on a folder
+        load = desktop._load_backend
+
+        def load_then_mark():
+            load()
+            desktop.logger.info("backend_loaded")
+
+        monkeypatch.setattr(desktop, "_load_backend", load_then_mark)
+        monkeypatch.setattr(desktop, "get_logs_dir", lambda: tmp_path)
+        monkeypatch.setattr(desktop, "harden_frozen_windows", go_on)
+        with capture_logs() as logs, pytest.raises(_WentOn):
+            desktop.main()
+        events = [entry["event"] for entry in logs]
+        after = events[events.index("backend_loaded") :]
+        assert after.count("crash_handler_unavailable") == 1
+
+    def test_an_oversized_crash_log_is_rotated_when_it_is_opened(
+        self, tmp_path, faults
+    ):
+        crash_log = tmp_path / "crash.log"
+        crash_log.write_bytes(b"x" * (dr.CRASH_LOG_MAX_BYTES + 1))
+        dr.install_excepthooks(lambda: tmp_path)
+        assert (tmp_path / "crash.log.1").stat().st_size > dr.CRASH_LOG_MAX_BYTES
+        assert crash_log.stat().st_size == 0 and len(faults) == 1
+
+    def test_a_keyboard_interrupt_is_not_a_crash(self, tmp_path, monkeypatch):
+        passed_on: list[Any] = []
+        monkeypatch.setattr(sys, "excepthook", lambda *args: passed_on.append(args))
+        dr.install_excepthooks(lambda: tmp_path)
+        exc = KeyboardInterrupt()
+        with capture_logs() as logs:
+            sys.excepthook(KeyboardInterrupt, exc, None)
+        assert passed_on == [(KeyboardInterrupt, exc, None)]
+        assert _by_event(logs, "app_crashed") == []
+        assert (tmp_path / "crash.log").read_bytes() == b""
+
+    def test_a_thread_that_exits_is_not_a_crash(self, tmp_path, monkeypatch):
+        passed_on: list[Any] = []
+        monkeypatch.setattr(threading, "excepthook", passed_on.append)
+        dr.install_excepthooks(lambda: tmp_path)
+        with capture_logs() as logs:
+            thread = threading.Thread(target=sys.exit)
+            thread.start()
+            thread.join(timeout=5)
+        assert [args.exc_type for args in passed_on] == [SystemExit]
+        assert _by_event(logs, "app_crashed") == []
+        assert (tmp_path / "crash.log").read_bytes() == b""
+
+
+class _Event:
+    """A .NET event as pythonnet shows it: ``+=`` subscribes."""
+
+    def __init__(self) -> None:
+        self.handlers: list[Callable[..., None]] = []
+
+    def __iadd__(self, handler: Callable[..., None]) -> _Event:
+        self.handlers.append(handler)
+        return self
+
+
+def _edge_backend(ran: list[Any]) -> type:
+    class Backend:
+        def on_webview_ready(self, sender, args):
+            ran.append(sender)
+
+    return Backend
+
+
+class TestWebView2Watch:
+    def test_process_failed_is_logged(self):
+        core = SimpleNamespace(
+            ProcessFailed=_Event(),
+            Environment=SimpleNamespace(BrowserVersionString="130.0.2849.80"),
+        )
+        control = SimpleNamespace(CoreWebView2=core, Handle=0x1234)
+        ran: list[Any] = []
+        backend = _edge_backend(ran)
+        with capture_logs() as logs:
+            assert dr.watch_webview2(lambda: backend) is True
+            backend().on_webview_ready(control, None)
+            (handler,) = core.ProcessFailed.handlers
+            kind = SimpleNamespace(ToString=lambda: "RenderProcessExited")
+            handler(None, SimpleNamespace(ProcessFailedKind=kind, ExitCode=-5))
+        assert ran == [control]
+        (info,) = _by_event(logs, "webview_info")
+        assert info["webview2_version"] == "130.0.2849.80"
+        assert "scale_percent" in info
+        (entry,) = _by_event(logs, "webview_process_failed")
+        assert entry["kind"] == "RenderProcessExited" and entry["exit_code"] == -5
+
+    def test_the_scale_comes_from_the_window_dpi(self):
+        user32 = SimpleNamespace(GetDpiForWindow=lambda _hwnd: 168)
+        control = SimpleNamespace(Handle=0x1234)
+        assert dr.scale_percent(control, user32=user32) == 175
+
+    def test_hook_failure_is_logged_and_start_up_goes_on(self):
+        def no_backend():
+            raise ImportError(SECRET_PATH)
+
+        ran: list[Any] = []
+        backend = _edge_backend(ran)
+        control = SimpleNamespace(CoreWebView2=None, Handle=0)
+        with capture_logs() as logs:
+            assert dr.watch_webview2(no_backend) is False
+            assert dr.watch_webview2(lambda: backend) is True
+            backend().on_webview_ready(control, None)
+        assert ran == [control]  # pywebview's own set-up still ran
+        entries = _by_event(logs, "webview_process_hook_unavailable")
+        assert [e["error_type"] for e in entries] == ["ImportError", "AttributeError"]
         _assert_private(logs)

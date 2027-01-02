@@ -200,7 +200,7 @@ class TestConcurrentLoginSupersede:
         async def run():
             entered = asyncio.Event()
 
-            async def fake_login(group, headless, user_data_dir, channel):
+            async def fake_login(group, headless, user_data_dir, channel, **_kwargs):
                 events.append(("start", group.value))
                 entered.set()
                 try:

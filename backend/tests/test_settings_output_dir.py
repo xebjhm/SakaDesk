@@ -14,6 +14,7 @@ import json
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -586,3 +587,188 @@ def test_take_grant_reports_whether_it_removed_one():
     output_dir_policy.grant("/x/y")
     assert output_dir_policy.take_grant("/x/y") == "/x/y"
     assert output_dir_policy.take_grant("/x/y") is None
+
+
+GIB = 1024**3
+
+
+def _disk(monkeypatch, free=5 * GIB, total=10 * GIB, error=None) -> list[Path]:
+    """Fake ``shutil.disk_usage``; returns the folders it was asked about."""
+    asked: list[Path] = []
+
+    def usage(folder):
+        asked.append(Path(folder))
+        if error is not None:
+            raise error
+        return SimpleNamespace(total=total, used=total - free, free=free)
+
+    monkeypatch.setattr(output_dir_policy.shutil, "disk_usage", usage)
+    return asked
+
+
+def _free_space(path=None):
+    params = {} if path is None else {"path": path}
+    return client.get("/api/settings/free-space", params=params)
+
+
+def test_free_space_of_the_saved_folder(settings_file, tmp_path, monkeypatch):
+    current = tmp_path / "current"
+    current.mkdir()
+    asked = _disk(monkeypatch)
+    expected = {
+        "path": str(current),
+        "free_bytes": 5 * GIB,
+        "total_bytes": 10 * GIB,
+        "low": False,
+    }
+    with capture_logs() as logs:
+        assert _free_space().json() == expected
+        assert _free_space(str(current)).json() == expected
+    assert asked == [current, current]
+    assert str(tmp_path) not in str(logs)
+
+
+def test_folder_that_does_not_exist_yet_uses_its_nearest_parent(
+    settings_file, tmp_path, monkeypatch
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    default = home / "Documents" / "SakaDesk"
+    asked = _disk(monkeypatch)
+    response = _free_space(str(default))
+    assert response.status_code == 200
+    assert response.json()["path"] == str(default)
+    assert asked == [home]
+    assert list(home.iterdir()) == []  # nothing was created or probed
+
+
+def test_unreadable_drive_answers_null_and_not_low(settings_file, monkeypatch):
+    _disk(monkeypatch, error=PermissionError("denied"))
+    response = _free_space()
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["free_bytes"], body["total_bytes"], body["low"]) == (None, None, False)
+
+
+def test_path_that_was_not_granted_is_refused(settings_file, tmp_path, monkeypatch):
+    asked = _disk(monkeypatch)
+    for value in (
+        str(tmp_path / "victimhome"),
+        "\\\\attacker.invalid\\share",
+        "/",
+        "",
+        "relative",
+    ):
+        with capture_logs() as logs:
+            response = _free_space(value)
+        assert response.status_code == 400
+        assert response.json()["detail"] == {
+            "code": "output_dir_rejected",
+            "reason": "not_picked",
+        }
+        assert str(tmp_path) not in str(logs) and "attacker" not in str(logs)
+    assert asked == []
+
+
+def test_free_space_refuses_a_default_folder_that_breaks_a_rule(
+    settings_file, monkeypatch
+):
+    inside = settings_file.parent / "inside"
+    monkeypatch.setattr(settings_api, "get_default_output_dir", lambda: str(inside))
+    asked = _disk(monkeypatch)
+    response = _free_space(str(inside))
+    assert response.status_code == 400
+    assert response.json()["detail"]["reason"] == "app_data"
+    assert asked == []
+    assert not inside.exists()
+
+
+def test_asking_for_free_space_keeps_the_pick(settings_file, tmp_path, monkeypatch):
+    chosen = tmp_path / "archive"
+    chosen.mkdir()
+    _pick(monkeypatch, str(chosen))
+    _disk(monkeypatch)
+    assert _free_space(str(chosen)).status_code == 200
+    response = client.post("/api/settings", json={"output_dir": str(chosen)})
+    assert response.status_code == 200
+
+
+def test_low_is_true_under_two_gib(settings_file, monkeypatch):
+    _disk(monkeypatch, free=2 * GIB - 1)
+    assert _free_space().json()["low"] is True
+    _disk(monkeypatch, free=2 * GIB)
+    assert _free_space().json()["low"] is False
+
+
+def test_free_space_log_fields(tmp_path, monkeypatch):
+    _disk(monkeypatch, free=3 * GIB + 5)
+    assert output_dir_policy.free_space_log_fields(tmp_path) == {
+        "free_gb": 3,
+        "low": False,
+    }
+    _disk(monkeypatch, free=GIB)
+    assert output_dir_policy.free_space_log_fields(tmp_path) == {
+        "free_gb": 1,
+        "low": True,
+    }
+    _disk(monkeypatch, error=OSError("gone"))
+    assert output_dir_policy.free_space_log_fields(tmp_path) == {
+        "free_gb": None,
+        "low": False,
+    }
+
+
+def test_free_space_refuses_a_picked_folder_the_deep_check_rejects(
+    settings_file, tmp_path, monkeypatch
+):
+    chosen = tmp_path / "archive"
+    chosen.mkdir()
+    _pick(monkeypatch, str(chosen))
+    # It passed when picked and breaks a rule by the time it is asked about.
+    monkeypatch.setattr(output_dir_policy, "deep_problem", lambda raw: "system")
+    asked = _disk(monkeypatch)
+    response = _free_space(str(chosen))
+    assert response.status_code == 400
+    assert response.json()["detail"] == {
+        "code": "output_dir_rejected",
+        "reason": "system",
+    }
+    assert asked == []
+
+
+def test_a_path_that_normalises_to_the_saved_folder_is_the_saved_folder(
+    settings_file, tmp_path, monkeypatch
+):
+    current = tmp_path / "current"
+    current.mkdir()
+    asked = _disk(monkeypatch)
+    sent = f"{current}/sub/.."
+    response = _free_space(sent)
+    assert response.status_code == 200
+    assert response.json()["path"] == sent
+    assert asked == [current]
+
+
+def test_free_space_of_the_default_folder_when_none_is_saved(
+    settings_file, tmp_path, monkeypatch
+):
+    settings_file.write_text(json.dumps({"is_configured": False}), encoding="utf-8")
+    default = tmp_path / "home" / "Documents" / "SakaDesk"
+    default.mkdir(parents=True)
+    asked = _disk(monkeypatch)
+    assert _free_space().json() == {
+        "path": str(default),
+        "free_bytes": 5 * GIB,
+        "total_bytes": 10 * GIB,
+        "low": False,
+    }
+    assert asked == [default]
+
+
+def test_a_file_in_place_of_the_folder_gives_the_parent_figures(
+    settings_file, tmp_path, monkeypatch
+):
+    (tmp_path / "current").write_text("in the way", encoding="utf-8")
+    asked = _disk(monkeypatch)
+    assert _free_space().json()["free_bytes"] == 5 * GIB
+    assert asked == [tmp_path]

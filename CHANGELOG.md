@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **SakaDesk says what the first sync needs before it starts.** The setup
+  screen now explains what the time depends on, that the sync can be left
+  running, and how much room the drive has.
+- **A hint appears when a sync has been quiet for a while**, so a slow
+  connection no longer looks like a frozen app. The sync screen also shows
+  which step it is on and, while it reads, how many messages it has read.
+- **A sign-in that does not go through says why.** SakaDesk tells a closed
+  window, a slow page and a lost connection apart, and says beforehand when
+  Google Chrome is missing, with a link to get it.
+- **"Report a problem or idea" is offered where things can go wrong**: on the
+  sync screen, after a sign-in that did not work, and when the save folder
+  cannot be found.
+- **A screen for a save folder that cannot be found.** When the drive is
+  unplugged or the folder has moved, SakaDesk says so and lets you try again
+  or choose another folder.
+
+### Changed
+- **The first sync stays on its own screen until it is done.** Before, it
+  could be closed half-way, which left an app with missing messages. If
+  something stops it, the screen offers to try again, sign in again, sign out
+  of that group or quit.
+
+### Fixed
+- **An empty Messages list says why it is empty**: not signed in yet, still
+  syncing, or nothing found for the account, each with the next step.
+- **A sync that was interrupted carries on where it stopped.** Closing the
+  app or losing the connection no longer sends a long first sync back to the
+  start. Rooms already read are kept, and files still missing are fetched
+  first the next time.
+- **A full drive stops the sync at once.** Before, it kept going and ended
+  with rooms left out; now it stops and says the drive is full.
+- **A lost connection stops the downloads** instead of failing every
+  remaining file one by one. The next sync picks them up.
+- **A blog backup that is stopped keeps the list of posts it had found**, so
+  the next backup does not look them all up again.
+
 ## [0.6.2] - 2027-01-01
 
 ### Changed

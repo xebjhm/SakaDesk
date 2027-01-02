@@ -54,6 +54,8 @@ const FILES = [
     'layout/InlineSyncView.tsx',
     '../shell/components/TosDialog.tsx',
     '../shell/components/SetupWizard.tsx',
+    '../shell/components/FolderMissingScreen.tsx',
+    '../shell/components/GateQuietRow.tsx',
     '../shell/components/LoginModal.tsx',
     '../pages/LandingPage.tsx',
     '../shell/App.tsx',

@@ -30,6 +30,8 @@ describe('useSync', () => {
             is_configured: true,
         },
         connectedServices: ['hinatazaka46'],
+        gatedServices: [] as string[],
+        holdAutomaticStarts: null as 'checking' | 'folder_missing' | null,
         setAuthError: vi.fn(),
         setIsAuthenticated: vi.fn(),
         onSyncComplete: vi.fn(),
@@ -45,7 +47,7 @@ describe('useSync', () => {
     it('should initialize with idle sync state', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -59,7 +61,7 @@ describe('useSync', () => {
     it('should track sync progress by service', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         renderHook(() => useSync(defaultOptions))
@@ -70,7 +72,7 @@ describe('useSync', () => {
     it('should provide clearSessionExpired callback', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -81,7 +83,7 @@ describe('useSync', () => {
     it('should provide startSync callback', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -92,7 +94,7 @@ describe('useSync', () => {
     it('should provide startSyncAllServices callback', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -103,7 +105,7 @@ describe('useSync', () => {
     it('should allow toggling sync modal', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -118,11 +120,11 @@ describe('useSync', () => {
     })
 
     it('should start sync when authenticated with app settings', async () => {
-        // Mock fresh check and sync start
+        // Mock the queue read and the sync start
         vi.stubGlobal('fetch', vi.fn()
             .mockResolvedValueOnce({
                 ok: true,
-                json: () => Promise.resolve({ is_fresh: false }),
+                json: () => Promise.resolve({}),
             })
             .mockResolvedValueOnce({
                 ok: true,
@@ -152,7 +154,6 @@ describe('useSync', () => {
 
         renderHook(() => useSync(options))
 
-        // fetch should only be called for fresh check, not sync
         expect(fetch).not.toHaveBeenCalled()
     })
 
@@ -176,7 +177,7 @@ describe('useSync', () => {
             if (url.includes('/api/sync/progress')) return reply({ state: 'running', phase: 'messages', completed: 50, total: 100 })
             if (url.includes('/api/sync/queue')) return reply({ running: null, queued: [], sequence: null })
             if (url.includes('/api/sync/start')) return reply({ status: 'started', sequence_id: 's1' })
-            return reply({ is_fresh: false })
+            return reply({})
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -209,8 +210,8 @@ describe('useSync', () => {
             if (url.includes('/api/sync/progress')) {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: 'complete', total: 1, completed: 1 }) })
             }
-            // fresh check + any other start/verify
-            return Promise.resolve({ ok: true, json: () => Promise.resolve({ is_fresh: false, status: 'started' }) })
+            // any other start/verify
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'started' }) })
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -235,7 +236,7 @@ describe('useSync', () => {
             if (url.includes('/api/sync/progress')) {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: 'running', phase: 'messages', completed: 1, total: 10 }) })
             }
-            return Promise.resolve({ ok: true, json: () => Promise.resolve({ is_fresh: false, status: 'started' }) })
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'started' }) })
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -263,7 +264,7 @@ describe('useSync', () => {
                 if (url.includes('/api/sync/progress')) {
                     return Promise.resolve({ ok: true, json: () => Promise.resolve({ state: 'idle' }) })
                 }
-                return Promise.resolve({ ok: true, json: () => Promise.resolve({ is_fresh: false, interval_minutes: 1 }) })
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ interval_minutes: 1 }) })
             })
             vi.stubGlobal('fetch', fetchMock)
 
@@ -290,7 +291,7 @@ describe('useSync', () => {
     it('exposes isPolling and followSync for the backend sync watcher', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false, state: 'idle' }),
+            json: () => Promise.resolve({ state: 'idle' }),
         }))
         const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
         expect(result.current.isPolling('hinatazaka46')).toBe(false)
@@ -303,7 +304,7 @@ describe('useSync', () => {
         const progressFetch = (body: Record<string, unknown>) =>
             vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
                 ok: true,
-                json: () => Promise.resolve({ is_fresh: false, ...body }),
+                json: () => Promise.resolve({ ...body }),
             }))
 
         it('surfaces session expiry: modal, disconnected marking, no leftover poller', async () => {
@@ -315,6 +316,18 @@ describe('useSync', () => {
             expect(result.current.isPolling('hinatazaka46')).toBe(false)
             expect(result.current.showSyncModal).toBe(false)
         })
+
+        it.each([['network', 1], ['cancelled', 1], ['session_expired', 1], ['folder_missing', 0]])(
+            'tells that a run ended without completing (%s: %i), once', async (error_code, times) => {
+                progressFetch({ state: 'error', run_id: 5, error_code })
+                const onRunFailed = vi.fn()
+                const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false, onRunFailed }))
+                await act(async () => { result.current.followSync('hinatazaka46') })
+                await waitFor(() => expect(useSyncProgressStore.getState().byService.hinatazaka46?.state).toBe('error'))
+                expect(result.current.isPolling('hinatazaka46')).toBe(false)
+                expect(onRunFailed).toHaveBeenCalledTimes(times)
+                expect(result.current.syncVersion).toBe(0)
+            })
 
         it('refreshes messages once for a run that completed unseen', async () => {
             progressFetch({ state: 'complete', run_id: 5 })
@@ -330,7 +343,7 @@ describe('useSync', () => {
     it('records the run_id of every handled progress response per service', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false, state: 'complete', run_id: 9 }),
+            json: () => Promise.resolve({ state: 'complete', run_id: 9 }),
         }))
         const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
         expect(result.current.lastHandledRunId('hinatazaka46')).toBeUndefined()
@@ -556,7 +569,7 @@ describe('useSync', () => {
     it('should provide verifyAndFix callback', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ is_fresh: false }),
+            json: () => Promise.resolve({}),
         }))
 
         const { result } = renderHook(() => useSync(defaultOptions))
@@ -568,7 +581,7 @@ describe('useSync', () => {
         vi.stubGlobal('fetch', vi.fn()
             .mockResolvedValueOnce({
                 ok: true,
-                json: () => Promise.resolve({ is_fresh: false }),
+                json: () => Promise.resolve({}),
             })
             .mockResolvedValueOnce({
                 ok: true,
@@ -775,35 +788,40 @@ describe('useSync', () => {
             expect(result.current.showSyncModal).toBe(true)
         }, 10000)
 
-        it('leaves out a service that is already polling, like the non-blocking start-all', async () => {
-            const backend = fakeBackend(['sakurazaka46'])
+        it('takes a service that is already polling into the sequence', async () => {
+            const backend = fakeBackend(['hinatazaka46', 'sakurazaka46'])
             const { result } = renderHook(() => useSync(unconfigured))
             await act(async () => { result.current.followSync('hinatazaka46') })
             expect(result.current.isPolling('hinatazaka46')).toBe(true)
 
             let pending: Promise<unknown> = Promise.resolve()
             act(() => { pending = result.current.startSequentialSync(['hinatazaka46', 'sakurazaka46']) })
-            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'))
-            expect(backend.startAllBodies).toEqual([{ services: ['sakurazaka46'], blocking: true }])
-            expect(clientLog).toHaveBeenCalledWith('sync_start_skipped', { reason: 'starting', count: 1 })
-            expect(result.current.isPolling('sakurazaka46')).toBe(true)
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('hinatazaka46'))
+            expect(backend.startAllBodies).toEqual([{ services: ['hinatazaka46', 'sakurazaka46'], blocking: true }])
+            expect(result.current.followedSequence).toEqual(['hinatazaka46', 'sakurazaka46'])
+            expect(clientLog).not.toHaveBeenCalledWith('sync_start_skipped', expect.anything())
 
+            act(() => backend.advance('complete'))
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('sakurazaka46'), { timeout: 3000 })
+            expect(result.current.isPolling('sakurazaka46')).toBe(true)
             act(() => backend.advance('complete'))
             await act(async () => { await pending })
             // The start guard is released once the sequence is over.
             expect(result.current.sequentialSyncInfo).toBeNull()
         })
 
-        it('starts nothing when every service is already starting', async () => {
+        it('follows the one service asked for to its end although it was already polling', async () => {
             const backend = fakeBackend(['hinatazaka46'])
             const { result } = renderHook(() => useSync(unconfigured))
             await act(async () => { result.current.followSync('hinatazaka46') })
 
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['hinatazaka46']) })
+            await waitFor(() => expect(backend.startAllBodies).toEqual([{ services: ['hinatazaka46'], blocking: true }]))
+            act(() => backend.advance('complete'))
             let outcome: unknown
-            await act(async () => { outcome = await result.current.startSequentialSync(['hinatazaka46']) })
-            expect(outcome).toEqual({ completed: 0, failed: 0, cancelled: false })
-            expect(backend.startAllBodies).toEqual([])
-            expect(clientLog).toHaveBeenCalledWith('sync_start_skipped', { reason: 'starting', count: 1 })
+            await act(async () => { outcome = await pending })
+            expect(outcome).toEqual({ completed: 1, failed: 0, cancelled: false })
         })
 
         it('a refused start-all settles as all failed', async () => {
@@ -816,7 +834,22 @@ describe('useSync', () => {
             expect(clientLog).toHaveBeenCalledWith('sync_sequence', { outcome: 'none', count: 0 })
             expect(result.current.showSyncModal).toBe(true)
             expect(useSyncProgressStore.getState().active).toMatchObject({ state: 'error', detail_code: 'start_failed' })
+            // Its own record too, in place of what an earlier run left.
+            expect(useSyncProgressStore.getState().byService['yodel']).toMatchObject({ state: 'error', detail_code: 'start_failed' })
         })
+
+        it('records the end of a service whose turn was over between two reads', async () => {
+            const backend = fakeBackend(['nogizaka46', 'sakurazaka46', 'hinatazaka46'])
+            const { result } = renderHook(() => useSync(unconfigured))
+            let pending: Promise<unknown> = Promise.resolve()
+            act(() => { pending = result.current.startSequentialSync(['nogizaka46', 'sakurazaka46', 'hinatazaka46']) })
+            await waitFor(() => expect(result.current.sequentialSyncInfo?.currentService).toBe('nogizaka46'))
+            // All three end between two reads: 櫻坂46 never had a poller.
+            backend.seq.error_codes = { nogizaka46: 'network', sakurazaka46: 'refresh_failed' }
+            act(() => { backend.advance('failed'); backend.advance('failed'); backend.advance('complete') })
+            await act(async () => { await pending })
+            expect(useSyncProgressStore.getState().byService['sakurazaka46']).toMatchObject({ state: 'error', detail_code: 'refresh_failed' })
+        }, 10000)
 
         it('a queued service keeps its poller alive and shows its place in line', async () => {
             fakeBackend(['nogizaka46', 'yodel'], {
@@ -1000,6 +1033,15 @@ describe('useSync', () => {
             }
         })
 
+        it('keeps how many files were already saved when a run resumes, and 0 when it does not say', async () => {
+            stubSteps([{ state: 'running', phase: 'resuming', phase_number: 1, completed: 70, total: 100, resumed: 60 }])
+            const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
+            await act(async () => { result.current.followSync('hinatazaka46') })
+            await waitFor(() => expect(progressOf('hinatazaka46')).toMatchObject({ phase: 'resuming', completed: 70, resumed: 60 }))
+            stubSteps([{ state: 'running', phase: 'syncing', phase_number: 2, completed: 1, total: 5 }])
+            await waitFor(() => expect(progressOf('hinatazaka46')).toMatchObject({ phase: 'syncing', resumed: 0 }), { timeout: 4000 })
+        })
+
         it('a refused verify does not make the next sync look like another job', async () => {
             stubSteps([{ state: 'complete', job_kind: 'sync', completed: 1, total: 1 }], reply({ detail: 'refused' }, 503))
             const { result } = renderHook(() => useSync({ ...defaultOptions, isAuthenticated: false }))
@@ -1126,18 +1168,115 @@ describe('useSync', () => {
             expect(urls().filter(u => u.includes('/api/sync/start-all'))).toHaveLength(1)
         })
 
-        it('a fresh output folder opens the blocking sequence at startup', async () => {
+        /** A backend whose start-all only records the request; its queue is empty. */
+        const recordStarts = () => {
             const bodies: unknown[] = []
             vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = String(input)
-                if (url.includes('/api/settings/fresh')) return reply({ is_fresh: true })
                 if (url.includes('/api/sync/start-all')) { bodies.push(JSON.parse(String(init?.body))); return reply({ sequence_id: 's1', results: {} }) }
-                if (url.includes('/api/sync/queue')) return reply({ sequence: bodies.length ? { id: 's1', services: ['hinatazaka46'], current_index: 0, blocking: true, state: 'running', completed: [], failed: [] } : null })
+                if (url.includes('/api/sync/queue')) return reply({ running: null, queued: [], sequence: null })
                 return reply({ state: 'running', phase: 'syncing', completed: 0, total: 1 })
             }))
-            const { result } = renderHook(() => useSync(defaultOptions))
-            await waitFor(() => expect(bodies).toEqual([{ services: ['hinatazaka46'], blocking: true }]))
+            return bodies
+        }
+
+        it('groups handed to the gate are not started by the start-up effect', async () => {
+            const bodies = recordStarts()
+            const options = { ...defaultOptions, connectedServices: ['hinatazaka46', 'yodel'], gatedServices: ['hinatazaka46'] }
+            const { result, rerender } = renderHook((props: typeof defaultOptions) => useSync(props), { initialProps: options })
+            await waitFor(() => expect(bodies).toEqual([{ services: ['yodel'], blocking: false }]))
+            expect(result.current.showSyncModal).toBe(false)
+
+            // Let go by the gate without a first sync of its own (an earlier one was complete): it syncs now.
+            rerender({ ...options, gatedServices: [] })
+            await waitFor(() => expect(bodies).toHaveLength(2))
+            expect(bodies[1]).toEqual({ services: ['hinatazaka46'], blocking: false })
+        })
+
+        it('nothing starts while automatic starts are held; the start follows when they are let go', async () => {
+            const bodies = recordStarts()
+            const options = { ...defaultOptions, holdAutomaticStarts: 'folder_missing' as const }
+            const held = () => vi.mocked(clientLog).mock.calls.filter(([, fields]) => fields?.reason === 'folder_missing')
+            const { rerender } = renderHook((props: typeof defaultOptions) => useSync(props), { initialProps: options as typeof defaultOptions })
+            await waitFor(() => expect(clientLog).toHaveBeenCalledWith('sync_start_skipped', { reason: 'folder_missing', count: 1 }))
+            // The effect runs again during the same hold: no second breadcrumb.
+            rerender({ ...options, gatedServices: [] })
+            expect(held()).toHaveLength(1)
+            expect(bodies).toEqual([])
+
+            // Undecided again: still nothing.
+            rerender({ ...options, holdAutomaticStarts: 'checking' })
+            expect(bodies).toEqual([])
+            rerender({ ...options, holdAutomaticStarts: null })
+            await waitFor(() => expect(bodies).toEqual([{ services: ['hinatazaka46'], blocking: false }]))
+        })
+
+        it('a start refused for the missing folder is made once more after that hold, and only after it', async () => {
+            const bodies: unknown[] = []
+            let missing = true
+            const onFolderMissing = vi.fn()
+            vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = String(input)
+                if (url.includes('/api/sync/start-all')) {
+                    bodies.push(JSON.parse(String(init?.body)))
+                    return missing ? reply({ code: 'folder_missing' }, 409) : reply({ sequence_id: 's1', results: {} })
+                }
+                if (url.includes('/api/sync/queue')) return reply({ running: null, queued: [], sequence: null })
+                return reply({ state: 'running', phase: 'syncing', completed: 0, total: 1 })
+            }))
+            const options = { ...defaultOptions, onFolderMissing }
+            const { rerender } = renderHook((props: typeof options) => useSync(props), { initialProps: options })
+            await waitFor(() => expect(onFolderMissing).toHaveBeenCalledTimes(1))
+            await act(async () => {})
+            // Refused, but the gate says nothing of a missing folder: no second try.
+            rerender({ ...options, gatedServices: [] })
+            expect(bodies).toHaveLength(1)
+
+            rerender({ ...options, holdAutomaticStarts: 'folder_missing' })
+            expect(bodies).toHaveLength(1)
+            missing = false
+            rerender({ ...options, holdAutomaticStarts: null })
+            await waitFor(() => expect(bodies).toHaveLength(2))
+            expect(bodies[1]).toEqual({ services: ['hinatazaka46'], blocking: false })
+            rerender({ ...options, holdAutomaticStarts: 'folder_missing' })
+            rerender({ ...options, holdAutomaticStarts: null })
+            await act(async () => {})
+            expect(bodies).toHaveLength(2)
+        })
+
+        it('a sequence from before a reload is found although the window renders meanwhile', async () => {
+            let answerQueue!: (r: unknown) => void
+            vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => String(input).includes('/api/sync/queue')
+                ? new Promise(resolve => { answerQueue = resolve })
+                : Promise.resolve(reply({ state: 'running', phase: 'syncing', completed: 0, total: 1 }))))
+            const options = { ...defaultOptions, gatedServices: ['hinatazaka46'] }
+            const { result, rerender } = renderHook((props: typeof defaultOptions) => useSync(props), { initialProps: options })
+            // A new callback on each render, as App passes it.
+            rerender({ ...options, onSyncComplete: vi.fn() })
+            expect(result.current.resumeChecked).toBe(false)
+            await act(async () => {
+                answerQueue(reply({ sequence: { id: 's1', services: ['hinatazaka46'], current_index: 0, blocking: true, state: 'running', completed: [], failed: [] } }))
+            })
+            await waitFor(() => expect(result.current.resumeChecked).toBe(true))
+            expect(result.current.followedSequence).toEqual(['hinatazaka46'])
             expect(result.current.showSyncModal).toBe(true)
+            expect(urls().some(u => u.includes('/api/sync/start'))).toBe(false)
+        })
+
+        it('a queue that cannot be read is logged and does not hold back the start-up sync', async () => {
+            const starts: unknown[] = []
+            vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = String(input)
+                if (url.includes('/api/sync/queue')) return reply({ detail: 'boom' }, 503)
+                if (url.includes('/api/sync/start-all')) {
+                    starts.push(JSON.parse(String(init?.body)))
+                    return reply({ sequence_id: 's1', results: {} })
+                }
+                return reply({ state: 'running', phase: 'syncing', completed: 0, total: 1 })
+            }))
+            renderHook(() => useSync(defaultOptions))
+            await waitFor(() => expect(starts).toEqual([{ services: defaultOptions.connectedServices, blocking: false }]))
+            expect(clientLog).toHaveBeenCalledWith('poll_failed', { key: 'sync_queue_resume', error_code: 503 })
         })
 
         it('a refused background start-all marks each service as failed to start', async () => {
@@ -1145,7 +1284,7 @@ describe('useSync', () => {
                 const url = String(input)
                 if (url.includes('/api/sync/start-all')) return reply({ detail: 'boom' }, 503)
                 if (url.includes('/api/sync/queue')) return reply({ sequence: null })
-                return reply({ is_fresh: false })
+                return reply({})
             }))
             renderHook(() => useSync({ ...defaultOptions, connectedServices: ['hinatazaka46', 'yodel'] }))
             await waitFor(() => expect(useSyncProgressStore.getState().byService['yodel']?.state).toBe('error'))
@@ -1163,7 +1302,6 @@ describe('useSync', () => {
             vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
                 const url = String(input)
                 if (url.includes('/api/sync/start?')) return new Promise(resolve => { answerStart = resolve })
-                if (url.includes('/api/settings/fresh')) return reply({ is_fresh: false })
                 if (url.includes('/api/sync/queue')) return reply({ running: null, queued: [], sequence: null })
                 if (url.includes('/api/sync/start-all')) return reply({ sequence_id: 's', results: {} })
                 return reply({ state: 'running', phase: 'syncing', completed: 0, total: 1 })

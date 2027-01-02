@@ -1,11 +1,12 @@
 // frontend/src/shell/components/syncScreens.test.tsx
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import i18n from '../../i18n';
 import { SyncModal } from './SyncModal';
 import { InlineSyncView } from '../../core/layout/InlineSyncView';
 import { brandAccent, groupAccent, groupRoles } from '../../design/tokens';
-import type { SyncProgress } from '../../features/messages/MessagesFeature';
+import { appSettingsStore } from '../appSettingsStore';
+import type { AppSettings, SyncProgress } from '../../features/messages/MessagesFeature';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 beforeAll(async () => { await i18n.changeLanguage('en'); });
@@ -18,8 +19,8 @@ const RUNNING: SyncProgress = {
 describe('sync dialog (D2d)', () => {
     it('is a standard dialog: its title is the h2 and there is no fixed id', () => {
         render(<SyncModal syncProgress={RUNNING} />);
-        const heading = screen.getByRole('heading', { level: 2, name: 'Phase 1: Scanning Groups' });
-        expect(screen.getByRole('dialog', { name: 'Phase 1: Scanning Groups' })).toContainElement(heading);
+        const heading = screen.getByRole('heading', { level: 2, name: 'Scanning Groups' });
+        expect(screen.getByRole('dialog', { name: 'Scanning Groups' })).toContainElement(heading);
         expect(document.getElementById('sync-title')).toBeNull();
     });
 
@@ -28,6 +29,67 @@ describe('sync dialog (D2d)', () => {
         expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveClass('bg-accent-gradient');
         rerender(<SyncModal syncProgress={{ ...RUNNING, state: 'complete', phase: 'complete' }} onClose={vi.fn()} />);
         expect(screen.getByRole('button', { name: 'Done' })).toHaveClass('bg-pill');
+    });
+});
+
+describe('sync dialog: what to expect', () => {
+    const gate = { onReport: vi.fn(), onSignIn: vi.fn(), onSignOut: vi.fn(), onQuit: vi.fn(), signInNeeded: false, checking: false, quit: 'idle' as const };
+
+    const MEDIA: SyncProgress = { ...RUNNING, phase: 'downloading', phase_number: 3 };
+    const closeToTray = (value: boolean) => appSettingsStore.setState({ appSettings: { close_to_tray: value } as AppSettings });
+    afterEach(() => appSettingsStore.setState({ appSettings: null }));
+
+    it('the media phase says that the window can be closed when closing keeps SakaDesk in the tray', () => {
+        closeToTray(true);
+        render(<SyncModal syncProgress={MEDIA} />);
+        const notice = screen.getByTestId('sync-media-warning');
+        expect(notice).toHaveTextContent(i18n.t('sync.mediaInTray'));
+        expect(notice).toHaveTextContent(i18n.t('sync.mediaKeepRunning'));
+        expect(notice).not.toHaveTextContent(i18n.t('sync.mediaKeepOpen'));
+    });
+
+    it.each([['off', false], ['not known yet', null]])('never says that closing is fine when close-to-tray is %s', (_state, value) => {
+        if (value !== null) closeToTray(value);
+        const { rerender } = render(<SyncModal syncProgress={MEDIA} gate={gate} />);
+        expect(screen.getByTestId('sync-media-warning')).toHaveTextContent(i18n.t('sync.mediaKeepOpen'));
+        expect(screen.queryByText(/can close the window|tray/)).toBeNull();
+        rerender(<SyncModal syncProgress={RUNNING} gate={gate} />);
+        expect(screen.getByText(i18n.t('setup.before.backgroundKeepOpen'))).toBeInTheDocument();
+        expect(screen.queryByText(/can close the window|tray/)).toBeNull();
+    });
+
+    it('says it once in the media phase of the first sync: in the notice, not in the list too', () => {
+        closeToTray(true);
+        const { rerender } = render(<SyncModal syncProgress={RUNNING} gate={gate} />);
+        expect(screen.getByText(i18n.t('setup.before.background'))).toBeInTheDocument();
+        rerender(<SyncModal syncProgress={MEDIA} gate={gate} />);
+        expect(screen.getAllByText(/tray/)).toHaveLength(1);
+        expect(screen.getByTestId('before-you-start-sync')).toHaveTextContent(i18n.t('setup.before.takesTime'));
+    });
+
+    it('a phase without a step keeps its number in the title', () => {
+        render(<SyncModal syncProgress={{ ...RUNNING, phase: 'verifying' }} />);
+        expect(screen.getByRole('dialog', { name: 'Phase 1: Verifying' })).toBeInTheDocument();
+    });
+
+    it('a run that continues names its phase, its step, its files and what was kept', () => {
+        render(<SyncModal syncProgress={{ ...RUNNING, phase: 'resuming', phase_number: 1, completed: 70, total: 100, resumed: 60 }} />);
+        expect(screen.getByRole('dialog', { name: 'Continuing from last time' })).toBeInTheDocument();
+        expect(screen.getByText('Step 1 of 3')).toBeInTheDocument();
+        expect(screen.getByText('100 files')).toBeInTheDocument();
+        expect(screen.getByText(/^60 files from last time/)).toBeInTheDocument();
+    });
+
+    it('phase 2 explains the missing time left', () => {
+        render(<SyncModal syncProgress={{ ...RUNNING, phase: 'syncing', phase_number: 2 }} />);
+        expect(screen.getByText(i18n.t('sync.textPhaseNote'))).toBeInTheDocument();
+    });
+
+    it('says what to expect while the first sync holds the screen, and not for a later sync', () => {
+        const { rerender } = render(<SyncModal syncProgress={RUNNING} gate={gate} />);
+        expect(screen.getByTestId('before-you-start-sync')).toBeInTheDocument();
+        rerender(<SyncModal syncProgress={RUNNING} />);
+        expect(screen.queryByTestId('before-you-start-sync')).toBeNull();
     });
 });
 
@@ -61,7 +123,7 @@ const VERIFIED: SyncProgress = {
 describe('sync dialog (R-d, pending decision D5)', () => {
     it('is a brand dialog with the download icon and the aurora fill on a 16 px track (pending decision D1)', () => {
         render(<SyncModal syncProgress={RUNNING} />);
-        const dialog = screen.getByRole('dialog', { name: 'Phase 1: Scanning Groups' });
+        const dialog = screen.getByRole('dialog', { name: 'Scanning Groups' });
         expect(dialog).toHaveAttribute('data-scope', 'brand');
         expect(dialog.style.getPropertyValue('--ds-expressive-progress')).toBe(brandAccent().progress);
         expect(screen.getByTestId('modal-header-icon').querySelector('svg.lucide-download')).not.toBeNull();

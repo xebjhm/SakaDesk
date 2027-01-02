@@ -3,6 +3,7 @@ import { FolderOpen } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { Button, Input, Modal } from '../../design/primitives';
 import { clientLog } from '../../utils/clientLog';
+import { BeforeYouStart } from './BeforeYouStart';
 
 interface SetupWizardProps {
     outputDirInput: string;
@@ -13,6 +14,10 @@ interface SetupWizardProps {
     isValid: boolean;
     /** i18n key of the last folder-picker failure (`settings.outputDirError.*`), shown under the field; null when none. */
     folderErrorKey?: string | null;
+    /** Opens the report dialog; with it, a folder error is followed by "Report a problem". */
+    onReport?: () => void;
+    /** A group is signed in, so its first sync follows the setup. */
+    signedIn?: boolean;
 }
 
 /**
@@ -20,7 +25,7 @@ interface SetupWizardProps {
  * decisions 4, 17, 18). A form never disables its submit (spec §8): Start validates on click,
  * says what is missing and focuses Browse (the field is read-only). The folder is chosen with Browse only, in the
  * native picker the backend runs (security audit 2026-11-13), so the field shows it read-only
- * and a refused pick says why inside this dialog.
+ * and a refused pick says why inside this dialog. Below it: what to expect of the first sync.
  */
 export const SetupWizard: React.FC<SetupWizardProps> = ({
     outputDirInput,
@@ -30,6 +35,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     onComplete,
     isValid,
     folderErrorKey = null,
+    onReport,
+    signedIn = true,
 }) => {
     const { t } = useTranslation();
     const inputId = useId();
@@ -97,7 +104,14 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 {folderErrorKey && (
                     <p id={folderErrorId} role="alert" className="text-caption text-status-danger">{t(folderErrorKey)}</p>
                 )}
+                {folderErrorKey && onReport && (
+                    <Button variant="ghost" size="sm" className="self-start" onClick={onReport}>
+                        {t('reportFlow.menu')}
+                    </Button>
+                )}
             </div>
+
+            <BeforeYouStart folder={outputDirInput.trim() || null} variant="setup" signedIn={signedIn} />
 
             {/* Blog sync option (e4e4118: near-white gray box, blue checkbox; now elevated fill, ink checkbox) */}
             <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-elevated p-4">

@@ -111,6 +111,10 @@ HISTORY_RETRY_PAUSES = (timedelta(hours=6), timedelta(days=7))
 AUTO_CHECK_PAUSE = timedelta(minutes=30)
 """Least time between two automatic blog checks of a service, however often messages sync."""
 
+INDEX_SAVE_EVERY_MEMBERS = 5
+"""While the list of posts is built, the index is saved after every so many
+members whose listing has finished, so a stopped run keeps them."""
+
 GONE_RETRY_PAUSES = (timedelta(days=1), timedelta(days=7))
 """Wait before a post whose page answered 404 or 410 is asked for again: 1st, 2nd time."""
 
@@ -705,9 +709,11 @@ def _merge_blog_index(current: dict, incoming: dict) -> dict:
     a shared id); ``removed`` / ``blogs_removed`` are those of the later answer
     of the site, and without its time a removal seen by either writer sticks;
     ``last_sync`` / ``last_download`` / ``last_auto_check`` /
-    ``list_check_after`` take the later stamp. The stand-down is the one on disk
-    (only ``_store_stand_down`` writes it), a member's ``history_*`` values are
-    those of the later try and her ``list_check`` is the one that got further.
+    ``list_check_after`` take the later stamp. ``last_run_finished`` is the
+    incoming one, or the current one when ``incoming`` has none. The stand-down
+    is the one on disk (only ``_store_stand_down`` writes it), a member's
+    ``history_*`` values are those of the later try and her ``list_check`` is
+    the one that got further.
     Add-only for members/blogs — a merge never deletes an entry the other
     writer still has; a row under a stand-in id moves to its member's own row
     (:func:`_fold_restored`).
@@ -732,6 +738,9 @@ def _merge_blog_index(current: dict, incoming: dict) -> dict:
     merged["last_download"] = _newer_stamp(
         current.get("last_download"), incoming.get("last_download")
     )
+    finished = incoming.get(RUN_FINISHED_KEY, current.get(RUN_FINISHED_KEY))
+    if finished is not None:
+        merged[RUN_FINISHED_KEY] = finished
     stand_down = current.get(STAND_DOWN_KEY, incoming.get(STAND_DOWN_KEY))
     if stand_down is not None:
         merged[STAND_DOWN_KEY] = stand_down
@@ -748,6 +757,10 @@ INDEX_KIND = "blog_index"
 
 AUTO_CHECK_KEY = "last_auto_check"
 """``index.json`` key: when the last automatic check of the service began (ISO time)."""
+
+RUN_FINISHED_KEY = "last_run_finished"
+"""``index.json`` key: ``False`` from the start of a listing run until it ends
+without raising, being cancelled or standing down."""
 
 
 def _index_stash_path(index_path: Path) -> Path:
@@ -1085,6 +1098,29 @@ def _set_index_value(
         _store_index(service, index_path, {**index, name: value()})
 
 
+def _mark_listing(service: str, index_path: Path, finished: bool) -> None:
+    """Store ``RUN_FINISHED_KEY`` in the index, if there is one. Blocking.
+
+    Without an index nothing is written: there is nothing that could hold a
+    check back, and the run's own saves carry the value.
+    """
+    try:
+        with _index_write_lock(service):
+            _try_restore_index(service, index_path)
+            current = _current_index(service, index_path)
+            if current is None:
+                logger.debug(
+                    "blog_listing_mark_skipped", service=service, reason="no_index"
+                )
+                return
+            marked = {**current, RUN_FINISHED_KEY: finished}
+            _store_index(service, index_path, marked)
+    except OSError as e:
+        logger.warning(
+            "blog_listing_mark_failed", service=service, error_type=type(e).__name__
+        )
+
+
 def _load_index_shared(service: str, index_path: Path) -> Optional[dict]:
     """The parsed index, parsed again only when the file changed. Blocking.
 
@@ -1336,17 +1372,26 @@ _auto_checks: dict[str, str] = {}
 
 
 def _checked_recently(service: str, index_path: Path) -> bool:
-    """Whether an automatic check began less than ``AUTO_CHECK_PAUSE`` ago. Blocking."""
+    """Whether an automatic check began less than ``AUTO_CHECK_PAUSE`` ago. Blocking.
+
+    ``False`` all the same when the last listing run did not finish.
+    """
     stamps: list[object] = [_auto_checks.get(str(index_path))]
+    finished = None
     try:
         index = _load_index_shared(service, index_path) or {}
         stamps.append(index.get(AUTO_CHECK_KEY))
+        finished = index.get(RUN_FINISHED_KEY)
     except OSError as e:
         logger.info(
             "blog_check_time_unreadable", service=service, error_type=type(e).__name__
         )
     now = datetime.now(timezone.utc)
-    return any(_is_within(stamp, AUTO_CHECK_PAUSE, now) for stamp in stamps)
+    held = any(_is_within(stamp, AUTO_CHECK_PAUSE, now) for stamp in stamps)
+    if held and finished is False:
+        logger.info("blog_check_not_held", service=service, reason="unfinished_run")
+        return False
+    return held
 
 
 def _note_auto_check(service: str, index_path: Path) -> bool:
@@ -2873,6 +2918,12 @@ class BlogService:
         ``UNDATED_ROWS_STOP`` rows were read and none had a readable date, or
         after 5 pages when no stored date can serve as that cursor.
 
+        While the lists are read, the members finished so far are saved after
+        every ``INDEX_SAVE_EVERY_MEMBERS``-th of them, unless none since the
+        last save gave a changed row with posts, or the sync was stopped. The
+        index says ``last_run_finished`` ``False`` from the start until the
+        sync ends without raising, being cancelled or standing down.
+
         Args:
             run: The backup's request budget; without one the sync has its own.
 
@@ -2885,7 +2936,8 @@ class BlogService:
             down (``stand_down``) or the stored index cannot be opened
             (``index_unreadable``). What
             was read until then is saved; when every member failed, only if
-            a member with stored posts had her whole read cut short.
+            a member with stored posts had her whole read cut short. The saves
+            made while listing are apart from this.
         """
         validate_service(service)
         if not _is_blog_supported(service):
@@ -2926,6 +2978,10 @@ class BlogService:
             index["sync_failed"] = True
             index["sync_failed_reason"] = "index_unreadable"
             return index
+        # Also in the snapshot: every save of this run carries it.
+        index[RUN_FINISHED_KEY] = False
+        index_path = self.get_blog_index_path(service)
+        await asyncio.to_thread(_mark_listing, service, index_path, False)
         await self._complete_rows(service, index)
 
         is_first_sync = not index.get("members")
@@ -2948,6 +3004,11 @@ class BlogService:
                     # A backup would only fail post by post.
                     index["sync_failed"] = True
                     index["sync_failed_reason"] = "members_unreachable"
+                    if not run.ended:
+                        index[RUN_FINISHED_KEY] = True
+                        await asyncio.to_thread(
+                            _mark_listing, service, index_path, True
+                        )
                     return index
                 listed = {}  # goes on as no_members: known posts are backed up
             members = _safe_blog_members(service, listed)
@@ -2967,6 +3028,53 @@ class BlogService:
             # Incremental reads ended for want of a readable date; the rows they read.
             stopped_undated = 0
             undated_rows = 0
+            # Members whose listing has finished, in the order they did.
+            finished_ids: list[str] = []
+            unsaved = False
+            saving = asyncio.Lock()
+
+            async def checkpoint() -> None:
+                """Save the finished members; one save at a time."""
+                nonlocal unsaved
+                async with saving:
+                    if _is_stopped(cancel_event):
+                        return  # a stopped sync saves nothing more
+                    unsaved = False
+                    # Only finished rows, copied: others are still being changed.
+                    rows = {mid: index["members"][mid] for mid in finished_ids}
+                    snapshot = await asyncio.to_thread(
+                        copy.deepcopy, {**index, "members": rows}
+                    )
+                    if _is_stopped(cancel_event):
+                        return
+                    try:
+                        await self.save_blog_index(service, snapshot, merge=True)
+                    except OSError as e:
+                        unsaved = True
+                        logger.warning(
+                            "blog_index_checkpoint_failed",
+                            service=service,
+                            error_type=type(e).__name__,
+                        )
+
+            async def note_finished(member_id: str, before: dict) -> None:
+                nonlocal unsaved
+                if _is_stopped(cancel_event):
+                    return
+                finished_ids.append(member_id)
+                row = index["members"][member_id]
+                unsaved = unsaved or bool(row["blogs"] and row != before)
+                if len(finished_ids) % INDEX_SAVE_EVERY_MEMBERS:
+                    return
+                if unsaved:
+                    await checkpoint()
+                else:
+                    logger.info(
+                        "blog_index_checkpoint_skipped",
+                        service=service,
+                        reason="nothing_new",
+                        members=len(finished_ids),
+                    )
 
             async def sync_member(member_id: str, member_name: str):
                 nonlocal completed
@@ -2980,11 +3088,19 @@ class BlogService:
                     await progress_callback(
                         f"Scanning {member_name} ({completed + 1}/{total})"
                     )
+                before = copy.deepcopy(
+                    index["members"].get(member_id)
+                    or {"name": member_name, "blogs": []}
+                )
                 try:
                     await _sync_one(member_id, member_name)
+                except Exception:
+                    await note_finished(member_id, before)
+                    raise
                 finally:
                     # A failed member still counts as processed (progress total).
                     completed += 1
+                await note_finished(member_id, before)
 
             async def _sync_one(member_id: str, member_name: str):
                 nonlocal rejected_blogs, skipped_dates, pending_resolved, cut_short
@@ -3150,7 +3266,7 @@ class BlogService:
                     with _watch_requests() as asked:
                         async for entry in pages:
                             if _is_stopped(cancel_event):
-                                return  # a stopped sync never saves its index
+                                return  # a stopped sync saves nothing more
                             given.add(entry.id)
                             last_given = entry.id
                             if (row := hidden.pop(entry.id, None)) is not None:
@@ -3496,13 +3612,17 @@ class BlogService:
             index["sync_failed_reason"] = "no_members"
         if run.ended:
             index["sync_failed_reason"] = "stand_down"
+        index[RUN_FINISHED_KEY] = not run.ended
         if run.ended or failed_members == len(members):
             # Leave last_sync alone and flag the failure for the caller. The
             # stored index changes only by what a cut history did give and the
             # time of that try, so the pages are not read again at once, and by
-            # the members read before the site was stood down.
+            # the members read before the site was stood down. The saves made
+            # while listing are apart from this.
             if cut_short or failed_members < len(members):
                 await self.save_blog_index(service, index)
+            elif not run.ended:
+                await asyncio.to_thread(_mark_listing, service, index_path, True)
             index["sync_failed"] = True
             return index
 
@@ -3707,6 +3827,8 @@ class BlogService:
             )
             return nothing
 
+        # Only a listing run sets it: a save from this copy keeps the one on disk.
+        index.pop(RUN_FINISHED_KEY, None)
         await self._complete_rows(service, index)
         reviewed = await self._review_hidden_members(service, run, index, cancel_event)
 
@@ -4535,7 +4657,8 @@ class BlogService:
 
         ``automatic``: nobody asked for it (it follows a message sync or the
         start of the app). Within ``AUTO_CHECK_PAUSE`` of the last such backup
-        of the service it does nothing and returns ``{"held": True}``.
+        of the service it does nothing and returns ``{"held": True}``, unless
+        the last listing run did not finish.
 
         A failed stage 1 ends the backup, except when only the member list came
         back empty, refused or unreadable (``no_members``): the posts already in
@@ -5420,7 +5543,8 @@ class BlogBackupManager:
         Synchronous and thread-safe. Skips services already running
         unless *force* is True. A run that was stopped or superseded
         ends before the new one begins. Without *by_user* the run is an
-        automatic one, held back within ``AUTO_CHECK_PAUSE`` of the last.
+        automatic one, held back within ``AUTO_CHECK_PAUSE`` of the last
+        unless the last listing run did not finish.
         """
         with self._lock:
             loop = self._ensure_thread()
@@ -5658,6 +5782,15 @@ class BlogBackupManager:
             return
 
         try:
+            from backend.services import first_sync
+
+            # Every trigger comes through here; a backup would make a missing
+            # output folder again.
+            if await first_sync.saved_folder_missing():
+                logger.info(
+                    "blog_backup_skipped", service=service, reason="folder_missing"
+                )
+                return
             logger.info(f"Standalone blog backup started for {service}")
             result = await self._sync_until_stopped(service, cancel_event)
             outcome = result if isinstance(result, dict) else {}

@@ -55,6 +55,8 @@ export function useAddedServices({ ready, prefsLoaded, checkAuth }: AddedService
     const prefsLoadedRef = useRef(prefsLoaded);
     prefsLoadedRef.current = prefsLoaded;
     const [connectPromptService, setConnectPromptService] = useState<string | null>(null);
+    // The selected groups whose sign-in state the last status could tell; null before the first screen.
+    const [checkedServices, setCheckedServices] = useState<readonly string[] | null>(null);
 
     // Whether the saved prefs were loaded when the effect below last ran (null: it has not run).
     const wasLoadedRef = useRef<boolean | null>(null);
@@ -66,15 +68,22 @@ export function useAddedServices({ ready, prefsLoaded, checkAuth }: AddedService
      */
     const checkAfterSave = useCallback(async () => {
         if (!prefsLoadedRef.current) return null;
+        const asked = useAppStore.getState().selectedServices;
         const saved = await saveSelection();
         const statuses = await checkAuth();
-        return saved ? statuses : null;
+        if (!saved || !statuses) return null;
+        // A group added or removed while this was out keeps its own state.
+        const selected = useAppStore.getState().selectedServices;
+        setCheckedServices((checked) => selected.filter((s) => asked.includes(s) || checked?.includes(s)));
+        return statuses;
     }, [checkAuth]);
 
     useEffect(() => {
         if (!ready) return;
         const known = knownRef.current;
         knownRef.current = selectedServices;
+        // A group that leaves the selection is a new one when it is added again.
+        setCheckedServices((checked) => (known === null || checked === null ? selectedServices : checked.filter((s) => selectedServices.includes(s))));
         const added = known === null ? [] : selectedServices.filter((s) => !known.includes(s));
         // Groups added while the saved prefs were unread are checked once those are loaded.
         const recovered = wasLoadedRef.current === false && prefsLoaded;
@@ -99,5 +108,7 @@ export function useAddedServices({ ready, prefsLoaded, checkAuth }: AddedService
         connectPromptService,
         closeConnectPrompt,
         checkAfterSave,
+        /** False for an added group until a status has told whether it has a sign-in: until then it reads as not signed in. */
+        isSignInChecked: (service: string) => checkedServices === null || checkedServices.includes(service),
     };
 }

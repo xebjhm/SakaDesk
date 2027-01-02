@@ -5,7 +5,7 @@ export type DialogLogId =
     | 'calendar' | 'background' | 'favorites' | 'media_gallery' | 'media_viewer' | 'blog_gallery'
     | 'member_select' | 'member_timeline' | 'about' | 'report_issue' | 'diagnostics' | 'add_service'
     | 'confirm' | 'reveal_all' | 'settings' | 'search' | 'member_profile' | 'login' | 'sync' | 'setup'
-    | 'sidebar' | 'tos' | 'sent_letters' | 'letter_viewer';
+    | 'sidebar' | 'tos' | 'sent_letters' | 'letter_viewer' | 'folder_missing';
 
 /** `surface` of the `dialog_load` breadcrumb: a data load inside a dialog. */
 export type DialogLoadSurface =
@@ -16,7 +16,7 @@ export type DialogLoadSurface =
     | 'settings_usage_note' | 'settings_usage_sent' | 'settings_usage_switch' | 'settings_usage_delete'
     | 'settings_media_cache' | 'settings_media_clean' | 'media_gallery_pregen'
     | 'search_status' | 'search_backup_status' | 'search_more' | 'search_members'
-    | 'background_upload'
+    | 'background_upload' | 'setup_free_space'
     | 'login' | 'login_geo' | 'login_cancel';
 
 /** `skipped`: nothing to do (no images, a rejected file); `cancelled`: aborted or superseded. */

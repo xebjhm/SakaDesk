@@ -10,25 +10,28 @@ import aiofiles
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import Any, Callable, Dict, NamedTuple, Optional
+from typing import Any, Awaitable, Callable, Dict, NamedTuple, Optional
 from zoneinfo import ZoneInfo
 from pysaka import (
     ApiError,
     Client,
     Group,
+    MediaCursorTracker,
     MediaRun,
     RateLimitedError,
     RefreshFailedError,
     SessionExpiredError,
+    StorageFullError,
     SyncManager,
 )
 from pysaka.credentials import get_token_manager
 from pysaka.media import get_audio_metadata
 from pysaka.utils import media_file_is_present
-from backend.api.progress import progress_manager
+from backend.api.progress import SyncProgress, progress_manager
 from backend.services import desktop_bridge, media_pregen, refresh_gate, session_store
 from backend.services.auth_service import renew_through_gate
 from backend.services.background_tasks import track_background_task
+from backend.services import first_sync
 from backend.services.call_popup import (
     PendingCall,
     QuietProbe,
@@ -46,6 +49,7 @@ from backend.services.platform import (
 from backend.services.new_message_collector import NewMessageCollector
 from backend.services.path_resolver import output_dir_value
 from backend.services.nickname import nickname_for
+from backend.services.output_dir_policy import free_space_log_fields
 from backend.services.notification_planner import find_avatar, plan_toasts
 from backend.services.notification_service import send_planned
 from backend.services.chat_kind import is_member_dir
@@ -62,7 +66,11 @@ from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
 from backend.services.ui_state import get_ui_state
 from backend.services.shutdown_state import is_shutting_down
-from backend.services.sync_coordinator import error_origin, failure_code
+from backend.services.sync_coordinator import (
+    MediaConnectionLost,
+    error_origin,
+    failure_code,
+)
 from backend.services.service_utils import (
     get_service_enum,
     get_service_display_name,
@@ -99,6 +107,19 @@ SYNC_OVERLAP_SECONDS = 300
 METADATA_FILL_BATCH = 50
 
 
+# Media files per download call of a sync. After each chunk what it learned is
+# saved and the cursors its files held move on.
+MEDIA_CHUNK_SIZE = 50
+
+# A chunk of at least this many files in which every one failed, none of them held
+# for a 403, may mean that the connection is gone: the API is then asked once
+# (ConnectionProbe). Fewer can be the files' own failures.
+MEDIA_LOST_CHUNK_MIN = 10
+
+# Seconds that question may take before it counts as unanswered.
+CONNECTION_PROBE_TIMEOUT = 10.0
+
+
 # Per-service file (next to sync_state.json) naming the members whose messages
 # may not be in the search index yet; absent when there is none.
 SEARCH_PENDING_FILE = "search_pending.json"
@@ -119,6 +140,29 @@ class _IndexPending(NamedTuple):
     member: dict[str, Any]
     full_scan: bool
     mark: str
+
+
+class ConnectionProbe:
+    """One run's answer to "is the connection still there?".
+
+    ``ask`` returns True when it is. Once it has, ``answered_up`` stays set and
+    the run does not ask again: its failed downloads are then the files' own.
+
+    The run's question (``SyncService._connection_is_up``) has
+    ``CONNECTION_PROBE_TIMEOUT`` seconds, a token renewal after a 401 included,
+    so a slow renewal reads as a lost connection (rare; the next run resumes).
+    A sign-in refused during it counts as "the connection is there".
+    """
+
+    def __init__(self, ask: Callable[[], Awaitable[bool]]) -> None:
+        self._ask = ask
+        self.answered_up = False
+
+    async def is_up(self) -> bool:
+        up = await self._ask()
+        if up:
+            self.answered_up = True
+        return up
 
 
 def _count_member_dirs(group_dir: Path) -> int:
@@ -143,6 +187,86 @@ def _compute_group_since_ts(missing_timestamps: list) -> Optional[str]:
         return dt.isoformat().replace("+00:00", "Z")
     except (ValueError, TypeError):
         return None
+
+
+def _extra_author_cursors(
+    manager: SyncManager, group_id: int, listed: set[int]
+) -> tuple[list[str], list[str]]:
+    """``(all, held)``: the cursors of a room's stored authors who are not in
+    ``listed`` (its API member list): graduated members, the official account.
+
+    ``held`` are those that media still missing holds back (the entry has a
+    ``media_hold_release_ts``). Read from ``manager.sync_state``
+    (``<group>_<author>`` entries), so they are known before the room is
+    fetched. An author without a cursor is left out.
+    """
+    cursors: list[str] = []
+    held: list[str] = []
+    for key, entry in list(manager.sync_state.items()):
+        room, _, author = key.partition("_")
+        if room != str(group_id) or not (author.isascii() and author.isdecimal()):
+            continue
+        if int(author) in listed:
+            continue
+        cursor = manager.get_last_ts(group_id, int(author))
+        if cursor is not None:
+            cursors.append(cursor)
+            if (entry or {}).get("media_hold_release_ts") is not None:
+                held.append(cursor)
+    return cursors, held
+
+
+def _unprotected_media(
+    manager: SyncManager, items: list[dict[str, Any]], listed: set[_MemberKey]
+) -> list[dict[str, Any]]:
+    """The files of ``items`` that are missing and that nothing but the owed list
+    brings back: no ordinary read of the room asks for them again.
+
+    Those of an author outside ``listed`` (the rooms' API member lists) without a
+    cursor hold: pysaka writes none when the file belongs to her newest message,
+    and the room's window then follows the other members. An author without a
+    stored entry or cursor has nothing that reaches back to it either.
+    A file older than her cursor is left out: reading its message again would not
+    queue it. So is an item without a ``state_key`` (past messages, letter cards:
+    their own flags stay unset). Looks at the disk for the files it returns only.
+    """
+    found: list[dict[str, Any]] = []
+    for item in items:
+        state_key, timestamp = item.get("state_key"), item.get("timestamp")
+        if not isinstance(state_key, str) or not isinstance(timestamp, str):
+            continue
+        room, _, author = state_key.partition("_")
+        if not all(part.isascii() and part.isdecimal() for part in (room, author)):
+            continue
+        if (int(room), int(author)) in listed:
+            continue
+        entry = manager.sync_state.get(state_key)
+        if entry is None:
+            entry = {}
+        if not isinstance(entry, dict) or entry.get("media_hold_release_ts"):
+            continue
+        cursor = entry.get("last_sync_ts")
+        if isinstance(cursor, str) and timestamp < cursor:
+            continue
+        if not media_file_is_present(item["path"]):
+            found.append(item)
+    return found
+
+
+def _room_of(item: dict[str, Any]) -> int:
+    """The room of an item that :func:`_unprotected_media` returned."""
+    return int(item["state_key"].partition("_")[0])
+
+
+def _with_carried(
+    queue: list[dict[str, Any]], carried: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """``queue`` and the ``carried`` items whose file was not queued again."""
+    queued = {(i.get("state_key"), i.get("message_id")) for i in queue}
+    return [
+        *queue,
+        *(i for i in carried if (i["state_key"], i.get("message_id")) not in queued),
+    ]
 
 
 def _rows_newer_than(
@@ -240,6 +364,27 @@ def _room_cursor_with_margin(
     capped = now < dt
     base = now if capped else dt
     return newest, _iso_cursor(base - timedelta(seconds=SYNC_OVERLAP_SECONDS)), capped
+
+
+def _page_counter(
+    progress: SyncProgress, check: Callable[[], None]
+) -> Callable[..., None]:
+    """A ``get_messages`` page callback for one room: ``check``, then count.
+
+    The SDK calls it after every page with the room's running total; the
+    difference since the last page goes to ``progress.add_read``, so a long
+    room shows movement before it is done. ``check`` runs first and may raise.
+    """
+    seen = 0
+
+    def on_page(_oldest: object = None, count: object = 0) -> None:
+        nonlocal seen
+        check()
+        if isinstance(count, int) and count > seen:
+            progress.add_read(count - seen)
+            seen = count
+
+    return on_page
 
 
 def _int_id_rows(rows: Any, *, kind: str, service: str) -> list[dict[str, Any]]:
@@ -447,32 +592,39 @@ class SyncService:
         return {"groups": {}, "last_sync": None}
 
     async def save_metadata(self, metadata):
-        """Save sync metadata to the per-service JSON file (atomic write)."""
+        """Save sync metadata to the per-service JSON file (atomic write).
+
+        A first-sync marker stamped in the file since it was loaded is kept
+        (``first_sync.keeping_marker``, which may add it to ``metadata``).
+        """
         import os
 
         if self.metadata_file is None:
             raise RuntimeError("save_metadata called before start_sync")
         self.service_data_dir.mkdir(parents=True, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(self.metadata_file.parent), suffix=".tmp"
-        )
-        os.close(fd)
-        try:
-            async with aiofiles.open(tmp_path, "w", encoding="utf-8") as f:
-                await f.write(json.dumps(metadata, ensure_ascii=False, indent=2))
-            # SD-BE-SVC-17: retry the final rename on transient Windows lock
-            # errors (AV / Search indexer holding sync_metadata.json), matching
-            # blog_service / settings_store — a momentary hold must not fail the
-            # whole sync at its very last step and discard the metadata update.
-            # Off the loop (the retries sleep), and finished even when this run
-            # is cancelled: nothing writes after cancel() has returned.
-            await session_store.finish_off_loop(
-                _replace_with_retry, tmp_path, str(self.metadata_file)
+        async with first_sync.keeping_marker(
+            metadata, self.metadata_file, self._service
+        ):
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(self.metadata_file.parent), suffix=".tmp"
             )
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_path)
-            raise
+            os.close(fd)
+            try:
+                async with aiofiles.open(tmp_path, "w", encoding="utf-8") as f:
+                    await f.write(json.dumps(metadata, ensure_ascii=False, indent=2))
+                # SD-BE-SVC-17: retry the final rename on transient Windows lock
+                # errors (AV / Search indexer holding sync_metadata.json), matching
+                # blog_service / settings_store — a momentary hold must not fail the
+                # whole sync at its very last step and discard the metadata update.
+                # Off the loop (the retries sleep), and finished even when this run
+                # is cancelled: nothing writes after cancel() has returned.
+                await session_store.finish_off_loop(
+                    _replace_with_retry, tmp_path, str(self.metadata_file)
+                )
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)
+                raise
 
     async def _given_up_media(
         self, manager: SyncManager
@@ -544,7 +696,21 @@ class SyncService:
                 error_type=type(e).__name__,
             )
 
-    async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> None:
+    def _default_over_file(self, metadata: dict[str, Any]) -> bool:
+        """True when ``metadata`` is ``load_metadata``'s default although the
+        stored file exists: it could not be read.
+
+        The default has an explicit ``last_sync: None``; a save leaves the key
+        out instead.
+        """
+        return (
+            "last_sync" in metadata
+            and metadata["last_sync"] is None
+            and self.metadata_file is not None
+            and self.metadata_file.exists()
+        )
+
+    async def _save_discovered_metadata(self, metadata: dict[str, Any]) -> bool:
         """Save what phase 1 learned (room state, unread counts, member entries)
         before the long phases, so a run that stops later does not lose it.
 
@@ -552,23 +718,23 @@ class SyncService:
         sync that left nothing out. It keeps its value here, and the key is left
         out (never written as ``None``) when there is none. Skipped
         (``sync_metadata_early_save_skipped``) when the stored file exists but
-        could not be read: only a completed sync may replace it. Never fails
-        the sync (``sync_metadata_early_save_failed``); the save at the end of
-        the run writes everything again.
+        could not be read: only a completed sync may replace it. A failure is
+        logged (``sync_metadata_early_save_failed``) and does not fail the
+        sync, as the save at the end of the run writes everything again; except
+        a full drive (``failure_code`` ``storage``), which is raised so the run
+        ends before any timeline is fetched. True when it saved.
         """
         early = dict(metadata)
         try:
+            if self._default_over_file(early):
+                logger.warning(
+                    "sync_metadata_early_save_skipped",
+                    service=self._service,
+                    reason="stored_unreadable",
+                )
+                return False
             if "last_sync" in early and early["last_sync"] is None:
-                # load_metadata gives an explicit None for "no file" and for
-                # "file unreadable"; an early save itself leaves the key out.
-                if self.metadata_file is not None and self.metadata_file.exists():
-                    logger.warning(
-                        "sync_metadata_early_save_skipped",
-                        service=self._service,
-                        reason="stored_unreadable",
-                    )
-                    return
-                del early["last_sync"]
+                del early["last_sync"]  # no file yet: never written as None
             await self.save_metadata(early)
         except Exception as e:
             logger.warning(
@@ -576,12 +742,126 @@ class SyncService:
                 service=self._service,
                 error_type=type(e).__name__,
             )
-            return
+            if failure_code(e) == "storage":
+                raise
+            return False
         logger.debug(
             "sync_metadata_saved_early",
             service=self._service,
             rooms=len(early.get("server_groups", {})),
         )
+        return True
+
+    def _run_counts(self, errors: list[BaseException], rooms: int) -> bool:
+        """Whether a run that left ``rooms`` rooms out counts for the marker.
+
+        Only when every failure behind them is the room's own (``failure_code``
+        ``server_error`` or ``sync_failed``); otherwise logs
+        ``first_sync_run_not_counted``.
+        """
+        other = {
+            failure_code(e) if isinstance(e, Exception) else "cancelled" for e in errors
+        } - {"server_error", "sync_failed"}
+        if not other:
+            return True
+        logger.info(
+            "first_sync_run_not_counted",
+            service=self._service,
+            rooms=rooms,
+            reason=",".join(sorted(other)),
+        )
+        return False
+
+    async def _record_failed_run(
+        self,
+        metadata: dict[str, Any],
+        errors: list[BaseException],
+        left_out_gids: set[int],
+        *,
+        saved_early: bool,
+    ) -> None:
+        """Count a run in which every room that was tried failed, for the marker.
+
+        It counts under the rule of :meth:`_run_counts`, as a run that read no
+        room (``first_sync.record_run``: several, well apart, are needed), so
+        rooms that always fail do not keep the service ``pending`` for ever and
+        a short outage does not open it. Nothing is saved when the early save was
+        not made: the stored file may be one that could not be read. Never
+        fails the run: its own error is the outcome.
+        """
+        if not self._run_counts(errors, len(left_out_gids)):
+            return
+        if not saved_early:
+            logger.info(
+                "first_sync_run_not_counted",
+                service=self._service,
+                rooms=len(left_out_gids),
+                reason="metadata_not_saved",
+            )
+            return
+        await self._save_stopped_run(
+            metadata,
+            left_out_gids,
+            no_room_read=True,
+            failed_event="first_sync_run_not_saved",
+        )
+
+    async def _mark_history_read(
+        self, metadata: dict[str, Any], *, saved_early: bool
+    ) -> None:
+        """Set the first-sync marker for a run whose downloads were cut off after
+        every room was read: the history is on disk, only files are missing.
+
+        Nothing is done when the marker is there, or (``first_sync_not_marked``)
+        when the early save was not made: the stored file may be one that could
+        not be read. ``last_sync`` is not touched. Never fails the run: a save
+        that fails only logs ``first_sync_mark_failed``.
+        """
+        if first_sync.is_marked(metadata):
+            return
+        if not saved_early:
+            logger.info(
+                "first_sync_not_marked",
+                service=self._service,
+                reason="metadata_not_saved",
+            )
+            return
+        await self._save_stopped_run(
+            metadata,
+            set(),
+            no_room_read=False,
+            failed_event="first_sync_mark_failed",
+        )
+
+    async def _save_stopped_run(
+        self,
+        metadata: dict[str, Any],
+        left_out_gids: set[int],
+        *,
+        no_room_read: bool,
+        failed_event: str,
+    ) -> None:
+        """Record a run that ends with an error for the marker, and save.
+
+        A failure only logs ``failed_event``: the run's own error is the outcome.
+        """
+        try:
+            if metadata.get("last_sync") is None:
+                metadata.pop("last_sync", None)  # never written as None
+            first_sync.record_run(
+                metadata,
+                left_out_gids,
+                datetime.now(timezone.utc).isoformat(),
+                service=self._service,
+                no_room_read=no_room_read,
+            )
+            await self.save_metadata(metadata)
+        except Exception as e:
+            logger.warning(
+                failed_event,
+                service=self._service,
+                error_type=type(e).__name__,
+            )
 
     async def _save_media_metadata(
         self, by_dir: dict[Path, dict[int, dict[str, Any]]]
@@ -596,6 +876,374 @@ class SyncService:
         for member_dir, meta in by_dir.items():
             await self.manager.update_message_metadata(
                 member_dir / "messages.json", meta
+            )
+
+    async def _download_media(
+        self,
+        session: aiohttp.ClientSession,
+        queue: list[dict[str, Any]],
+        *,
+        on_item: Callable[[bool], Awaitable[None]],
+        media_run: MediaRun,
+        tracker: Optional[MediaCursorTracker],
+        connection_probe: Optional[ConnectionProbe] = None,
+    ) -> None:
+        """Download ``queue`` in chunks of ``MEDIA_CHUNK_SIZE``.
+
+        After each chunk what it learned about its files is written to
+        ``messages.json``, and only then ``tracker`` (None: no cursor is moved)
+        settles the chunk: the next sync may not read those messages again.
+        ``on_item`` is called once per file, ``media_run`` is given to every
+        download call; settling the run is the caller's. Errors propagate
+        (``StorageFullError`` from any of the three steps): later chunks are not
+        started, earlier ones keep their data and cursors.
+
+        A chunk of ``MEDIA_LOST_CHUNK_MIN`` or more files in which every file was
+        reported failed, none of them held by ``media_run`` for a 403, makes
+        ``connection_probe`` ask the API (None: never, and nothing is raised).
+        Without an answer ``MediaConnectionLost`` is raised
+        (``media_connection_lost``). With one, the downloads go on
+        (``media_chunk_failed_connection_ok``) and the run does not ask again.
+        A file already on disk is reported fetched, so it keeps the run going.
+        A media host that is down while the API answers is not detected. A loss
+        inside a chunk where some files landed, or in a last chunk under the
+        minimum, raises nothing: the run ends as complete with files left out.
+        """
+        if self.manager is None:
+            raise RuntimeError("SyncManager not initialized")
+        failed = 0
+
+        async def report(ok: bool) -> None:
+            nonlocal failed
+            if not ok:
+                failed += 1
+            await on_item(ok)
+
+        for i in range(0, len(queue), MEDIA_CHUNK_SIZE):
+            chunk = queue[i : i + MEDIA_CHUNK_SIZE]
+            failed_before, held_before = failed, len(media_run.held)
+            learned = await self.manager.process_media_queue(
+                session, chunk, item_callback=report, run=media_run
+            )
+            # Now, not after the last chunk: a stop must not lose it.
+            await self._save_media_metadata(learned)
+            if tracker is not None:
+                tracker.settle(chunk)  # on the loop: it changes the sync state
+            if (
+                connection_probe is not None
+                and not connection_probe.answered_up
+                and len(chunk) >= MEDIA_LOST_CHUNK_MIN
+                and failed - failed_before == len(chunk)
+                and len(media_run.held) <= held_before
+            ):
+                up = await connection_probe.is_up()
+                processed = i + len(chunk)
+                logger.warning(
+                    "media_chunk_failed_connection_ok"
+                    if up
+                    else "media_connection_lost",
+                    service=self._service,
+                    chunk_items=len(chunk),
+                    processed=processed,
+                    remaining=len(queue) - processed,
+                )
+                if not up:
+                    raise MediaConnectionLost()
+
+    async def _connection_is_up(
+        self, client: Client, session: aiohttp.ClientSession
+    ) -> bool:
+        """Whether the service's API answers: one profile read.
+
+        Only a ``network`` failure (``failure_code``; also no answer within
+        ``CONNECTION_PROBE_TIMEOUT``) says no. A refusal, a rate limit, a server
+        error or a lost sign-in is an answer
+        (``media_connection_probe_failed``).
+        """
+        try:
+            await asyncio.wait_for(
+                client.get_profile(session), CONNECTION_PROBE_TIMEOUT
+            )
+        except Exception as e:
+            code = failure_code(e)
+            logger.info(
+                "media_connection_probe_failed",
+                service=self._service,
+                error_type=type(e).__name__,
+                code=code,
+            )
+            return code != "network"
+        return True
+
+    async def _resume_owed_media(
+        self,
+        session: aiohttp.ClientSession,
+        progress: SyncProgress,
+        listed: set[_MemberKey],
+        connection_probe: Optional[ConnectionProbe] = None,
+    ) -> tuple[set[Path], list[dict[str, Any]]]:
+        """Download what an earlier run still owed (``save_owed_media``), then
+        remove that list, or cut it down to what only the list remembers.
+
+        Returns the member folders of the files it asked for, and the files that
+        are still missing and that no ordinary read would ask for again
+        (:func:`_unprotected_media`; ``listed`` are the members of the rooms'
+        API lists). The caller widens the windows of their rooms with them and
+        keeps them in every list it saves.
+
+        Call it before the run's first ``sync_member``: from then on a cursor may
+        be held for other files, and the run's own saves replace the list. The
+        ``resuming`` phase is shown only when there is a file to download, and its
+        bar starts at the files that are already on disk. Expired and refused
+        entries are not part of it, only of the log line (``owed_media_resumed``).
+
+        Cursors move on only when the list is whole (``complete``); otherwise
+        (``owed_media_tracker_skipped``) they stay held. A file that fails here,
+        or whose link has expired, comes back with the history read when a held
+        cursor, a listed member's cursor or an unset flag makes that read ask
+        for it, so failures are only logged. The files without any of these are
+        the ones returned (``owed_media_unprotected``): they replace the list,
+        so a run killed before it read their room loses nothing. No room is
+        marked as read and no backfill or letters flag is set here.
+
+        A lost connection (``MediaConnectionLost``) never ends the run here: the
+        downloads stop (``owed_media_resume_stopped``, ``reason=network``), the
+        list stays as it was, and the same two results are returned, so the rooms
+        are read as usual. Whatever else the download raises (a cancel, a full
+        drive) propagates (``owed_media_resume_stopped``) and leaves the list as
+        it was.
+        """
+        manager = self.manager
+        if manager is None:
+            raise RuntimeError("SyncManager not initialized")
+        loaded = await asyncio.to_thread(manager.load_owed_media)
+        # Not a dict: older mocks/managers. No file, or one that cannot be read
+        # (logged by pysaka), has a total of 0; a save or phase 3's end replaces it.
+        if not isinstance(loaded, dict) or not loaded["total"]:
+            logger.debug(
+                "owed_media_resume_skipped", service=self._service, reason="no_list"
+            )
+            return set(), []
+        # The same security check as phase 3's queue.
+        items = await asyncio.to_thread(
+            self._contained_media, loaded["items"], phase="resume"
+        )
+        downloaded = failed = 0
+        if items:
+            tracker = None
+            if loaded["complete"]:
+                # Every file still owed, also those not downloaded here: a file
+                # it does not know cannot hold a cursor.
+                tracker = MediaCursorTracker(
+                    manager, loaded["items"] + loaded["expired_items"]
+                )
+            else:
+                logger.info(
+                    "owed_media_tracker_skipped",
+                    service=self._service,
+                    reason="incomplete",
+                )
+            saved = loaded["saved"]
+            progress.start_phase(
+                "resuming",
+                "Finishing Earlier Downloads",
+                1,
+                saved + len(items),
+                "files",
+            )
+            progress.set_resumed(saved)
+            progress.set_completed(saved)
+
+            async def on_item(ok: bool) -> None:
+                nonlocal downloaded, failed
+                if ok:
+                    downloaded += 1
+                else:
+                    failed += 1
+                progress.set_completed(saved + downloaded + failed)
+
+            try:
+                # Its own MediaRun, never settled: a link of an earlier run may
+                # answer 403 only because it is old, which must not count toward
+                # giving the file up.
+                await self._download_media(
+                    session,
+                    items,
+                    on_item=on_item,
+                    media_run=MediaRun(),
+                    tracker=tracker,
+                    connection_probe=connection_probe,
+                )
+            except MediaConnectionLost as e:
+                # Reading the rooms tells whether the connection is really gone.
+                # The list stays; the run's own saves replace it later.
+                unprotected = _unprotected_media(
+                    manager, loaded["items"] + loaded["expired_items"], listed
+                )
+                logger.warning(
+                    "owed_media_resume_stopped",
+                    service=self._service,
+                    reason="network",
+                    error_type=type(e).__name__,
+                    items=len(items),
+                    downloaded=downloaded,
+                    failed=failed,
+                    carried=len(unprotected),
+                )
+                return {
+                    Path(i["member_dir"]) for i in items if i.get("member_dir")
+                }, unprotected
+            except BaseException as e:
+                logger.warning(
+                    "owed_media_resume_stopped",
+                    service=self._service,
+                    error_type=type(e).__name__,
+                    items=len(items),
+                    downloaded=downloaded,
+                    failed=failed,
+                )
+                raise
+        logger.info(
+            "owed_media_resumed",
+            service=self._service,
+            total=loaded["total"],
+            saved=loaded["saved"],
+            expired=loaded["expired"],
+            refused=loaded["refused"],
+            complete=loaded["complete"],
+            downloaded=downloaded,
+            failed=failed,
+        )
+        unprotected = _unprotected_media(
+            manager, loaded["items"] + loaded["expired_items"], listed
+        )
+        if unprotected:
+            logger.info(
+                "owed_media_unprotected",
+                service=self._service,
+                rooms=len({_room_of(i) for i in unprotected}),
+                files=len(unprotected),
+            )
+            # A save that fails (logged) leaves the whole list: nothing is lost.
+            await self._save_owed_media(unprotected)
+        else:
+            await session_store.finish_off_loop(manager.clear_owed_media)
+        return {
+            Path(i["member_dir"]) for i in items if i.get("member_dir")
+        }, unprotected
+
+    async def _owed_after_downloads(
+        self,
+        queue: list[dict[str, Any]],
+        carried: list[dict[str, Any]],
+        listed: set[_MemberKey],
+        *,
+        read: set[int],
+        closed: set[int],
+    ) -> list[dict[str, Any]]:
+        """What stays in the owed list after phase 3: the missing files that no
+        later read would ask for again (:func:`_unprotected_media`).
+
+        Files pysaka has given up do not stay. A ``carried`` file that was not
+        queued again stays only when its room was not read: a room in ``read``
+        had its chance to queue it, and a ``closed`` one never will.
+        The ``carried`` files that do not stay are counted by reason
+        (``owed_media_dropped``): ``on_disk``, ``given_up``, ``cursor_held`` (queued
+        again, and now her cursor waits for it), ``room_closed``, ``room_read``.
+        """
+        if self.manager is None:
+            raise RuntimeError("SyncManager not initialized")
+
+        def file_of(item: dict[str, Any]) -> tuple[Any, Any]:
+            return item.get("state_key"), item.get("message_id")
+
+        waiting = [i for i in carried if _room_of(i) not in read | closed]
+        kept = _unprotected_media(self.manager, _with_carried(queue, waiting), listed)
+        given_up: set[tuple[Any, Any]] = set()
+        if kept or carried:
+            given_up = {
+                (f"{gid}_{mid}", message_id)
+                for gid, mid, message_id in await self._given_up_media(self.manager)
+                or ()
+            }
+        kept = [i for i in kept if file_of(i) not in given_up]
+
+        staying = {file_of(i) for i in kept}
+        queued = {file_of(i): i for i in queue}
+        dropped = dict.fromkeys(
+            ("on_disk", "given_up", "cursor_held", "room_closed", "room_read"), 0
+        )
+        for item in carried:
+            file = file_of(item)
+            if file in staying:
+                continue
+            # Queued again, its folder may have another name by now.
+            if media_file_is_present(queued.get(file, item)["path"]):
+                dropped["on_disk"] += 1
+            elif file in given_up:
+                dropped["given_up"] += 1
+            elif file in queued:
+                dropped["cursor_held"] += 1
+            elif _room_of(item) in closed:
+                dropped["room_closed"] += 1
+            else:
+                dropped["room_read"] += 1
+        if any(dropped.values()):
+            logger.info("owed_media_dropped", service=self._service, **dropped)
+        return kept
+
+    async def _save_owed_media(self, queue: list[dict[str, Any]]) -> bool:
+        """Save ``queue`` as the list of media still owed, for the next run.
+
+        It replaces the saved list, so ``queue`` must be the run's whole queue
+        so far. In a worker thread, which a cancellation waits for: a save that
+        landed later could overwrite a newer one. False when it was not saved
+        (``owed_media_save_failed``); ``StorageFullError`` is raised.
+        """
+        if self.manager is None:
+            raise RuntimeError("SyncManager not initialized")
+        error_type = None
+        try:
+            # A copy: other rooms go on queueing while the thread reads it.
+            saved = await session_store.finish_off_loop(
+                self.manager.save_owed_media, list(queue)
+            )
+        except StorageFullError:
+            raise
+        except Exception as e:
+            saved, error_type = False, type(e).__name__
+        if saved is False:  # older mocks/managers may return None
+            logger.warning(
+                "owed_media_save_failed",
+                service=self._service,
+                items=len(queue),
+                reason="error" if error_type else "write_failed",
+                error_type=error_type,
+            )
+            return False
+        return True
+
+    async def _save_owed_media_on_stop(self, queue: list[dict[str, Any]]) -> None:
+        """:meth:`_save_owed_media` for a run that is ending early: the files
+        queued since the last save hold cursors and would be forgotten.
+
+        Best-effort, a full drive included (``owed_media_save_failed``): the
+        error that ended the run stays the outcome.
+        """
+        try:
+            saved = await self._save_owed_media(queue)
+        except StorageFullError:
+            logger.warning(
+                "owed_media_save_failed",
+                service=self._service,
+                items=len(queue),
+                reason="storage",
+                error_type="StorageFullError",
+            )
+            return
+        if saved:
+            logger.info(
+                "owed_media_saved_on_stop", service=self._service, items=len(queue)
             )
 
     def _media_without_metadata(self, member_dir: Path) -> list[tuple[int, str, Path]]:
@@ -658,8 +1306,9 @@ class SyncService:
         end and only those that hold the data count; the others are logged
         (``media_metadata_fill_failed``, ``reason=not_written``). ``on_write``
         is called when ``messages.json`` changed, and when a cancellation
-        arrives after a write began. An error is logged and the data stays
-        absent; only a cancellation propagates."""
+        or a full drive arrives after a write began. An error is logged and the
+        data stays absent; only a cancellation and ``StorageFullError``
+        propagate."""
         items: list[tuple[int, str, Path]] = []
         found: set[int] = set()
         try:
@@ -678,7 +1327,7 @@ class SyncService:
                 if probed:
                     found.update(probed)
                     await self._save_media_metadata({member_dir: probed})
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, StorageFullError):
             if found and on_write is not None:
                 on_write()
             raise
@@ -1065,9 +1714,44 @@ class SyncService:
         Returns True only when the sync completed (``progress.complete()``,
         including "no groups" and a run that left some rooms or files for the
         next sync), which proves the session works. Returns False
-        when a sync was already running, configuration is incomplete, or a
+        when a sync was already running, configuration is incomplete, the used
+        output folder is gone (error code ``folder_missing``), the room list
+        holds no usable row (``server_error``), or a
         generic error was swallowed (reported through ``progress.error``).
         ``SessionExpiredError`` / ``RefreshFailedError`` / cancellation raise.
+
+        A full output drive (``StorageFullError``, from any write) ends the run
+        with error code ``storage`` (``sync_stopped``): no room is counted as
+        left out, and neither ``last_sync``, ``last_partial_sync`` nor the
+        first-sync marker moves. The exceptions are the two best-effort steps
+        after those are saved, which only stop, so the run ends as it would
+        have: the subscription starts (``subscription_starts_failed``) and the
+        length / mute fill (``media_data_fill_stopped``).
+
+        A connection that goes away during the downloads of phase 3
+        (``MediaConnectionLost``, see :meth:`_download_media`) ends the run the
+        same way with error code ``network`` (``sync_stopped``): the files still
+        owed stay listed, no failed try is settled and ``last_sync`` does not
+        move. The first-sync marker is set when no room was left out
+        (:meth:`_mark_history_read`). While resuming it only ends those downloads.
+        A media host that is down while the API answers is not detected. A loss
+        inside a chunk where some files landed, or in a last chunk under
+        ``MEDIA_LOST_CHUNK_MIN``, ends as "complete with files left out".
+
+        An interrupted run keeps what it finished: a room read for the first
+        time is marked as read in phase 2 (after phase 3 when an author outside
+        its member list queued media), each member's cursor moves as her
+        media lands, and the media still owed is saved (``save_owed_media``)
+        after every room, before the downloads and when the run stops early.
+        Once phase 3 has run to its end the list is removed, except for files
+        that are still missing and that no later sync would ask for again
+        (:func:`_unprotected_media`, ``owed_media_kept``).
+
+        A run that finds such a list downloads those files first, between phases
+        1 and 2 (``resuming``, see :meth:`_resume_owed_media`), so most rooms
+        need only their newest messages. A run that stops in that phase leaves
+        the list as it was. Files that fail there and are in that exception stay
+        in the list until their room was read, from a window that reaches them.
         """
         if self.running:
             # The coordinator runs one job at a time, so this means a stale flag:
@@ -1089,10 +1773,25 @@ class SyncService:
         self._task = asyncio.current_task()
         progress = progress_manager.get(self._service)
         # Rooms whose one-time history scan archived every author's messages
-        # in phase 2. Marked scanned only after phase 3 (media) finishes, so a
-        # sync that stops before then scans them again and their recovered
-        # photos/videos are not stranded (see _mark_scanned_rooms).
-        scan_complete_gids: list[int] = []
+        # in phase 2, but with media that a later sync might not ask for again,
+        # each with the reason: someone had a cursor before this run (older
+        # files do not hold it: ``earlier_cursors``) or an extra author queued
+        # media (``extra_author_media``). Marked scanned only after phase 3
+        # (media) finishes, so a sync that stops before then scans them again
+        # and those files are not stranded. Every other room is marked in
+        # phase 2 (see _mark_scanned_rooms).
+        scan_complete_gids: dict[int, Optional[str]] = {}
+        # Every media file this run queued. Not what an earlier run still owed
+        # (_resume_owed_media): while this is empty no stop replaces its list.
+        media_queue: list[dict[str, Any]] = []
+        # Whether the saved list of owed media needs nothing more from this
+        # run: it holds the whole queue, or the downloads are over.
+        owed_settled = False
+        # Missing files of an earlier run that only the saved list remembers
+        # (_resume_owed_media). In every save of this run, and while media_queue
+        # is empty the saved list holds at least these (all of the old list when
+        # the connection was lost while resuming).
+        carried: list[dict[str, Any]] = []
         # S3 (spec 2026-11-10): media of past-message backfills and letter cards
         # is queued for phase 3 (pysaka media_queue) and their flags / cursors
         # are applied by finalize_deferred_media once phase 3 ran.
@@ -1107,6 +1806,8 @@ class SyncService:
         # With the files that failed, they decide whether the end may be called
         # complete and whether ``last_sync`` moves.
         left_out_gids: set[int] = set()
+        # The failures behind them, for the first-sync marker (_run_counts).
+        room_errors: list[BaseException] = []
         left_out: dict[str, int] | None = None
         # C3: a popup call reserved by _notify_new_messages; dispatched after
         # its voice downloads, or abandoned if the run stops first.
@@ -1125,6 +1826,8 @@ class SyncService:
         # entries in search_pending.json, until its index job was started.
         index_mark: str | None = None
         index_started = False
+        # Where the run is, for sync_stopped.
+        phase = "starting"
 
         try:
             # Load Configuration FIRST - needed for force_resync and all subsequent operations
@@ -1138,8 +1841,33 @@ class SyncService:
                 progress.error("not_configured", code="not_configured")
                 return False
 
+            # Before anything below can make the folder again, empty. The tray
+            # and queued jobs do not pass the API's guard.
+            if await first_sync.archive_folder_missing(app_settings):
+                logger.warning(
+                    "sync_skipped",
+                    service=self._service,
+                    reason="folder_missing",
+                    origin="start_sync",
+                )
+                progress.error("folder_missing", code="folder_missing")
+                return False
+            # An archive from before the marker is recognised before this run
+            # records a sync of its own.
+            await first_sync.recognise_if_due(app_settings)
+
             self._resolve_service_paths(app_settings)
             assert self.metadata_file is not None  # set by _resolve_service_paths
+            logger.info(
+                "sync_free_space",
+                service=self._service,
+                **await asyncio.to_thread(free_space_log_fields, self.output_dir),
+            )
+            # Read before this run writes anything: a damaged file is replaced
+            # at the end, which then must set the first-sync marker.
+            metadata_unreadable = await asyncio.to_thread(
+                first_sync.metadata_unreadable, self.metadata_file, self._service
+            )
             index_writer.enter_context(memory_index_sync_writing(self.service_data_dir))
             writing = True
 
@@ -1184,22 +1912,61 @@ class SyncService:
             connector = aiohttp.TCPConnector(limit=20)
             async with aiohttp.ClientSession(connector=connector) as session:
                 client = await self._authenticated_client(session)
+                # Asked at most until it first answers, by all downloads of the run.
+                connection = ConnectionProbe(
+                    lambda: self._connection_is_up(client, session)
+                )
 
                 # Create fresh SyncManager each sync (don't cache stale client)
                 # Use service_data_dir so sync_state.json is per-service
                 self.manager = SyncManager(client, self.service_data_dir)
 
                 sync_t0 = time.monotonic()
+                phase = "scanning"
                 progress.start_phase("scanning", "Scanning Groups", 1, 0, "group")
                 # Honor the include_inactive flag (SVC-I9): True fetches both
                 # online and offline members; False limits to active ones.
-                groups = await client.get_groups(
+                raw_groups = await client.get_groups(
                     session, include_inactive=include_inactive
                 )
-                groups = _int_id_rows(groups, kind="group", service=self._service)
+                groups = _int_id_rows(raw_groups, kind="group", service=self._service)
 
                 if not groups:
                     logger.info("No groups found!")
+                    # An account without rooms: nothing to fetch, so the first
+                    # sync is complete. Only a truly empty answer says that.
+                    reason = None
+                    if not (isinstance(raw_groups, list) and not raw_groups):
+                        reason = "groups_answer_malformed"
+                    else:
+                        metadata = await self.load_metadata(self.metadata_file)
+                        if metadata_unreadable or self._default_over_file(metadata):
+                            reason = "metadata_unreadable"  # the file is left alone
+                    if reason is not None:
+                        logger.warning(
+                            "first_sync_not_marked",
+                            service=self._service,
+                            reason=reason,
+                        )
+                        if reason == "groups_answer_malformed":
+                            # Not a sync of nothing: the answer was not usable.
+                            raise ApiError("No usable row in the room list")
+                    else:
+                        first_sync.record_run(
+                            metadata,
+                            set(),
+                            datetime.now(timezone.utc).isoformat(),
+                            service=self._service,
+                        )
+                        if metadata.get("last_sync") is None:
+                            metadata.pop("last_sync", None)  # never written as None
+                        # The save makes the folder, so it is recorded as used.
+                        self.output_dir.mkdir(parents=True, exist_ok=True)
+                        await first_sync.record_root_seen(
+                            self.output_dir,
+                            app_settings.get(first_sync.ROOT_SEEN_KEY),
+                        )
+                        await self.save_metadata(metadata)
                     progress.complete()
                     return True
 
@@ -1207,7 +1974,7 @@ class SyncService:
                 # bubbles). Personal fields are never stored by pysaka.
                 try:
                     await self.manager.archive_account_profile(session)
-                except (SessionExpiredError, RefreshFailedError):
+                except (SessionExpiredError, RefreshFailedError, StorageFullError):
                     raise
                 except Exception as e:
                     logger.warning(
@@ -1219,6 +1986,7 @@ class SyncService:
                 tasks = []
                 metadata = await self.load_metadata(self.metadata_file)
 
+                phase = "discovering"
                 progress.start_phase(
                     "discovering", "Discovering", 1, len(groups), "group"
                 )
@@ -1240,7 +2008,6 @@ class SyncService:
                         "unread_count": int(g.get("unread_count", 0)),
                     }
 
-                members_error: Exception | None = None
                 rooms_read = 0
                 for g in groups:
                     # S2: the discovering bar moves once per group handled
@@ -1256,7 +2023,11 @@ class SyncService:
                     # Auth failures propagate so the UI can prompt re-login.
                     try:
                         members = await client.get_members(session, g["id"])
-                    except (SessionExpiredError, RefreshFailedError):
+                    except (
+                        SessionExpiredError,
+                        RefreshFailedError,
+                        StorageFullError,
+                    ):
                         raise
                     except Exception as e:
                         logger.error(
@@ -1266,7 +2037,7 @@ class SyncService:
                             status_code=getattr(e, "status_code", None),
                         )
                         left_out_gids.add(g["id"])
-                        members_error = members_error or e
+                        room_errors.append(e)
                         continue
                     rooms_read += 1
                     members = _int_id_rows(
@@ -1304,6 +2075,9 @@ class SyncService:
 
                 total_members = len(tasks)
                 self.output_dir.mkdir(parents=True, exist_ok=True)
+                await first_sync.record_root_seen(
+                    self.output_dir, app_settings.get(first_sync.ROOT_SEEN_KEY)
+                )
 
                 closed_count = sum(1 for g in groups if g.get("state") == "closed")
                 logger.info(
@@ -1315,22 +2089,34 @@ class SyncService:
                     total_members=total_members,
                 )
 
-                await self._save_discovered_metadata(metadata)
+                saved_early = await self._save_discovered_metadata(metadata)
 
                 # Not one open room answered: nothing can be synced, so this is
                 # a failure, never a sync that completed with nothing to do.
-                if members_error is not None and rooms_read == 0:
+                if room_errors and rooms_read == 0:
+                    await self._record_failed_run(
+                        metadata,
+                        room_errors,
+                        left_out_gids,
+                        saved_early=saved_early,
+                    )
                     raise RuntimeError(
                         "No room's member list could be read"
-                    ) from members_error
+                    ) from room_errors[0]
 
-                # Global Media Queue
-                media_queue: list[dict[str, Any]] = []
+                # What an earlier run still owed. Before the first sync_member,
+                # and the cursors it releases narrow the windows of phase 2.
+                phase = "resuming"
+                listed = {(t["group"]["id"], t["member"]["id"]) for t in tasks}
+                resumed_dirs, carried = await self._resume_owed_media(
+                    session, progress, listed, connection_probe=connection
+                )
 
                 # Phase 2: Sync Members (Group-Level Timeline Fetch)
                 # Instead of fetching the group timeline once per member (N API calls),
                 # fetch once per group and distribute to all members (1 API call).
                 phase2_t0 = time.monotonic()
+                phase = "syncing"
                 progress.start_phase(
                     "syncing", "Collecting Metadata", 2, total_members, "members"
                 )
@@ -1436,12 +2222,53 @@ class SyncService:
                             retry_after=err.retry_after,
                         )
 
+                # The first full-drive error of phase 2. Rooms run concurrently;
+                # cancelling them could return while pysaka's worker threads
+                # still write, so each stops itself at its next checkpoint.
+                disk_full: StorageFullError | None = None
+
+                # Also the timeline fetches' per-page progress_callback.
+                def stop_if_disk_full(*_page: object) -> None:
+                    if disk_full is not None:
+                        raise StorageFullError() from disk_full
+
+                # Rooms finish side by side and every save replaces the list: one
+                # at a time, each with the queue as it is at its turn, so an older
+                # and shorter list never lands last.
+                owed_lock = asyncio.Lock()
+                # Rooms whose member loop finished after queueing media. The list
+                # also stores each member's cursor hold, which sync_member sets
+                # only after an await that follows the queueing: another room can
+                # save her files with her old hold meanwhile, and the next run
+                # would then take the whole list as incomplete.
+                owed_rooms_done = 0
+                # Queue length and owed_rooms_done at the last successful save.
+                # Nothing leaves the queue in phase 2, so the same pair is the
+                # same files with the same holds.
+                owed_saved = (0, 0)
+
+                async def save_owed_after_room() -> None:
+                    nonlocal owed_saved
+                    async with owed_lock:
+                        # Nothing to add to the last save, or a full drive: the
+                        # run is stopping and saves once more at its end. Taken
+                        # before the save: a room that finishes during it counts
+                        # as not saved.
+                        current = (len(media_queue), owed_rooms_done)
+                        if current == owed_saved or disk_full is not None:
+                            return
+                        if await self._save_owed_media(
+                            _with_carried(media_queue, carried)
+                        ):
+                            owed_saved = current
+
                 def defer_room(
                     gid: int, scan: bool, n_tasks: int
                 ) -> list[tuple[dict[str, Any], int]]:
                     # Nothing fetched, so no cursor moves and no scan mark: the
                     # next sync retries the room (and its scan) from scratch.
                     deferred_gids.append(gid)
+                    room_errors.append(RateLimitedError("room deferred"))
                     left_out_gids.add(gid)
                     # Count its members as handled so the member bar completes.
                     progress.update(n_tasks)
@@ -1663,8 +2490,18 @@ class SyncService:
                     # scan_sem; rooms already fetching finish, or fail on their
                     # own (pysaka fails timeline requests fast after a 429)
                     # before any cursor moves.
+                    nonlocal disk_full
                     try:
-                        return await sync_room(gid, group_tasks)
+                        room_results = await sync_room(gid, group_tasks)
+                        # After the room's own work, so the thread hop never
+                        # falls between two steps of a room.
+                        await save_owed_after_room()
+                        return room_results
+                    except StorageFullError as e:
+                        # members_in_progress keeps hers: rows may be written
+                        # and the rest not, so they stay to be indexed.
+                        disk_full = disk_full or e
+                        raise
                     except Exception as e:
                         if isinstance(e, RateLimitedError):
                             note_rate_limited(gid, e)
@@ -1676,6 +2513,7 @@ class SyncService:
                 async def sync_room(
                     gid: int, group_tasks: list[dict[str, Any]]
                 ) -> list[tuple[dict[str, Any], int]]:
+                    nonlocal owed_rooms_done
                     if self.manager is None:
                         raise RuntimeError("SyncManager not initialized")
 
@@ -1683,10 +2521,12 @@ class SyncService:
                     group = group_tasks[0]["group"]
                     g_name = group.get("name", "?")
                     scan = gid in scan_gids
+                    stop_if_disk_full()
                     if rate_limited.is_set():
                         return defer_room(gid, scan, len(group_tasks))
 
-                    # Find the oldest timestamp cursor across all members.
+                    # Find the oldest timestamp cursor across all members, and
+                    # below across the room's extra authors whose cursor is held.
                     # Only consider SYNCED members; unsynced ones (last_ts=None)
                     # will naturally get all prefetched messages in sync_member
                     # (its filter passes everything when last_ts is None), and
@@ -1697,6 +2537,17 @@ class SyncService:
                         for t in group_tasks
                     ]
                     synced_ts = [s for s in since_timestamps if s is not None]
+                    # The room's other authors are synced from the same rows, and
+                    # pysaka works a cursor out from the rows it is handed: the
+                    # window must not start after a cursor of theirs that missing
+                    # media holds, or that media would never be asked for again.
+                    # A cursor without a hold never lowers the window: a graduated
+                    # member's stays at her last post, so every sync would read
+                    # years of the room again. Her newest message can still miss
+                    # its file without a hold; ``carried`` names those files.
+                    extra_cursors, held_cursors = _extra_author_cursors(
+                        self.manager, gid, {t["member"]["id"] for t in group_tasks}
+                    )
                     none_count = len(since_timestamps) - len(synced_ts)
 
                     # SVC-I2: a group that mixes SYNCED (has cursor) and UNSYNCED
@@ -1716,7 +2567,28 @@ class SyncService:
                     # (rules A and B in record_members_without_rows below); a
                     # fetch that returns is complete (pysaka fails closed).
                     if synced_ts and none_count == 0:
-                        min_ts = min(synced_ts)
+                        # Files of extra authors that only the owed list knows:
+                        # the window must reach them, or nothing queues them.
+                        owed = [i for i in carried if _room_of(i) == gid]
+                        owed_ts = [i["timestamp"] for i in owed]
+                        min_ts = min([*synced_ts, *held_cursors, *owed_ts])
+                        earlier_authors = sum(
+                            1 for ts in held_cursors if ts < min(synced_ts)
+                        )
+                        if earlier_authors and not scan:
+                            logger.info(
+                                "room_window_widened",
+                                group_id=gid,
+                                authors=earlier_authors,
+                                reason="held_cursor",
+                            )
+                        if not scan and any(ts < min(synced_ts) for ts in owed_ts):
+                            logger.info(
+                                "room_window_widened",
+                                group_id=gid,
+                                authors=len({i["state_key"] for i in owed}),
+                                reason="unprotected_media",
+                            )
                         # Subtract overlap to catch boundary messages
                         try:
                             dt = datetime.fromisoformat(min_ts.replace("Z", "+00:00"))
@@ -1745,7 +2617,9 @@ class SyncService:
                     # ONE API call for the entire group
                     if scan:
                         async with scan_sem:
-                            # A sibling may have hit 429 while this room waited.
+                            # A sibling may have filled the drive or hit 429
+                            # while this room waited.
+                            stop_if_disk_full()
                             if rate_limited.is_set():
                                 return defer_room(gid, scan, len(group_tasks))
                             logger.info(
@@ -1758,8 +2632,16 @@ class SyncService:
                             try:
                                 # Paced by timeline_min_interval, not page_delay.
                                 all_messages = await self.manager.client.get_messages(
-                                    session, gid, since_ts=None, page_delay=0
+                                    session,
+                                    gid,
+                                    since_ts=None,
+                                    page_delay=0,
+                                    progress_callback=_page_counter(
+                                        progress, stop_if_disk_full
+                                    ),
                                 )
+                            except StorageFullError:
+                                raise  # a stop, not a failed fetch
                             except Exception as e:
                                 # The room stays unmarked; the next sync scans
                                 # it again. The group fails as a whole below.
@@ -1774,8 +2656,14 @@ class SyncService:
                                 progress.set_detail_code(None)
                     else:
                         all_messages = await self.manager.client.get_messages(
-                            session, gid, since_ts=min_since_ts
+                            session,
+                            gid,
+                            since_ts=min_since_ts,
+                            progress_callback=_page_counter(
+                                progress, stop_if_disk_full
+                            ),
                         )
+                    stop_if_disk_full()
                     all_messages = _int_id_rows(
                         all_messages, kind="message", service=self._service
                     )
@@ -1791,7 +2679,11 @@ class SyncService:
                             all_messages,
                             name_hints,
                         )
-                    except (SessionExpiredError, RefreshFailedError):
+                    except (
+                        SessionExpiredError,
+                        RefreshFailedError,
+                        StorageFullError,
+                    ):
                         raise
                     except Exception as e:
                         if isinstance(e, RateLimitedError):
@@ -1814,6 +2706,7 @@ class SyncService:
                             raise
                         extra_members = []
                         left_out_gids.add(gid)
+                        room_errors.append(e)
                     extra_members = _int_id_rows(
                         extra_members, kind="member", service=self._service
                     )
@@ -1839,9 +2732,12 @@ class SyncService:
                     # API members' sync_member results, for SVC-I2 below.
                     api_counts: dict[int, Any] = {}
                     scan_new = 0
+                    room_queued_media = extra_queued_media = False
                     for idx, (task, member_ts) in enumerate(run_list):
+                        stop_if_disk_full()
                         is_extra = idx >= n_api
                         member_id = task["member"]["id"]
+                        member_queue_start = len(media_queue)
                         member_prefetched = all_messages
 
                         # SVC-I9: bound the FIRST sync of a cursor-less member to
@@ -1956,9 +2852,10 @@ class SyncService:
                             )
                         # pysaka 0.4.5: once per member, merge the ~1-1.5 days
                         # before the first subscription (and their media). Free
-                        # after the first success (flag in sync_state); never
-                        # fails the sync.
+                        # after the first success (flag in sync_state); only a
+                        # lost session or a full drive ends the sync.
                         queued_before = len(media_queue)
+                        stop_if_disk_full()
                         try:
                             backfilled = await self.manager.backfill_past_messages(
                                 session,
@@ -1971,12 +2868,17 @@ class SyncService:
                                     task["group"],
                                     task["member"],
                                 )
-                        except (SessionExpiredError, RefreshFailedError):
+                        except (
+                            SessionExpiredError,
+                            RefreshFailedError,
+                            StorageFullError,
+                        ):
                             raise
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
                             left_out_gids.add(gid)
+                            room_errors.append(e)
                             logger.warning(
                                 "past_backfill_failed",
                                 member_id=member_id,
@@ -1984,6 +2886,7 @@ class SyncService:
                             )
                         # pysaka 0.4.5: archive the account's sent letters to
                         # this member (shown inline in the chat later).
+                        stop_if_disk_full()
                         try:
                             await self.manager.sync_letters(
                                 session,
@@ -1991,18 +2894,31 @@ class SyncService:
                                 task["member"],
                                 media_queue=media_queue,
                             )
-                        except (SessionExpiredError, RefreshFailedError):
+                        except (
+                            SessionExpiredError,
+                            RefreshFailedError,
+                            StorageFullError,
+                        ):
                             raise
                         except Exception as e:
                             if isinstance(e, RateLimitedError):
                                 note_rate_limited(gid, e)
                             left_out_gids.add(gid)
+                            room_errors.append(e)
                             logger.warning(
                                 "letters_sync_failed",
                                 member_id=member_id,
                                 error_type=type(e).__name__,
                             )
                         deferred_media[0] += len(media_queue) - queued_before
+                        # Messages, past messages and letter cards alike. The
+                        # queue is shared and only grows here, so a file of
+                        # another room may count too (the mark is then only
+                        # later than needed, or the owed list saved once more),
+                        # but hers is never missed.
+                        if len(media_queue) > member_queue_start:
+                            room_queued_media = True
+                            extra_queued_media = extra_queued_media or is_extra
                         members_in_progress.pop((gid, member_id), None)
                         m_name = task["member"]["name"]
                         if scan_holder[0] is None:
@@ -2013,16 +2929,36 @@ class SyncService:
                             progress.update(1)
                         group_results.append((task, count))
 
+                    if room_queued_media:
+                        owed_rooms_done += 1
+
                     # The one-time scan counts as done only once every
                     # author's messages in the fetched timeline are on disk;
                     # otherwise the next sync scans again. A complete room is
-                    # marked after phase 3 (its media), not here.
+                    # marked here only when the next sync asks for every queued
+                    # file again whatever happens now: nobody in it had a cursor
+                    # before, and only listed members queued media. They are
+                    # synced every time, from a window that starts at or before
+                    # their cursors. Otherwise it is marked after phase 3 (its
+                    # media): rows older than an earlier cursor do not hold it,
+                    # and an extra author is synced only when the window has
+                    # rows of hers, while her newest message, her past messages
+                    # and her letter cards leave no hold that would widen it.
                     if scan:
                         complete = await self.manager.room_archive_complete(
                             group, all_messages
                         )
-                        if complete:
-                            scan_complete_gids.append(gid)
+                        first_read = not extra_cursors and all(
+                            ts is None for _, ts in run_list
+                        )
+                        if complete and first_read and not extra_queued_media:
+                            self._mark_scanned_rooms({gid: None}, when="after_history")
+                        elif complete:
+                            scan_complete_gids[gid] = (
+                                "extra_author_media"
+                                if first_read
+                                else "earlier_cursors"
+                            )
                         else:
                             # pysaka logs which author is incomplete and why.
                             logger.warning("room_history_scan_incomplete", group_id=gid)
@@ -2128,12 +3064,15 @@ class SyncService:
                 run_error: Exception | None = None
                 group_errors: list[tuple[int, BaseException]] = []
                 for gid, res in zip(group_ids, all_group_results):
+                    if isinstance(res, StorageFullError):
+                        continue  # ends the run below; not a room left out
                     if isinstance(res, (SessionExpiredError, RefreshFailedError)):
                         run_error = run_error or res
                         continue
                     if isinstance(res, BaseException):
                         group_errors.append((gid, res))
                         left_out_gids.add(gid)
+                        room_errors.append(res)
                         logger.error(
                             "group_sync_failed",
                             group_id=gid,
@@ -2147,13 +3086,17 @@ class SyncService:
                 # Only fail the whole sync if EVERY group failed; a partial
                 # failure still persists the groups that succeeded, and rooms
                 # deferred by the 429 breaker are not failures.
-                if group_errors and len(group_errors) == len(group_ids):
+                all_failed = bool(group_errors) and len(group_errors) == len(group_ids)
+                if all_failed:
                     first_gid, first_err = group_errors[0]
                     run_error = RuntimeError(
                         f"All {len(group_errors)} group(s) failed to sync; "
                         f"first error (group {first_gid}): {first_err}"
                     )
                     run_error.__cause__ = first_err  # read by failure_code
+                # Before a lost session: nothing more can be saved either way.
+                if disk_full is not None:
+                    run_error = disk_full
 
                 # New-message totals come from the collector (messages that
                 # were not on disk before), never from sync_member's return
@@ -2226,19 +3169,37 @@ class SyncService:
                     self._start_search_index(to_index, full_scan, run_mark)
 
                 if run_error is not None:
+                    if all_failed:
+                        await self._record_failed_run(
+                            metadata,
+                            room_errors,
+                            left_out_gids,
+                            saved_early=saved_early,
+                        )
                     raise run_error
 
                 # Phase 3: Media Download (Queued)
+                phase = "downloading"
                 phase3_t0 = time.monotonic()
                 # Every item must stay inside this service's folder: pysaka
                 # built its path from remote ids (security audit 2026-11-13).
                 media_queue[:] = await asyncio.to_thread(
                     self._contained_media, media_queue, phase="sync"
                 )
+                # Before the first download: the list of a run that is killed
+                # from here on names every file.
+                if media_queue:
+                    owed_settled = await self._save_owed_media(
+                        _with_carried(media_queue, carried)
+                    )
+                # After the last sync_member, from the whole queue: a file it
+                # does not know cannot hold a cursor.
+                tracker = MediaCursorTracker(self.manager, media_queue)
                 media_count = len(media_queue)
-                # Members with media in this run; a run that stopped during
-                # downloads left files of theirs without length / mute data.
-                media_dirs = {
+                # Members with media in this run, resumed files included; a run
+                # that stopped during downloads left files of theirs without
+                # length / mute data.
+                media_dirs = resumed_dirs | {
                     Path(item["member_dir"])
                     for item in media_queue
                     if item.get("member_dir")
@@ -2269,6 +3230,7 @@ class SyncService:
                     done = downloaded[0] + failed[0]
                     progress.set_completed(done)
 
+                to_download = media_queue
                 if pending_call is not None:
                     # C3: download the diverted voice first, then ring. The
                     # rest of the queue is fetched after the popup is dispatched.
@@ -2281,18 +3243,19 @@ class SyncService:
                     ]
                     voice_downloaded = 0
                     if voice_items:
-                        media_queue[:] = [
+                        to_download = [
                             i
                             for i in media_queue
                             if not any(i is v for v in voice_items)
                         ]
-                        voice_dims = await self.manager.process_media_queue(
+                        await self._download_media(
                             session,
                             voice_items,
-                            item_callback=on_item,
-                            run=media_run,
+                            on_item=on_item,
+                            media_run=media_run,
+                            tracker=tracker,
+                            connection_probe=connection,
                         )
-                        await self._save_media_metadata(voice_dims)
                         voice_downloaded = downloaded[0]
                     logger.info(
                         "call_popup_voice_first",
@@ -2309,15 +3272,21 @@ class SyncService:
                 if media_count:
                     logger.info("Downloading media files", media_count=media_count)
 
-                    # CLI-style: Process in chunks of 50
-                    chunk_size = 50
-                    for i in range(0, len(media_queue), chunk_size):
-                        chunk = media_queue[i : i + chunk_size]
-                        chunk_dimensions = await self.manager.process_media_queue(
-                            session, chunk, item_callback=on_item, run=media_run
+                    try:
+                        await self._download_media(
+                            session,
+                            to_download,
+                            on_item=on_item,
+                            media_run=media_run,
+                            tracker=tracker,
+                            connection_probe=connection,
                         )
-                        # Now, not after the last chunk: a stop must not lose it.
-                        await self._save_media_metadata(chunk_dimensions)
+                    except MediaConnectionLost:
+                        if not left_out_gids:
+                            await self._mark_history_read(
+                                metadata, saved_early=saved_early
+                            )
+                        raise
 
                     # Files answered with 403 count as a failed try only when this
                     # sync fetched another file. Before the given-up list is read
@@ -2333,6 +3302,9 @@ class SyncService:
                             error_type=type(e).__name__,
                             origin=error_origin(e),
                         )
+                    # Once more, everything: a file answered with 403 is given up
+                    # only by the settle above, and holds its cursor until here.
+                    tracker.settle(media_queue)
 
                 else:
                     logger.info("No new media to download.")
@@ -2345,9 +3317,30 @@ class SyncService:
                     failed=failed[0],
                 )
                 # Phase 3 ran to completion (single failed downloads do not
-                # raise; Verify & Fix covers them): the scanned rooms' media
-                # is queued and fetched, so the scans can be recorded.
-                self._mark_scanned_rooms(scan_complete_gids)
+                # raise; Verify & Fix covers them): the media of the scanned
+                # rooms not marked in phase 2 is fetched, so those scans can be
+                # recorded. A file that failed still holds its cursor, or is
+                # Verify & Fix's, and needs no list; the exceptions stay in it.
+                phase = "saving"
+                self._mark_scanned_rooms(scan_complete_gids, when="after_media")
+                owed_settled = True
+                kept = await self._owed_after_downloads(
+                    media_queue,
+                    carried,
+                    listed,
+                    read=set(tasks_by_group) - left_out_gids,
+                    closed={g["id"] for g in groups if g.get("state") == "closed"},
+                )
+                if kept:
+                    logger.info(
+                        "owed_media_kept",
+                        service=self._service,
+                        rooms=len({_room_of(i) for i in kept}),
+                        files=len(kept),
+                    )
+                    await self._save_owed_media(kept)
+                else:
+                    await session_store.finish_off_loop(self.manager.clear_owed_media)
                 # S3: the deferred backfill / letter media went through phase 3;
                 # pysaka now sets their flags and cursors where every file is on
                 # disk (it logs each entry it leaves for the next sync).
@@ -2403,6 +3396,21 @@ class SyncService:
                 # Files pysaka gave up on hold nothing back, so the sync is
                 # complete; the member list still says how many there are.
                 self._set_given_up(metadata, given_up)
+                # The first-sync marker: rooms left out matter, files do not.
+                if metadata_unreadable:
+                    first_sync.mark_unreadable_archive(
+                        metadata, now_iso, service=self._service
+                    )
+                # A run with a failure that is not a room's own (network,
+                # disk, rate limit) says nothing about an unfinished first sync.
+                if (
+                    not left_out_gids
+                    or first_sync.is_marked(metadata)
+                    or self._run_counts(room_errors, len(left_out_gids))
+                ):
+                    first_sync.record_run(
+                        metadata, left_out_gids, now_iso, service=self._service
+                    )
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and
@@ -2420,8 +3428,16 @@ class SyncService:
                 )
 
                 # Off the critical path too: the sync's own results are saved.
-                for media_dir in sorted(media_dirs):
-                    await self._fill_media_metadata(media_dir)
+                # Best-effort here, a full drive included: the run is recorded.
+                try:
+                    for media_dir in sorted(media_dirs):
+                        await self._fill_media_metadata(media_dir)
+                except StorageFullError:
+                    logger.warning(
+                        "media_data_fill_stopped",
+                        service=self._service,
+                        reason="storage",
+                    )
 
                 logger.info(
                     "sync_complete",
@@ -2493,10 +3509,12 @@ class SyncService:
             # sees it complete.
             call_abort_reason = "cancelled"
             logger.warning("Sync cancelled", service=self._service)
-            self._defer_scan_marks(scan_complete_gids, "cancelled")
+            self._defer_scan_marks(list(scan_complete_gids), "cancelled")
             self._log_deferred_skip(deferred_media[0], deferred_finalized, "cancelled")
             with contextlib.suppress(Exception):
                 progress.error("CANCELLED")
+            if media_queue and not owed_settled:
+                await self._save_owed_media_on_stop(_with_carried(media_queue, carried))
             raise
         except (SessionExpiredError, RefreshFailedError) as e:
             # Surface the session-expiry sentinels so the api layer's
@@ -2504,13 +3522,15 @@ class SyncService:
             # which the frontend keys on to open the re-login modal (SVC-I1).
             # A generic progress.error here would make those detail
             # strings unreachable, so re-raise instead.
-            self._defer_scan_marks(scan_complete_gids, type(e).__name__)
+            self._defer_scan_marks(list(scan_complete_gids), type(e).__name__)
             self._log_deferred_skip(
                 deferred_media[0], deferred_finalized, type(e).__name__
             )
+            if media_queue and not owed_settled:
+                await self._save_owed_media_on_stop(_with_carried(media_queue, carried))
             raise
         except Exception as e:
-            self._defer_scan_marks(scan_complete_gids, type(e).__name__)
+            self._defer_scan_marks(list(scan_complete_gids), type(e).__name__)
             self._log_deferred_skip(
                 deferred_media[0], deferred_finalized, type(e).__name__
             )
@@ -2521,7 +3541,17 @@ class SyncService:
                 origin=error_origin(e),
             )
             code = failure_code(e)
+            # Not every "network" failure: only one that cut the downloads off.
+            if code == "storage" or isinstance(e, MediaConnectionLost):
+                logger.error(
+                    "sync_stopped",
+                    service=self._service,
+                    reason=code,
+                    phase=phase,
+                )
             progress.error(code, code=code)
+            if media_queue and not owed_settled:
+                await self._save_owed_media_on_stop(_with_carried(media_queue, carried))
             return False
         finally:
             index_writer.close()
@@ -2818,18 +3848,25 @@ class SyncService:
                 error_type=type(e).__name__,
             )
 
-    def _mark_scanned_rooms(self, gids: list[int]) -> None:
+    def _mark_scanned_rooms(self, gids: dict[int, Optional[str]], *, when: str) -> None:
         """Record the one-time history scan of each room in ``gids`` as done.
 
-        Called once phase 3 (media download) has finished. A room whose mark
-        cannot be saved (an exception, or ``mark_history_scanned`` returning
-        False) is logged and simply scanned again next sync; it never
-        fails the sync. ``gids`` is emptied, so a later error in this run does
-        not report these rooms as deferred.
+        ``when`` names the rule that applied (logged with each room as
+        ``room_history_marked``): ``after_history``, right after the room's scan
+        in phase 2, for a room in which nobody had a cursor before the run and no
+        author outside its member list queued media; or ``after_media``, once
+        phase 3 (media download) has finished, for every other room. The value of
+        each room is why it had to wait, logged as ``reason``
+        (``earlier_cursors`` or ``extra_author_media``; None: not logged).
+
+        A room whose mark cannot be saved (an exception, or
+        ``mark_history_scanned`` returning False) is logged and simply scanned
+        again next sync; it never fails the sync. ``gids`` is emptied, so a
+        later error in this run does not report these rooms as deferred.
         """
         if self.manager is None:
             raise RuntimeError("SyncManager not initialized")
-        for gid in gids:
+        for gid, reason in gids.items():
             try:
                 saved = self.manager.mark_history_scanned(gid)
             except Exception as e:
@@ -2845,6 +3882,12 @@ class SyncService:
                 logger.warning("room_history_scan_mark_failed", group_id=gid)
                 continue
             logger.info("room_history_scan_marked", group_id=gid)
+            logger.info(
+                "room_history_marked",
+                group_id=gid,
+                when=when,
+                **({"reason": reason} if reason else {}),
+            )
         gids.clear()
 
     @staticmethod
@@ -2925,6 +3968,8 @@ class SyncService:
     async def verify_and_fix_media(self) -> dict[str, Any]:
         """Scan every member's messages.json for missing media (absent/0-byte) and
         backfill it using fresh timeline URLs. One-click, per-service, idempotent.
+        With the output folder missing it ends with error code
+        ``folder_missing``.
 
         A run that reached a repair step (it may have written media and
         ``messages.json``) ends, whatever its end, like a sync that did not
@@ -2991,6 +4036,13 @@ class SyncService:
                     has_output_dir=bool(app_settings.get("output_dir")),
                 )
                 progress.error("not_configured", code="not_configured")
+                return totals
+
+            if await first_sync.archive_folder_missing(app_settings):
+                logger.warning(
+                    "verify_skipped", service=self._service, reason="folder_missing"
+                )
+                progress.error("folder_missing", code="folder_missing")
                 return totals
 
             self._resolve_service_paths(app_settings)

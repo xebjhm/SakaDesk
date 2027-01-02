@@ -62,14 +62,14 @@ test('login: gradient, error, light header', async ({ page }) => {
   await shot(page, 'login-hinatazaka46')
   state.loginStatus = 500
   await first.getByRole('button', { name: 'Connect Account' }).click()
-  await expect(first.getByText('Login failed or cancelled')).toBeVisible()
+  await expect(first.getByText("The sign-in didn't go through this time. Please try once more.")).toBeVisible()
   await shot(page, 'login-error')
   await first.getByRole('button', { name: 'Maybe Later' }).click()
   // Both dialogs share one name: wait for the first to go, then for the second group's own text.
   const second = page.getByRole('dialog', { name: 'Connect Your Account?' })
   await expect(second).toContainText('櫻坂46')
   await expect(second).not.toContainText('日向坂46')
-  await expect(second.getByText('Login failed or cancelled')).toHaveCount(0)
+  await expect(second.getByText("The sign-in didn't go through this time. Please try once more.")).toHaveCount(0)
   await shot(page, 'login-sakurazaka46')
 })
 
@@ -101,12 +101,12 @@ test('setup and a sequential first sync', async ({ page }) => {
   await setup.getByRole('button', { name: 'Browse' }).click()
   await expect(setup.getByLabel('Output Folder Path')).toHaveValue('C:\\SakaDesk-データ')
   await setup.getByRole('button', { name: 'Start Using SakaDesk' }).click()
-  const sync = page.getByRole('dialog', { name: /^Phase/ })
+  const sync = page.getByRole('dialog', { name: /^Scanning Groups|^Reading messages|^Saving media/ })
   await expect(sync.getByText('5 / 20')).toBeVisible({ timeout: 10000 })
   await shot(page, 'sync-running')
   // The first sync runs in the app's own service order (櫻坂46 before 日向坂46), not the click order.
   state.progress.sakurazaka46 = MEDIA
-  await expect(page.getByText('Downloading media... Please do not close the app.')).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText(/^Saving photos, videos and voice\./)).toBeVisible({ timeout: 10000 })
   await shot(page, 'sync-media')
   state.progress.sakurazaka46 = COMPLETE
   await expect(page.getByText(/\(2\/2\)/)).toBeVisible({ timeout: 10000 })

@@ -5,6 +5,7 @@ Uses platform-appropriate paths for Windows deployment.
 """
 
 import asyncio
+import os
 import sys
 import threading
 import time
@@ -18,7 +19,7 @@ from backend.services.platform import (
     get_settings_path,
     get_default_output_dir as _platform_default_output_dir,
 )
-from backend.services import autostart, desktop_bridge, output_dir_policy
+from backend.services import autostart, desktop_bridge, first_sync, output_dir_policy
 from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.memories import notify_scheduler
 from backend.services.auto_sync_scheduler import wake_scheduler
@@ -178,11 +179,6 @@ class SettingsUpdate(BaseModel):
         return value
 
 
-class FreshCheckResponse(BaseModel):
-    is_fresh: bool  # True if output folder is empty or doesn't exist
-    output_dir: str
-
-
 # Settings that change when the auto-sync scheduler should next run.
 _SCHEDULE_KEYS = ("auto_sync_enabled", "sync_interval_minutes", "adaptive_sync_enabled")
 
@@ -197,14 +193,18 @@ _MEMORIES_NOTIFY_KEYS = (
 )
 
 
+def _saved_or_default_output_dir(config: dict[str, Any]) -> str:
+    """The saved ``output_dir`` text exactly (POST compares against it), else the default."""
+    saved = config.get("output_dir")
+    if isinstance(saved, str) and saved.strip():
+        return saved
+    return get_default_output_dir()
+
+
 def _settings_response(config: dict[str, Any]) -> SettingsResponse:
     """Build the response from a loaded config (defaults already merged)."""
-    saved = config.get("output_dir")
     return SettingsResponse(
-        # The saved text exactly (POST compares against it), else the default.
-        output_dir=saved
-        if isinstance(saved, str) and saved.strip()
-        else get_default_output_dir(),
+        output_dir=_saved_or_default_output_dir(config),
         auto_sync_enabled=config["auto_sync_enabled"],
         sync_interval_minutes=config["sync_interval_minutes"],
         adaptive_sync_enabled=config["adaptive_sync_enabled"],
@@ -319,6 +319,26 @@ def _output_dir_refused(reason: str, source: str) -> HTTPException:
     )
 
 
+def _output_dir_source(raw: str, current: object) -> str:
+    """Why a page may name the folder ``raw``, or raise HTTP 400 ``not_picked``.
+
+    ``current`` (the saved value), ``default`` or ``picker`` (a fresh, unused
+    pick, which this does not use up). ``current`` is the saved ``output_dir``
+    as loaded. No filesystem call.
+    """
+    if (
+        isinstance(current, str)
+        and current
+        and output_dir_policy.same_dir(raw, current)
+    ):
+        return "current"
+    if output_dir_policy.same_dir(raw, get_default_output_dir()):
+        return "default"
+    if output_dir_policy.has_grant(raw):
+        return "picker"
+    raise _output_dir_refused("not_picked", "api")
+
+
 async def _accept_output_dir(raw: str) -> Optional[str]:
     """The value to save for a requested ``output_dir``, ``None`` for "keep what is saved", or raise HTTP 400 (security audit 2026-11-13).
 
@@ -339,32 +359,64 @@ async def _accept_output_dir(raw: str) -> Optional[str]:
     (``reason``, ``source``); never the path.
     """
     config = await _store_load()
-    current = config.get("output_dir")
-    if (
-        isinstance(current, str)
-        and current
-        and output_dir_policy.same_dir(raw, current)
-    ):
+    source = _output_dir_source(raw, config.get("output_dir"))
+    if source == "current":
         logger.info("output_dir_accepted", source="current")
         return None
-    if output_dir_policy.same_dir(raw, get_default_output_dir()):
-        source = "default"
-        candidate = raw
-    elif output_dir_policy.has_grant(raw):
-        source = "picker"
-        # Atomic and authoritative: the has_grant above is only a cheap early exit.
+    candidate = raw
+    if source == "picker":
+        # Atomic and authoritative: has_grant is only a cheap early exit.
         granted = output_dir_policy.take_grant(raw)
         if granted is None:
             raise _output_dir_refused("not_picked", "api")
         candidate = granted
-    else:
-        raise _output_dir_refused("not_picked", "api")
     try:
         value = await asyncio.to_thread(output_dir_policy.check_output_dir, candidate)
     except output_dir_policy.OutputDirRejected as e:
         raise _output_dir_refused(e.reason, source) from None
     logger.info("output_dir_accepted", source=source)
     return value
+
+
+@router.get("/free-space")
+async def get_free_space(path: Optional[str] = None) -> dict[str, Any]:
+    """Free space on the drive of ``path`` (default: the saved or default output folder).
+
+    A sent ``path`` must be one ``POST /api/settings`` could save: the saved
+    folder (no check), or the default folder or a fresh pick that passes
+    ``output_dir_policy.lexical_problem`` and ``deep_problem``; else 400
+    ``output_dir_rejected`` with that ``reason``. Nothing is created or written
+    (so ``not_writable`` is never answered) and a pick is not used up.
+
+    Answers ``{"path", "free_bytes", "total_bytes", "low"}``; ``path`` is the
+    one sent, or the folder used. The figures are null, and ``low`` False, when
+    the drive cannot be read. It only warns. Logs ``free_space_checked``
+    (``free_gb``, ``low``) at debug; never the path.
+    """
+    config = await _store_load()
+    if path is None:
+        folder = _saved_or_default_output_dir(config)
+    else:
+        folder = path
+        source = _output_dir_source(path, config.get("output_dir"))
+        if source != "current":
+            # The refusing part of check_output_dir, without its write probe.
+            reason = output_dir_policy.lexical_problem(path) or await asyncio.to_thread(
+                output_dir_policy.deep_problem, path
+            )
+            if reason is not None:
+                raise _output_dir_refused(reason, source)
+    free, total = await asyncio.to_thread(
+        output_dir_policy.free_space, Path(os.path.normpath(folder))
+    )
+    fields = output_dir_policy.space_log_fields(free)
+    logger.debug("free_space_checked", **fields)
+    return {
+        "path": folder,
+        "free_bytes": free,
+        "total_bytes": total,
+        "low": fields["low"],
+    }
 
 
 @router.post("", response_model=SettingsResponse)
@@ -376,6 +428,10 @@ async def update_settings(update: SettingsUpdate):
     answers 400 ``{"detail": {"code": "output_dir_rejected", "reason": ...}}``
     and nothing in the request is saved. Posting the saved folder leaves
     ``output_dir`` untouched; saving a new one forgets every other pick.
+
+    The save that first sets ``is_configured``, and every accepted change of
+    folder, then recognises an archive already there
+    (``first_sync.recognise_saved_folder``).
 
     Every accepted field is saved in one write, or none is. A null field is
     ignored, except ``translation_target_language``: sent as null it is cleared.
@@ -391,18 +447,24 @@ async def update_settings(update: SettingsUpdate):
     call_popup_change: Optional[bool] = None
     schedule_changed = False
     memories_notify_changed = False
+    first_setup = False
 
     def _apply(config: dict) -> None:
         nonlocal autostart_change, call_popup_change, schedule_changed
-        nonlocal memories_notify_changed
+        nonlocal memories_notify_changed, first_setup
+        was_configured = bool(config.get("is_configured"))
         before = tuple(config.get(key) for key in _SCHEDULE_KEYS)
         notify_before = tuple(config.get(key) for key in _MEMORIES_NOTIFY_KEYS)
         notifications_before = config.get("notifications_enabled")
         if new_output_dir is not None:
             config["output_dir"] = new_output_dir
             config["is_configured"] = True
+            # In the same write: what was recognised belongs to the old folder.
+            config.pop(first_sync.GATE_KEY, None)
+            config.pop(first_sync.UNSETTLED_KEY, None)
         elif update.output_dir is not None:
             config["is_configured"] = True  # the saved folder, confirmed; not rewritten
+        first_setup = not was_configured and bool(config.get("is_configured"))
         if update.auto_sync_enabled is not None:
             config["auto_sync_enabled"] = update.auto_sync_enabled
         if update.sync_interval_minutes is not None:
@@ -454,6 +516,10 @@ async def update_settings(update: SettingsUpdate):
 
     config = await _store_update(_apply)
 
+    if first_setup or new_output_dir is not None:
+        # Before the scheduler is woken, so no sync runs in between.
+        await first_sync.recognise_saved_folder(config)
+
     if new_output_dir is not None:
         output_dir_policy.clear_grants()  # a pick is for one save
 
@@ -481,27 +547,6 @@ async def update_settings(update: SettingsUpdate):
     return await _with_real_autostart(
         _settings_response(config), applied=autostart_applied
     )
-
-
-@router.get("/fresh", response_model=FreshCheckResponse)
-async def check_fresh_install():
-    """Check if output folder is empty (fresh install)."""
-    config = await _store_load()
-    output_path = output_dir_value(
-        config.get("output_dir"), Path(get_default_output_dir())
-    )
-
-    # Fresh if: doesn't exist, is empty, or only has sync_metadata.json
-    is_fresh = True
-    if output_path.exists():
-        contents = list(output_path.iterdir())
-        # Filter out metadata files
-        data_contents = [
-            c for c in contents if c.name not in ("sync_metadata.json", ".gitkeep")
-        ]
-        is_fresh = len(data_contents) == 0
-
-    return FreshCheckResponse(is_fresh=is_fresh, output_dir=str(output_path))
 
 
 class _PickerUnavailable(Exception):

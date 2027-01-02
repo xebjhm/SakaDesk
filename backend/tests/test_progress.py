@@ -190,3 +190,114 @@ class TestHonestProgress:
         time_machine.shift(120)  # stalled
         status = p.get_status()
         assert status["speed"] == pytest.approx(200 / 140, rel=0.01)
+
+
+class TestResumed:
+    """Files that were on disk before the phase move the bar, not the speed."""
+
+    def _resuming(self, total: int, saved: int) -> SyncProgress:
+        p = SyncProgress()
+        p.start_phase("resuming", "Finishing Earlier Downloads", 1, total, "files")
+        p.set_resumed(saved)
+        p.set_completed(saved)
+        return p
+
+    def test_resuming_phase_has_an_eta_and_resumed_resets_on_the_next_phase(
+        self, time_machine
+    ):
+        time_machine.move_to("2026-11-10T00:00:00Z", tick=False)
+        p = self._resuming(1000, 600)
+        for i in range(1, 41):
+            time_machine.shift(0.5)
+            p.set_completed(600 + i)
+        status = p.get_status()
+        assert (status["completed"], status["resumed"]) == (640, 600)
+        assert status["speed"] == pytest.approx(2.0)
+        assert status["eta_reason"] is None
+        assert 178 <= status["eta_seconds"] <= 181  # 360 left, 2 per second
+        p.start_phase("syncing", "Collecting Metadata", 2, 5, "members")
+        assert p.get_status()["resumed"] == 0
+
+    def test_resumed_files_are_no_evidence_for_an_eta(self, time_machine):
+        time_machine.move_to("2026-11-10T00:00:00Z", tick=False)
+        p = self._resuming(1000, 600)
+        time_machine.shift(12)
+        status = p.get_status()
+        assert status["speed"] == 0
+        assert (status["eta_seconds"], status["eta_reason"]) == (None, "warming_up")
+        p.set_completed(610)  # long enough, but only ten files of its own
+        assert p.get_status()["eta_reason"] == "warming_up"
+
+    def test_the_average_after_a_stall_leaves_resumed_files_out(self, time_machine):
+        time_machine.move_to("2026-11-10T00:00:00Z", tick=False)
+        p = self._resuming(1000, 600)
+        for i in range(1, 41):
+            time_machine.shift(0.5)
+            p.set_completed(600 + i)
+        time_machine.shift(60)  # no sample is left in the window
+        assert p.get_status()["speed"] == pytest.approx(40 / 80)
+
+    @pytest.mark.parametrize("end", ["complete", "error", "reset", "set_queued"])
+    def test_resumed_is_zero_once_the_phase_is_over(self, end):
+        p = self._resuming(10, 6)
+        assert p.get_status()["resumed"] == 6
+        args = {"error": ("network",), "set_queued": (1,)}.get(end, ())
+        getattr(p, end)(*args)
+        assert p.get_status()["resumed"] == 0
+
+
+# ── messages read within one room ───────────────────────────────────
+
+
+def test_read_counts_messages_and_starts_again_with_each_phase():
+    from backend.api.progress import SyncProgress
+
+    p = SyncProgress()
+    p.start_phase("syncing", "Reading", 2, 4, "members")
+    assert p.get_status()["read"] == 0
+    p.add_read(100)
+    p.add_read(53)
+    status = p.get_status()
+    assert (status["read"], status["completed"]) == (153, 0)
+    p.start_phase("downloading", "Saving", 3, 10, "files")
+    assert p.get_status()["read"] == 0
+
+
+def test_read_is_zero_once_the_run_is_over():
+    from backend.api.progress import SyncProgress
+
+    p = SyncProgress()
+    p.start_phase("syncing", "Reading", 2, 4, "members")
+    p.add_read(9)
+    p.error("boom")
+    assert p.get_status()["read"] == 0
+    p.reset()
+    assert p.get_status()["read"] == 0
+
+
+def test_page_counter_adds_only_what_each_page_brought():
+    import pytest
+
+    from backend.api.progress import SyncProgress
+    from backend.services.sync_service import _page_counter
+
+    p = SyncProgress()
+    p.start_phase("syncing", "Reading", 2, 2, "members")
+    checks: list[int] = []
+    first = _page_counter(p, lambda: checks.append(1))
+    second = _page_counter(p, lambda: checks.append(2))
+    first("2027-01-01T00:00:00Z", 100)
+    second("2027-01-01T00:00:00Z", 40)
+    first("2026-12-31T00:00:00Z", 250)
+    first("2026-12-30T00:00:00Z", 250)  # a page with nothing new
+    first(None, None)  # nothing usable: no count, no error
+    assert p.get_status()["read"] == 290
+    assert checks == [1, 2, 1, 1, 1]
+
+    def full() -> None:
+        raise OSError("full")
+
+    stopped = _page_counter(p, full)
+    with pytest.raises(OSError):
+        stopped("2027-01-01T00:00:00Z", 999)
+    assert p.get_status()["read"] == 290

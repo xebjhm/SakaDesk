@@ -304,9 +304,15 @@ def test_sakadesk_requires_the_pysaka_with_contained_downloads_and_quiet_syncs()
     and sign-in code imports (``BlogListError``, ``BlogDetailError``,
     ``SkippedPost``, ``CredentialStoreError``, ``SyncManager.given_up_media``,
     ``SyncManager.sync_state_problem``). 0.5.1 has ``MediaRun`` and
-    ``SyncManager.settle_media_run``, which the media phase of a sync uses."""
+    ``SyncManager.settle_media_run``, which the media phase of a sync uses. 0.5.2
+    drops the ``platform`` argument of ``Client``, which SakaDesk never passed.
+    0.5.3 has what an interrupted sync continues with and what names its failures
+    (``StorageFullError``, ``MediaCursorTracker``, ``SyncManager.save_owed_media``,
+    ``load_owed_media``, ``clear_owed_media``, the ``on_failure`` argument of
+    ``BrowserAuth.login``); it is the version the lock and a developer's editable
+    checkout resolve to."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "pysaka==0.5.1" in pyproject["project"]["dependencies"]
+    assert "pysaka==0.5.3" in pyproject["project"]["dependencies"]
 
 
 # --- R3 Task 9: the face stack in the Windows build -------------------------

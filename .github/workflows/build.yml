@@ -235,7 +235,7 @@ jobs:
       working-directory: ./frontend
       env:
         SAKADESK_E2E_UV_RUN: uv run --no-sources
-      run: npx playwright test e2e/csp.spec.ts e2e/launch-auth.spec.ts e2e/entry-flow.spec.ts
+      run: npx playwright test e2e/csp.spec.ts e2e/launch-auth.spec.ts e2e/entry-flow.spec.ts e2e/first-run-gate.spec.ts
 
     - name: Upload the Playwright report
       if: failure()

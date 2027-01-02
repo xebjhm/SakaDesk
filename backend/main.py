@@ -46,6 +46,12 @@ from backend.services.report_trail import attach_trail  # noqa: E402
 
 attach_trail(log_dir)
 
+# Which versions and what kind of machine this log is from, before the imports
+# below can fail.
+from backend.services.desktop_runtime import log_app_start_info  # noqa: E402
+
+log_app_start_info()
+
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402
@@ -88,6 +94,7 @@ from backend.api import (  # noqa: E402
     session,
     usage_notes as usage_notes_api,
     window as window_api,
+    app as app_api,
 )
 from backend.api_no_store import ApiNoStoreMiddleware  # noqa: E402
 from backend.security_headers import DOCS_CSP, AppWithSecurityHeaders  # noqa: E402
@@ -360,6 +367,18 @@ async def lifespan(app: FastAPI):
 
     if not await asyncio.to_thread(_acquire_data_lock):
         logger.warning("data_dir_lock_acquire_timed_out", waited_s=DATA_LOCK_TIMEOUT_S)
+
+    # Before any start-up job: an install that synced before the first-sync
+    # marker existed gets it, once, so it is never read as new.
+    from backend.api.auth import auth_service
+    from backend.services.first_sync import recognise_existing_installs
+
+    try:
+        await recognise_existing_installs(auth_service.stored_sign_ins)
+    except Exception as exc:
+        logger.warning(
+            "first_sync_gate_migration_failed", error_type=type(exc).__name__
+        )
 
     # Register every data-dir writer's stop hook so shutdown can quiesce them
     # all before releasing the lock above. Reset first: the TestClient (and a
@@ -676,9 +695,12 @@ app = AppWithSecurityHeaders(
 from backend.api.errors import (  # noqa: E402
     CodedHTTPException,
     coded_http_exception_handler,
+    unhandled_request_handler,
 )
 
 app.add_exception_handler(CodedHTTPException, coded_http_exception_handler)
+# Anything no route handled: a log line and a coded 500.
+app.add_exception_handler(Exception, unhandled_request_handler)
 
 
 def _is_own_origin(origin: str, host: str) -> bool:
@@ -813,6 +835,7 @@ app.include_router(client_log.router)
 app.include_router(archive.router)
 app.include_router(ui_state.router)
 app.include_router(window_api.router)
+app.include_router(app_api.router)
 app.include_router(call_popup.router)
 app.include_router(blogs.router, prefix="/api/blogs", tags=["blogs"])
 app.include_router(search.router, prefix="/api/search", tags=["search"])

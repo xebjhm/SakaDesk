@@ -80,34 +80,6 @@ async def test_update_settings(client, isolated_settings):
 
 
 @pytest.mark.asyncio
-async def test_check_fresh_install(client, isolated_settings):
-    """Test fresh install detection logic."""
-    # First set an output dir that exists
-    tmp_output = isolated_settings.parent / "test_output"
-    tmp_output.mkdir()
-
-    # Write settings with this output dir
-    isolated_settings.write_text(
-        json.dumps({"output_dir": str(tmp_output)}), encoding="utf-8"
-    )
-
-    # Case 1: Empty directory → fresh
-    response = client.get("/api/settings/fresh")
-    assert response.status_code == 200
-    assert response.json()["is_fresh"] is True
-
-    # Case 2: Only metadata file → still fresh
-    (tmp_output / "sync_metadata.json").write_text("{}")
-    response = client.get("/api/settings/fresh")
-    assert response.json()["is_fresh"] is True
-
-    # Case 3: Has actual data → not fresh
-    (tmp_output / "some_folder").mkdir()
-    response = client.get("/api/settings/fresh")
-    assert response.json()["is_fresh"] is False
-
-
-@pytest.mark.asyncio
 async def test_incoming_call_enabled_defaults_true(client, isolated_settings):
     response = client.get("/api/settings")
     assert response.status_code == 200

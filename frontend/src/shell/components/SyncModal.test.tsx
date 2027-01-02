@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { SyncModal } from './SyncModal';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { LiveSyncModal, SyncModal, type SyncGateActions } from './SyncModal';
+import { resetSyncProgressStore, setActiveProgress, setServiceProgress } from '../syncProgressStore';
 import type { SyncProgress } from '../../features/messages/MessagesFeature';
 
 // Mock i18n to return the key as-is (with interpolation params ignored)
@@ -50,8 +51,9 @@ describe('SyncModal', () => {
 
     it('shows phase name via t() key for scanning phase', () => {
         render(<SyncModal syncProgress={baseProgress} />);
-        // The header calls t('sync.phase', ...) which our mock returns as 'sync.phase'
-        expect(screen.getByText('sync.phase')).toBeInTheDocument();
+        // The step line below has the number, so the title is the phase name alone.
+        expect(screen.getByText('sync.phaseScanning')).toBeInTheDocument();
+        expect(screen.queryByText('sync.phase')).toBeNull();
     });
 
     it('shows download phase with media warning', () => {
@@ -349,6 +351,178 @@ describe('SyncModal', () => {
             expect(screen.queryByText('sync.complete')).toBeNull();
             expect(screen.queryByText('sync.syncComplete')).toBeNull();
             expect(screen.queryByText('100%')).toBeNull();
+        });
+    });
+
+    describe('gate mode: a first sync that is not complete', () => {
+        const gate = (over: Partial<SyncGateActions> = {}): SyncGateActions => ({
+            onReport: vi.fn(), onSignIn: vi.fn(), onSignOut: vi.fn(), onQuit: vi.fn(),
+            signInNeeded: false, checking: false, quit: 'idle', ...over,
+        });
+        /** The names of the buttons, in order. */
+        const buttons = () => screen.getAllByRole('button').map((b) => b.textContent);
+        const QUIET = ['sync.gate.signOut', 'sync.gate.quit'];
+        // Handed over although the app does not: gate mode must not use them.
+        const exits = { onClose: vi.fn(), onCancel: vi.fn() };
+
+        it.each<SyncProgress>([
+            baseProgress,
+            { state: 'queued', phase: 'queued', queue_position: 1 },
+        ])('offers neither Cancel nor Done while running ($state)', (syncProgress) => {
+            render(<SyncModal {...exits} onRetry={vi.fn()} gate={gate()} syncProgress={syncProgress} />);
+            expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+        });
+
+        it.each(['storage', 'network', 'rate_limited', 'server_error', 'sync_failed', 'start_failed', 'cancelled', 'sequence_partial', null])(
+            'a failure (%s) offers Retry, Report, Sign out and Quit', (detail_code) => {
+                const onRetry = vi.fn();
+                const actions = gate();
+                render(<SyncModal {...exits} onRetry={onRetry} gate={actions} syncProgress={{ state: 'error', detail_code }} />);
+                expect(buttons()).toEqual(['reportFlow.menu', 'common.retry', ...QUIET]);
+                fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+                expect(onRetry).toHaveBeenCalledOnce();
+                fireEvent.click(screen.getByRole('button', { name: 'reportFlow.menu' }));
+                expect(actions.onReport).toHaveBeenCalledOnce();
+                fireEvent.click(screen.getByRole('button', { name: 'sync.gate.signOut' }));
+                expect(actions.onSignOut).toHaveBeenCalledOnce();
+                fireEvent.click(screen.getByRole('button', { name: 'sync.gate.quit' }));
+                expect(actions.onQuit).toHaveBeenCalledOnce();
+            });
+
+        it.each(['session_expired', 'refresh_failed'])('an expired session (%s) offers Sign in again and no Retry', (detail_code) => {
+            const actions = gate();
+            render(<SyncModal {...exits} onRetry={vi.fn()} gate={actions} syncProgress={{ state: 'error', detail_code }} />);
+            expect(buttons()).toEqual(['reportFlow.menu', 'sync.gate.signIn', ...QUIET]);
+            fireEvent.click(screen.getByRole('button', { name: 'sync.gate.signIn' }));
+            expect(actions.onSignIn).toHaveBeenCalledOnce();
+        });
+
+        it('offers Sign in again after any failure when only a login helps', () => {
+            render(<SyncModal onRetry={vi.fn()} gate={gate({ signInNeeded: true })} syncProgress={{ state: 'error', detail_code: 'sequence_partial', failed: 1, total: 2 }} />);
+            expect(buttons()).toEqual(['reportFlow.menu', 'sync.gate.signIn', ...QUIET]);
+        });
+
+        it.each<SyncProgress>([
+            { ...baseProgress, state: 'complete', phase: 'complete', completed: 20, total: 20 },
+            { state: 'idle' },
+        ])('a run that ended without an error ($state) is not called complete, and can be tried again', (syncProgress) => {
+            render(<SyncModal {...exits} onRetry={vi.fn()} gate={gate()} syncProgress={syncProgress} />);
+            expect(screen.getByRole('dialog', { name: 'sync.gate.endedTitle' })).toBeInTheDocument();
+            expect(screen.getByText('sync.gate.endedDetail')).toBeInTheDocument();
+            expect(screen.queryByText('sync.incompleteTitle')).toBeNull();
+            expect(screen.queryByText('sync.incompleteDetail')).toBeNull();
+            expect(screen.queryByText('sync.complete')).toBeNull();
+            expect(screen.queryByText('sync.syncComplete')).toBeNull();
+            expect(screen.queryByText('100%')).toBeNull();
+            expect(buttons()).toEqual(['reportFlow.menu', 'common.retry', ...QUIET]);
+        });
+
+        it('a run that left rooms out keeps their count', () => {
+            render(<SyncModal onRetry={vi.fn()} gate={gate()} syncProgress={{ state: 'complete', phase: 'complete', detail: 'rooms line', detail_code: 'incomplete' }} />);
+            expect(screen.getByTestId('sync-left-out')).toHaveTextContent('rooms line');
+        });
+
+        it('until the end of a run has been checked it waits, and says neither complete nor left out', () => {
+            render(<SyncModal {...exits} onRetry={vi.fn()} gate={gate({ checking: true })} syncProgress={{ ...baseProgress, state: 'complete', phase: 'complete' }} />);
+            expect(screen.getByRole('dialog', { name: 'sync.progress' })).toBeInTheDocument();
+            expect(screen.getByText('sync.pleaseWait')).toBeInTheDocument();
+            expect(screen.queryByText('sync.complete')).toBeNull();
+            expect(screen.queryByText('sync.gate.endedTitle')).toBeNull();
+            expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+        });
+
+        it('Retry moves the focus to the dialog, as the button goes', () => {
+            render(<SyncModal onRetry={vi.fn()} gate={gate()} syncProgress={{ state: 'error', detail_code: 'network' }} />);
+            const retry = screen.getByRole('button', { name: 'common.retry' });
+            retry.focus();
+            fireEvent.click(retry);
+            expect(screen.getByRole('dialog')).toHaveFocus();
+        });
+
+        it('waiting has Report and the quiet row; waiting for a login has Sign in again', () => {
+            const { rerender } = render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} gate={gate()} onRetry={vi.fn()} />);
+            expect(screen.getByRole('dialog', { name: 'sync.preparing' })).toBeInTheDocument();
+            expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+            rerender(<LiveSyncModal screen={{ service: 'a', state: 'sign_in' }} gate={gate()} onRetry={vi.fn()} />);
+            expect(screen.getByText('sync.sessionExpired')).toBeInTheDocument();
+            expect(buttons()).toEqual(['reportFlow.menu', 'sync.gate.signIn', ...QUIET]);
+        });
+
+        describe('a wait of some length', () => {
+            beforeEach(() => { vi.useFakeTimers(); });
+            afterEach(() => { vi.useRealTimers(); });
+            const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+            it('for the sign-in says what it waits for, after a moment', () => {
+                render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} signInPending gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.queryByText('sync.gate.signInPending')).toBeNull();
+                pass(3_100);
+                expect(screen.getByText('sync.gate.signInPending')).toBeInTheDocument();
+                pass(10_000);
+                expect(screen.getByText('sync.gate.signInPending')).toBeInTheDocument();
+                expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+            });
+
+            it('for a start says nothing about the sign-in', () => {
+                render(<LiveSyncModal screen={{ service: 'a', state: 'waiting' }} gate={gate()} onRetry={vi.fn()} />);
+                pass(13_000);
+                expect(screen.queryByText('sync.gate.signInPending')).toBeNull();
+            });
+        });
+
+        it.each([[true, 'sync.gate.stallHint'], [false, 'sync.stallHint']])('a quiet sync (gate mode: %s) says %s', (gated, hint) => {
+            vi.useFakeTimers();
+            try {
+                render(<SyncModal {...exits} gate={gated ? gate() : undefined} syncProgress={baseProgress} />);
+                act(() => { vi.advanceTimersByTime(60_000); });
+                expect(screen.getByText(hint)).toBeInTheDocument();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        describe('fed from the store it shows the group on show, not what was shown last', () => {
+            const sequentialSyncInfo = { total: 2, currentIndex: 0, currentService: 'a', services: ['a', 'b'] };
+            beforeEach(() => {
+                setActiveProgress({ state: 'complete', phase: 'complete' });
+                setServiceProgress({ a: { state: 'complete', phase: 'complete' }, b: { state: 'error', detail_code: 'network' } });
+            });
+            afterEach(resetSyncProgressStore);
+
+            it('a failure in its own words', () => {
+                render(<LiveSyncModal screen={{ service: 'b', state: 'failed' }} gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.getByText('sync.failedNetwork')).toBeInTheDocument();
+                expect(buttons()).toEqual(['reportFlow.menu', 'common.retry', ...QUIET]);
+            });
+
+            it('a run that nothing is known about any more as a lost connection', () => {
+                render(<LiveSyncModal screen={{ service: 'c', state: 'failed' }} gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.getByText('sync.lostConnection')).toBeInTheDocument();
+                expect(buttons()).toEqual(['reportFlow.menu', 'common.retry', ...QUIET]);
+            });
+
+            it('between two groups of a sequence it waits, and Report stays', () => {
+                render(<LiveSyncModal screen={{ service: 'a', state: 'running' }} sequentialSyncInfo={sequentialSyncInfo} gate={gate()} onRetry={vi.fn()} />);
+                expect(screen.getByText('sync.pleaseWait')).toBeInTheDocument();
+                expect(screen.queryByText('sync.gate.endedTitle')).toBeNull();
+                expect(buttons()).toEqual(['reportFlow.menu', ...QUIET]);
+            });
+        });
+
+        it('Quit is busy while it runs and says what to do when it is not possible', () => {
+            const { rerender } = render(<SyncModal gate={gate({ quit: 'busy' })} syncProgress={baseProgress} />);
+            expect(screen.getByRole('button', { name: 'sync.gate.quit' })).toHaveAttribute('aria-busy', 'true');
+            expect(screen.getByText('sync.gate.quitHint')).toBeInTheDocument();
+            rerender(<SyncModal gate={gate({ quit: 'unavailable' })} syncProgress={baseProgress} />);
+            expect(screen.getByRole('button', { name: 'sync.gate.quit' })).not.toHaveAttribute('aria-busy');
+            expect(screen.getByText('sync.gate.quitUnavailable')).toBeInTheDocument();
+        });
+
+        it('outside gate mode the dialog still has Cancel and Done, and none of these', () => {
+            const { rerender } = render(<SyncModal {...exits} syncProgress={baseProgress} />);
+            expect(buttons()).toEqual(['common.cancel']);
+            rerender(<SyncModal {...exits} onRetry={vi.fn()} syncProgress={{ state: 'error', detail_code: 'network' }} />);
+            expect(buttons()).toEqual(['common.done', 'common.retry']);
         });
     });
 });

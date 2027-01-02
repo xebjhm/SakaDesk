@@ -9,7 +9,8 @@ import structlog
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from pysaka import RefreshFailedError, SessionExpiredError
-from backend.services import session_alert
+from backend.api.errors import CodedHTTPException
+from backend.services import first_sync, session_alert
 from backend.services.sync_service import SyncService
 from backend.services.service_utils import validate_service
 from backend.services.shutdown_state import is_shutting_down
@@ -21,6 +22,7 @@ from backend.services.sync_coordinator import (
     failure_code,
     get_coordinator,
 )
+from backend.services.settings_store import load_config
 from backend.services.sync_launcher import launch
 from backend.services.tray_tooltip import schedule_refresh
 from backend.api.progress import progress_manager
@@ -45,10 +47,9 @@ async def run_sync_task(service: str, include_inactive: bool, force_resync: bool
 
     Only a sync that completed (``start_sync`` returned True) counts: it calls
     ``session_alert.clear_unless_expired`` (resets strikes and cooldown and
-    removes a ``refresh_failed`` mark; an ``expired`` mark stays, because pysaka
-    reads a persistent 401/403 as "no groups"). A no-op (already running, not
-    configured) or a swallowed generic failure logs
-    ``sync_session_success_skipped`` instead.
+    removes a ``refresh_failed`` mark; an ``expired`` mark stays until a login
+    or logout). A no-op (already running, not configured) or a swallowed generic
+    failure logs ``sync_session_success_skipped`` instead.
     """
     sync_service = get_sync_service(service)
     progress = progress_manager.get(service)
@@ -135,6 +136,21 @@ def _enqueue_response(service: str, result, running_detail: str) -> dict:
     return {"status": result.result, "service": service, "position": result.position}
 
 
+async def _refuse_if_folder_missing(endpoint: str) -> None:
+    """409 ``folder_missing`` while the output folder is missing
+    (``first_sync.archive_folder_missing``): a sync would make it again, empty."""
+    if await first_sync.archive_folder_missing(await load_config()):
+        logger.warning("sync_refused", endpoint=endpoint, reason="folder_missing")
+        raise CodedHTTPException(409, "folder_missing", "output folder missing")
+
+
+@router.get("/first-status")
+async def get_first_status():
+    """Per service: ``complete``, ``pending``, ``unknown`` or ``folder_missing``
+    (see ``first_sync.first_status``)."""
+    return await first_sync.first_status()
+
+
 @router.post("/start")
 async def start_sync(
     service: str = Query(..., description="Service to sync"),
@@ -144,11 +160,13 @@ async def start_sync(
     force_resync: bool = False,
 ):
     """Enqueue a sync (spec 2026-11-10 S1): ``status`` is ``started``, ``queued``
-    (with ``position``) or ``already_queued``; a running one answers 400."""
+    (with ``position``) or ``already_queued``; a running one answers 400, a
+    missing output folder 409 ``folder_missing``."""
     try:
         validate_service(service)
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
+    await _refuse_if_folder_missing("start")
 
     result = launch(
         service,
@@ -185,7 +203,8 @@ class StartAllRequest(BaseModel):
 @router.post("/start-all")
 async def start_all(body: StartAllRequest):
     """Enqueue several services as one sequence, in the fixed service order
-    (乃木坂46, 櫻坂46, 日向坂46, Yodel). Returns ``{sequence_id, results}``."""
+    (乃木坂46, 櫻坂46, 日向坂46, Yodel). Returns ``{sequence_id, results}``; a
+    missing output folder answers 409 ``folder_missing``."""
     if not body.services:
         raise HTTPException(status_code=400, detail="No services given")
     for service in body.services:
@@ -195,6 +214,7 @@ async def start_all(body: StartAllRequest):
             raise HTTPException(status_code=400, detail=f"Invalid service: {service}")
     if is_shutting_down():
         raise HTTPException(status_code=503, detail="Application is shutting down")
+    await _refuse_if_folder_missing("start_all")
     return get_coordinator().start_sequence(
         body.services, blocking=body.blocking, origin="api"
     )

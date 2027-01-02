@@ -111,4 +111,14 @@ describe('ConfirmDialog', () => {
         renderDialog({ logId: 'reveal_all', title: '全部' });
         expect(clientLog).toHaveBeenCalledWith('dialog', { surface: 'reveal_all', phase: 'open' });
     });
+
+    it('busy: stays open, its button loads, and neither Cancel nor Escape closes it', async () => {
+        const props = renderDialog({ busy: true });
+        expect(screen.getByRole('button', { name: 'はい' })).toHaveAttribute('aria-busy', 'true');
+        await userEvent.click(screen.getByRole('button', { name: 'はい' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await userEvent.keyboard('{Escape}');
+        expect(props.onConfirm).not.toHaveBeenCalled();
+        expect(props.onCancel).not.toHaveBeenCalled();
+    });
 });

@@ -16,12 +16,16 @@ const OTHER = 'sakurazaka46'
 // The main layout is not under test: a stub with the action of "Sync now" and the sign-in prop Messages gets.
 vi.mock('../core/layout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../core/layout')>()),
-  Layout: ({ messagesContent }: { messagesContent: ReactElement<{ onSyncNow: () => void; signInUnreadable?: boolean }> }) => (
+  Layout: ({ messagesContent }: { messagesContent: ReactElement<{ onSyncNow: () => void; signInUnreadable?: boolean; signedIn?: boolean; onSignIn: () => void }> }) => (
+    <>
     <button
       data-testid="layout-stub"
       data-sign-in-unreadable={String(messagesContent.props.signInUnreadable)}
+      data-signed-in={String(messagesContent.props.signedIn)}
       onClick={() => messagesContent.props.onSyncNow()}
     >stub-sync</button>
+    <button onClick={() => messagesContent.props.onSignIn()}>stub-sign-in</button>
+    </>
   ),
 }))
 vi.mock('../pages/LandingPage', () => ({
@@ -114,6 +118,21 @@ describe('the stored sign-in cannot be read', () => {
     await shows('connected')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: i18n.t('login.loginRequired') })).toBeNull())
   }, 15_000)
+
+  it('Messages is not told that the group is signed out, as that is unknown', async () => {
+    start()
+    const layout = await screen.findByTestId('layout-stub')
+    await shows('renewing')
+    expect(layout).toHaveAttribute('data-signed-in', 'undefined')
+  })
+
+  it('a group that is signed out is told so to Messages, which can open its sign-in', async () => {
+    status = { authenticated: false }
+    start()
+    expect(await screen.findByTestId('layout-stub')).toHaveAttribute('data-signed-in', 'false')
+    await userEvent.click(screen.getByText('stub-sign-in'))
+    expect(await screen.findByRole('dialog', { name: i18n.t('login.loginRequired') })).toBeInTheDocument()
+  })
 
   it('the first launch keeps its sign-in step', async () => {
     prefs['sakadesk-app-state'] = bundle([])
