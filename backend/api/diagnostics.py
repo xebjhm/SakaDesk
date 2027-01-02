@@ -18,7 +18,7 @@ from backend.services.log_excerpt import (
     crash_tail,
     entry_level,
     error_entries,
-    read_lines,
+    read_recent,
     withhold_exception_text,
 )
 from backend.services.messages_cache import get_messages_summary
@@ -135,7 +135,7 @@ class LogsSummary(BaseModel):
     joined with a line end.
     """
 
-    recent: list[str]  # Last 50 lines of debug.log
+    recent: list[str]  # Last 50 lines of debug.log; empty in an unknown format
     errors: list[str]  # Last entries at error level or above (max 50)
     warnings: list[str]  # Last entries at warning level (max 50)
 
@@ -144,9 +144,9 @@ class DiagnosticsResponse(BaseModel):
     """The whole answer of ``GET /api/diagnostics``.
 
     ``machine`` and ``sync`` are the two parts of ``diagnostics_facts.gather``;
-    ``sync`` is empty when it could not be gathered. ``crash`` is the scrubbed end of
-    the crash log, ``""`` when there is none. ``withheld`` says why the log and crash
-    text was left out because it could not be scrubbed
+    ``sync`` is empty when it could not be gathered, or not in time. ``crash`` is the
+    scrubbed end of the crash log, ``""`` when there is none. ``withheld`` says why the
+    log and crash text was left out because it could not be scrubbed
     (``report.RedactionUnavailable.cause``), else ``None``.
     """
 
@@ -474,7 +474,8 @@ def _read_logs() -> tuple[LogsSummary, str, Optional[str]]:
     the third value is the refusal's cause (else ``None``). Any other failure gives
     ``logs_unreadable`` as the only recent line. Errors and warnings come from
     error.log, or from debug.log when that cannot be read; each file is read from its
-    end (SD-BE-API-01).
+    end (SD-BE-API-01). There are no recent lines when debug.log is in a format that
+    is not known (``log_excerpt.read_recent``).
     """
     empty = LogsSummary(recent=[], errors=[], warnings=[])
     try:
@@ -486,7 +487,7 @@ def _read_logs() -> tuple[LogsSummary, str, Optional[str]]:
         # Over all that was read, not the last lines only: those can begin inside
         # the text of an exception.
         lines, text_withheld = withhold_exception_text(
-            read_lines(log_dir / "debug.log")
+            read_recent(log_dir / "debug.log")
         )
         recent = [scrub(line) for line in lines[-_MAX_SHOWN:]]
         entries = error_entries(log_dir, scrub, limit=_MAX_ENTRIES_READ)

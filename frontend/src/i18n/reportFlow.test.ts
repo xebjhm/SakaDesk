@@ -22,6 +22,7 @@ describe('report dialog strings', () => {
 
     it.each(Object.entries(locales))('%s names the button it asks to press again', (_code, locale) => {
         expect(locale.reportFlow.expired).toContain(locale.reportFlow.next);
+        expect(locale.reportFlow.attachUnavailableSettings).toContain(locale.reportFlow.next);
     });
 
     it.each(Object.entries(locales))('%s names GitHub where nothing is sent and in the notice', (_code, locale) => {
@@ -31,7 +32,7 @@ describe('report dialog strings', () => {
     });
 
     it.each(Object.entries(locales))('%s has every line about the diagnostics', (_code, locale) => {
-        for (const key of ['attach', 'attachHint', 'attached', 'attachedOmitted', 'attachUnavailable', 'githubNoAttachment', 'whatIsAdded', 'nothingAdded'] as const) {
+        for (const key of ['attach', 'attachHint', 'attached', 'attachedOmitted', 'attachUnavailable', 'attachUnavailableSettings', 'githubNoAttachment', 'whatIsAdded', 'nothingAdded'] as const) {
             expect(locale.reportFlow[key]).toBeTruthy();
         }
         expect(locale.reportFlow.attachedOmitted).toContain('{{count, number}}');

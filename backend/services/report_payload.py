@@ -196,6 +196,18 @@ def _cut_crash(diagnostics: dict[str, Any], over: int) -> int:
     return over
 
 
+def _shorten(diagnostics: dict[str, Any], over: int) -> None:
+    """Drop ``over`` bytes of log text in the order :func:`_fit` gives, or all of it.
+
+    Each dropped item is measured once; the body is not encoded again here.
+    """
+    over = _drop_oldest(diagnostics, "trail", KEPT_TRAIL_LINES, over)
+    over = _drop_oldest(diagnostics, "errors", KEPT_ERROR_ENTRIES, over)
+    over = _cut_crash(diagnostics, over)
+    over = _drop_oldest(diagnostics, "trail", 0, over)
+    _drop_oldest(diagnostics, "errors", 0, over)
+
+
 def _fit(payload: dict[str, Any]) -> bytes:
     """``payload`` encoded in at most :data:`MAX_BODY_BYTES`.
 
@@ -208,20 +220,26 @@ def _fit(payload: dict[str, Any]) -> bytes:
     4. the remaining trail lines, oldest first;
     5. the remaining error entries, oldest first.
 
-    ``omitted`` counts the lines, the entries and the crash characters dropped. The
-    person's text, the contact and the facts are never cut: a body still over the
-    limit, or one over it without ``diagnostics``, is refused with ``too_large``.
+    ``omitted`` counts the lines, the entries and the crash characters dropped. Once
+    is enough when what was dropped is measured right. Should the body still be over
+    the limit, ``report_fit_repeated`` (``over_bytes``) is logged as a warning and the
+    same is done again, until the body fits or none of the five is left. The person's
+    text, the contact and the facts are never cut: a body then still over the limit,
+    or one over it without ``diagnostics``, is refused with ``too_large``.
     """
     body = _encode(payload)
-    over = len(body) - MAX_BODY_BYTES
     diagnostics = payload.get("diagnostics")
-    if over > 0 and diagnostics is not None:
-        # Each dropped item is measured once; only the result is encoded again.
-        over = _drop_oldest(diagnostics, "trail", KEPT_TRAIL_LINES, over)
-        over = _drop_oldest(diagnostics, "errors", KEPT_ERROR_ENTRIES, over)
-        over = _cut_crash(diagnostics, over)
-        over = _drop_oldest(diagnostics, "trail", 0, over)
-        _drop_oldest(diagnostics, "errors", 0, over)
+    shortened = False
+    while (
+        len(body) > MAX_BODY_BYTES
+        and diagnostics is not None
+        and (diagnostics["trail"] or diagnostics["errors"] or diagnostics["crash"])
+    ):
+        over = len(body) - MAX_BODY_BYTES
+        if shortened:
+            logger.warning("report_fit_repeated", over_bytes=over)
+        _shorten(diagnostics, over)
+        shortened = True
         body = _encode(payload)
     if len(body) > MAX_BODY_BYTES:
         raise ReportRefused("too_large", 413)
@@ -342,13 +360,14 @@ def _render_diagnostics(diagnostics: dict[str, Any]) -> str:
 
     The headings are English in every language, for the person who reads the report.
     An empty part says ``(none)``; a shortened one ends with how much was left out,
-    counted in characters for the crash text.
+    counted in entries for the errors, in lines for the trail and in characters for
+    the crash text.
     """
     omitted = diagnostics["omitted"]
     crash = diagnostics["crash"]
     parts: list[tuple[str, list[str], int, str]] = [
         ("This PC and sync", _fact_lines(diagnostics["facts"]), 0, "lines"),
-        ("Recent errors", diagnostics["errors"], omitted["errors"], "lines"),
+        ("Recent errors", diagnostics["errors"], omitted["errors"], "entries"),
         ("Activity trail", diagnostics["trail"], omitted["trail"], "lines"),
         (
             "Last crash",

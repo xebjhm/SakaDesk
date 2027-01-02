@@ -241,7 +241,8 @@ describe('DiagnosticsModal', () => {
             expect(row('SakaDesk')).toHaveTextContent('v0.6.3');
             expect(row('pysaka')).toHaveTextContent('v0.5.3');
             expect(row('OS')).toHaveTextContent('Windows 11 (10.0.22631)');
-            expect(row('Language')).toHaveTextContent('ja-JP');
+            expect(row('Windows language')).toHaveTextContent('ja-JP');
+            expect(screen.queryByText('Language')).toBeNull();
             expect(row('Memory')).toHaveTextContent('32.0 GB');
             expect(row('Processors')).toHaveTextContent('12');
             expect(row('WebView2')).toHaveTextContent('131.0.2903.70');
@@ -292,6 +293,16 @@ describe('DiagnosticsModal', () => {
             expect(line.textContent).toBe(entry);
             expect(line).toHaveClass('text-console-error');
             expect(line.parentElement).toHaveClass('whitespace-pre-wrap');
+        });
+
+        it('the logs and the crash are Tab stops with a name and the same focus ring', async () => {
+            serve({ crash: 'ValueError' });
+            await open();
+            for (const name of ['Logs', 'Last crash']) {
+                const block = screen.getByRole('region', { name });
+                expect(block).toHaveAttribute('tabindex', '0');
+                expect(block).toHaveClass('overflow-y-auto', 'focus-visible:outline-none', 'focus-visible:ring-2', 'focus-visible:ring-accent');
+            }
         });
 
         it('withheld logs are explained, not shown empty', async () => {

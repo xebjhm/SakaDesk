@@ -24,6 +24,7 @@ export type AttachmentState = (typeof ATTACHMENT_STATES)[number];
 
 /**
  * A kept report. `text` is the readable form of `body`, both exactly as the backend returned them.
+ * `attachmentCause`: the backend's code for why the diagnostics are `unavailable`, else null.
  * `omitted`: how many older error entries and trail lines were left out of the diagnostics.
  */
 export interface ReportPreview {
@@ -33,6 +34,7 @@ export interface ReportPreview {
     canSend: boolean;
     githubUrl: string;
     attachment: AttachmentState;
+    attachmentCause: string | null;
     omitted: number;
 }
 
@@ -98,14 +100,14 @@ export async function requestPreview(draft: ReportDraft, locale: string, cancel:
             const reason = REFUSAL_CODES.find((code) => code === answer.code) ?? 'bad_answer';
             return { outcome: 'refused', reason };
         }
-        const { id, body, text, can_send: canSend, github_url: githubUrl, omitted } = answer;
+        const { id, body, text, can_send: canSend, github_url: githubUrl, attachment_cause: attachmentCause, omitted } = answer;
         const attachment = ATTACHMENT_STATES.find((state) => state === answer.attachment);
         if (typeof id !== 'string' || !id || typeof body !== 'string' || typeof text !== 'string' || !text
             || typeof canSend !== 'boolean' || typeof githubUrl !== 'string' || !githubUrl.startsWith(GITHUB)
-            || !attachment || typeof omitted !== 'number') {
+            || !attachment || (attachmentCause !== null && typeof attachmentCause !== 'string') || typeof omitted !== 'number') {
             return { outcome: 'refused', reason: 'bad_answer' };
         }
-        return { outcome: 'ok', preview: { id, body, text, canSend, githubUrl, attachment, omitted } };
+        return { outcome: 'ok', preview: { id, body, text, canSend, githubUrl, attachment, attachmentCause, omitted } };
     });
     return result.outcome === 'failed' ? { outcome: 'refused', reason: result.reason } : result;
 }

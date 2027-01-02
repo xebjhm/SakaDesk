@@ -1,5 +1,6 @@
 """Extended tests for diagnostics API endpoint (GET /api/diagnostics)."""
 
+import asyncio
 import json
 from datetime import datetime
 from unittest.mock import MagicMock, patch
@@ -258,7 +259,8 @@ class TestDiagnosticsScrubbing:
         log_dir = tmp_path / "logs"
         log_dir.mkdir()
         (log_dir / "debug.log").write_text(
-            f"[INFO] refreshed access token={jwt} done\n",
+            # A timestamp as in a real log: without one the line is not shown at all.
+            f"{STAMP} [INFO] refreshed access token={jwt} done\n",
             encoding="utf-8",
         )
         mock_settings.return_value = tmp_path / "nonexistent.json"
@@ -371,6 +373,26 @@ def test_facts_that_cannot_be_gathered_do_not_cost_the_rest(log_dir, monkeypatch
     }
 
 
+def test_sync_facts_that_never_come_do_not_hold_the_answer(log_dir, monkeypatch):
+    async def never():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(diagnostics.diagnostics_facts, "sync_facts", never)
+    monkeypatch.setattr(diagnostics.diagnostics_facts, "GATHER_TIMEOUT_S", 0.05)
+    with capture_logs() as logs:
+        response = client.get("/api/diagnostics")
+    assert response.status_code == 200
+    assert response.json()["sync"] == {}
+    assert response.json()["machine"]["app_version"]
+    (entry,) = [e for e in logs if e["event"] == "diagnostics_fact_unreadable"]
+    assert entry == {
+        "event": "diagnostics_fact_unreadable",
+        "log_level": "warning",
+        "fact": "sync",
+        "error_type": "TimeoutError",
+    }
+
+
 def test_an_error_keeps_its_traceback(log_dir):
     (log_dir / "error.log").write_text(
         f"{STAMP} [error    ] sync_failed [backend.x] code=7\n{TRACEBACK}"
@@ -395,6 +417,29 @@ def test_the_recent_lines_hold_no_exception_text(log_dir):
         f"{STAMP} [error    ] failed [backend.x]",
         *SHOWN_TRACEBACK.split("\n"),
     ]
+
+
+def test_log_lines_in_an_unknown_format_are_not_shown(log_dir):
+    """In a JSON line the text of an exception cannot be told from the rest."""
+    lines = [
+        json.dumps(
+            {"timestamp": STAMP, "level": "error", "exception": "ValueError: 花子 🌻"},
+            ensure_ascii=False,
+        )
+        for _ in range(3)
+    ]
+    (log_dir / "debug.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with capture_logs() as logs:
+        body = client.get("/api/diagnostics").json()
+    assert body["logs"] == {"recent": [], "errors": [], "warnings": []}
+    assert body["withheld"] is None
+    assert "花子" not in json.dumps(body, ensure_ascii=False)
+    (entry,) = [e for e in logs if e["event"] == "log_excerpt_unexpected_format"]
+    assert entry == {
+        "event": "log_excerpt_unexpected_format",
+        "source": "debug",
+        "log_level": "warning",
+    }
 
 
 def test_many_warnings_do_not_push_out_the_errors(log_dir):

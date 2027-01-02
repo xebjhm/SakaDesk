@@ -19,7 +19,7 @@ import os
 import platform
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Optional
 
 import structlog
 
@@ -31,6 +31,12 @@ logger = structlog.get_logger(__name__)
 # What is taken from a service's ``SyncProgress.get_status()``: codes and counts.
 # Never its ``detail`` or ``detail_extra`` (a name, or the text of an error).
 _PROGRESS_KEYS = ("state", "phase", "completed", "total", "failed", "error_code")
+
+GATHER_TIMEOUT_S = 5.0
+"""How long :func:`gather` waits for :func:`sync_facts`."""
+
+_sync_task: Optional["asyncio.Task[dict[str, Any]]"] = None
+"""The :func:`sync_facts` in flight, if any. Used from the event loop only."""
 
 
 def _read(fact: str, read: Callable[[], Any]) -> Any:
@@ -114,6 +120,10 @@ async def _first_sync() -> dict[str, str]:
 async def sync_facts() -> dict[str, Any]:
     """What the sync is doing now, in codes and counts.
 
+    Not only a reading: reading the first-sync status can complete a recognition of
+    the archive folder that is due, and write settings. It has no time limit of its
+    own (:func:`gather` has one).
+
     - ``first_sync``: each service's first-sync status; empty when unreadable.
     - ``queue``: the service whose job is ``running`` (``None`` when none is) and
       how many jobs are ``waiting``.
@@ -143,6 +153,61 @@ async def sync_facts() -> dict[str, Any]:
     }
 
 
+def _sync_task_done(task: "asyncio.Task[dict[str, Any]]") -> None:
+    """Let go of a finished :data:`_sync_task`; log what it raised, once and with the
+    error's type only."""
+    global _sync_task
+    if _sync_task is task:
+        _sync_task = None
+    if task.cancelled():
+        return
+    error = task.exception()  # also marks it as retrieved
+    if error is not None:
+        _log_sync_unreadable(error)
+
+
+def _log_sync_unreadable(error: BaseException) -> None:
+    logger.warning(
+        "diagnostics_fact_unreadable", fact="sync", error_type=type(error).__name__
+    )
+
+
+def _sync_facts_in_flight() -> "asyncio.Task[dict[str, Any]]":
+    """The running :func:`sync_facts` task of this event loop, or a new one."""
+    global _sync_task
+    task = _sync_task
+    if (
+        task is None
+        or task.done()
+        or task.get_loop() is not asyncio.get_running_loop()  # its loop has ended
+    ):
+        task = asyncio.create_task(sync_facts())
+        _sync_task = task
+        task.add_done_callback(_sync_task_done)
+    return task
+
+
 async def gather() -> dict[str, Any]:
-    """``{"machine": machine_facts(), "sync": sync_facts()}``."""
-    return {"machine": machine_facts(), "sync": await sync_facts()}
+    """``{"machine": machine_facts(), "sync": sync_facts()}``.
+
+    Reading the first-sync status can complete a due recognition of the archive
+    folder and write settings (:func:`sync_facts`), so that work is never cancelled
+    here. After :data:`GATHER_TIMEOUT_S` the answer is given with an empty ``sync``
+    and ``diagnostics_fact_unreadable`` (``fact``, ``error_type``) is logged as a
+    warning; the work goes on. A call that comes while it is running waits for the
+    same work, with a time limit of its own, and starts no other.
+
+    Raises what :func:`sync_facts` raises within the limit. That is logged in the
+    same way, once however many calls waited.
+    """
+    machine = machine_facts()
+    task = _sync_facts_in_flight()
+    try:
+        sync = await asyncio.wait_for(asyncio.shield(task), GATHER_TIMEOUT_S)
+    except TimeoutError as e:
+        if task.done():  # it ended just then, or raised this itself
+            sync = task.result()
+        else:
+            _log_sync_unreadable(e)
+            sync = {}
+    return {"machine": machine, "sync": sync}

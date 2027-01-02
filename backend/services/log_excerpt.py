@@ -4,8 +4,11 @@ The log files hold free text, paths and ids. :func:`error_entries`,
 :func:`trail_lines`, :func:`crash_tail` and :func:`build_excerpt` return only lines
 that went through the ``scrub`` function they were given (for a report that is
 ``report.attachment_scrubber()``), without the text of exceptions, which can hold
-anything (:func:`withhold_exception_text`). :func:`read_lines` and :func:`read_entries` return
-the text as it is in the file: their callers take care of both.
+anything (:func:`withhold_exception_text`). The first line of a log entry is the
+exception to that: it is kept as it was logged, so an error's text that a caller put
+there (a field such as ``error=...``) stays and is only scrubbed.
+:func:`read_lines`, :func:`read_recent` and :func:`read_entries` return the text as it
+is in the file: their callers take care of both.
 
 Every file is read from its end, a bounded number of bytes, so a large log costs no
 more than a small one. All functions that take a path are blocking. An exception that
@@ -117,6 +120,21 @@ def read_lines(path: Path, *, max_bytes: int = _MAX_BYTES) -> list[str]:
     return tail[0] if tail is not None else []
 
 
+def read_recent(path: Path) -> list[str]:
+    """:func:`read_lines`, but ``[]`` for a file in a format that is not known.
+
+    That is when none of its lines matches :data:`ENTRY_START` (log lines written as
+    JSON, for example): what in them is an exception's text cannot be told. It logs
+    ``log_excerpt_unexpected_format`` (``source``: the file's name without its ending)
+    as a warning.
+    """
+    lines = read_lines(path)
+    if lines and not any(ENTRY_START.match(line) for line in lines):
+        logger.warning("log_excerpt_unexpected_format", source=path.stem)
+        return []
+    return lines
+
+
 def _read_entries(path: Path, max_bytes: int) -> Optional[list[str]]:
     """:func:`read_entries`, but ``None`` for a file that cannot be read."""
     tail = _read_tail(path, max_bytes)
@@ -173,9 +191,10 @@ def withhold_exception_text(
     tracebacks, a ``faulthandler`` dump). A line that ends a traceback without having
     the form of an exception becomes :data:`WITHHELD` whole.
 
-    Kept as they are: the first line of a log entry, the indented lines of a traceback
-    (frames and their source), ``faulthandler`` dumps and other lines outside a
-    traceback, except one of the form ``Some.Type: text``: an exception without a
+    Kept as they are: the first line of a log entry, also when a caller wrote an
+    error's text into it (a field such as ``error=...``), the indented lines of a
+    traceback (frames and their source), ``faulthandler`` dumps and other lines outside
+    a traceback, except one of the form ``Some.Type: text``: an exception without a
     traceback. ``in_text`` says that the lines may begin inside an exception's text.
     """
     kept: list[str] = []

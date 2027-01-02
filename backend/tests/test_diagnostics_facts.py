@@ -1,5 +1,7 @@
 """Machine and sync facts: fixed keys, codes and counts, never a path or a name."""
 
+import asyncio
+import contextlib
 import getpass
 import json
 import shutil
@@ -192,6 +194,99 @@ async def test_gather_joins_the_machine_and_the_sync(sync_state):
     assert list(result) == ["machine", "sync"]
     assert result["machine"] == diagnostics_facts.machine_facts()
     assert result["sync"] == await diagnostics_facts.sync_facts()
+
+
+def _unreadable(logs):
+    return [
+        (e["fact"], e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "diagnostics_fact_unreadable"
+    ]
+
+
+async def _stop_in_flight():
+    """End a hanging task, so that none is pending when the loop closes."""
+    task = diagnostics_facts._sync_task
+    assert task is not None
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_sync_facts_that_never_come_are_left_running_and_not_started_twice(
+    monkeypatch,
+):
+    started = []
+
+    async def never():
+        started.append(1)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(diagnostics_facts, "sync_facts", never)
+    monkeypatch.setattr(diagnostics_facts, "GATHER_TIMEOUT_S", 0.01)
+    with capture_logs() as logs:
+        first = await diagnostics_facts.gather()
+        task = diagnostics_facts._sync_task
+        second = await diagnostics_facts.gather()
+
+    assert list(first) == ["machine", "sync"]
+    assert first["sync"] == second["sync"] == {}
+    assert first["machine"] == diagnostics_facts.machine_facts()
+    assert len(started) == 1
+    assert task is not None and task is diagnostics_facts._sync_task
+    assert not task.done() and not task.cancelling()
+    assert _unreadable(logs) == [("sync", "TimeoutError", "warning")] * 2
+
+    await _stop_in_flight()
+    assert diagnostics_facts._sync_task is None
+
+
+@pytest.mark.asyncio
+async def test_sync_facts_that_fail_after_the_limit_are_logged_once(monkeypatch):
+    release = asyncio.Event()
+
+    async def late():
+        await release.wait()
+        raise OSError(PRIVATE)
+
+    async def prompt():
+        return {"free_gb": 1.0}
+
+    monkeypatch.setattr(diagnostics_facts, "sync_facts", late)
+    monkeypatch.setattr(diagnostics_facts, "GATHER_TIMEOUT_S", 0.01)
+    with capture_logs() as logs:
+        assert (await diagnostics_facts.gather())["sync"] == {}
+        task = diagnostics_facts._sync_task
+        assert task is not None
+        release.set()
+        await asyncio.wait({task})
+    assert _unreadable(logs) == [
+        ("sync", "TimeoutError", "warning"),
+        ("sync", "OSError", "warning"),
+    ]
+    assert "tester" not in repr(logs)
+
+    # The next call starts again.
+    monkeypatch.setattr(diagnostics_facts, "GATHER_TIMEOUT_S", 5.0)
+    monkeypatch.setattr(diagnostics_facts, "sync_facts", prompt)
+    assert (await diagnostics_facts.gather())["sync"] == {"free_gb": 1.0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [OSError, TimeoutError])
+async def test_sync_facts_that_fail_within_the_limit_raise(monkeypatch, error):
+    """Also an error of the same type as the time limit's own."""
+
+    async def broken():
+        raise error(PRIVATE)
+
+    monkeypatch.setattr(diagnostics_facts, "sync_facts", broken)
+    with capture_logs() as logs, pytest.raises(error):
+        await diagnostics_facts.gather()
+    assert _unreadable(logs) == [("sync", error.__name__, "warning")]
+    assert "tester" not in repr(logs)
+    assert diagnostics_facts._sync_task is None
 
 
 def test_the_start_up_line_and_the_facts_agree():

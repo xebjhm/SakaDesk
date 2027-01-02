@@ -125,6 +125,23 @@ def test_bytes_that_are_not_utf8_do_not_raise(tmp_path):
     assert entry.endswith(" \ufffd\ufffd")
 
 
+def test_recent_lines_need_one_line_that_begins_like_an_entry(tmp_path):
+    path = _write(tmp_path / "debug.log", "rest of an entry", _line(1, "info", "ok"))
+    with capture_logs() as logs:
+        assert log_excerpt.read_recent(path) == log_excerpt.read_lines(path)
+        _write(path, '{"event": "ok"}')
+        assert log_excerpt.read_recent(path) == []
+        path.write_text("", encoding="utf-8")  # nothing logged yet: no odd format
+        assert log_excerpt.read_recent(path) == []
+    assert logs == [
+        {
+            "event": "log_excerpt_unexpected_format",
+            "source": "debug",
+            "log_level": "warning",
+        }
+    ]
+
+
 # --- The trail ---
 
 
@@ -270,6 +287,14 @@ def test_the_text_of_a_traceback_in_an_entry_is_withheld(tmp_path):
         *FRAMES,
         "PermissionError: [Errno 13] [text withheld]",
     ]
+
+
+def test_the_first_line_of_an_entry_is_kept_as_it_was_logged(tmp_path):
+    """Also an error's text in a field of it: the caller's log line decides that."""
+    first = f"{_line(1, 'error', 'failed')} error='boom text'"
+    _write(tmp_path / "error.log", first, TRACE, *FRAMES, "ValueError: boom text")
+    (entry,) = log_excerpt.error_entries(tmp_path, _as_is)
+    assert entry.split("\n") == [first, TRACE, *FRAMES, "ValueError: [text withheld]"]
 
 
 def test_an_exception_without_text_stays_as_it_is(tmp_path):

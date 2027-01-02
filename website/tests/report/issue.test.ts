@@ -229,6 +229,9 @@ test('the largest accepted body gives an issue under 65,536 characters', () => {
       payload({ schema: 2, text, contact: 'c', diagnostics: diagnostics(changes(breaks)) }),
     );
     assert.ok(body.length < 65_536, `${body.length}`);
+    // Only the attachment is cut: what the person wrote is there whole.
+    const person = readBody(body.slice(0, body.indexOf('\n<details>')));
+    assert.deepEqual(person.blocks, [linesOf(text), ['c']]);
     const blocks = collapsedBlocks(body);
     assert.equal(blocks.length, 4);
     assert.equal(blocks.filter(({ summary }) => summary.includes('cut to fit')).length, 1);

@@ -181,8 +181,8 @@ type LogTab = 'recent' | 'errors' | 'warnings';
 /** Shown for a value that is not known. */
 const UNKNOWN = '—';
 const GIB = 1024 ** 3;
-/** A dark block that scrolls inside itself and keeps the line breaks of its text. */
-const CONSOLE_BLOCK = 'overflow-y-auto whitespace-pre-wrap break-words rounded-card bg-console p-4 font-mono text-caption text-console-muted';
+/** A dark block that scrolls inside itself, with a focus ring as a Tab stop, and keeps the line breaks of its text. */
+const CONSOLE_BLOCK = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent overflow-y-auto whitespace-pre-wrap break-words rounded-card bg-console p-4 font-mono text-caption text-console-muted';
 
 function SectionTitle({ id, icon, children }: { id?: string; icon?: ReactNode; children: ReactNode }) {
     return (
@@ -217,7 +217,7 @@ function ThisPcCard({ data, frontendBundle }: { data: DiagnosticsData; frontendB
                 <FactRow label="SakaDesk" value={`v${machine.app_version ?? system.app_version}`} />
                 <FactRow label="pysaka" value={sdk && `v${sdk}`} />
                 <FactRow label={t('diagnostics.os')} value={machine.os_build ? `${os} (${machine.os_build})` : os} />
-                <FactRow label={t('settings.language')} value={machine.locale} />
+                <FactRow label={t('diagnostics.windowsLanguage')} value={machine.locale} />
                 <FactRow label={t('diagnostics.memory')} value={size(machine.ram_gb)} />
                 <FactRow label={t('diagnostics.processors')} value={machine.cpu_count} />
                 <FactRow label="WebView2" value={machine.webview2_version} />
@@ -322,6 +322,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
     /** The latest press on Copy; a refresh counts up too, so that the result of an earlier press is dropped. */
     const copyPressRef = useRef(0);
     const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const logsTitleId = useId();
     const crashTitleId = useId();
     const [logTab, setLogTab] = useState<LogTab>('recent');
     // A disk-usage poll request itself failed (backend unreachable); Refresh clears it.
@@ -740,7 +741,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                             {/* Logs with Tabs */}
                             <div>
                                 <div className="flex items-center gap-2 mb-2">
-                                    <h4 className="text-caption font-semibold uppercase tracking-wider text-muted">{t('diagnostics.logs')}</h4>
+                                    <h4 id={logsTitleId} className="text-caption font-semibold uppercase tracking-wider text-muted">{t('diagnostics.logs')}</h4>
                                     {!logNoticeKey && <div className="flex gap-1 ml-auto">
                                         <Pill selected={logTab === 'recent'} onClick={() => setLogTab('recent')}>{t('diagnostics.recent')} ({data.logs.recent.length})</Pill>
                                         <Pill selected={logTab === 'errors'} onClick={() => setLogTab('errors')}>
@@ -755,7 +756,14 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                 </div>
                                 {logNoticeKey ? (
                                     <p className="text-small text-secondary">{t(logNoticeKey)}</p>
-                                ) : <div data-surface="dark" className={cn('h-48', CONSOLE_BLOCK)}>
+                                ) : <div
+                                    data-surface="dark"
+                                    role="region"
+                                    aria-labelledby={logsTitleId}
+                                    // A Tab stop, so that the arrow keys scroll it.
+                                    tabIndex={0}
+                                    className={cn('h-48', CONSOLE_BLOCK)}
+                                >
                                     {getLogsForTab().length > 0 ? (
                                         getLogsForTab().map((line, i) => (
                                             <div
@@ -785,7 +793,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                         aria-labelledby={crashTitleId}
                                         // A Tab stop, so that the arrow keys scroll it.
                                         tabIndex={0}
-                                        className={cn('max-h-48 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', CONSOLE_BLOCK)}
+                                        className={cn('max-h-48', CONSOLE_BLOCK)}
                                     >
                                         {data.crash}
                                     </div>

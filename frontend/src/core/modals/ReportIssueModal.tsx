@@ -52,7 +52,8 @@ type FocusTarget = 'heading' | 'text' | 'contact';
  *   the saved file hold. The dialog composes no version of its own.
  * - The diagnostics are attached when the person leaves that choice on: on for a problem, off for an
  *   idea, set again each time the kind changes. Step two says whether they are there, how many older
- *   lines were left out, and what they hold; when they could not be prepared, the report goes without.
+ *   lines were left out, and what they hold; when they could not be prepared, the report goes without,
+ *   and when that is because the settings could not be read, it says what may help.
  *   GitHub never gets them.
  * - A refused preview shows nothing to copy or save: the person stays at step one, with a line under
  *   the field when it can be changed there, else one line without a cause.
@@ -385,6 +386,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                         {unsent !== 'way_out' && <p>{t(canSend ? 'reportFlow.sendNote' : 'reportFlow.notSentHere')}</p>}
                         {attached && <p>{preview.omitted > 0 ? t('reportFlow.attachedOmitted', { count: preview.omitted }) : t('reportFlow.attached')}</p>}
                         {preview.attachment === 'unavailable' && <p>{t('reportFlow.attachUnavailable')}</p>}
+                        {preview.attachment === 'unavailable' && preview.attachmentCause === 'settings_unusable' && <p>{t('reportFlow.attachUnavailableSettings')}</p>}
                         {/* A crash report starts from a text the app put in, with or without the diagnostics. */}
                         {crashError && <p>{t('reportFlow.crashAdded')}</p>}
                         {attached && <p>{t('reportFlow.whatIsAdded')}</p>}

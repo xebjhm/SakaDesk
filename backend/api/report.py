@@ -946,6 +946,10 @@ class PreviewResponse(BaseModel):
     be gathered or scrubbed, so the body has none). ``omitted`` is how many error
     entries and trail lines were left out of the body to make it fit; characters cut
     from the crash text are not counted.
+
+    ``attachment_cause`` is a code that says why it is ``unavailable``, else ``None``:
+    a :class:`RedactionUnavailable` cause, ``gather_failed`` (the facts could not be
+    gathered) or ``excerpt_failed`` (the logs could not be read or put together).
     """
 
     id: str
@@ -954,6 +958,7 @@ class PreviewResponse(BaseModel):
     can_send: bool
     github_url: str
     attachment: Literal["attached", "none", "unavailable"]
+    attachment_cause: Optional[str]
     omitted: int
 
 
@@ -1149,20 +1154,21 @@ async def _gather_facts() -> Optional[dict[str, Any]]:
         return None
 
 
-def _build_attachment(facts: dict[str, Any]) -> Optional[report_payload.Attachment]:
-    """``facts`` with the scrubbed log excerpt, or ``None`` when there can be none.
+def _build_attachment(facts: dict[str, Any]) -> report_payload.Attachment | str:
+    """``facts`` with the scrubbed log excerpt, or a code when there can be none.
 
-    That is when the log text cannot be scrubbed (:func:`attachment_scrubber` or the
-    function it returned refused, logged there) or when anything else fails
-    (``report_attachment_failed``). Blocking.
+    The code is the refusal's cause when the log text cannot be scrubbed
+    (:func:`attachment_scrubber` or the function it returned refused, logged there),
+    or ``excerpt_failed`` when anything else fails (``report_attachment_failed``).
+    Blocking.
     """
     try:
         excerpt = log_excerpt.build_excerpt(get_logs_dir(), attachment_scrubber())
-    except RedactionUnavailable:
-        return None
+    except RedactionUnavailable as e:
+        return e.cause
     except Exception as e:
         _attachment_failed("excerpt", e)
-        return None
+        return "excerpt_failed"
     return report_payload.Attachment(
         facts=facts, errors=excerpt.errors, trail=excerpt.trail, crash=excerpt.crash
     )
@@ -1186,12 +1192,15 @@ def _build_preview(
         )
     )
     scrubbed_text = _scrub_report_text(draft.text)
-    attached = None
-    if draft.attach and facts is not None:
-        attached = _build_attachment(facts)
+    attached: Optional[report_payload.Attachment] = None
+    cause: Optional[str] = None
     state: Literal["attached", "none", "unavailable"] = "none"
     if draft.attach:
-        state = "unavailable" if attached is None else "attached"
+        built = "gather_failed" if facts is None else _build_attachment(facts)
+        if isinstance(built, str):
+            state, cause = "unavailable", built
+        else:
+            state, attached = "attached", built
     body = report_payload.build_body(
         draft, scrubbed_text, APP_VERSION, PYSAKA_VERSION, attached
     )
@@ -1218,6 +1227,7 @@ def _build_preview(
         evicted=evicted,
         can_send=can_send,
         attachment=state,
+        attachment_cause=cause,
         error_entries=len(shown["errors"]),
         trail_lines=len(shown["trail"]),
         crash_chars=len(shown["crash"]),
@@ -1231,6 +1241,7 @@ def _build_preview(
         can_send=can_send,
         github_url=github.url,
         attachment=state,
+        attachment_cause=cause,
         omitted=omitted,
     )
 
@@ -1253,7 +1264,7 @@ async def preview_report(
     and the sync, recent errors, the activity trail, the last crash); without a value,
     yes for a problem and no for an idea. Diagnostics that cannot be gathered or
     scrubbed are left out, and the answer is still 200 with ``attachment``
-    ``unavailable``.
+    ``unavailable`` and a code in ``attachment_cause``.
 
     The facts are gathered before the input is checked, and only when it asks for the
     diagnostics; the rest runs in a worker thread.

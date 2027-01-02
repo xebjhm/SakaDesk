@@ -163,10 +163,11 @@ class TestDiagnosticsWithMockedFiles:
             log_dir = Path(temp_dir)
             log_file = log_dir / "debug.log"  # Match actual log file name
 
-            # Write 100 lines to log
+            # Write 100 lines to log, with timestamps as in a real log: a file
+            # without any is in an unknown format and its lines are not shown.
             with open(log_file, "w", encoding="utf-8") as f:
                 for i in range(100):
-                    f.write(f"Log line {i}\n")
+                    f.write(f"2027-01-02T06:19:07.320541Z Log line {i}\n")
 
             with patch("backend.api.diagnostics.get_logs_dir", return_value=log_dir):
                 response = client.get("/api/diagnostics")
@@ -176,8 +177,7 @@ class TestDiagnosticsWithMockedFiles:
                 logs = data["logs"]
                 assert isinstance(logs, dict)
                 # Recent logs should contain log lines
-                if logs.get("recent"):
-                    assert any("Log line" in line for line in logs["recent"])
+                assert any("Log line" in line for line in logs["recent"])
 
     def test_handles_missing_logs_dir(self, client):
         """Should handle missing logs directory gracefully."""
