@@ -19,7 +19,8 @@ from structlog.testing import capture_logs
 import nav_guard
 from backend.api import report
 from backend.main import app
-from backend.services import api_auth, report_payload
+from backend.services import api_auth, diagnostics_facts, report_payload
+from backend.version import APP_VERSION
 
 client = TestClient(app)
 
@@ -36,6 +37,7 @@ DRAFT = {
     "area": "messages",
     "text": "ボイスが再生できません🎧",
     "locale": "ja",
+    "attach": False,  # the report alone; the last section attaches the diagnostics
 }
 
 
@@ -78,7 +80,15 @@ def _issue(data: dict) -> tuple[str, str]:
 def test_the_body_is_schema_2_in_a_fixed_order_without_escapes():
     data = _preview(contact="@はな🌸")
 
-    assert set(data) == {"id", "body", "text", "can_send", "github_url"}
+    assert set(data) == {
+        "id",
+        "body",
+        "text",
+        "can_send",
+        "github_url",
+        "attachment",
+        "omitted",
+    }
     assert data["body"] == (
         '{"schema":2,"kind":"problem","area":"messages",'
         '"text":"ボイスが再生できません🎧","contact":"@はな🌸",'
@@ -614,6 +624,12 @@ def test_the_logs_hold_codes_and_counts_only():
         "github_text_chars": len(DRAFT["text"]),
         "evicted": 0,
         "can_send": False,
+        "attachment": "none",
+        "error_entries": 0,
+        "trail_lines": 0,
+        "crash_chars": 0,
+        "omitted": 0,
+        "crash_chars_omitted": 0,
         "log_level": "info",
     }
     assert served == {
@@ -869,3 +885,193 @@ def test_a_body_too_large_without_an_attachment_is_still_refused(monkeypatch):
         with pytest.raises(report_payload.ReportRefused) as refused:
             _body(attachment)
         assert (refused.value.code, refused.value.status) == ("too_large", 413)
+
+
+# --- The preview builds the attachment ---
+
+# What the page sends when nobody touched the choice.
+UNDECIDED = {key: value for key, value in DRAFT.items() if key != "attach"}
+STAMP = "2027-01-02T06:19:07.320541Z"
+
+
+@pytest.fixture
+def log_dir(tmp_path, monkeypatch) -> Path:
+    """Logs of this test's own that can be scrubbed, and no Memories index."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "error.log").write_text(
+        f"{STAMP} [error    ] sync_failed [backend.x] room=花子\n", encoding="utf-8"
+    )
+    (logs / "report_trail.log").write_text('{"event": "開始"}\n', encoding="utf-8")
+    (logs / "crash.log").write_text("Thread 0x01\n  止まった\n", encoding="utf-8")
+    monkeypatch.setenv("SAKADESK_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(report, "get_logs_dir", lambda: logs)
+    monkeypatch.setattr(report, "_lost_settings", lambda: None)
+    monkeypatch.setattr(report.memory_index, "_db_path", tmp_path / "index.db")
+    return logs
+
+
+def _post_undecided(**changes) -> tuple[dict, list]:
+    """A preview of :data:`UNDECIDED`, and its ``report_`` log lines."""
+    with capture_logs() as logs:
+        response = client.post("/api/report/preview", json={**UNDECIDED, **changes})
+    assert response.status_code == 200, response.text
+    return response.json(), [e for e in logs if e["event"].startswith("report_")]
+
+
+def _left_out(data: dict, built: dict) -> None:
+    """The report was built and kept whole, without diagnostics, and says so."""
+    assert data["attachment"] == built["attachment"] == "unavailable"
+    assert data["omitted"] == 0
+    payload = json.loads(data["body"])
+    assert payload["text"] == DRAFT["text"]
+    assert "diagnostics" not in payload
+    assert "Diagnostics" not in data["text"]
+    assert report_payload.previews.get(data["id"]) == data["body"].encode("utf-8")
+
+
+def test_a_problem_preview_carries_the_attachment_by_default(log_dir):
+    data, logs = _post_undecided()
+
+    assert (data["attachment"], data["omitted"]) == ("attached", 0)
+    part = json.loads(data["body"])["diagnostics"]
+    assert part["facts"]["machine"]["app_version"] == APP_VERSION
+    assert set(part["facts"]) == {"machine", "sync"}
+    assert part["errors"] == [f"{STAMP} [error    ] sync_failed [backend.x] room=花子"]
+    assert part["trail"] == ['{"event": "開始"}']
+    assert part["crash"] == "Thread 0x01\n  止まった"
+    (built,) = [e for e in logs if e["event"] == "report_preview_built"]
+    counts = ("attachment", "error_entries", "trail_lines", "crash_chars", "omitted")
+    assert [built[key] for key in counts] == ["attached", 1, 1, len(part["crash"]), 0]
+    assert "花子" not in str(logs)
+
+
+@pytest.mark.parametrize(
+    "changes", [{"attach": False}, {"kind": "idea"}, {"kind": "idea", "attach": False}]
+)
+def test_attach_false_builds_the_report_as_before(log_dir, monkeypatch, changes):
+    async def gathered() -> dict:
+        raise AssertionError("nothing is gathered for a report without diagnostics")
+
+    monkeypatch.setattr(diagnostics_facts, "gather", gathered)
+    data, logs = _post_undecided(**changes)
+
+    assert (data["attachment"], data["omitted"]) == ("none", 0)
+    assert "diagnostics" not in json.loads(data["body"])
+    assert [e["event"] for e in logs] == ["report_preview_built"]
+
+
+def test_an_idea_can_carry_the_attachment(log_dir):
+    data, _ = _post_undecided(kind="idea", attach=True)
+    assert data["attachment"] == "attached"
+    assert "diagnostics" in json.loads(data["body"])
+
+
+@pytest.mark.parametrize("attach", ["true", 1, 0, []])
+def test_an_attach_that_is_no_boolean_is_refused_before_anything_is_gathered(
+    monkeypatch, attach
+):
+    async def gathered() -> dict:
+        raise AssertionError("gathered for a refused draft")
+
+    monkeypatch.setattr(diagnostics_facts, "gather", gathered)
+    with capture_logs() as logs:
+        response = client.post("/api/report/preview", json={**DRAFT, "attach": attach})
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_request"
+    assert len(report_payload.previews) == 0
+    assert [e["event"] for e in logs if e["event"].startswith("report_")] == [
+        "report_preview_refused"
+    ]
+
+
+def test_an_attachment_that_cannot_be_scrubbed_is_left_out_and_said(log_dir, tmp_path):
+    (tmp_path / "index.db").write_text("壊れた索引" * 1000, encoding="utf-8")
+    data, (refused, built) = _post_undecided()
+
+    _left_out(data, built)
+    assert refused == {
+        "event": "report_redaction_unavailable",
+        "cause": "former_dirs_unreadable",
+        "error_type": "DatabaseError",
+        "log_level": "warning",
+    }
+
+
+def test_one_log_line_that_cannot_be_scrubbed_leaves_the_attachment_out(
+    log_dir, monkeypatch
+):
+    real = report.scrub_log_line
+
+    def picky(line, *args, **kwargs):
+        if "止まった" in line:
+            raise RuntimeError(line)
+        return real(line, *args, **kwargs)
+
+    monkeypatch.setattr(report, "scrub_log_line", picky)
+    data, (refused, built) = _post_undecided()
+
+    _left_out(data, built)
+    assert refused["event"] == "report_redaction_unavailable"
+    assert refused["cause"] == "scrub_failed"
+
+
+def test_facts_that_cannot_be_gathered_leave_the_attachment_out(log_dir, monkeypatch):
+    async def broken() -> dict:
+        raise RuntimeError(f"boom {NICK}")
+
+    monkeypatch.setattr(diagnostics_facts, "gather", broken)
+    data, (failed, built) = _post_undecided()
+
+    _left_out(data, built)
+    assert failed == {
+        "event": "report_attachment_failed",
+        "step": "facts",
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    }
+
+
+def test_logs_that_cannot_be_reached_leave_the_attachment_out(log_dir, monkeypatch):
+    def locked() -> Path:
+        raise PermissionError(13, "Permission denied", HOME)
+
+    monkeypatch.setattr(report, "get_logs_dir", locked)
+    data, (failed, built) = _post_undecided()
+
+    _left_out(data, built)
+    assert failed == {
+        "event": "report_attachment_failed",
+        "step": "excerpt",
+        "error_type": "PermissionError",
+        "log_level": "warning",
+    }
+
+
+def test_the_preview_text_is_rendered_from_the_kept_bytes(log_dir):
+    data, _ = _post_undecided()
+
+    kept = report_payload.previews.get(data["id"])
+    assert kept is not None and kept == data["body"].encode("utf-8")
+    assert data["text"] == report_payload.render_text(kept)
+    for shown in ("Diagnostics", "room=花子", "開始", "止まった"):
+        assert shown in data["text"]
+        assert shown not in unquote(data["github_url"])
+
+
+def test_what_was_left_out_to_fit_is_counted_without_the_crash_characters(log_dir):
+    trail = "".join(f"{i:03d} {'あ' * 300}\n" for i in range(200))
+    (log_dir / "report_trail.log").write_text(trail, encoding="utf-8")
+    crash = "Thread 0x01\n" + "".join(f"  {i} {'い' * 80}\n" for i in range(150))
+    (log_dir / "crash.log").write_text(crash, encoding="utf-8")
+    data, logs = _post_undecided()
+
+    part = json.loads(data["body"])["diagnostics"]
+    assert part["omitted"]["trail"] == 160
+    assert part["omitted"]["crash_chars"] > 0
+    assert data["omitted"] == 160
+    (built,) = [e for e in logs if e["event"] == "report_preview_built"]
+    assert built["trail_lines"] == 40
+    assert built["crash_chars"] == len(part["crash"])
+    assert built["omitted"] == 160
+    assert built["crash_chars_omitted"] == part["omitted"]["crash_chars"]

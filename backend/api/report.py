@@ -25,7 +25,13 @@ from pydantic import BaseModel
 
 from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
-from backend.services import report_payload, report_sender, settings_store
+from backend.services import (
+    diagnostics_facts,
+    log_excerpt,
+    report_payload,
+    report_sender,
+    settings_store,
+)
 from backend.services.log_excerpt import Scrubber
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
@@ -933,13 +939,22 @@ async def _json_object(request: Request) -> Optional[dict[str, Any]]:
 
 class PreviewResponse(BaseModel):
     """A kept report: ``body`` is its exact bytes as a string, ``text`` the same
-    report in readable form."""
+    report in readable form.
+
+    ``attachment`` says what became of the diagnostics: ``attached`` (they are in the
+    body), ``none`` (not asked for) or ``unavailable`` (asked for, but they could not
+    be gathered or scrubbed, so the body has none). ``omitted`` is how many error
+    entries and trail lines were left out of the body to make it fit; characters cut
+    from the crash text are not counted.
+    """
 
     id: str
     body: str
     text: str
     can_send: bool
     github_url: str
+    attachment: Literal["attached", "none", "unavailable"]
+    omitted: int
 
 
 class RedactionUnavailable(report_payload.ReportRefused):
@@ -1100,22 +1115,94 @@ def _scrub_report_text(text: str) -> str:
 
     Unredacted text never goes further; :func:`_build_scrubber` (not ``strict``) says
     what refuses it and what only leaves a warning. Archive folders that cannot be
-    read only leave a warning: that is acceptable for text the person typed. Log text
-    goes through :func:`attachment_scrubber`, which refuses in that case. Blocking.
+    read only leave a warning: that is acceptable for text the person typed. The log
+    text attached to the report goes through :func:`attachment_scrubber`, which refuses
+    in that case. Blocking.
     """
     return _build_scrubber(strict=False)(text)
 
 
-def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
-    """Check, scrub, build once, keep; blocking body of :func:`preview_report`."""
+def _wants_attachment(fields: dict[str, Any]) -> bool:
+    """Whether to gather facts for this unchecked input.
+
+    Nothing is refused here: ``report_payload.check_draft`` decides what is valid and
+    whether the report attaches anything.
+    """
+    attach = fields.get("attach")
+    return attach is True or (attach is None and fields.get("kind") == "problem")
+
+
+def _attachment_failed(step: str, error: Exception) -> None:
+    """Log that the attachment could not be built, with the error's type only."""
+    logger.warning(
+        "report_attachment_failed", step=step, error_type=type(error).__name__
+    )
+
+
+async def _gather_facts() -> Optional[dict[str, Any]]:
+    """The facts for the attachment; ``None``, with ``report_attachment_failed`` in
+    the log, when gathering them raises."""
+    try:
+        return await diagnostics_facts.gather()
+    except Exception as e:
+        _attachment_failed("facts", e)
+        return None
+
+
+def _build_attachment(facts: dict[str, Any]) -> Optional[report_payload.Attachment]:
+    """``facts`` with the scrubbed log excerpt, or ``None`` when there can be none.
+
+    That is when the log text cannot be scrubbed (:func:`attachment_scrubber` or the
+    function it returned refused, logged there) or when anything else fails
+    (``report_attachment_failed``). Blocking.
+    """
+    try:
+        excerpt = log_excerpt.build_excerpt(get_logs_dir(), attachment_scrubber())
+    except RedactionUnavailable:
+        return None
+    except Exception as e:
+        _attachment_failed("excerpt", e)
+        return None
+    return report_payload.Attachment(
+        facts=facts, errors=excerpt.errors, trail=excerpt.trail, crash=excerpt.crash
+    )
+
+
+def _build_preview(
+    fields: Optional[dict[str, Any]], facts: Optional[dict[str, Any]]
+) -> PreviewResponse:
+    """Check, scrub, attach, build once, keep; blocking body of :func:`preview_report`.
+
+    ``facts`` are the gathered facts, ``None`` when there are none. The person's text
+    is scrubbed first: when that is refused, no log is read. An attachment that was
+    asked for but cannot be built is left out and does not stop the preview.
+    """
     if fields is None:
         raise report_payload.ReportRefused("invalid_request")
     draft = report_payload.check_draft(
-        *(fields.get(key) for key in ("kind", "area", "text", "contact", "locale"))
+        *(
+            fields.get(key)
+            for key in ("kind", "area", "text", "contact", "locale", "attach")
+        )
     )
+    scrubbed_text = _scrub_report_text(draft.text)
+    attached = None
+    if draft.attach and facts is not None:
+        attached = _build_attachment(facts)
+    state: Literal["attached", "none", "unavailable"] = "none"
+    if draft.attach:
+        state = "unavailable" if attached is None else "attached"
     body = report_payload.build_body(
-        draft, _scrub_report_text(draft.text), APP_VERSION, PYSAKA_VERSION
+        draft, scrubbed_text, APP_VERSION, PYSAKA_VERSION, attached
     )
+    # What the body really holds: it may have been shortened to fit.
+    shown = json.loads(body).get("diagnostics") or {
+        "errors": [],
+        "trail": [],
+        "crash": "",
+        "omitted": {"errors": 0, "trail": 0, "crash_chars": 0},
+    }
+    omitted = shown["omitted"]["errors"] + shown["omitted"]["trail"]
     text = report_payload.render_text(body)
     github = report_payload.build_github_url(body)
     preview_id, evicted = report_payload.previews.put(body)
@@ -1130,6 +1217,12 @@ def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
         github_text_chars=github.text_chars,
         evicted=evicted,
         can_send=can_send,
+        attachment=state,
+        error_entries=len(shown["errors"]),
+        trail_lines=len(shown["trail"]),
+        crash_chars=len(shown["crash"]),
+        omitted=omitted,
+        crash_chars_omitted=shown["omitted"]["crash_chars"],
     )
     return PreviewResponse(
         id=preview_id,
@@ -1137,6 +1230,8 @@ def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
         text=text,
         can_send=can_send,
         github_url=github.url,
+        attachment=state,
+        omitted=omitted,
     )
 
 
@@ -1153,14 +1248,26 @@ async def preview_report(
     """Build the report once and keep its bytes; sends nothing.
 
     The body is a JSON object: ``kind``, ``area``, ``text`` and ``locale`` are
-    strings, ``contact`` is a string, ``null`` or absent. A refusal keeps nothing
-    and answers ``{"detail", "code"}``: 400 with ``invalid_request`` (not such an
-    object), ``invalid_kind``, ``invalid_area``, ``invalid_locale``,
-    ``text_required``, ``text_too_long`` or ``contact_too_long``; 413
-    ``too_large``; 503 ``redaction_unavailable``.
+    strings, ``contact`` is a string, ``null`` or absent. ``attach`` is a boolean,
+    ``null`` or absent: whether to attach the scrubbed diagnostics (facts about the PC
+    and the sync, recent errors, the activity trail, the last crash); without a value,
+    yes for a problem and no for an idea. Diagnostics that cannot be gathered or
+    scrubbed are left out, and the answer is still 200 with ``attachment``
+    ``unavailable``.
+
+    The facts are gathered before the input is checked, and only when it asks for the
+    diagnostics; the rest runs in a worker thread.
+
+    A refusal keeps nothing and answers ``{"detail", "code"}``: 400 with
+    ``invalid_request`` (not such an object), ``invalid_kind``, ``invalid_area``,
+    ``invalid_locale``, ``text_required``, ``text_too_long`` or ``contact_too_long``;
+    413 ``too_large``; 503 ``redaction_unavailable`` (the person's own text cannot be
+    scrubbed).
     """
+    wanted = fields is not None and _wants_attachment(fields)
+    facts = await _gather_facts() if wanted else None
     try:
-        preview = await asyncio.to_thread(_build_preview, fields)
+        preview = await asyncio.to_thread(_build_preview, fields, facts)
     except report_payload.ReportRefused as e:
         logger.info("report_preview_refused", reason=e.code)
         raise CodedHTTPException(e.status, e.code, "Report preview refused") from None

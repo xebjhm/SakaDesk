@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
-from backend.api import diagnostics, report
+from backend.api import diagnostics, progress, report
 from backend.api.progress import ProgressManager
 from backend.main import app
 from backend.services import log_excerpt, quarantine, report_payload, settings_store
@@ -329,17 +329,27 @@ def excerpt_world(tmp_path, monkeypatch) -> Path:
     return path
 
 
-def _excerpt_with(log_dir: Path, planted: str) -> str:
-    """The whole excerpt, as one text, of logs that hold ``planted`` in an entry's
-    first line, in its traceback, in the trail and in a traceback of the crash file."""
+def _plant(log_dir: Path, planted: str) -> None:
+    """Logs that hold ``planted`` in an entry's first line, in its traceback (both in
+    ``error.log`` and ``debug.log``), in the trail and in a traceback of the crash
+    file."""
+    entry = (
+        f"{STAMP} [error    ] failed [backend.x] value={planted}\n"
+        f'Traceback (most recent call last):\n  File "{planted}", line 3\n'
+    )
     for name, text in {
-        "error.log": f"{STAMP} [error    ] failed [backend.x] value={planted}\n"
-        f'Traceback (most recent call last):\n  File "{planted}", line 3\n',
+        "error.log": entry,
+        "debug.log": entry,
         "report_trail.log": f'{{"event": "failed", "value": "{planted}"}}\n',
         "crash.log": f"[{STAMP}] Error: x\n\nTraceback (most recent call last):\n"
         f'  File "{planted}", line 3\n',
     }.items():
         (log_dir / name).write_text(text, encoding="utf-8")
+
+
+def _excerpt_with(log_dir: Path, planted: str) -> str:
+    """The whole excerpt, as one text, of logs that hold ``planted`` (:func:`_plant`)."""
+    _plant(log_dir, planted)
     excerpt = log_excerpt.build_excerpt(log_dir, report.attachment_scrubber())
     # Every source arrived, so an absent value was removed and not just never read.
     assert "line 3" in excerpt.errors[0]
@@ -585,6 +595,65 @@ def test_a_line_that_cannot_be_scrubbed_is_refused(excerpt_world, monkeypatch):
     assert _only(logs, "report_redaction_unavailable") == _cause(
         "scrub_failed", "RuntimeError"
     )
+
+
+@pytest.mark.parametrize("source", ["error.log", "debug.log"])
+def test_nothing_personal_reaches_the_kept_bytes(
+    excerpt_world, monkeypatch, tmp_path, sync_runs, source
+):
+    """``debug.log`` is read only when there is no ``error.log``."""
+    planted = " ".join(
+        [
+            "C:\\Users\\tester\\x",
+            "C:\\\\Users\\\\tester\\\\x",
+            "C:/Users/tester/x",
+            "by tester,",
+            "ももんが",
+            "Bearer eyJhbGciOiJIUzI1NiJ9.e30.c2ln",
+            "D:\\保存先\\x",
+        ]
+    )
+    _plant(tmp_path, planted)
+    if source == "debug.log":
+        (tmp_path / "error.log").unlink()
+    monkeypatch.setenv("SAKADESK_DATA_DIR", str(tmp_path / "appdata"))
+    monkeypatch.setattr(report, "get_logs_dir", lambda: tmp_path)
+    monkeypatch.setattr(progress, "progress_manager", sync_runs)
+    tracker = sync_runs.get("hinatazaka46")
+    tracker.start_phase("downloading", planted, 3, 40, "files")
+    tracker.update(7, detail=planted, detail_extra=planted)
+
+    response = TestClient(app).post(
+        "/api/report/preview",
+        json={
+            "kind": "problem",
+            "area": "app",
+            "text": f"止まりました {planted}",
+            "locale": "ja",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    kept = report_payload.previews.get(data["id"])
+    report_payload.previews.discard(data["id"])
+    assert kept is not None
+    # Every source arrived, so an absent value was removed and not just never read.
+    assert data["attachment"] == "attached"
+    part = json.loads(kept)["diagnostics"]
+    assert "failed" in part["errors"][0] and "line 3" in part["errors"][0]
+    assert "failed" in part["trail"][0]
+    assert "line 3" in part["crash"]
+    service = part["facts"]["sync"]["services"]["hinatazaka46"]
+    assert (service["state"], service["completed"]) == ("running", 7)
+
+    attached = json.dumps(part, ensure_ascii=False).lower()
+    assert "tester" not in attached
+    for shown in (kept.decode("utf-8"), data["text"]):
+        for private in ("Users", "ももんが", "eyJhbGciOi", "保存先"):
+            assert private not in shown
+        # The one place it stays: a bare word in what the person typed.
+        assert shown.count("tester") == 1
 
 
 # --- SDK version -----------------------------------------------------------------------
