@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildIssue, referenceOf } from '../../src/lib/report/issue.ts';
-import type { Report } from '../../src/lib/report/validate.ts';
-import { bytesOf, NOW } from './helpers.ts';
+import { MAX_BODY_BYTES } from '../../src/lib/report/handler.ts';
+import { parseReport } from '../../src/lib/report/validate.ts';
+import type { Diagnostics, Report } from '../../src/lib/report/validate.ts';
+import { bytesOf, diagnostics, NOW, payload } from './helpers.ts';
 
 const report: Report = {
   kind: 'idea',
@@ -104,4 +106,132 @@ test('a contact gets its own block, and only a label says it is there', () => {
   assert.ok(issue.body.endsWith('\n\n### Contact\n\n    @me ``` <b>\n'));
   assert.equal(issue.title, '[R-ABC234] idea / sign_in / v0.5.3');
   assert.deepEqual(issue.labels, ['report', 'kind:idea', 'area:sign_in', 'v0.5.3', 'lang:zh-TW', 'has-contact']);
+});
+
+/**
+ * The collapsed blocks of an issue body: each summary, and its lines without the
+ * indent. Fails unless every line between the two blank lines is indented or blank.
+ */
+function collapsedBlocks(body: string): Array<{ summary: string; lines: string[] }> {
+  const lines = linesOf(body);
+  const blocks: Array<{ summary: string; lines: string[] }> = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const opening = /^<details><summary>(.*)<\/summary>$/.exec(lines[index]);
+    if (!opening) continue;
+    assert.equal(lines[index + 1], '', 'a blank line after the summary');
+    const end = lines.indexOf('</details>', index);
+    assert.ok(end > index, 'the block is closed');
+    assert.equal(lines[end - 1], '', 'a blank line before the closing tag');
+    const inside = lines.slice(index + 2, end - 1);
+    for (const line of inside) assert.ok(line.startsWith('    '), `in column 0: ${line}`);
+    blocks.push({ summary: opening[1], lines: inside.map((line) => line.slice(4)) });
+    index = end;
+  }
+  return blocks;
+}
+
+const attachment = (changes: Record<string, unknown> = {}) => diagnostics(changes) as unknown as Diagnostics;
+
+test('the issue shows each part collapsed and indented', () => {
+  const plain = buildIssue(report, 'R-ABC234', NOW);
+  const issue = buildIssue(
+    { ...report, diagnostics: attachment({ omitted: { errors: 3, trail: 0, crash_chars: 40 } }) },
+    'R-ABC234',
+    NOW,
+  );
+
+  assert.equal(issue.title, plain.title);
+  assert.deepEqual(issue.labels, plain.labels);
+  assert.ok(issue.body.startsWith(`${plain.body}\n<details>`));
+  assert.ok(issue.body.endsWith('\n\n</details>\n'));
+  assert.deepEqual(collapsedBlocks(issue.body), [
+    {
+      summary: 'This PC and sync',
+      lines: [
+        'machine.app_version: 0.5.3',
+        'machine.ram_gb: 16',
+        'machine.frozen: true',
+        'machine.webview2_version: null',
+        'sync.first_sync.hinatazaka46: done',
+        'sync.queue.running: null',
+        'sync.queue.waiting: 0',
+        'sync.services.hinatazaka46.state: idle',
+        'sync.services.hinatazaka46.phase: null',
+        'sync.services.hinatazaka46.completed: 3',
+        'sync.services.hinatazaka46.total: 4',
+        'sync.services.hinatazaka46.failed: 1',
+        'sync.services.hinatazaka46.error_code: null',
+        'sync.free_gb: 12.5',
+      ],
+    },
+    {
+      summary: 'Recent errors (1, 3 left out)',
+      lines: ['Traceback (most recent call last):', '  File "a.py", line 1', 'ValueError'],
+    },
+    { summary: 'Activity trail (2)', lines: ['sync_started', 'sync_finished'] },
+    { summary: 'Last crash (29 characters, 40 characters left out)', lines: ['crash line one', 'crash line two'] },
+  ]);
+});
+
+test('an empty part says there is none', () => {
+  const empty = attachment({ facts: { sync: { first_sync: {} } }, errors: [], trail: [], crash: '' });
+  assert.deepEqual(
+    collapsedBlocks(buildIssue({ ...report, diagnostics: empty }, 'R-ABC234', NOW).body),
+    [
+      { summary: 'This PC and sync', lines: ['sync.first_sync: (none)'] },
+      { summary: 'Recent errors (0)', lines: ['(none)'] },
+      { summary: 'Activity trail (0)', lines: ['(none)'] },
+      { summary: 'Last crash (0 characters)', lines: ['(none)'] },
+    ],
+  );
+});
+
+test('an attachment holding "</details>", "@someone" and a code fence cannot break out of its block', () => {
+  const attack = 'a\n\n</details>\r\n@someone\r```\n<script>1</script>\n\n# heading';
+  const hostile = attachment({ facts: { [attack]: attack }, errors: [attack], trail: [attack], crash: attack });
+  const { body } = buildIssue({ ...report, diagnostics: hostile }, 'R-ABC234', NOW);
+
+  const blocks = collapsedBlocks(body);
+  assert.equal(blocks.length, 4);
+  assert.deepEqual(blocks[1].lines, linesOf(attack));
+  assert.deepEqual(blocks[2].lines, linesOf(attack));
+  assert.deepEqual(blocks[3].lines, linesOf(attack));
+
+  const lines = linesOf(body);
+  assert.equal(lines.filter((line) => line === '</details>').length, 4);
+  for (const line of lines) {
+    if (/@someone|```|<script>|# heading/.test(line)) assert.ok(line.startsWith('    '), line);
+    if (line.includes('</details>')) assert.ok(line === '</details>' || line.startsWith('    '), line);
+  }
+  for (const { summary } of blocks) assert.doesNotMatch(summary, /someone|script|heading/);
+});
+
+test('the largest accepted body gives an issue under 65,536 characters', () => {
+  /** Fill one string of the request with line breaks, the costliest thing to indent. */
+  const largest = (build: (breaks: string) => Record<string, unknown>) => {
+    const sizeOf = (breaks: number) => bytesOf(build('\n'.repeat(breaks))).byteLength;
+    // A line break is two bytes in JSON.
+    const bytes = bytesOf(build('\n'.repeat(Math.floor((MAX_BODY_BYTES - sizeOf(0)) / 2))));
+    assert.ok(bytes.byteLength <= MAX_BODY_BYTES && bytes.byteLength >= MAX_BODY_BYTES - 1);
+    const parsed = parseReport(bytes);
+    assert.equal(typeof parsed, 'object');
+    return buildIssue(parsed as Report, 'R-ABC234', NOW).body;
+  };
+  const text = `x${'\n'.repeat(3999)}`;
+  const requests = [
+    (breaks: string) => ({ crash: `${breaks}newest` }),
+    (breaks: string) => ({ errors: [`${breaks}newest`] }),
+    (breaks: string) => ({ trail: [breaks, 'newest'] }),
+    (breaks: string) => ({ facts: { first: `newest${breaks}` } }),
+  ];
+  for (const changes of requests) {
+    const body = largest((breaks) =>
+      payload({ schema: 2, text, contact: 'c', diagnostics: diagnostics(changes(breaks)) }),
+    );
+    assert.ok(body.length < 65_536, `${body.length}`);
+    const blocks = collapsedBlocks(body);
+    assert.equal(blocks.length, 4);
+    assert.equal(blocks.filter(({ summary }) => summary.includes('cut to fit')).length, 1);
+    assert.ok(blocks.some(({ lines }) => lines.some((line) => line.includes('newest'))));
+  }
 });

@@ -62,11 +62,11 @@ export const ALL = answer;
 ## Request
 
 `POST`, `Content-Type: application/json` (UTF-8), `User-Agent: SakaDesk/<version>`, at most
-49,152 bytes, one JSON object with exactly these keys:
+49,152 bytes, one JSON object with these keys and no others:
 
 | Key | Rule |
 |---|---|
-| `schema` | the number 1 |
+| `schema` | the number 1 or 2 |
 | `kind` | `problem` or `idea` |
 | `area` | `messages`, `blogs`, `memories`, `backup`, `sign_in`, `app`, `other` |
 | `text` | not blank, at most 4,000 code points |
@@ -74,6 +74,16 @@ export const ALL = answer;
 | `app` | `version` and `sdk`: each 1 to 32 of letters, digits, `.`, `+`, `-` |
 | `os` | `name` (1 to 32) and `release` (1 to 64): letters, digits, space, `.`, `_`, `+`, `-`, `(`, `)` |
 | `locale` | `en`, `ja`, `zh-TW`, `zh-CN`, `yue` |
+| `diagnostics` | optional, schema 2 only; an object with exactly `facts`, `errors`, `trail`, `crash`, `omitted` (below) |
+
+Inside `diagnostics`:
+
+| Key | Rule |
+|---|---|
+| `facts` | an object of strings, numbers, booleans, `null` and further such objects, no lists; at most 5 levels of objects, `facts` itself included, and at most 200 keys in all |
+| `errors`, `trail` | lists of strings |
+| `crash` | a string |
+| `omitted` | exactly `errors`, `trail`, `crash_chars`: whole numbers, 0 or more |
 
 An unknown key, a key written twice, and half of a surrogate pair are refused. The user
 agent rule keeps crawlers out. It is not a security control: anyone can send that header.
@@ -109,7 +119,15 @@ the same one.
 
 The title and the labels hold only the reference and checked values. The body is a table of
 facts, then the person's text, then the contact when there is one. The text and the contact
-are each an indented block: four spaces before every line. Such a block has no closing line
+are each an indented block: four spaces before every line. A schema 2 report with
+`diagnostics` then has four collapsed blocks: This PC and sync (one `key: value` line for
+each fact, nested keys joined by dots), Recent errors, Activity trail and Last crash. Their
+content is indented in the same way, and their summaries hold only fixed words and counts.
+GitHub takes at most 65,536 characters, and an indented request made of little but line
+breaks can pass that: the longest part is then halved until the body fits, and its summary
+says `cut to fit`.
+
+An indented block has no closing line
 that a text could imitate, so Markdown, mentions and HTML in it stay plain text. A code fence
 would not do: GitHub's renderer remembers a fence's length only up to 255.
 
