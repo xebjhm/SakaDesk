@@ -19,7 +19,7 @@ from structlog.testing import capture_logs
 from backend.api import diagnostics, report
 from backend.api.progress import ProgressManager
 from backend.main import app
-from backend.services import log_excerpt, report_payload
+from backend.services import log_excerpt, quarantine, report_payload, settings_store
 from backend.services.memories import index as memory_index
 
 LOGIN = "alice"
@@ -316,22 +316,28 @@ STAMP = "2027-01-02T06:19:07.320541Z"
 
 
 @pytest.fixture
-def excerpt_world(monkeypatch):
-    """Known private values for the real ``attachment_scrubber``; no index yet."""
+def excerpt_world(tmp_path, monkeypatch) -> Path:
+    """Known private values for the real ``attachment_scrubber``; no index yet, and
+    no settings file at the returned path."""
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(report, "get_settings_path", lambda: path)
+    monkeypatch.setattr(settings_store, "get_settings_path", lambda: path)
     monkeypatch.setattr(report, "_get_username", lambda: "tester")
     monkeypatch.setattr(report, "_home_text", lambda: "C:\\Users\\tester")
     monkeypatch.setattr(report, "_get_nicknames", lambda: ["ももんが"])
     monkeypatch.setattr(report, "_get_output_dir", lambda: "D:\\保存先")
+    return path
 
 
 def _excerpt_with(log_dir: Path, planted: str) -> str:
     """The whole excerpt, as one text, of logs that hold ``planted`` in an entry's
-    first line, in its traceback, in the trail and in the crash file."""
+    first line, in its traceback, in the trail and in a traceback of the crash file."""
     for name, text in {
         "error.log": f"{STAMP} [error    ] failed [backend.x] value={planted}\n"
         f'Traceback (most recent call last):\n  File "{planted}", line 3\n',
         "report_trail.log": f'{{"event": "failed", "value": "{planted}"}}\n',
-        "crash.log": f'[{STAMP}] Error: {planted}\n\n  File "{planted}", line 3\n',
+        "crash.log": f"[{STAMP}] Error: x\n\nTraceback (most recent call last):\n"
+        f'  File "{planted}", line 3\n',
     }.items():
         (log_dir / name).write_text(text, encoding="utf-8")
     excerpt = log_excerpt.build_excerpt(log_dir, report.attachment_scrubber())
@@ -357,7 +363,52 @@ def test_profile_paths_in_every_form_are_removed_from_the_excerpt(
 ):
     text = _excerpt_with(tmp_path, path)
     assert "tester" not in text.lower()
-    assert text.count("/[REDACTED]") == 5
+    assert text.count("/[REDACTED]") == 4
+
+
+def test_a_short_profile_path_is_removed_from_the_excerpt(
+    excerpt_world, monkeypatch, tmp_path
+):
+    """Neither the login name nor the home folder matches it: only its form does."""
+    monkeypatch.setattr(report, "_get_username", lambda: "johnsmith")
+    monkeypatch.setattr(report, "_home_text", lambda: "C:\\Users\\johnsmith")
+    text = _excerpt_with(tmp_path, "C:\\Users\\JOHNSM~1\\x")
+    assert "johnsm" not in text.lower()
+    assert text.count("/[REDACTED]") == 4
+
+
+@pytest.mark.parametrize("escape", ["\\xe9", "\\xc9", "\\u00e9", "\\u00C9", "é", "É"])
+def test_escaped_letters_match_in_either_case(excerpt_world, monkeypatch, escape):
+    monkeypatch.setattr(report, "_get_username", lambda: "rené")
+    monkeypatch.setattr(report, "_home_text", lambda: "")
+    scrub = report.attachment_scrubber()
+    assert scrub(f"C:\\Users\\REN{escape}\\x") == "/[REDACTED]\\x"
+
+
+@pytest.mark.parametrize(
+    ("login", "line", "sent"),
+    [
+        ("tester", "DESKTOP\\tester", "DESKTOP\\/[REDACTED]"),
+        ("tester", "user TESTER, next", "user /[REDACTED], next"),
+        ("山田", "user 山田", "user /[REDACTED]"),
+        ("山田", "user \\u5c71\\u7530", "user /[REDACTED]"),
+        # Part of a longer word.
+        ("tester", "tester_x tester-PC my-tester testers", None),
+        ("tester", "testerさん", None),
+        ("山田", "山田太 小山田", None),
+        # Too short to be told from an ordinary word.
+        ("me", "tell me", None),
+        ("林", "user 林", None),
+    ],
+)
+def test_the_login_name_outside_a_path_is_removed_as_a_whole_word(
+    excerpt_world, monkeypatch, login, line, sent
+):
+    monkeypatch.setattr(report, "_get_username", lambda: login)
+    monkeypatch.setattr(report, "_home_text", lambda: f"C:\\Users\\{login}")
+    assert report.attachment_scrubber()(line) == (line if sent is None else sent)
+    # Only log text: what the person typed keeps the word.
+    assert report._scrub_report_text(line) == line
 
 
 @pytest.mark.parametrize(
@@ -421,8 +472,77 @@ def _refused() -> tuple[report.RedactionUnavailable, dict]:
     return refusal, _only(logs, "report_redaction_unavailable")
 
 
-def _cause(cause: str, error_type: str | None = None) -> dict:
-    return {"cause": cause, "error_type": error_type, "log_level": "warning"}
+def _cause(cause: str, error_type: str | None = None, **fields: str) -> dict:
+    return {
+        "cause": cause,
+        "error_type": error_type,
+        "log_level": "warning",
+        **fields,
+    }
+
+
+def _refused_settings(reason: str) -> None:
+    """Log text is refused for ``reason``; the person's own text is not."""
+    refusal, entry = _refused()
+    assert refusal.cause == "settings_unusable"
+    assert entry == _cause("settings_unusable", reason=reason)
+    assert report._scrub_report_text("C:\\Users\\tester\\x") == "/[REDACTED]\\x"
+
+
+def test_the_scrubber_is_refused_after_damaged_settings_were_set_aside(
+    excerpt_world, monkeypatch
+):
+    monkeypatch.setattr(quarantine, "_kinds", [])
+    excerpt_world.write_text("{broken", encoding="utf-8")
+    settings_store.read_config_sync()
+    assert not excerpt_world.exists()
+
+    _refused_settings("set_aside")
+
+    settings_store.dismiss_set_aside_notice()
+    assert report.attachment_scrubber()("x") == "x"
+
+
+def test_the_scrubber_is_refused_while_the_settings_live_in_memory(
+    excerpt_world, monkeypatch
+):
+    monkeypatch.setitem(settings_store._memory_only, str(excerpt_world), {})
+    _refused_settings("memory_only")
+
+
+# The real reader, which the fixture replaces.
+GET_OUTPUT_DIR = report._get_output_dir
+
+
+@pytest.mark.parametrize("root", ["[]", "null", '"x"'])
+def test_the_scrubber_is_refused_when_the_settings_are_not_an_object(
+    excerpt_world, monkeypatch, root
+):
+    monkeypatch.setattr(report, "_get_output_dir", GET_OUTPUT_DIR)
+    excerpt_world.write_text(root, encoding="utf-8")
+    _refused_settings("unreadable")
+
+
+def test_the_scrubber_is_refused_when_the_archive_folder_cannot_be_read(
+    excerpt_world, monkeypatch
+):
+    def locked(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(report, "_get_output_dir", GET_OUTPUT_DIR)
+    monkeypatch.setattr(report, "read_settings_file", locked)
+    excerpt_world.write_text('{"output_dir": "D:\\\\保存先"}', encoding="utf-8")
+    _refused_settings("unreadable")
+
+
+def test_the_scrubber_is_built_when_no_settings_were_ever_saved(
+    excerpt_world, monkeypatch
+):
+    """The default folder is the archive folder then."""
+    monkeypatch.setattr(report, "_get_output_dir", GET_OUTPUT_DIR)
+    monkeypatch.setattr(report, "get_default_output_dir", lambda: Path("/srv/既定の棚"))
+    assert not excerpt_world.exists()
+    assert report.attachment_scrubber()("/srv/既定の棚/x") == "[REDACTED_DIR]/x"
 
 
 def test_the_scrubber_is_refused_when_nicknames_cannot_be_read(

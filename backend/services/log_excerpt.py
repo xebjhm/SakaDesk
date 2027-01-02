@@ -3,8 +3,9 @@
 The log files hold free text, paths and ids. :func:`error_entries`,
 :func:`trail_lines`, :func:`crash_tail` and :func:`build_excerpt` return only lines
 that went through the ``scrub`` function they were given (for a report that is
-``report.attachment_scrubber()``). :func:`read_lines` and :func:`read_entries` return
-the text as it is in the file: their callers scrub it.
+``report.attachment_scrubber()``), without the text of exceptions, which can hold
+anything (:func:`_withhold_exception_text`). :func:`read_lines` and :func:`read_entries` return
+the text as it is in the file: their callers take care of both.
 
 Every file is read from its end, a bounded number of bytes, so a large log costs no
 more than a small one. All functions that take a path are blocking. An exception that
@@ -39,6 +40,34 @@ _LEVEL = re.compile(r"^(?:\S+\s+)?\[([A-Za-z]+)\s*\]")
 _KEPT_LEVELS = frozenset({"warning", "error", "critical"})
 
 _MAX_BYTES = 1_000_000
+
+WITHHELD = "[text withheld]"
+CRASH_TOO_LONG = "[crash entry too long to include]"
+
+# The first line ``desktop_runtime.record_crash`` writes, and the error's text.
+_CRASH_HEADER = re.compile(r"^(\[\d{4}-\d{2}-\d{2}T[^\]\s]*\] Error:)(.*)$")
+_TRACEBACK = re.compile(r"^(?:Exception Group )?Traceback \(most recent call last\):$")
+_CHAINED = frozenset(
+    {
+        "During handling of the above exception, another exception occurred:",
+        "The above exception was the direct cause of the following exception:",
+    }
+)
+# The lines a ``faulthandler`` dump begins with.
+_FAULT_DUMP = re.compile(
+    r"^(?:Fatal Python error: |Windows fatal exception: |Timeout \("
+    r"|(?:Thread|Current thread) 0x[0-9a-fA-F]+)"
+)
+# ``Some.Type`` or ``Some.Type: text``, the line that ends a traceback.
+_EXCEPTION = re.compile(
+    r"^((?:[A-Za-z_]\w*|<locals>)(?:\.(?:[A-Za-z_]\w*|<locals>))*)(:(?: .*)?)?$",
+    re.ASCII,
+)
+_ERROR_NUMBER = re.compile(r"\[(?:WinError|Errno) -?\d+\]")
+# An exception group indents its parts behind "| " and "+ ", with rules between them.
+_GROUP_START = re.compile(r"^ *\+ Exception Group Traceback \(")
+_GROUP_MARGIN = re.compile(r"^ *[|+] ")
+_GROUP_RULE = re.compile(r"^ *\+[-+]+(?: (?:\d+|\.\.\.) -+)?$")
 
 
 @dataclass(frozen=True)
@@ -123,45 +152,151 @@ def entry_level(entry: str) -> str:
     return match.group(1).lower() if match else ""
 
 
-def _scrub_lines(text: str, scrub: Scrubber) -> str:
-    return "\n".join(scrub(line) for line in text.split("\n"))
+def _without_text(label: str, text: str) -> str:
+    """``label`` with the error numbers in ``text``, and a marker for the rest."""
+    parts = [label, *_ERROR_NUMBER.findall(text)]
+    if _ERROR_NUMBER.sub("", text).strip():
+        parts.append(WITHHELD)
+    return " ".join(parts)
+
+
+def _withhold_exception_text(
+    lines: list[str], *, in_text: bool = False
+) -> tuple[list[str], int]:
+    """``lines`` without the text of exceptions, and how many exceptions had some.
+
+    An exception's text can hold a message. Of the header line of a crash and of the
+    line that ends a traceback, the time, the class name and any ``[WinError n]`` or
+    ``[Errno n]`` stay; the rest becomes :data:`WITHHELD`. An exception's text can
+    have more lines: all lines after it are left out until one that begins something
+    else (a log entry, a crash header, a traceback, the line between two chained
+    tracebacks, a ``faulthandler`` dump). A line that ends a traceback without having
+    the form of an exception becomes :data:`WITHHELD` whole.
+
+    Kept as they are: the first line of a log entry, the indented lines of a traceback
+    (frames and their source), ``faulthandler`` dumps and other lines outside a
+    traceback, except one of the form ``Some.Type: text``: an exception without a
+    traceback. ``in_text`` says that the lines may begin inside an exception's text.
+    """
+    kept: list[str] = []
+    withheld = 0
+    in_traceback = in_group = blank = False
+
+    def keep(line: str) -> None:
+        nonlocal blank
+        if blank:
+            kept.append("")
+        blank = False
+        kept.append(line)
+
+    for line in lines:
+        if _GROUP_START.match(line):
+            in_group = True
+        margin = ""
+        if in_group and (found := _GROUP_MARGIN.match(line)):
+            margin = found.group()
+        body = line[len(margin) :]
+        header = _CRASH_HEADER.match(line)
+        if header:
+            label, text = header.groups()
+            shown = _without_text(label, text)
+            withheld += shown.endswith(WITHHELD)
+            keep(shown)
+            in_text, in_traceback, in_group = True, False, False
+        elif ENTRY_START.match(line) or _FAULT_DUMP.match(line):
+            keep(line)
+            in_text = in_traceback = in_group = False
+        elif (
+            _TRACEBACK.match(body)
+            or body in _CHAINED
+            or (in_group and _GROUP_RULE.match(line))
+        ):
+            keep(line)
+            in_text, in_traceback = False, True
+        elif in_text:
+            if not body.strip():
+                blank = True
+            elif kept and not kept[-1].endswith(WITHHELD):
+                kept[-1] += f" {WITHHELD}"
+                withheld += 1
+        elif not body.strip() or (in_traceback and body[0].isspace()):
+            keep(line)
+        else:
+            exception = _EXCEPTION.match(body)
+            if not in_traceback and not (exception and exception.group(2)):
+                keep(line)
+                continue
+            shown = WITHHELD
+            if exception:
+                name, text = exception.group(1), exception.group(2)
+                shown = name if text is None else _without_text(f"{name}:", text[1:])
+            withheld += shown.endswith(WITHHELD)
+            keep(margin + shown)
+            in_text, in_traceback = True, False
+    return kept, withheld
+
+
+def _log_withheld(source: str, count: int) -> None:
+    if count:
+        logger.info("log_excerpt_text_withheld", source=source, count=count)
 
 
 def error_entries(log_dir: Path, scrub: Scrubber, *, limit: int = 60) -> list[str]:
     """The last ``limit`` entries at warning level or above, oldest first.
 
     Read from ``error.log``, or from ``debug.log`` when that one is missing or cannot
-    be read. Each entry is scrubbed line by line.
+    be read. Of each entry the text of exceptions is withheld
+    (:func:`_withhold_exception_text`) and every line is scrubbed.
     """
-    entries = _read_entries(log_dir / "error.log", _MAX_BYTES)
+    source = "error.log"
+    entries = _read_entries(log_dir / source, _MAX_BYTES)
     if entries is None:
-        entries = read_entries(log_dir / "debug.log")
+        source = "debug.log"
+        entries = read_entries(log_dir / source)
     kept = [e for e in entries if entry_level(e) in _KEPT_LEVELS]
-    return [_scrub_lines(e, scrub) for e in kept[-limit:]]
+    shown: list[str] = []
+    withheld = 0
+    for entry in kept[-limit:]:
+        lines, count = _withhold_exception_text(entry.split("\n"))
+        shown.append("\n".join(scrub(line) for line in lines))
+        withheld += count
+    _log_withheld(source, withheld)
+    return shown
 
 
 def trail_lines(log_dir: Path, scrub: Scrubber, *, limit: int = 200) -> list[str]:
-    """The last ``limit`` lines of the trail (``report_trail.log``), each scrubbed."""
-    return [scrub(line) for line in read_lines(log_dir / TRAIL_FILE)[-limit:]]
+    """The last ``limit`` lines of the trail (``report_trail.log``), each scrubbed.
+
+    The trail holds no exception text; should a line have that form, its text is
+    withheld (:func:`_withhold_exception_text`).
+    """
+    lines, withheld = _withhold_exception_text(
+        read_lines(log_dir / TRAIL_FILE)[-limit:]
+    )
+    _log_withheld(TRAIL_FILE, withheld)
+    return [scrub(line) for line in lines]
 
 
 def crash_tail(log_dir: Path, scrub: Scrubber, *, max_chars: int = 16_000) -> str:
     """The end of ``crash.log``: as many whole scrubbed lines as fit ``max_chars``.
 
     ``crash.log.1``, the older file, is used when ``crash.log`` has no text, is
-    missing or cannot be read. ``""`` when neither has text. ``""`` also when the last
-    line alone is longer than ``max_chars``, with a ``log_excerpt_crash_too_long``
-    warning. ``crash.log`` holds tracebacks with a header line, and the plain lines
-    ``faulthandler`` writes.
+    missing or cannot be read; ``""`` when neither has text. ``crash.log`` holds
+    tracebacks with a header line, whose exception text is withheld
+    (:func:`_withhold_exception_text`), and the plain lines ``faulthandler`` writes.
+    When the last line alone is longer than ``max_chars``, the answer is
+    :data:`CRASH_TOO_LONG`, with a ``log_excerpt_crash_too_long`` warning.
     """
-    for name in ("crash.log", "crash.log.1"):
-        lines = read_lines(log_dir / name)
-        while lines and not lines[-1].strip():
-            lines.pop()
-        if lines:
+    for source in ("crash.log", "crash.log.1"):
+        raw, cut = _read_tail(log_dir / source, _MAX_BYTES) or ([], False)
+        if any(line.strip() for line in raw):
             break
     else:
         return ""
+    lines, withheld = _withhold_exception_text(raw, in_text=cut)
+    _log_withheld(source, withheld)
+    while lines and not lines[-1].strip():
+        lines.pop()
     kept: list[str] = []
     room = max_chars
     for line in reversed(lines):
@@ -171,8 +306,9 @@ def crash_tail(log_dir: Path, scrub: Scrubber, *, max_chars: int = 16_000) -> st
             break
         kept.append(scrubbed)
         room -= needed
-    if not kept:
-        logger.warning("log_excerpt_crash_too_long", source=name, max_chars=max_chars)
+    if lines and not kept:
+        logger.warning("log_excerpt_crash_too_long", source=source, max_chars=max_chars)
+        return CRASH_TOO_LONG
     return "\n".join(reversed(kept))
 
 

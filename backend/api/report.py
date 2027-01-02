@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
-from backend.services import report_payload, report_sender
+from backend.services import report_payload, report_sender, settings_store
 from backend.services.log_excerpt import Scrubber
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
@@ -116,26 +116,36 @@ _SHORT_NAME = (
 )
 
 
+def _escapes(code: int) -> list[str]:
+    """Patterns for the escapes of one non-ASCII character, without the backslashes
+    in front."""
+    if code > 0xFFFF:
+        high, low = divmod(code - 0x10000, 0x400)
+        pair = rf"u{0xD800 + high:04x}\\{{1,8}}u{0xDC00 + low:04x}"
+        return [f"U{code:08x}", pair]
+    return [f"u{code:04x}", *([f"x{code:02x}"] if code <= 0xFF else [])]
+
+
 def _literal_regex(text: str) -> str:
     """A pattern for ``text`` itself, with each non-ASCII character also as an escape.
 
     The escapes are ``\\xe9``, ``\\u5c71`` and ``\\U0001f33b``, and the surrogate pair
-    JSON writes for the last one, each after 1 to 8 backslashes.
+    JSON writes for the last one, each after 1 to 8 backslashes. Those of the
+    character's lower and upper case match too: ignoring case does not make
+    ``\\xe9`` match ``\\xc9``.
     """
     parts = []
     for char in text:
         if char.isascii():
             parts.append(re.escape(char))
             continue
-        code = ord(char)
-        if code > 0xFFFF:
-            high, low = divmod(code - 0x10000, 0x400)
-            pair = rf"u{0xD800 + high:04x}\\{{1,8}}u{0xDC00 + low:04x}"
-            escapes = [f"U{code:08x}", pair]
-        else:
-            escapes = [f"u{code:04x}"]
-            if code <= 0xFF:
-                escapes.append(f"x{code:02x}")
+        cases = {char, char.lower(), char.upper()}
+        escapes = [
+            escape
+            for case in sorted(cases)
+            if len(case) == 1 and not case.isascii()
+            for escape in _escapes(ord(case))
+        ]
         parts.append(rf"(?:{char}|\\{{1,8}}(?:{'|'.join(escapes)}))")
     return "".join(parts)
 
@@ -936,8 +946,8 @@ class RedactionUnavailable(report_payload.ReportRefused):
     """Text cannot be redacted, so it must not go further. Code
     ``redaction_unavailable``, status 503.
 
-    ``cause`` is ``nicknames_unavailable``, ``user_folder_unknown``,
-    ``former_dirs_unreadable`` or ``scrub_failed``.
+    ``cause`` is ``nicknames_unavailable``, ``settings_unusable``,
+    ``user_folder_unknown``, ``former_dirs_unreadable`` or ``scrub_failed``.
     """
 
     def __init__(self, cause: str) -> None:
@@ -946,32 +956,74 @@ class RedactionUnavailable(report_payload.ReportRefused):
 
 
 def _redaction_unavailable(
-    cause: str, error_type: Optional[str] = None
+    cause: str, error_type: Optional[str] = None, **fields: str
 ) -> RedactionUnavailable:
-    """Log why the text cannot be redacted; return the refusal to raise."""
-    logger.warning("report_redaction_unavailable", cause=cause, error_type=error_type)
+    """Log why the text cannot be redacted, with ``fields``; return the refusal to
+    raise."""
+    logger.warning(
+        "report_redaction_unavailable", cause=cause, error_type=error_type, **fields
+    )
     return RedactionUnavailable(cause)
 
 
-def _build_scrubber(former_dirs: Callable[[], list[str]]) -> Scrubber:
+def _lost_settings() -> Optional[str]:
+    """Why the settings file cannot say what to redact, or ``None``. Blocking.
+
+    ``set_aside``: a damaged file was set aside and the notice about it is still
+    there. ``memory_only``: a damaged file could not be set aside, so what was saved
+    since is not in it.
+    """
+    if settings_store.set_aside_notice_pending():
+        return "set_aside"
+    if settings_store.memory_only_settings(get_settings_path()) is not None:
+        return "memory_only"
+    return None
+
+
+_MIN_BARE_LOGIN = 3
+_MIN_BARE_LOGIN_NON_ASCII = 2
+
+
+def _bare_login_regex(username: str) -> Optional[re.Pattern[str]]:
+    """The login name as a whole word outside a path, in any letter case.
+
+    A letter of any script, a digit, ``_`` or ``-`` next to it makes it part of a
+    longer word, which does not match. ``None`` for a name so short that it would
+    match ordinary words: under 3 characters, or under 2 when it has a non-ASCII one
+    (most Japanese family names have two).
+    """
+    shortest = _MIN_BARE_LOGIN if username.isascii() else _MIN_BARE_LOGIN_NON_ASCII
+    if len(username) < shortest:
+        return None
+    return re.compile(rf"(?<![\w-]){_literal_regex(username)}(?![\w-])", re.IGNORECASE)
+
+
+def _build_scrubber(*, strict: bool) -> Scrubber:
     """Read the private values once; return :func:`scrub_log_line` bound to them.
 
-    ``former_dirs`` gives the earlier archive folders; an ``OSError`` or
-    ``sqlite3.Error`` it raises means they cannot be read. Raises
-    :class:`RedactionUnavailable` when
+    Raises :class:`RedactionUnavailable` when
 
-    * the nicknames cannot be read;
-    * neither the login name nor the home folder can be read;
-    * ``former_dirs`` cannot be read;
-    * any other step raises. The returned function raises it too, when a line
-      cannot be scrubbed.
+    * the nicknames cannot be read (``nicknames_unavailable``);
+    * neither the login name nor the home folder can be read
+      (``user_folder_unknown``);
+    * any other step raises (``scrub_failed``). The returned function raises it too,
+      when a line cannot be scrubbed.
 
-    Goes on, with a warning in the log and without that value being matched, when
+    Goes on when only the login name or only the home folder cannot be read, without
+    that value being matched and with ``report_redaction_partial`` in the log.
 
-    * only the login name or only the home folder cannot be read
-      (``report_redaction_partial``);
-    * the configured archive folder cannot be read (:func:`_get_output_dir`): the
-      default folder is matched in its place.
+    What cannot be read beyond that depends on ``strict``. Without it, the default
+    folder is matched in place of a configured archive folder that cannot be read
+    (:func:`_get_output_dir`), and earlier archive folders that cannot be read are not
+    matched (:func:`_indexed_output_dirs`). With it, it raises for
+
+    * settings that are lost or unusable (``settings_unusable``, with a ``reason`` in
+      the log): :func:`_lost_settings`, or ``unreadable`` when the settings file
+      exists but is not a JSON object or its archive folder cannot be read;
+    * earlier archive folders that cannot be read (``former_dirs_unreadable``);
+
+    and the returned function also replaces the login name outside a path
+    (:func:`_bare_login_regex`) with ``/[REDACTED]``.
 
     Blocking; the returned function is not.
     """
@@ -979,6 +1031,9 @@ def _build_scrubber(former_dirs: Callable[[], list[str]]) -> Scrubber:
     if nicknames is None:
         raise _redaction_unavailable("nicknames_unavailable")
     try:
+        lost = _lost_settings() if strict else None
+        if lost:
+            raise _redaction_unavailable("settings_unusable", reason=lost)
         username, home = _get_username(), _home_text()
         if not username and not home:
             raise _redaction_unavailable("user_folder_unknown")
@@ -987,14 +1042,20 @@ def _build_scrubber(former_dirs: Callable[[], list[str]]) -> Scrubber:
                 "report_redaction_partial",
                 unreadable="home_folder" if username else "login_name",
             )
-        # None also stands for a settings file that does not exist yet.
-        current = _get_output_dir() or str(get_default_output_dir())
+        current = _get_output_dir()
+        if current is None:
+            # None also stands for a settings file that does not exist yet.
+            if strict and get_settings_path().exists():
+                raise _redaction_unavailable("settings_unusable", reason="unreadable")
+            current = str(get_default_output_dir())
         try:
-            output_dirs = [current, *former_dirs()]
+            former = _indexed_output_dirs_strict() if strict else _indexed_output_dirs()
         except (OSError, sqlite3.Error) as e:
             raise _redaction_unavailable(
                 "former_dirs_unreadable", type(e).__name__
             ) from None
+        output_dirs = [current, *former]
+        bare_login = _bare_login_regex(username) if strict else None
     except RedactionUnavailable:
         raise
     except Exception as e:
@@ -1002,7 +1063,8 @@ def _build_scrubber(former_dirs: Callable[[], list[str]]) -> Scrubber:
 
     def scrub(line: str) -> str:
         try:
-            return scrub_log_line(line, username, nicknames, output_dirs, home=home)
+            text = scrub_log_line(line, username, nicknames, output_dirs, home=home)
+            return bare_login.sub("/[REDACTED]", text) if bare_login else text
         except Exception as e:
             raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
 
@@ -1012,24 +1074,36 @@ def _build_scrubber(former_dirs: Callable[[], list[str]]) -> Scrubber:
 def attachment_scrubber() -> Scrubber:
     """The scrubber for log text that goes with a report, one line at a time.
 
-    Removes the login name in profile paths, the home folder, the nicknames, secrets
-    and every known archive folder. Raises :class:`RedactionUnavailable` as
-    :func:`_build_scrubber` does, also when the earlier archive folders cannot be
-    read: log lines name them without the person having typed them. Blocking.
+    Removes the login name (in profile paths, and elsewhere as a whole word unless it
+    is very short), the home folder, the nicknames, secrets and every known archive
+    folder. Raises :class:`RedactionUnavailable` with one of five causes:
+
+    * ``nicknames_unavailable``: the nicknames cannot be read;
+    * ``settings_unusable``: a damaged settings file was set aside and the notice is
+      still there, or could not be set aside; or the settings file exists but is not a
+      JSON object, or the archive folder cannot be read from it;
+    * ``user_folder_unknown``: neither the login name nor the home folder can be read;
+    * ``former_dirs_unreadable``: the earlier archive folders cannot be read;
+    * ``scrub_failed``: any other step failed; the returned function raises it too.
+
+    When no settings file exists, none was ever saved: that is no refusal, and only
+    then the default folder stands in for the configured one. One gap remains: once
+    the notice about a set-aside file is dismissed, or ended by saving a folder, log
+    lines older than the loss may still hold a nickname nobody knows any more.
+    Blocking.
     """
-    return _build_scrubber(_indexed_output_dirs_strict)
+    return _build_scrubber(strict=True)
 
 
 def _scrub_report_text(text: str) -> str:
     """The person's text, scrubbed, or :class:`RedactionUnavailable`.
 
-    Unredacted text never goes further; :func:`_build_scrubber` says what refuses it
-    and what only leaves a warning. Earlier archive folders that cannot be read
-    (:func:`_indexed_output_dirs`) also leave only a warning: that is acceptable for
-    text the person typed. Log text goes through :func:`attachment_scrubber`, which
-    refuses in that case. Blocking.
+    Unredacted text never goes further; :func:`_build_scrubber` (not ``strict``) says
+    what refuses it and what only leaves a warning. Archive folders that cannot be
+    read only leave a warning: that is acceptable for text the person typed. Log text
+    goes through :func:`attachment_scrubber`, which refuses in that case. Blocking.
     """
-    return _build_scrubber(_indexed_output_dirs)(text)
+    return _build_scrubber(strict=False)(text)
 
 
 def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:

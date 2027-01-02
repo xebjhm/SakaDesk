@@ -3,6 +3,7 @@ lines, and every line goes through the scrubber."""
 
 from __future__ import annotations
 
+import traceback
 from pathlib import Path
 
 import pytest
@@ -150,10 +151,12 @@ def test_the_crash_tail_keeps_whole_lines(tmp_path):
     assert len(tail) + 1 + len(lines[0]) > 1000  # one more line would not fit
 
 
-def test_a_crash_line_over_the_limit_is_left_out_with_a_breadcrumb(tmp_path):
+def test_a_crash_line_over_the_limit_gives_a_marker_and_a_breadcrumb(tmp_path):
     _write(tmp_path / "crash.log", "x" * 200)
     with capture_logs() as logs:
-        assert log_excerpt.crash_tail(tmp_path, _as_is, max_chars=100) == ""
+        assert log_excerpt.crash_tail(tmp_path, _as_is, max_chars=100) == (
+            "[crash entry too long to include]"
+        )
     assert logs == [
         {
             "event": "log_excerpt_crash_too_long",
@@ -194,6 +197,151 @@ def test_the_older_crash_file_is_used_when_the_current_one_is_empty(tmp_path, cu
     assert log_excerpt.crash_tail(tmp_path, _as_is) == "newer crash"
 
 
+# --- The text of exceptions ---
+
+HEADER = "[2027-01-02T06:19:07+00:00] Error:"
+TRACE = "Traceback (most recent call last):"
+FRAMES = ('  File "x.py", line 3, in run', "    open(path)", "    ~~~~^^^^^^")
+SECRET = "こんにちは秘密"
+DURING = "During handling of the above exception, another exception occurred:"
+
+
+def test_the_text_of_a_crash_is_withheld(tmp_path):
+    _write(
+        tmp_path / "crash.log",
+        f"{HEADER} {SECRET} [WinError 32] x",
+        f"{SECRET} on a second line",
+        "",
+        TRACE,
+        *FRAMES,
+        f"ValueError: {SECRET} [WinError 32] x",
+        "",
+        f"  {SECRET} indented",
+        "",
+        "Windows fatal exception: access violation",
+    )
+    with capture_logs() as logs:
+        tail = log_excerpt.crash_tail(tmp_path, _as_is)
+    assert tail.split("\n") == [
+        f"{HEADER} [WinError 32] [text withheld]",
+        "",
+        TRACE,
+        *FRAMES,
+        "ValueError: [WinError 32] [text withheld]",
+        "",
+        "Windows fatal exception: access violation",
+    ]
+    assert logs == [
+        {
+            "event": "log_excerpt_text_withheld",
+            "source": "crash.log",
+            "count": 2,
+            "log_level": "info",
+        }
+    ]
+
+
+def test_the_text_of_a_traceback_in_an_entry_is_withheld(tmp_path):
+    first = _line(1, "error", "failed")
+    _write(
+        tmp_path / "error.log",
+        first,
+        TRACE,
+        *FRAMES,
+        f"pkg.errors.Odd.<locals>.Lost: {SECRET}",
+        SECRET,
+        "",
+        DURING,
+        "",
+        TRACE,
+        *FRAMES,
+        f"PermissionError: [Errno 13] {SECRET}",
+    )
+    (entry,) = log_excerpt.error_entries(tmp_path, _as_is)
+    assert entry.split("\n") == [
+        first,
+        TRACE,
+        *FRAMES,
+        "pkg.errors.Odd.<locals>.Lost: [text withheld]",
+        "",
+        DURING,
+        "",
+        TRACE,
+        *FRAMES,
+        "PermissionError: [Errno 13] [text withheld]",
+    ]
+
+
+def test_an_exception_without_text_stays_as_it_is(tmp_path):
+    lines = [_line(1, "error", "failed"), TRACE, *FRAMES, "asyncio.CancelledError"]
+    _write(tmp_path / "error.log", *lines)
+    with capture_logs() as logs:
+        assert log_excerpt.error_entries(tmp_path, _as_is) == ["\n".join(lines)]
+    assert logs == []
+
+
+@pytest.mark.parametrize("last", [f"ValueError: {SECRET}", f"ValueError: \n{SECRET}"])
+def test_an_exception_without_a_traceback_is_withheld(tmp_path, last):
+    first = _line(1, "error", "failed")
+    _write(tmp_path / "error.log", first, last)
+    (entry,) = log_excerpt.error_entries(tmp_path, _as_is)
+    assert entry == f"{first}\nValueError: [text withheld]"
+
+
+def test_the_end_of_a_traceback_in_another_form_is_withheld_whole(tmp_path):
+    first = _line(1, "error", "failed")
+    _write(tmp_path / "error.log", first, TRACE, *FRAMES, f"{SECRET}: x")
+    (entry,) = log_excerpt.error_entries(tmp_path, _as_is)
+    assert entry.split("\n") == [first, TRACE, *FRAMES, "[text withheld]"]
+
+
+def test_the_text_inside_an_exception_group_is_withheld(tmp_path):
+    first = _line(1, "error", "failed")
+    try:
+        raise ExceptionGroup(SECRET, [ValueError(SECRET), OSError(5, SECRET)])
+    except ExceptionGroup as e:
+        trace = "".join(traceback.format_exception(e)).rstrip("\n")
+    assert trace.count(SECRET) == 3
+    _write(tmp_path / "error.log", first, trace)
+    (entry,) = log_excerpt.error_entries(tmp_path, _as_is)
+    assert SECRET not in entry
+    assert "  | ExceptionGroup: [text withheld]\n" in entry
+    assert "    | ValueError: [text withheld]\n" in entry
+    assert "    | OSError: [Errno 5] [text withheld]\n" in entry
+    assert 'File "' in entry
+
+
+def test_a_crash_file_cut_inside_an_exception_text_does_not_show_it(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(log_excerpt, "_MAX_BYTES", 500)
+    _write(
+        tmp_path / "crash.log",
+        f"{HEADER} x",
+        *[SECRET] * 40,
+        "",
+        TRACE,
+        *FRAMES,
+        "KeyError",
+    )
+    tail = log_excerpt.crash_tail(tmp_path, _as_is)
+    assert tail.split("\n") == ["", TRACE, *FRAMES, "KeyError"]
+
+
+def test_a_faulthandler_dump_keeps_every_line(tmp_path):
+    lines = [
+        "Fatal Python error: Segmentation fault",
+        "",
+        "Current thread 0x00001a2c (most recent call first):",
+        '  File "x.py", line 3 in run',
+        "  <no Python frame>",
+        "",
+        "Extension modules: _cffi_backend, PIL._imaging (total: 2)",
+    ]
+    _write(tmp_path / "crash.log", *lines)
+    assert log_excerpt.crash_tail(tmp_path, _as_is) == "\n".join(lines)
+
+
 # --- All of it ---
 
 
@@ -202,28 +350,39 @@ def test_every_line_of_every_source_goes_through_the_scrubber(tmp_path):
         tmp_path / "error.log",
         _line(1, "error", "failed SECRET"),
         "Traceback (most recent call last):",
-        "ValueError: SECRET",
+        '  File "SECRET.py", line 3, in run',
+        "ValueError: no",
     )
     _write(tmp_path / "report_trail.log", '{"event": "SECRET"}', '{"v": "SECRET"}')
-    _write(tmp_path / "crash.log", "Error: SECRET", "", "  in SECRET")
+    _write(
+        tmp_path / "crash.log",
+        "Thread 0x01 (most recent call first):",
+        '  File "SECRET.py", line 3 in run',
+    )
 
     with capture_logs() as logs:
         excerpt = log_excerpt.build_excerpt(
             tmp_path, lambda s: s.replace("SECRET", "x")
         )
 
-    assert excerpt.errors[0].endswith("\nValueError: x")
+    assert '\n  File "x.py", line 3, in run\n' in excerpt.errors[0]
     assert excerpt.trail == ['{"event": "x"}', '{"v": "x"}']
-    assert excerpt.crash == "Error: x\n\n  in x"
+    assert excerpt.crash.endswith('\n  File "x.py", line 3 in run')
     assert "SECRET" not in "\n".join([*excerpt.errors, *excerpt.trail, excerpt.crash])
     assert logs == [
+        {
+            "event": "log_excerpt_text_withheld",
+            "source": "error.log",
+            "count": 1,
+            "log_level": "info",
+        },
         {
             "event": "log_excerpt_built",
             "error_entries": 1,
             "trail_lines": 2,
             "crash_chars": len(excerpt.crash),
             "log_level": "info",
-        }
+        },
     ]
 
 
