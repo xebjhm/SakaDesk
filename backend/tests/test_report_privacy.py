@@ -19,6 +19,7 @@ from structlog.testing import capture_logs
 from backend.api import diagnostics, report
 from backend.api.progress import ProgressManager
 from backend.main import app
+from backend.services import log_excerpt, report_payload
 from backend.services.memories import index as memory_index
 
 LOGIN = "alice"
@@ -307,6 +308,163 @@ def test_typed_text_is_withheld_from_the_address_when_nicknames_are_unknown(
         "what_doing": None,
         "what_wrong": None,
     }
+
+
+# --- log text that goes with a report --------------------------------------------------
+
+STAMP = "2027-01-02T06:19:07.320541Z"
+
+
+@pytest.fixture
+def excerpt_world(monkeypatch):
+    """Known private values for the real ``attachment_scrubber``; no index yet."""
+    monkeypatch.setattr(report, "_get_username", lambda: "tester")
+    monkeypatch.setattr(report, "_home_text", lambda: "C:\\Users\\tester")
+    monkeypatch.setattr(report, "_get_nicknames", lambda: ["ももんが"])
+    monkeypatch.setattr(report, "_get_output_dir", lambda: "D:\\保存先")
+
+
+def _excerpt_with(log_dir: Path, planted: str) -> str:
+    """The whole excerpt, as one text, of logs that hold ``planted`` in an entry's
+    first line, in its traceback, in the trail and in the crash file."""
+    for name, text in {
+        "error.log": f"{STAMP} [error    ] failed [backend.x] value={planted}\n"
+        f'Traceback (most recent call last):\n  File "{planted}", line 3\n',
+        "report_trail.log": f'{{"event": "failed", "value": "{planted}"}}\n',
+        "crash.log": f'[{STAMP}] Error: {planted}\n\n  File "{planted}", line 3\n',
+    }.items():
+        (log_dir / name).write_text(text, encoding="utf-8")
+    excerpt = log_excerpt.build_excerpt(log_dir, report.attachment_scrubber())
+    # Every source arrived, so an absent value was removed and not just never read.
+    assert "line 3" in excerpt.errors[0]
+    assert "failed" in excerpt.trail[0]
+    assert "line 3" in excerpt.crash
+    return "\n".join([*excerpt.errors, *excerpt.trail, excerpt.crash])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "C:\\Users\\tester\\x",
+        "C:\\\\Users\\\\tester\\\\x",
+        "C:/Users/tester/x",
+        "c:\\users\\TESTER\\x",
+        "C:\\Users\\TESTER~1\\x",
+    ],
+)
+def test_profile_paths_in_every_form_are_removed_from_the_excerpt(
+    excerpt_world, tmp_path, path
+):
+    text = _excerpt_with(tmp_path, path)
+    assert "tester" not in text.lower()
+    assert text.count("/[REDACTED]") == 5
+
+
+@pytest.mark.parametrize(
+    ("planted", "private"),
+    [
+        ("ももんが", "ももんが"),
+        ("Bearer eyJhbGciOiJIUzI1NiJ9.e30.c2ln", "eyJhbGciOi"),
+        ("D:\\保存先\\日向坂46", "保存先"),
+    ],
+)
+def test_nickname_token_and_archive_folder_are_removed_from_the_excerpt(
+    excerpt_world, tmp_path, planted, private
+):
+    assert private not in _excerpt_with(tmp_path, planted)
+
+
+def test_an_earlier_archive_folder_is_removed_from_the_excerpt(excerpt_world, tmp_path):
+    _index_rooms(f"{FORMER}\\架空坂46")
+    assert "空想の倉庫" not in _excerpt_with(tmp_path, f"{FORMER}\\架空坂46\\x")
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        # As faulthandler writes them, and as JSON does.
+        "C:\\Users\\\\u5c71\\u7530\\AppData\\x.py",
+        '{\\"path\\": \\"C:\\\\Users\\\\\\u5c71\\u7530\\\\x\\"}',
+        "C:\\Users\\\\u9e7f~1\\x",  # a short name that is not the login's own
+        "D:\\\\u4fdd\\u5b58\\u5148\\x",
+        "\\u7a7a\\U0001f33b",
+        "\\u7a7a\\ud83c\\udf3b",
+    ],
+)
+def test_escaped_characters_are_recognised_in_the_excerpt(
+    excerpt_world, monkeypatch, tmp_path, planted
+):
+    monkeypatch.setattr(report, "_get_username", lambda: "山田")
+    monkeypatch.setattr(report, "_home_text", lambda: "C:\\Users\\山田")
+    monkeypatch.setattr(report, "_get_nicknames", lambda: ["空🌻"])
+    text = _excerpt_with(tmp_path, planted).lower()
+    for part in (
+        "u5c71",
+        "u7530",
+        "u9e7f",
+        "u4fdd",
+        "u5b58",
+        "u7a7a",
+        "1f33b",
+        "udf3b",
+    ):
+        assert part not in text
+
+
+def _refused() -> tuple[report.RedactionUnavailable, dict]:
+    """The refusal of ``attachment_scrubber`` and its log line."""
+    with capture_logs() as logs, pytest.raises(report_payload.ReportRefused) as caught:
+        report.attachment_scrubber()
+    refusal = caught.value
+    assert isinstance(refusal, report.RedactionUnavailable)
+    assert (refusal.code, refusal.status) == ("redaction_unavailable", 503)
+    return refusal, _only(logs, "report_redaction_unavailable")
+
+
+def _cause(cause: str, error_type: str | None = None) -> dict:
+    return {"cause": cause, "error_type": error_type, "log_level": "warning"}
+
+
+def test_the_scrubber_is_refused_when_nicknames_cannot_be_read(
+    excerpt_world, monkeypatch
+):
+    monkeypatch.setattr(report, "_get_nicknames", lambda: None)
+    refusal, entry = _refused()
+    assert refusal.cause == "nicknames_unavailable"
+    assert entry == _cause("nicknames_unavailable")
+
+
+def test_the_scrubber_is_refused_when_no_user_folder_is_known(
+    excerpt_world, monkeypatch
+):
+    monkeypatch.setattr(report, "_get_username", lambda: "")
+    monkeypatch.setattr(report, "_home_text", lambda: "")
+    refusal, entry = _refused()
+    assert refusal.cause == "user_folder_unknown"
+    assert entry == _cause("user_folder_unknown")
+
+
+def test_the_scrubber_is_refused_when_earlier_archive_folders_cannot_be_read(
+    excerpt_world, tmp_path
+):
+    (tmp_path / "memories_index.db").write_text("壊れた索引" * 200, encoding="utf-8")
+    refusal, entry = _refused()
+    assert refusal.cause == "former_dirs_unreadable"
+    assert entry == _cause("former_dirs_unreadable", "DatabaseError")
+
+
+def test_a_line_that_cannot_be_scrubbed_is_refused(excerpt_world, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("ももんが")
+
+    scrub = report.attachment_scrubber()
+    monkeypatch.setattr(report, "scrub_log_line", broken)
+    with capture_logs() as logs, pytest.raises(report.RedactionUnavailable) as caught:
+        scrub("ももんが")
+    assert caught.value.cause == "scrub_failed"
+    assert _only(logs, "report_redaction_unavailable") == _cause(
+        "scrub_failed", "RuntimeError"
+    )
 
 
 # --- SDK version -----------------------------------------------------------------------

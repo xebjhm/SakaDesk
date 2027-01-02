@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
 from backend.services import report_payload, report_sender
+from backend.services.log_excerpt import Scrubber
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
@@ -103,13 +104,45 @@ _SEP = r"(?:[\\¥￥]{1,8}|/{1,8})"
 # separator follows that run directly: then it is read as a longer folder name
 # ("hina日本/x") and stays.
 _END = r"(?:(?![\w-])|(?=[ぁ-ゖ])|(?=[^\x00-\x7f]\w*(?![\w\\/¥￥])))"
-# A Windows 8.3 short name: up to six name characters, "~" and a number, and an
-# optional extension of up to three characters ("JOHNSM~1", "JOHNDO~1.SMI").
-_SHORT_NAME = r"[^\\/:*?\"<>|\s~]{1,6}~[0-9]{1,6}(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
+# A character written as an escape: faulthandler writes every non-ASCII character of a
+# path that way into crash.log, and so do ascii() and JSON.
+_ESCAPED_CHAR = r"\\{1,8}(?:x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})"
+# A Windows 8.3 short name: up to six name characters (each may be escaped), "~" and a
+# number, and an optional extension of up to three characters ("JOHNSM~1",
+# "JOHNDO~1.SMI").
+_SHORT_NAME = (
+    rf"(?:[^\\/:*?\"<>|\s~]|{_ESCAPED_CHAR}){{1,6}}~[0-9]{{1,6}}"
+    r"(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
+)
+
+
+def _literal_regex(text: str) -> str:
+    """A pattern for ``text`` itself, with each non-ASCII character also as an escape.
+
+    The escapes are ``\\xe9``, ``\\u5c71`` and ``\\U0001f33b``, and the surrogate pair
+    JSON writes for the last one, each after 1 to 8 backslashes.
+    """
+    parts = []
+    for char in text:
+        if char.isascii():
+            parts.append(re.escape(char))
+            continue
+        code = ord(char)
+        if code > 0xFFFF:
+            high, low = divmod(code - 0x10000, 0x400)
+            pair = rf"u{0xD800 + high:04x}\\{{1,8}}u{0xDC00 + low:04x}"
+            escapes = [f"U{code:08x}", pair]
+        else:
+            escapes = [f"u{code:04x}"]
+            if code <= 0xFF:
+                escapes.append(f"x{code:02x}")
+        parts.append(rf"(?:{char}|\\{{1,8}}(?:{'|'.join(escapes)}))")
+    return "".join(parts)
 
 
 def _path_regex(path_text: str) -> Optional[str]:
-    """A pattern for ``path_text`` that accepts any separator form (:data:`_SEP`).
+    """A pattern for ``path_text`` that accepts any separator form (:data:`_SEP`)
+    and escaped non-ASCII characters (:func:`_literal_regex`).
 
     ``None`` when the path names no folder: empty, a bare root (``/``, ``C:\\``)
     or a drive alone (``C:``) must never become a pattern that matches
@@ -118,7 +151,7 @@ def _path_regex(path_text: str) -> Optional[str]:
     parts = [p for p in re.split(r"[\\/]+", path_text) if p]
     if not parts or (len(parts) == 1 and parts[0].endswith(":")):
         return None
-    body = _SEP.join(re.escape(p) for p in parts)
+    body = _SEP.join(_literal_regex(p) for p in parts)
     if path_text[:1] in ("/", "\\"):
         body = _SEP + body
     return body + _END
@@ -141,7 +174,8 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     ``/Users/``. A Windows 8.3 short profile folder (``X:\\Users\\JOHNSM~1``,
     found e.g. in ``%TEMP%``) is matched whatever its letters, since it is cut
     from the folder name, not the login name. Every separator form matches
-    (:data:`_SEP`), in any letter case; each match becomes ``/[REDACTED]``.
+    (:data:`_SEP`), in any letter case, with non-ASCII characters as they are or
+    escaped (:func:`_literal_regex`); each match becomes ``/[REDACTED]``.
 
     The home folder goes first when a login pattern matches inside it, which
     would cut it short. Otherwise the login goes first: a home folder ``はな``
@@ -152,7 +186,7 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     patterns = [home_pattern] if home_pattern else []
     patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{_SHORT_NAME}{_END}")
     if username:
-        user = re.escape(username)
+        user = _literal_regex(username)
         logins = [
             rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}",
             rf"{_SEP}home{_SEP}{user}{_END}",
@@ -188,12 +222,13 @@ def _redact_nickname(text: str, nicknames: Nicknames) -> str:
 
     One regex alternation, so a shorter nickname never matches inside a longer
     one already redacted, nor inside the ``[REDACTED]`` placeholder. Matched
-    in any letter case (``Hina`` for ``hina``; no effect on CJK).
+    in any letter case (``Hina`` for ``hina``; no effect on CJK), and with its
+    non-ASCII characters escaped (:func:`_literal_regex`).
     """
     names = _nickname_list(nicknames)
     if not names:
         return text
-    pattern = "|".join(re.escape(n) for n in names)
+    pattern = "|".join(_literal_regex(n) for n in names)
     return re.sub(pattern, "[REDACTED]", text, flags=re.IGNORECASE)
 
 
@@ -343,28 +378,21 @@ _ABSOLUTE = re.compile(r"[\\/]|[A-Za-z]:[\\/]")
 _LAST_PART = re.compile(r"[\\/]+[^\\/]+[\\/]*$")
 
 
-def _indexed_output_dirs() -> list[str]:
+def _indexed_output_dirs_strict() -> list[str]:
     """Every archive folder the Memories index has rows for, earlier ones included.
 
     The settings keep only the current folder. ``member_index`` keys its rows by
     the service folder (``<output dir>/<service>``) and keeps them when the
     output dir changes, so its parents are the folders this app has indexed. A
     folder that was never indexed, or whose rows went with a deleted index file,
-    is not known. ``[]`` without an index; it is never created here. Blocking.
+    is not known. ``[]`` without an index; it is never created here. Raises
+    ``OSError`` or ``sqlite3.Error`` when the index cannot be read. Blocking.
     """
-    try:
-        path = memory_index._path()
-        if not path.is_file():
-            return []
-        with closing(sqlite3.connect(path, timeout=5)) as c:
-            rows = c.execute("SELECT DISTINCT service_dir FROM member_index").fetchall()
-    except (OSError, sqlite3.Error) as e:
-        # Not silent: an earlier folder then stays in the log lines.
-        logger.warning(
-            "report_former_dirs_read_failed_redaction_partial",
-            error_type=type(e).__name__,
-        )
+    path = memory_index._path()
+    if not path.is_file():
         return []
+    with closing(sqlite3.connect(path, timeout=5)) as c:
+        rows = c.execute("SELECT DISTINCT service_dir FROM member_index").fetchall()
     dirs = {
         _LAST_PART.sub("", service_dir)
         for (service_dir,) in rows
@@ -372,6 +400,21 @@ def _indexed_output_dirs() -> list[str]:
     }
     logger.debug("report_indexed_output_dirs", count=len(dirs))
     return sorted(d for d in dirs if d)
+
+
+def _indexed_output_dirs() -> list[str]:
+    """:func:`_indexed_output_dirs_strict`, but ``[]`` and a warning in the log
+    (``report_former_dirs_read_failed_redaction_partial``) when the index cannot be
+    read. Blocking."""
+    try:
+        return _indexed_output_dirs_strict()
+    except (OSError, sqlite3.Error) as e:
+        # Not silent: an earlier folder then stays in the log lines.
+        logger.warning(
+            "report_former_dirs_read_failed_redaction_partial",
+            error_type=type(e).__name__,
+        )
+        return []
 
 
 def _known_output_dirs() -> list[str]:
@@ -889,26 +932,48 @@ class PreviewResponse(BaseModel):
     github_url: str
 
 
-def _scrub_report_text(text: str) -> str:
-    """The person's text through :func:`scrub_log_line`, or :class:`ReportRefused`.
+class RedactionUnavailable(report_payload.ReportRefused):
+    """Text cannot be redacted, so it must not go further. Code
+    ``redaction_unavailable``, status 503.
 
-    Unredacted text never goes further. Refused with ``redaction_unavailable``:
+    ``cause`` is ``nicknames_unavailable``, ``user_folder_unknown``,
+    ``former_dirs_unreadable`` or ``scrub_failed``.
+    """
+
+    def __init__(self, cause: str) -> None:
+        super().__init__("redaction_unavailable", 503)
+        self.cause = cause
+
+
+def _redaction_unavailable(
+    cause: str, error_type: Optional[str] = None
+) -> RedactionUnavailable:
+    """Log why the text cannot be redacted; return the refusal to raise."""
+    logger.warning("report_redaction_unavailable", cause=cause, error_type=error_type)
+    return RedactionUnavailable(cause)
+
+
+def _build_scrubber(former_dirs: Callable[[], list[str]]) -> Scrubber:
+    """Read the private values once; return :func:`scrub_log_line` bound to them.
+
+    ``former_dirs`` gives the earlier archive folders; an ``OSError`` or
+    ``sqlite3.Error`` it raises means they cannot be read. Raises
+    :class:`RedactionUnavailable` when
 
     * the nicknames cannot be read;
     * neither the login name nor the home folder can be read;
-    * a step raises.
+    * ``former_dirs`` cannot be read;
+    * any other step raises. The returned function raises it too, when a line
+      cannot be scrubbed.
 
-    Goes on, with a warning in the log and without that value being matched:
+    Goes on, with a warning in the log and without that value being matched, when
 
     * only the login name or only the home folder cannot be read
       (``report_redaction_partial``);
     * the configured archive folder cannot be read (:func:`_get_output_dir`): the
-      default folder is matched in its place;
-    * earlier archive folders cannot be read (:func:`_indexed_output_dirs`). That
-      is acceptable while only the person's typed text is in the payload: a later
-      slice that adds log lines must refuse in that case too.
+      default folder is matched in its place.
 
-    Blocking.
+    Blocking; the returned function is not.
     """
     nicknames = _get_nicknames()
     if nicknames is None:
@@ -922,24 +987,49 @@ def _scrub_report_text(text: str) -> str:
                 "report_redaction_partial",
                 unreadable="home_folder" if username else "login_name",
             )
-        output_dirs = [
-            # None also stands for a settings file that does not exist yet.
-            _get_output_dir() or str(get_default_output_dir()),
-            *_indexed_output_dirs(),
-        ]
-        return scrub_log_line(text, username, nicknames, output_dirs, home=home)
-    except report_payload.ReportRefused:
+        # None also stands for a settings file that does not exist yet.
+        current = _get_output_dir() or str(get_default_output_dir())
+        try:
+            output_dirs = [current, *former_dirs()]
+        except (OSError, sqlite3.Error) as e:
+            raise _redaction_unavailable(
+                "former_dirs_unreadable", type(e).__name__
+            ) from None
+    except RedactionUnavailable:
         raise
     except Exception as e:
         raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
 
+    def scrub(line: str) -> str:
+        try:
+            return scrub_log_line(line, username, nicknames, output_dirs, home=home)
+        except Exception as e:
+            raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
 
-def _redaction_unavailable(
-    cause: str, error_type: Optional[str] = None
-) -> report_payload.ReportRefused:
-    """Log why the text cannot be redacted; return the refusal to raise."""
-    logger.warning("report_redaction_unavailable", cause=cause, error_type=error_type)
-    return report_payload.ReportRefused("redaction_unavailable", 503)
+    return scrub
+
+
+def attachment_scrubber() -> Scrubber:
+    """The scrubber for log text that goes with a report, one line at a time.
+
+    Removes the login name in profile paths, the home folder, the nicknames, secrets
+    and every known archive folder. Raises :class:`RedactionUnavailable` as
+    :func:`_build_scrubber` does, also when the earlier archive folders cannot be
+    read: log lines name them without the person having typed them. Blocking.
+    """
+    return _build_scrubber(_indexed_output_dirs_strict)
+
+
+def _scrub_report_text(text: str) -> str:
+    """The person's text, scrubbed, or :class:`RedactionUnavailable`.
+
+    Unredacted text never goes further; :func:`_build_scrubber` says what refuses it
+    and what only leaves a warning. Earlier archive folders that cannot be read
+    (:func:`_indexed_output_dirs`) also leave only a warning: that is acceptable for
+    text the person typed. Log text goes through :func:`attachment_scrubber`, which
+    refuses in that case. Blocking.
+    """
+    return _build_scrubber(_indexed_output_dirs)(text)
 
 
 def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:

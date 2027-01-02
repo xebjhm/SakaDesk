@@ -18,11 +18,12 @@ The rules look at the form, not at the meaning, so these can still pass:
   such as a name, or any other short code-like string with a letter in it, such as a
   file name or joined ids (``34_58.jpg``, ``g34_m58``).
 
-An excerpt must therefore go through the scrubbers before it is shown or sent. They do
-not remove ids, so the excerpt must not rely on them for that.
+An excerpt must therefore go through the scrubber (``report.attachment_scrubber``)
+before it is shown or sent. It does not remove ids, so the excerpt must not rely on it
+for that.
 
 One JSON object per line, at most :data:`MAX_LINES` lines, in ``report_trail.log``
-in the app's log folder. Nothing reads the file yet.
+in the app's log folder. ``log_excerpt.trail_lines`` reads the file.
 
 A log call only builds its line in memory. A short-lived thread writes the waiting
 lines together, :data:`FLUSH_DELAY_S` after the first of them, so no log call waits
