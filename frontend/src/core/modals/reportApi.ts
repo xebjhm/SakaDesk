@@ -18,13 +18,24 @@ export type FileFailure = RequestFailure;
 /** Every address the backend gives for posting starts like this; anything else is not opened. */
 const GITHUB = 'https://github.com/';
 
-/** A kept report. `text` is the readable form of `body`, both exactly as the backend returned them. */
+/** `attached`: the report holds the diagnostics; `none`: not asked for; `unavailable`: asked for, but left out. */
+const ATTACHMENT_STATES = ['attached', 'none', 'unavailable'] as const;
+export type AttachmentState = (typeof ATTACHMENT_STATES)[number];
+
+/**
+ * A kept report. `text` is the readable form of `body`, both exactly as the backend returned them.
+ * `attachmentCause`: the backend's code for why the diagnostics are `unavailable`, else null.
+ * `omitted`: how many older error entries and trail lines were left out of the diagnostics.
+ */
 export interface ReportPreview {
     id: string;
     body: string;
     text: string;
     canSend: boolean;
     githubUrl: string;
+    attachment: AttachmentState;
+    attachmentCause: string | null;
+    omitted: number;
 }
 
 export type PreviewResult =
@@ -89,12 +100,14 @@ export async function requestPreview(draft: ReportDraft, locale: string, cancel:
             const reason = REFUSAL_CODES.find((code) => code === answer.code) ?? 'bad_answer';
             return { outcome: 'refused', reason };
         }
-        const { id, body, text, can_send: canSend, github_url: githubUrl } = answer;
+        const { id, body, text, can_send: canSend, github_url: githubUrl, attachment_cause: attachmentCause, omitted } = answer;
+        const attachment = ATTACHMENT_STATES.find((state) => state === answer.attachment);
         if (typeof id !== 'string' || !id || typeof body !== 'string' || typeof text !== 'string' || !text
-            || typeof canSend !== 'boolean' || typeof githubUrl !== 'string' || !githubUrl.startsWith(GITHUB)) {
+            || typeof canSend !== 'boolean' || typeof githubUrl !== 'string' || !githubUrl.startsWith(GITHUB)
+            || !attachment || (attachmentCause !== null && typeof attachmentCause !== 'string') || typeof omitted !== 'number') {
             return { outcome: 'refused', reason: 'bad_answer' };
         }
-        return { outcome: 'ok', preview: { id, body, text, canSend, githubUrl } };
+        return { outcome: 'ok', preview: { id, body, text, canSend, githubUrl, attachment, attachmentCause, omitted } };
     });
     return result.outcome === 'failed' ? { outcome: 'refused', reason: result.reason } : result;
 }

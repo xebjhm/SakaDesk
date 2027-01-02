@@ -653,7 +653,7 @@ async def _deferred_blog_backup():
             manager.start(services)
             logger.info("Blog backup auto-resumed on startup", services=services)
     except Exception as e:
-        logger.warning(f"Blog backup auto-resume failed (non-fatal): {e}")
+        logger.warning("blog_backup_auto_resume_failed", error_type=type(e).__name__)
 
 
 def _docs_urls(frozen: bool) -> dict[str, str | None]:

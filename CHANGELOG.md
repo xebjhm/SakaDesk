@@ -23,12 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A screen for a save folder that cannot be found.** When the drive is
   unplugged or the folder has moved, SakaDesk says so and lets you try again
   or choose another folder.
+- **A report can carry diagnostics.** They tell about this PC, how the sync
+  stands, recent errors and what SakaDesk was doing, and all of it is shown to
+  you before anything is done with it. Sign-in details, message text, your
+  nickname and folder paths are taken out first.
 
 ### Changed
 - **The first sync stays on its own screen until it is done.** Before, it
   could be closed half-way, which left an app with missing messages. If
   something stops it, the screen offers to try again, sign in again, sign out
   of that group or quit.
+- **Diagnostics shows more about this PC and the sync**, including the last
+  crash if one is recorded. The screen is now in your language.
+- **When a setting cannot be saved, the notice offers "Report a problem or
+  idea"**, so you can tell us about it right there.
 
 ### Fixed
 - **An empty Messages list says why it is empty**: not signed in yet, still

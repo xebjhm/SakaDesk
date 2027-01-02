@@ -47,8 +47,10 @@ def test_debug_log_is_tail_read_not_slurped(tmp_path):
     debug_log = log_dir / "debug.log"
     # 20k lines; the endpoint must return the last 50 and must not read all 20k
     # into memory via readlines().
-    lines = [f"[INFO] line {i}\n" for i in range(20000)]
-    lines.append("[ERROR] boom at the end\n")
+    # Timestamps as in a real log: an entry begins at one.
+    stamp = "2027-01-02T06:19:07.320541Z"
+    lines = [f"{stamp} [INFO] line {i}\n" for i in range(20000)]
+    lines.append(f"{stamp} [ERROR] boom at the end\n")
     debug_log.write_text("".join(lines), encoding="utf-8")
 
     with patch("backend.api.diagnostics.get_logs_dir", return_value=log_dir):

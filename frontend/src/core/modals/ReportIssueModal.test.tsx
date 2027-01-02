@@ -27,6 +27,9 @@ const PREVIEW = {
     text: SHOWN,
     can_send: false,
     github_url: 'https://github.com/example/issues/new?title=x',
+    attachment: 'none',
+    attachment_cause: null,
+    omitted: 0,
 };
 
 type Answer = () => Response | Promise<Response>;
@@ -198,7 +201,7 @@ describe('ReportIssueModal, step one', () => {
         const [url, init] = fetchMock.mock.calls[0];
         expect(url).toBe('/api/report/preview');
         expect(init?.method).toBe('POST');
-        expect(JSON.parse(init?.body as string)).toEqual({ kind: 'idea', area: 'sign_in', text: TYPED, contact: CONTACT, locale: 'zh-TW' });
+        expect(JSON.parse(init?.body as string)).toEqual({ kind: 'idea', area: 'sign_in', text: TYPED, contact: CONTACT, attach: false, locale: 'zh-TW' });
     });
 });
 
@@ -920,5 +923,145 @@ describe('ReportIssueModal, Post on GitHub instead', () => {
         expect(screen.getByTestId('report-preview').textContent).toBe(SHOWN);
         expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveFocus();
         expect(phases()).toEqual([{ phase: 'preview_built' }, { phase: 'github_notice' }, { phase: 'github_blocked' }]);
+    });
+});
+
+describe('ReportIssueModal, the diagnostics', () => {
+    const DIAGNOSED = `${SHOWN}\nDiagnostics\n\nThis PC and sync\nmachine.os: Windows 11\n\nRecent errors\n(none)\n\nActivity trail\n  sync  started\n\nLast crash\n(none)\n`;
+    const ATTACHED = { ...PREVIEW, text: DIAGNOSED, attachment: 'attached' };
+    const WHAT_IS_ADDED = 'The diagnostics hold details about this PC, the sync state, recent errors, the last crash record and SakaDesk\'s recent activity. Sign-in details, message text, your nickname and your folder paths are taken out first. Names of members and groups can remain.';
+    const NOTHING_ADDED = /The app adds no message text/;
+    const SETTINGS_LINE = 'The settings could not be read earlier. After you close that notice or save the output folder again, go back and press Next to try once more.';
+    const NO_ATTACHMENT = 'The diagnostics are not posted on GitHub.';
+    const attachBox = () => screen.getByRole('checkbox', { name: 'Attach diagnostics' });
+    const kind = (name: string) => screen.getByRole('radio', { name });
+
+    it('attach is ticked for a problem and cleared for an idea, and a manual change is kept', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        const first = open();
+        expect(attachBox()).toBeChecked();
+        expect(attachBox()).toHaveAccessibleDescription(/You will see all of it on the next step\.$/);
+        await userEvent.click(kind('An idea'));
+        expect(attachBox()).not.toBeChecked();
+        await userEvent.click(attachBox());
+        expect(attachBox()).toBeChecked();
+        await userEvent.click(kind('A problem'));
+        expect(attachBox()).toBeChecked();
+        await userEvent.click(attachBox());
+        type(textField(), TYPED);
+        await userEvent.click(kind('A problem'));
+        expect(attachBox()).not.toBeChecked();
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        await userEvent.click(button('Back'));
+        expect(attachBox()).not.toBeChecked();
+        first.unmount();
+        open();
+        expect(attachBox()).not.toBeChecked();
+    });
+
+    it('the preview request carries attach', async () => {
+        const fetchMock = serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        await userEvent.click(button('Back'));
+        await userEvent.click(attachBox());
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init?.body as string).attach)).toEqual([true, false]);
+    });
+
+    it('the choice is held while the preview is built', async () => {
+        serve({ preview: () => new Promise<Response>(() => {}) });
+        open();
+        type(textField(), TYPED);
+        await userEvent.click(button('Next'));
+        expect(attachBox()).toBeDisabled();
+        expect(attachBox()).toHaveAccessibleDescription(/^Please wait\.\.\./);
+    });
+
+    it("step two says the diagnostics are attached and shows the backend's text unchanged", async () => {
+        serve({ preview: json(200, ATTACHED) });
+        await openPreview();
+        expect(screen.getByTestId('report-preview').textContent).toBe(DIAGNOSED);
+        expect(screen.getByText('Diagnostics are attached. All of it is shown below.')).toBeInTheDocument();
+        expect(screen.getByText(WHAT_IS_ADDED)).toBeInTheDocument();
+        expect(screen.queryByText(NOTHING_ADDED)).toBeNull();
+        expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveAccessibleDescription(/Diagnostics are attached\./);
+    });
+
+    it.each([
+        [1, 'Diagnostics are attached. 1 older line was left out to keep the report small.'],
+        [1234, 'Diagnostics are attached. 1,234 older lines were left out to keep the report small.'],
+    ])('step two says how many lines were left out: %s', async (omitted, line) => {
+        serve({ preview: json(200, { ...ATTACHED, omitted }) });
+        await openPreview();
+        expect(screen.getByText(line)).toBeInTheDocument();
+        expect(screen.queryByText(/All of it is shown below/)).toBeNull();
+    });
+
+    it('when the attachment is unavailable the person is told and can still send', async () => {
+        const fetchMock = serve({ preview: json(200, { ...SENDABLE, attachment: 'unavailable', attachment_cause: 'scrub_failed' }), send: json(200, { outcome: 'sent', ref: 'R-7K2M' }) });
+        await openPreview();
+        expect(screen.getByText('The diagnostics could not be prepared safely this time, so they are left out. The rest of the report is not affected.')).toBeInTheDocument();
+        expect(screen.getByText(NOTHING_ADDED)).toBeInTheDocument();
+        expect(screen.queryByText(WHAT_IS_ADDED)).toBeNull();
+        expect(screen.queryByText(NO_ATTACHMENT)).toBeNull();
+        expect(screen.queryByText(SETTINGS_LINE)).toBeNull();
+        for (const name of ['Send', 'Copy the report', 'Save as a file…']) {
+            expect(button(name)).toBeEnabled();
+            expect(button(name)).not.toHaveAttribute('aria-disabled');
+        }
+        await userEvent.click(button('Send'));
+        await screen.findByTestId('report-ref');
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/report/preview', '/api/report/send']);
+    });
+
+    it('when the settings are the cause, the person is also told what may help', async () => {
+        serve({ preview: json(200, { ...PREVIEW, attachment: 'unavailable', attachment_cause: 'settings_unusable' }) });
+        await openPreview();
+        const line = screen.getByText(/^The diagnostics could not be prepared safely this time/);
+        expect(line.nextElementSibling).toHaveTextContent(SETTINGS_LINE);
+        expect(screen.getByRole('heading', { name: 'This is the report' })).toHaveAccessibleDescription(/press Next to try once more\./);
+    });
+
+    it('the GitHub line says the diagnostics are not posted', async () => {
+        serve({ preview: json(200, ATTACHED) });
+        await openPreview();
+        expect(screen.getByText(NO_ATTACHMENT)).toBeInTheDocument();
+        expect(button('Post on GitHub instead')).toHaveAccessibleDescription(NO_ATTACHMENT);
+    });
+
+    it('a report without them says nothing of them', async () => {
+        serve({ preview: json(200, PREVIEW) });
+        await openPreview();
+        expect(screen.queryByText(/diagnostics/i)).toBeNull();
+        expect(button('Post on GitHub instead')).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('a crash report with them says both what the app wrote and what they hold', async () => {
+        serve({ preview: json(200, ATTACHED) });
+        open({ crashError: 'TypeError: boom' });
+        expect(attachBox()).toBeChecked();
+        await userEvent.click(button('Next'));
+        await screen.findByTestId('report-preview');
+        expect(screen.getByText('The app put the error details into the text at the start.')).toBeInTheDocument();
+        expect(screen.getByText(WHAT_IS_ADDED)).toBeInTheDocument();
+        expect(screen.queryByText(NOTHING_ADDED)).toBeNull();
+    });
+
+    it.each([
+        ['an unknown state', { attachment: 'partly' }],
+        ['no state', { attachment: undefined }],
+        ['no count', { omitted: undefined }],
+        ['a cause that is no code', { attachment_cause: 7 }],
+        ['no word about the cause', { attachment_cause: undefined }],
+    ])('an answer with %s is not shown', async (_name, part) => {
+        serve({ preview: json(200, { ...ATTACHED, ...part }) });
+        open();
+        type(textField(), TYPED);
+        await userEvent.click(button('Next'));
+        await waitFor(() => expect(status()).toHaveTextContent('The report could not be prepared this time.'));
+        expect(screen.queryByTestId('report-preview')).toBeNull();
+        expect(phases()).toEqual([{ phase: 'preview_refused', reason: 'bad_answer' }]);
     });
 });

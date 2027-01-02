@@ -25,7 +25,14 @@ from pydantic import BaseModel
 
 from backend.api.errors import CodedHTTPException
 from backend.api.progress import progress_manager
-from backend.services import report_payload, report_sender
+from backend.services import (
+    diagnostics_facts,
+    log_excerpt,
+    report_payload,
+    report_sender,
+    settings_store,
+)
+from backend.services.log_excerpt import Scrubber
 from backend.services.memories import index as memory_index
 from backend.services.path_resolver import output_dir_value
 from backend.services.platform import (
@@ -103,13 +110,55 @@ _SEP = r"(?:[\\¥￥]{1,8}|/{1,8})"
 # separator follows that run directly: then it is read as a longer folder name
 # ("hina日本/x") and stays.
 _END = r"(?:(?![\w-])|(?=[ぁ-ゖ])|(?=[^\x00-\x7f]\w*(?![\w\\/¥￥])))"
-# A Windows 8.3 short name: up to six name characters, "~" and a number, and an
-# optional extension of up to three characters ("JOHNSM~1", "JOHNDO~1.SMI").
-_SHORT_NAME = r"[^\\/:*?\"<>|\s~]{1,6}~[0-9]{1,6}(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
+# A character written as an escape: faulthandler writes every non-ASCII character of a
+# path that way into crash.log, and so do ascii() and JSON.
+_ESCAPED_CHAR = r"\\{1,8}(?:x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})"
+# A Windows 8.3 short name: up to six name characters (each may be escaped), "~" and a
+# number, and an optional extension of up to three characters ("JOHNSM~1",
+# "JOHNDO~1.SMI").
+_SHORT_NAME = (
+    rf"(?:[^\\/:*?\"<>|\s~]|{_ESCAPED_CHAR}){{1,6}}~[0-9]{{1,6}}"
+    r"(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
+)
+
+
+def _escapes(code: int) -> list[str]:
+    """Patterns for the escapes of one non-ASCII character, without the backslashes
+    in front."""
+    if code > 0xFFFF:
+        high, low = divmod(code - 0x10000, 0x400)
+        pair = rf"u{0xD800 + high:04x}\\{{1,8}}u{0xDC00 + low:04x}"
+        return [f"U{code:08x}", pair]
+    return [f"u{code:04x}", *([f"x{code:02x}"] if code <= 0xFF else [])]
+
+
+def _literal_regex(text: str) -> str:
+    """A pattern for ``text`` itself, with each non-ASCII character also as an escape.
+
+    The escapes are ``\\xe9``, ``\\u5c71`` and ``\\U0001f33b``, and the surrogate pair
+    JSON writes for the last one, each after 1 to 8 backslashes. Those of the
+    character's lower and upper case match too: ignoring case does not make
+    ``\\xe9`` match ``\\xc9``.
+    """
+    parts = []
+    for char in text:
+        if char.isascii():
+            parts.append(re.escape(char))
+            continue
+        cases = {char, char.lower(), char.upper()}
+        escapes = [
+            escape
+            for case in sorted(cases)
+            if len(case) == 1 and not case.isascii()
+            for escape in _escapes(ord(case))
+        ]
+        parts.append(rf"(?:{char}|\\{{1,8}}(?:{'|'.join(escapes)}))")
+    return "".join(parts)
 
 
 def _path_regex(path_text: str) -> Optional[str]:
-    """A pattern for ``path_text`` that accepts any separator form (:data:`_SEP`).
+    """A pattern for ``path_text`` that accepts any separator form (:data:`_SEP`)
+    and escaped non-ASCII characters (:func:`_literal_regex`).
 
     ``None`` when the path names no folder: empty, a bare root (``/``, ``C:\\``)
     or a drive alone (``C:``) must never become a pattern that matches
@@ -118,7 +167,7 @@ def _path_regex(path_text: str) -> Optional[str]:
     parts = [p for p in re.split(r"[\\/]+", path_text) if p]
     if not parts or (len(parts) == 1 and parts[0].endswith(":")):
         return None
-    body = _SEP.join(re.escape(p) for p in parts)
+    body = _SEP.join(_literal_regex(p) for p in parts)
     if path_text[:1] in ("/", "\\"):
         body = _SEP + body
     return body + _END
@@ -141,7 +190,8 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     ``/Users/``. A Windows 8.3 short profile folder (``X:\\Users\\JOHNSM~1``,
     found e.g. in ``%TEMP%``) is matched whatever its letters, since it is cut
     from the folder name, not the login name. Every separator form matches
-    (:data:`_SEP`), in any letter case; each match becomes ``/[REDACTED]``.
+    (:data:`_SEP`), in any letter case, with non-ASCII characters as they are or
+    escaped (:func:`_literal_regex`); each match becomes ``/[REDACTED]``.
 
     The home folder goes first when a login pattern matches inside it, which
     would cut it short. Otherwise the login goes first: a home folder ``はな``
@@ -152,7 +202,7 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     patterns = [home_pattern] if home_pattern else []
     patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{_SHORT_NAME}{_END}")
     if username:
-        user = re.escape(username)
+        user = _literal_regex(username)
         logins = [
             rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}",
             rf"{_SEP}home{_SEP}{user}{_END}",
@@ -188,12 +238,13 @@ def _redact_nickname(text: str, nicknames: Nicknames) -> str:
 
     One regex alternation, so a shorter nickname never matches inside a longer
     one already redacted, nor inside the ``[REDACTED]`` placeholder. Matched
-    in any letter case (``Hina`` for ``hina``; no effect on CJK).
+    in any letter case (``Hina`` for ``hina``; no effect on CJK), and with its
+    non-ASCII characters escaped (:func:`_literal_regex`).
     """
     names = _nickname_list(nicknames)
     if not names:
         return text
-    pattern = "|".join(re.escape(n) for n in names)
+    pattern = "|".join(_literal_regex(n) for n in names)
     return re.sub(pattern, "[REDACTED]", text, flags=re.IGNORECASE)
 
 
@@ -343,28 +394,21 @@ _ABSOLUTE = re.compile(r"[\\/]|[A-Za-z]:[\\/]")
 _LAST_PART = re.compile(r"[\\/]+[^\\/]+[\\/]*$")
 
 
-def _indexed_output_dirs() -> list[str]:
+def _indexed_output_dirs_strict() -> list[str]:
     """Every archive folder the Memories index has rows for, earlier ones included.
 
     The settings keep only the current folder. ``member_index`` keys its rows by
     the service folder (``<output dir>/<service>``) and keeps them when the
     output dir changes, so its parents are the folders this app has indexed. A
     folder that was never indexed, or whose rows went with a deleted index file,
-    is not known. ``[]`` without an index; it is never created here. Blocking.
+    is not known. ``[]`` without an index; it is never created here. Raises
+    ``OSError`` or ``sqlite3.Error`` when the index cannot be read. Blocking.
     """
-    try:
-        path = memory_index._path()
-        if not path.is_file():
-            return []
-        with closing(sqlite3.connect(path, timeout=5)) as c:
-            rows = c.execute("SELECT DISTINCT service_dir FROM member_index").fetchall()
-    except (OSError, sqlite3.Error) as e:
-        # Not silent: an earlier folder then stays in the log lines.
-        logger.warning(
-            "report_former_dirs_read_failed_redaction_partial",
-            error_type=type(e).__name__,
-        )
+    path = memory_index._path()
+    if not path.is_file():
         return []
+    with closing(sqlite3.connect(path, timeout=5)) as c:
+        rows = c.execute("SELECT DISTINCT service_dir FROM member_index").fetchall()
     dirs = {
         _LAST_PART.sub("", service_dir)
         for (service_dir,) in rows
@@ -372,6 +416,21 @@ def _indexed_output_dirs() -> list[str]:
     }
     logger.debug("report_indexed_output_dirs", count=len(dirs))
     return sorted(d for d in dirs if d)
+
+
+def _indexed_output_dirs() -> list[str]:
+    """:func:`_indexed_output_dirs_strict`, but ``[]`` and a warning in the log
+    (``report_former_dirs_read_failed_redaction_partial``) when the index cannot be
+    read. Blocking."""
+    try:
+        return _indexed_output_dirs_strict()
+    except (OSError, sqlite3.Error) as e:
+        # Not silent: an earlier folder then stays in the log lines.
+        logger.warning(
+            "report_former_dirs_read_failed_redaction_partial",
+            error_type=type(e).__name__,
+        )
+        return []
 
 
 def _known_output_dirs() -> list[str]:
@@ -880,40 +939,121 @@ async def _json_object(request: Request) -> Optional[dict[str, Any]]:
 
 class PreviewResponse(BaseModel):
     """A kept report: ``body`` is its exact bytes as a string, ``text`` the same
-    report in readable form."""
+    report in readable form.
+
+    ``attachment`` says what became of the diagnostics: ``attached`` (they are in the
+    body), ``none`` (not asked for) or ``unavailable`` (asked for, but they could not
+    be gathered or scrubbed, so the body has none). ``omitted`` is how many error
+    entries and trail lines were left out of the body to make it fit; characters cut
+    from the crash text are not counted.
+
+    ``attachment_cause`` is a code that says why it is ``unavailable``, else ``None``:
+    a :class:`RedactionUnavailable` cause, ``gather_failed`` (the facts could not be
+    gathered) or ``excerpt_failed`` (the logs could not be read or put together).
+    """
 
     id: str
     body: str
     text: str
     can_send: bool
     github_url: str
+    attachment: Literal["attached", "none", "unavailable"]
+    attachment_cause: Optional[str]
+    omitted: int
 
 
-def _scrub_report_text(text: str) -> str:
-    """The person's text through :func:`scrub_log_line`, or :class:`ReportRefused`.
+class RedactionUnavailable(report_payload.ReportRefused):
+    """Text cannot be redacted, so it must not go further. Code
+    ``redaction_unavailable``, status 503.
 
-    Unredacted text never goes further. Refused with ``redaction_unavailable``:
+    ``cause`` is ``nicknames_unavailable``, ``settings_unusable``,
+    ``user_folder_unknown``, ``former_dirs_unreadable`` or ``scrub_failed``.
+    """
 
-    * the nicknames cannot be read;
-    * neither the login name nor the home folder can be read;
-    * a step raises.
+    def __init__(self, cause: str) -> None:
+        super().__init__("redaction_unavailable", 503)
+        self.cause = cause
 
-    Goes on, with a warning in the log and without that value being matched:
 
-    * only the login name or only the home folder cannot be read
-      (``report_redaction_partial``);
-    * the configured archive folder cannot be read (:func:`_get_output_dir`): the
-      default folder is matched in its place;
-    * earlier archive folders cannot be read (:func:`_indexed_output_dirs`). That
-      is acceptable while only the person's typed text is in the payload: a later
-      slice that adds log lines must refuse in that case too.
+def _redaction_unavailable(
+    cause: str, error_type: Optional[str] = None, **fields: str
+) -> RedactionUnavailable:
+    """Log why the text cannot be redacted, with ``fields``; return the refusal to
+    raise."""
+    logger.warning(
+        "report_redaction_unavailable", cause=cause, error_type=error_type, **fields
+    )
+    return RedactionUnavailable(cause)
 
-    Blocking.
+
+def _lost_settings() -> Optional[str]:
+    """Why the settings file cannot say what to redact, or ``None``. Blocking.
+
+    ``set_aside``: a damaged file was set aside and the notice about it is still
+    there. ``memory_only``: a damaged file could not be set aside, so what was saved
+    since is not in it.
+    """
+    if settings_store.set_aside_notice_pending():
+        return "set_aside"
+    if settings_store.memory_only_settings(get_settings_path()) is not None:
+        return "memory_only"
+    return None
+
+
+_MIN_BARE_LOGIN = 3
+_MIN_BARE_LOGIN_NON_ASCII = 2
+
+
+def _bare_login_regex(username: str) -> Optional[re.Pattern[str]]:
+    """The login name as a whole word outside a path, in any letter case.
+
+    A letter of any script, a digit, ``_`` or ``-`` next to it makes it part of a
+    longer word, which does not match. ``None`` for a name so short that it would
+    match ordinary words: under 3 characters, or under 2 when it has a non-ASCII one
+    (most Japanese family names have two).
+    """
+    shortest = _MIN_BARE_LOGIN if username.isascii() else _MIN_BARE_LOGIN_NON_ASCII
+    if len(username) < shortest:
+        return None
+    return re.compile(rf"(?<![\w-]){_literal_regex(username)}(?![\w-])", re.IGNORECASE)
+
+
+def _build_scrubber(*, strict: bool) -> Scrubber:
+    """Read the private values once; return :func:`scrub_log_line` bound to them.
+
+    Raises :class:`RedactionUnavailable` when
+
+    * the nicknames cannot be read (``nicknames_unavailable``);
+    * neither the login name nor the home folder can be read
+      (``user_folder_unknown``);
+    * any other step raises (``scrub_failed``). The returned function raises it too,
+      when a line cannot be scrubbed.
+
+    Goes on when only the login name or only the home folder cannot be read, without
+    that value being matched and with ``report_redaction_partial`` in the log.
+
+    What cannot be read beyond that depends on ``strict``. Without it, the default
+    folder is matched in place of a configured archive folder that cannot be read
+    (:func:`_get_output_dir`), and earlier archive folders that cannot be read are not
+    matched (:func:`_indexed_output_dirs`). With it, it raises for
+
+    * settings that are lost or unusable (``settings_unusable``, with a ``reason`` in
+      the log): :func:`_lost_settings`, or ``unreadable`` when the settings file
+      exists but is not a JSON object or its archive folder cannot be read;
+    * earlier archive folders that cannot be read (``former_dirs_unreadable``);
+
+    and the returned function also replaces the login name outside a path
+    (:func:`_bare_login_regex`) with ``/[REDACTED]``.
+
+    Blocking; the returned function is not.
     """
     nicknames = _get_nicknames()
     if nicknames is None:
         raise _redaction_unavailable("nicknames_unavailable")
     try:
+        lost = _lost_settings() if strict else None
+        if lost:
+            raise _redaction_unavailable("settings_unusable", reason=lost)
         username, home = _get_username(), _home_text()
         if not username and not home:
             raise _redaction_unavailable("user_folder_unknown")
@@ -922,36 +1062,156 @@ def _scrub_report_text(text: str) -> str:
                 "report_redaction_partial",
                 unreadable="home_folder" if username else "login_name",
             )
-        output_dirs = [
+        current = _get_output_dir()
+        if current is None:
             # None also stands for a settings file that does not exist yet.
-            _get_output_dir() or str(get_default_output_dir()),
-            *_indexed_output_dirs(),
-        ]
-        return scrub_log_line(text, username, nicknames, output_dirs, home=home)
-    except report_payload.ReportRefused:
+            if strict and get_settings_path().exists():
+                raise _redaction_unavailable("settings_unusable", reason="unreadable")
+            current = str(get_default_output_dir())
+        try:
+            former = _indexed_output_dirs_strict() if strict else _indexed_output_dirs()
+        except (OSError, sqlite3.Error) as e:
+            raise _redaction_unavailable(
+                "former_dirs_unreadable", type(e).__name__
+            ) from None
+        output_dirs = [current, *former]
+        bare_login = _bare_login_regex(username) if strict else None
+    except RedactionUnavailable:
         raise
     except Exception as e:
         raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
 
+    def scrub(line: str) -> str:
+        try:
+            text = scrub_log_line(line, username, nicknames, output_dirs, home=home)
+            return bare_login.sub("/[REDACTED]", text) if bare_login else text
+        except Exception as e:
+            raise _redaction_unavailable("scrub_failed", type(e).__name__) from None
 
-def _redaction_unavailable(
-    cause: str, error_type: Optional[str] = None
-) -> report_payload.ReportRefused:
-    """Log why the text cannot be redacted; return the refusal to raise."""
-    logger.warning("report_redaction_unavailable", cause=cause, error_type=error_type)
-    return report_payload.ReportRefused("redaction_unavailable", 503)
+    return scrub
 
 
-def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
-    """Check, scrub, build once, keep; blocking body of :func:`preview_report`."""
+def attachment_scrubber() -> Scrubber:
+    """The scrubber for log text that goes with a report, one line at a time.
+
+    Removes the login name (in profile paths, and elsewhere as a whole word unless it
+    is very short), the home folder, the nicknames, secrets and every known archive
+    folder. Raises :class:`RedactionUnavailable` with one of five causes:
+
+    * ``nicknames_unavailable``: the nicknames cannot be read;
+    * ``settings_unusable``: a damaged settings file was set aside and the notice is
+      still there, or could not be set aside; or the settings file exists but is not a
+      JSON object, or the archive folder cannot be read from it;
+    * ``user_folder_unknown``: neither the login name nor the home folder can be read;
+    * ``former_dirs_unreadable``: the earlier archive folders cannot be read;
+    * ``scrub_failed``: any other step failed; the returned function raises it too.
+
+    When no settings file exists, none was ever saved: that is no refusal, and only
+    then the default folder stands in for the configured one. One gap remains: once
+    the notice about a set-aside file is dismissed, or ended by saving a folder, log
+    lines older than the loss may still hold a nickname nobody knows any more.
+    Blocking.
+    """
+    return _build_scrubber(strict=True)
+
+
+def _scrub_report_text(text: str) -> str:
+    """The person's text, scrubbed, or :class:`RedactionUnavailable`.
+
+    Unredacted text never goes further; :func:`_build_scrubber` (not ``strict``) says
+    what refuses it and what only leaves a warning. Archive folders that cannot be
+    read only leave a warning: that is acceptable for text the person typed. The log
+    text attached to the report goes through :func:`attachment_scrubber`, which refuses
+    in that case. Blocking.
+    """
+    return _build_scrubber(strict=False)(text)
+
+
+def _wants_attachment(fields: dict[str, Any]) -> bool:
+    """Whether to gather facts for this unchecked input.
+
+    Nothing is refused here: ``report_payload.check_draft`` decides what is valid and
+    whether the report attaches anything.
+    """
+    attach = fields.get("attach")
+    return attach is True or (attach is None and fields.get("kind") == "problem")
+
+
+def _attachment_failed(step: str, error: Exception) -> None:
+    """Log that the attachment could not be built, with the error's type only."""
+    logger.warning(
+        "report_attachment_failed", step=step, error_type=type(error).__name__
+    )
+
+
+async def _gather_facts() -> Optional[dict[str, Any]]:
+    """The facts for the attachment; ``None``, with ``report_attachment_failed`` in
+    the log, when gathering them raises."""
+    try:
+        return await diagnostics_facts.gather()
+    except Exception as e:
+        _attachment_failed("facts", e)
+        return None
+
+
+def _build_attachment(facts: dict[str, Any]) -> report_payload.Attachment | str:
+    """``facts`` with the scrubbed log excerpt, or a code when there can be none.
+
+    The code is the refusal's cause when the log text cannot be scrubbed
+    (:func:`attachment_scrubber` or the function it returned refused, logged there),
+    or ``excerpt_failed`` when anything else fails (``report_attachment_failed``).
+    Blocking.
+    """
+    try:
+        excerpt = log_excerpt.build_excerpt(get_logs_dir(), attachment_scrubber())
+    except RedactionUnavailable as e:
+        return e.cause
+    except Exception as e:
+        _attachment_failed("excerpt", e)
+        return "excerpt_failed"
+    return report_payload.Attachment(
+        facts=facts, errors=excerpt.errors, trail=excerpt.trail, crash=excerpt.crash
+    )
+
+
+def _build_preview(
+    fields: Optional[dict[str, Any]], facts: Optional[dict[str, Any]]
+) -> PreviewResponse:
+    """Check, scrub, attach, build once, keep; blocking body of :func:`preview_report`.
+
+    ``facts`` are the gathered facts, ``None`` when there are none. The person's text
+    is scrubbed first: when that is refused, no log is read. An attachment that was
+    asked for but cannot be built is left out and does not stop the preview.
+    """
     if fields is None:
         raise report_payload.ReportRefused("invalid_request")
     draft = report_payload.check_draft(
-        *(fields.get(key) for key in ("kind", "area", "text", "contact", "locale"))
+        *(
+            fields.get(key)
+            for key in ("kind", "area", "text", "contact", "locale", "attach")
+        )
     )
+    scrubbed_text = _scrub_report_text(draft.text)
+    attached: Optional[report_payload.Attachment] = None
+    cause: Optional[str] = None
+    state: Literal["attached", "none", "unavailable"] = "none"
+    if draft.attach:
+        built = "gather_failed" if facts is None else _build_attachment(facts)
+        if isinstance(built, str):
+            state, cause = "unavailable", built
+        else:
+            state, attached = "attached", built
     body = report_payload.build_body(
-        draft, _scrub_report_text(draft.text), APP_VERSION, PYSAKA_VERSION
+        draft, scrubbed_text, APP_VERSION, PYSAKA_VERSION, attached
     )
+    # What the body really holds: it may have been shortened to fit.
+    shown = json.loads(body).get("diagnostics") or {
+        "errors": [],
+        "trail": [],
+        "crash": "",
+        "omitted": {"errors": 0, "trail": 0, "crash_chars": 0},
+    }
+    omitted = shown["omitted"]["errors"] + shown["omitted"]["trail"]
     text = report_payload.render_text(body)
     github = report_payload.build_github_url(body)
     preview_id, evicted = report_payload.previews.put(body)
@@ -966,6 +1226,13 @@ def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
         github_text_chars=github.text_chars,
         evicted=evicted,
         can_send=can_send,
+        attachment=state,
+        attachment_cause=cause,
+        error_entries=len(shown["errors"]),
+        trail_lines=len(shown["trail"]),
+        crash_chars=len(shown["crash"]),
+        omitted=omitted,
+        crash_chars_omitted=shown["omitted"]["crash_chars"],
     )
     return PreviewResponse(
         id=preview_id,
@@ -973,6 +1240,9 @@ def _build_preview(fields: Optional[dict[str, Any]]) -> PreviewResponse:
         text=text,
         can_send=can_send,
         github_url=github.url,
+        attachment=state,
+        attachment_cause=cause,
+        omitted=omitted,
     )
 
 
@@ -989,14 +1259,26 @@ async def preview_report(
     """Build the report once and keep its bytes; sends nothing.
 
     The body is a JSON object: ``kind``, ``area``, ``text`` and ``locale`` are
-    strings, ``contact`` is a string, ``null`` or absent. A refusal keeps nothing
-    and answers ``{"detail", "code"}``: 400 with ``invalid_request`` (not such an
-    object), ``invalid_kind``, ``invalid_area``, ``invalid_locale``,
-    ``text_required``, ``text_too_long`` or ``contact_too_long``; 413
-    ``too_large``; 503 ``redaction_unavailable``.
+    strings, ``contact`` is a string, ``null`` or absent. ``attach`` is a boolean,
+    ``null`` or absent: whether to attach the scrubbed diagnostics (facts about the PC
+    and the sync, recent errors, the activity trail, the last crash); without a value,
+    yes for a problem and no for an idea. Diagnostics that cannot be gathered or
+    scrubbed are left out, and the answer is still 200 with ``attachment``
+    ``unavailable`` and a code in ``attachment_cause``.
+
+    The facts are gathered before the input is checked, and only when it asks for the
+    diagnostics; the rest runs in a worker thread.
+
+    A refusal keeps nothing and answers ``{"detail", "code"}``: 400 with
+    ``invalid_request`` (not such an object), ``invalid_kind``, ``invalid_area``,
+    ``invalid_locale``, ``text_required``, ``text_too_long`` or ``contact_too_long``;
+    413 ``too_large``; 503 ``redaction_unavailable`` (the person's own text cannot be
+    scrubbed).
     """
+    wanted = fields is not None and _wants_attachment(fields)
+    facts = await _gather_facts() if wanted else None
     try:
-        preview = await asyncio.to_thread(_build_preview, fields)
+        preview = await asyncio.to_thread(_build_preview, fields, facts)
     except report_payload.ReportRefused as e:
         logger.info("report_preview_refused", reason=e.code)
         raise CodedHTTPException(e.status, e.code, "Report preview refused") from None

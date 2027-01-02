@@ -11,6 +11,7 @@ import yue from '../../i18n/locales/yue.json';
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
+import { CLIPBOARD_TIMEOUT_MS } from '../../utils/clipboardText';
 
 const auth = vi.hoisted(() => ({ renewing: [] as string[], connected: [] as string[] }));
 vi.mock('../../shell/hooks/useAuth', () => ({
@@ -134,7 +135,7 @@ describe('DiagnosticsModal', () => {
             expect(await screen.findAllByText(i18n.t('diagnostics.sessionUnreadable'))).toHaveLength(1);
             expect(screen.queryByText(i18n.t('diagnostics.sessionRenewing'))).toBeNull();
             expect(screen.queryByText('Not logged in')).toBeNull();
-            expect(screen.queryByText('No services configured')).toBeNull();
+            expect(screen.queryByText(en.diagnostics.noServices)).toBeNull();
             useAppStore.setState({ selectedServices });
         });
 
@@ -206,6 +207,205 @@ describe('DiagnosticsModal', () => {
         expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('secret');
     });
 
+    describe('machine, sync, crash and copy', () => {
+        const FACTS = {
+            machine: {
+                app_version: '0.6.3', sdk_version: '0.5.3', os: 'Windows 11', os_build: '10.0.22631', locale: 'ja-JP',
+                ram_gb: 32, cpu_count: 12, frozen: true, webview2_version: '131.0.2903.70', scale_percent: 150,
+            },
+            sync: {
+                first_sync: { hinatazaka46: 'complete', nogizaka46: 'pending' },
+                queue: { running: 'hinatazaka46', waiting: 2 },
+                services: { hinatazaka46: { state: 'running', phase: 'downloading', completed: 3, total: 10, failed: 1, error_code: 'media_incomplete' } },
+                free_gb: 123.4,
+            },
+            crash: '',
+            withheld: null,
+        };
+        const serve = (part: object = {}) => vi.stubGlobal('fetch', routeFetch({ ...DATA, ...FACTS, ...part }, [READY_USAGE]));
+        const open = async () => {
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            await screen.findByRole('heading', { name: i18n.t('diagnostics.thisPc') });
+        };
+        const row = (label: string) => screen.getByText(label).parentElement;
+        const copyWith = (writeText: () => Promise<void>) => vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+
+        afterEach(async () => {
+            vi.useRealTimers();
+            await act(async () => { await i18n.changeLanguage('en'); });
+        });
+
+        it('shows the machine and sync facts', async () => {
+            serve();
+            await open();
+            expect(row('SakaDesk')).toHaveTextContent('v0.6.3');
+            expect(row('pysaka')).toHaveTextContent('v0.5.3');
+            expect(row('OS')).toHaveTextContent('Windows 11 (10.0.22631)');
+            expect(row('Windows language')).toHaveTextContent('ja-JP');
+            expect(screen.queryByText('Language')).toBeNull();
+            expect(row('Memory')).toHaveTextContent('32.0 GB');
+            expect(row('Processors')).toHaveTextContent('12');
+            expect(row('WebView2')).toHaveTextContent('131.0.2903.70');
+            expect(row('Display scaling')).toHaveTextContent('150%');
+            expect(row('Free space')).toHaveTextContent('123.4 GB');
+            expect(row('Syncing now')).toHaveTextContent('日向坂46');
+            expect(row('Waiting in line')).toHaveTextContent('2');
+            const live = screen.getByTestId('sync-facts-hinatazaka46');
+            expect(live).toHaveTextContent('First sync:complete');
+            expect(live).toHaveTextContent('Right now:running · downloading · 3/10');
+            expect(live).toHaveTextContent('Failed:1');
+            expect(live).toHaveTextContent('Error:media_incomplete');
+            const quiet = screen.getByTestId('sync-facts-nogizaka46');
+            expect(quiet).toHaveTextContent('First sync:pending');
+            expect(quiet).toHaveTextContent(/Right now:—$/);
+        });
+
+        it('shows a dash for a value that is not known, and says when the sync could not be read', async () => {
+            serve({ machine: { ...FACTS.machine, ram_gb: null, webview2_version: null, scale_percent: null }, sync: {} });
+            await open();
+            for (const label of ['Memory', 'WebView2', 'Display scaling', 'Free space']) expect(row(label)).toHaveTextContent(/—$/);
+            expect(screen.getByText(en.loading.error)).toBeInTheDocument();
+            expect(screen.queryByText('Syncing now')).toBeNull();
+        });
+
+        it('shows the crash tail, or says there is none', async () => {
+            const crash = 'Traceback (most recent call last):\n  File "a.py", line 1\nValueError';
+            serve({ crash });
+            const { unmount } = render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            const block = await screen.findByRole('region', { name: 'Last crash' });
+            expect(block.textContent).toBe(crash);
+            expect(block).toHaveClass('overflow-y-auto', 'whitespace-pre-wrap', 'font-mono');
+            expect(screen.queryByText(en.diagnostics.noCrash)).toBeNull();
+            unmount();
+
+            serve();
+            await open();
+            expect(screen.getByText(en.diagnostics.noCrash)).toBeInTheDocument();
+            expect(screen.queryByRole('region', { name: 'Last crash' })).toBeNull();
+        });
+
+        it('keeps the line breaks of an entry of several lines', async () => {
+            const entry = '2026 - ERROR - failed\nTraceback\n  File "a.py"';
+            serve({ logs: { recent: [], errors: [entry], warnings: [] } });
+            await open();
+            fireEvent.click(screen.getByRole('button', { name: 'Errors (1)' }));
+            const line = screen.getByText(/2026 - ERROR - failed/);
+            expect(line.textContent).toBe(entry);
+            expect(line).toHaveClass('text-console-error');
+            expect(line.parentElement).toHaveClass('whitespace-pre-wrap');
+        });
+
+        it('the logs and the crash are Tab stops with a name and the same focus ring', async () => {
+            serve({ crash: 'ValueError' });
+            await open();
+            for (const name of ['Logs', 'Last crash']) {
+                const block = screen.getByRole('region', { name });
+                expect(block).toHaveAttribute('tabindex', '0');
+                expect(block).toHaveClass('overflow-y-auto', 'focus-visible:outline-none', 'focus-visible:ring-2', 'focus-visible:ring-accent');
+            }
+        });
+
+        it('withheld logs are explained, not shown empty', async () => {
+            serve({ withheld: 'scrub_failed', logs: { recent: [], errors: [], warnings: [] } });
+            await open();
+            // Once for the logs, once for the crash.
+            expect(screen.getAllByText(en.diagnostics.logsWithheld)).toHaveLength(2);
+            expect(screen.queryByText(en.diagnostics.noLogs)).toBeNull();
+            expect(screen.queryByText(en.diagnostics.noCrash)).toBeNull();
+            expect(screen.queryByRole('button', { name: /^Recent/ })).toBeNull();
+        });
+
+        it('logs that could not be read are said so in both sections, never "no crash"', async () => {
+            serve({ logs: { recent: ['logs_unreadable'], errors: [], warnings: [] } });
+            await open();
+            expect(screen.getAllByText(en.loading.error)).toHaveLength(2);
+            expect(screen.queryByText(en.diagnostics.noCrash)).toBeNull();
+            expect(screen.queryByText('logs_unreadable')).toBeNull();
+        });
+
+        it('no English literal is left on the screen in ja', async () => {
+            await act(async () => { await i18n.changeLanguage('ja'); });
+            const service = { service_id: 'yodel', display_name: 'Yodel', message_count: 1, member_count: 1, last_sync: null, last_error: 'refresh_failed' };
+            serve({
+                auth_status: { has_token: false, groups_configured: ['nogizaka46'] },
+                sync_state: { ...DATA.sync_state, services: [service] },
+            });
+            copyWith(() => Promise.resolve());
+            await open();
+            const dialog = screen.getByRole('dialog', { name: ja.diagnostics.title });
+            const english = [
+                'Developer Diagnostics', 'Hidden Panel', 'Copy JSON', 'Copied!', 'Refresh', 'SYSTEM', 'SERVICE AUTHENTICATION', 'CONFIGURATION',
+                'Configured', 'Output Dir', 'Auto-Sync', 'DISK USAGE', 'SYNC STATUS BY SERVICE', 'Messages', 'PATHS', 'App Data', 'Settings', 'Error', 'Not logged in',
+                ...Object.entries(en.diagnostics).filter(([key, text]) => text !== ja.diagnostics[key as keyof typeof ja.diagnostics] && !text.includes('{{')).map(([, text]) => text),
+            ];
+            const expectNoEnglish = () => { for (const text of english) expect(dialog.textContent, text).not.toContain(text); };
+            expectNoEnglish();
+            fireEvent.click(screen.getByRole('button', { name: ja.diagnostics.copyJson }));
+            expect(await screen.findByRole('button', { name: ja.diagnostics.copied })).toBeInTheDocument();
+            expectNoEnglish();
+        });
+
+        it('a failed copy says so', async () => {
+            serve();
+            copyWith(() => Promise.reject(new DOMException('no', 'NotAllowedError')));
+            await open();
+            const said = screen.getByTestId('diagnostics-copy-status');
+            expect(said).toHaveAttribute('role', 'status');
+            expect(said).toBeEmptyDOMElement();
+            fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+            await waitFor(() => expect(said).toHaveTextContent(en.diagnostics.copyFailed));
+            expect(screen.queryByText('Copied!')).toBeNull();
+        });
+
+        it('a clipboard that never answers ends as a failed copy', async () => {
+            serve();
+            copyWith(() => new Promise(() => {}));
+            await open();
+            vi.useFakeTimers();
+            fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+            await act(async () => { await vi.advanceTimersByTimeAsync(CLIPBOARD_TIMEOUT_MS - 1); });
+            expect(screen.getByTestId('diagnostics-copy-status')).toBeEmptyDOMElement();
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(screen.getByTestId('diagnostics-copy-status')).toHaveTextContent(en.diagnostics.copyFailed);
+        });
+
+        it('a second copy within 2 s keeps its own 2 s', async () => {
+            serve();
+            copyWith(() => Promise.resolve());
+            await open();
+            vi.useFakeTimers();
+            const press = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: /Copy JSON|Copied!/ })); });
+            const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+            await press();
+            await pass(1500);
+            await press();
+            await pass(1900);
+            expect(screen.getByRole('button', { name: 'Copied!' })).toBeInTheDocument();
+            await pass(100);
+            expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeInTheDocument();
+        });
+
+        it('the result of a copy pressed before a refresh is not shown after it', async () => {
+            let refuse!: (reason: unknown) => void;
+            serve();
+            copyWith(() => new Promise((_, reject) => { refuse = reject; }));
+            await open();
+            fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+            expect(screen.getByRole('button', { name: 'Copy JSON' })).toHaveAttribute('aria-busy', 'true');
+            await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+            expect(screen.getByRole('button', { name: 'Copy JSON' })).not.toHaveAttribute('aria-busy');
+            await act(async () => { refuse(new DOMException('no', 'NotAllowedError')); });
+            expect(screen.getByTestId('diagnostics-copy-status')).toBeEmptyDOMElement();
+        });
+
+        it('a failed load says so without the text of the error', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')));
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            expect(await screen.findByRole('alert')).toHaveTextContent(en.loading.error);
+            expect(screen.queryByText('Failed to fetch')).toBeNull();
+        });
+    });
+
     describe('disk usage computed in the background (L6)', () => {
         afterEach(() => vi.useRealTimers());
 
@@ -249,14 +449,14 @@ describe('DiagnosticsModal', () => {
 
         it('copies the ready disk usage in the JSON, mirrored into sync_state', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
-            const writeText = vi.fn();
+            const writeText = vi.fn().mockResolvedValue(undefined);
             vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
             vi.stubGlobal('fetch', routeFetch(PENDING_DATA, [READY_USAGE]));
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
             await screen.findByTestId('disk-usage-pending');
             await act(async () => { await vi.advanceTimersByTimeAsync(DISK_USAGE_POLL_MS); });
             await screen.findByText('2.0 GB');
-            fireEvent.click(screen.getByRole('button', { name: /Copy JSON/ }));
+            await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Copy JSON/ })); });
             const copied = JSON.parse(writeText.mock.calls[0][0]);
             expect(copied.disk_usage.state).toBe('ready');
             expect(copied.sync_state.file_count).toBe(12345);

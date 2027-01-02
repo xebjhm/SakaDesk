@@ -39,6 +39,28 @@ export function payload(changes: Record<string, unknown> = {}): Record<string, u
   };
 }
 
+/** The attachment the app builds, in the app's key order. */
+export function diagnostics(changes: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    facts: {
+      machine: { app_version: '0.5.3', ram_gb: 16, frozen: true, webview2_version: null },
+      sync: {
+        first_sync: { hinatazaka46: 'done' },
+        queue: { running: null, waiting: 0 },
+        services: {
+          hinatazaka46: { state: 'idle', phase: null, completed: 3, total: 4, failed: 1, error_code: null },
+        },
+        free_gb: 12.5,
+      },
+    },
+    errors: ['Traceback (most recent call last):\n  File "a.py", line 1\nValueError'],
+    trail: ['sync_started', 'sync_finished'],
+    crash: 'crash line one\ncrash line two',
+    omitted: { errors: 0, trail: 0, crash_chars: 0 },
+    ...changes,
+  };
+}
+
 export function bytesOf(value: unknown): Buffer<ArrayBuffer> {
   if (Buffer.isBuffer(value)) return Buffer.from(value);
   return Buffer.from(typeof value === 'string' ? value : JSON.stringify(value), 'utf-8');

@@ -101,6 +101,32 @@ def test_the_previewed_bytes_are_the_sent_bytes(receiver, monkeypatch):
     assert receiver.calls.last.request.content == preview["body"].encode("utf-8")
 
 
+def test_send_posts_the_attachment_bytes_unchanged(receiver, monkeypatch, tmp_path):
+    trail = tmp_path / "report_trail.log"
+    trail.write_text('{"event": "同期"}\n', encoding="utf-8")
+    monkeypatch.setenv("SAKADESK_DATA_DIR", str(tmp_path / "appdata"))
+    monkeypatch.setattr(report, "get_logs_dir", lambda: tmp_path)
+    monkeypatch.setattr(report, "_get_username", lambda: "tester")
+    monkeypatch.setattr(report, "_home_text", lambda: "C:\\Users\\tester")
+    monkeypatch.setattr(report, "_get_nicknames", lambda: [NICK])
+    monkeypatch.setattr(report, "_get_output_dir", lambda: "D:\\保管庫\\Saka")
+    monkeypatch.setattr(report, "_lost_settings", lambda: None)
+    monkeypatch.setattr(report.memory_index, "_db_path", tmp_path / "index.db")
+    receiver.respond(201, json={"ref": REF})
+
+    draft = {**DRAFT, "attach": True}
+    preview = client.post("/api/report/preview", json=draft).json()
+    assert preview["attachment"] == "attached"
+    kept = report_payload.previews.get(preview["id"])
+    assert kept is not None and "同期".encode("utf-8") in kept
+    # Logs read again now would differ.
+    trail.write_text('{"event": "あとから"}\n', encoding="utf-8")
+
+    assert _send(preview["id"]) == {"outcome": "sent", "ref": REF}
+    assert receiver.call_count == 1
+    assert receiver.calls.last.request.content == kept
+
+
 def test_the_kept_bytes_go_out_untouched(receiver):
     receiver.respond(201, json={"ref": REF})
     _send(_keep())
