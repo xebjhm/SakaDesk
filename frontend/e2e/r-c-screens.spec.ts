@@ -140,9 +140,9 @@ for (const service of BRAND_CHECK) {
     for (let i = 0; i < 5; i++) await version.click()
     const diagnostics = page.getByRole('dialog', { name: 'Developer Diagnostics' })
     await settled(page, diagnostics)
-    await expect(diagnostics.getByRole('heading', { name: 'SYSTEM' })).toBeVisible({ timeout: 30000 })
+    await expect(diagnostics.getByRole('heading', { name: 'This PC' })).toBeVisible({ timeout: 30000 })
     await expect(diagnostics.locator('.animate-spin')).toHaveCount(0, { timeout: 30000 })
-    await settled(page, diagnostics.getByRole('heading', { name: 'SYSTEM' }))
+    await settled(page, diagnostics.getByRole('heading', { name: 'This PC' }))
     await shot(page, `${service}-diagnostics`)
     await closeAll(page)
 

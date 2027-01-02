@@ -4,6 +4,7 @@ import i18n, { SUPPORTED_LANGUAGES, useTranslation } from '../../i18n';
 import { Modal, Button, Input, Select, Textarea } from '../../design/primitives';
 import { logReport } from '../../design/dialog/dialogLog';
 import { openDownloadUrl } from '../../utils/download';
+import { writeClipboardText } from '../../utils/clipboardText';
 import { openExternal } from '../../utils/openExternal';
 import { cn } from '../../utils/classnames';
 import { joinIds } from '../../design/primitives/joinIds';
@@ -13,8 +14,6 @@ import { attachByDefault, endLeftSend, forgetDraft, keepDraft, leaveSend, readDr
 /** The backend's limits (`report_payload.MAX_TEXT_CHARS`, `MAX_CONTACT_CHARS`), in code points. */
 const TEXT_MAX = 4000;
 const CONTACT_MAX = 200;
-/** A clipboard that has not answered after this long counts as a failed copy. */
-const COPY_TIMEOUT_MS = 5_000;
 
 interface ReportIssueModalProps {
     isOpen: boolean;
@@ -193,15 +192,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
         // Emptied first: the same line set again would not be announced again.
         setStatus([]);
         setBusy('copy');
-        let outcome: 'copied' | 'failed' | 'timeout';
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const limit = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), COPY_TIMEOUT_MS); });
-        try {
-            outcome = await Promise.race([navigator.clipboard.writeText(shown.text).then(() => 'copied' as const), limit]);
-        } catch {
-            outcome = 'failed';
-        }
-        clearTimeout(timer);
+        const outcome = await writeClipboardText(shown.text);
         const copied = outcome === 'copied';
         if (copied) logReport('copied');
         else logReport('copy_failed', outcome === 'timeout' ? outcome : undefined);

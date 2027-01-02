@@ -884,7 +884,7 @@ function App() {
 
                 <SettingsErrorToast
                     errorKey={settingsErrorKey}
-                    onDebug={() => setShowDiagnostics(true)}
+                    onReport={() => setShowReportModal(true)}
                     onClose={clearSettingsError}
                 />
                 {showFirstSyncToast && <FirstSyncToast onDone={hideFirstSyncToast} />}

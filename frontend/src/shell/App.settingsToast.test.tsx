@@ -66,7 +66,7 @@ describe('App settings error toast', () => {
     expect(toast).toHaveAttribute('role', 'alert')
     expect(within(toast).getByText(i18n.t('common.error'))).toBeInTheDocument()
     expect(within(toast).getByText(i18n.t('settings.saveFailed'))).toBeInTheDocument()
-    expect(within(toast).getByRole('button', { name: i18n.t('common.debug') })).toBeInTheDocument()
+    expect(within(toast).getByRole('button', { name: i18n.t('reportFlow.menu') })).toBeInTheDocument()
     expect(toast).toHaveClass('bg-card', 'rounded-card')
   })
 
@@ -88,7 +88,7 @@ describe('App settings error toast', () => {
     expect(screen.queryByTestId('settings-error-toast')).toBeNull()
   })
 
-  it('Debug opens the diagnostics dialog', async () => {
+  it('the report button opens the report dialog', async () => {
     server.use(
       http.post('/api/settings', () => new HttpResponse(null, { status: 500 })),
       http.get('/api/diagnostics', () => new HttpResponse(null, { status: 503 })),
@@ -99,8 +99,8 @@ describe('App settings error toast', () => {
     await failASave(user)
     await user.keyboard('{Escape}')
     const toast = await screen.findByTestId('settings-error-toast')
-    await user.click(within(toast).getByRole('button', { name: i18n.t('common.debug') }))
-    expect(await screen.findByRole('dialog', { name: 'Developer Diagnostics' })).toBeInTheDocument()
+    await user.click(within(toast).getByRole('button', { name: i18n.t('reportFlow.menu') }))
+    expect(await screen.findByRole('dialog', { name: i18n.t('reportFlow.title') })).toBeInTheDocument()
   })
 
   it('shows no toast when a failed save is followed by a successful one', async () => {

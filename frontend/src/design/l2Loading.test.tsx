@@ -158,7 +158,7 @@ describe('calendar, diagnostics and search on StatusBlock', () => {
         vi.stubGlobal('fetch', fetchMock);
         render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
         await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-        expect(screen.getByRole('alert')).toHaveTextContent('Failed to fetch diagnostics 失敗');
+        expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('loading.error'));
         expect(fetchMock).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByRole('button', { name: i18n.t('loading.retry') }));
         expect(fetchMock).toHaveBeenCalledTimes(2);
