@@ -32,6 +32,7 @@ windowed build has no stderr, so anything not sent to the app's own log is lost:
   has ``faulthandler`` write a crash of Python itself into ``crash.log``.
 - ``watch_webview2`` logs the WebView2 version and screen scale
   (``webview_info``) and a failed WebView2 process (``webview_process_failed``).
+  ``webview_facts`` gives the two values last logged.
 
 ``log_app_start_info`` says which versions and what kind of machine a log is
 from (``app_start_info``).
@@ -47,7 +48,6 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import faulthandler
-import importlib.metadata
 import json
 import locale
 import logging
@@ -598,38 +598,29 @@ def locale_tag() -> str | None:
 def log_app_start_info() -> None:
     """Log ``app_start_info``: versions and machine, no name and no path.
 
-    A value that cannot be read is ``None``. Never raises.
+    The values are ``diagnostics_facts.machine_facts`` without the WebView2 ones,
+    which ``webview_info`` logs once a window exists. A value that cannot be read
+    is ``None``. Never raises.
     """
-    from backend.version import APP_VERSION
+    # Lazy: diagnostics_facts imports this module.
+    from backend.services.diagnostics_facts import machine_facts
 
-    try:
-        sdk_version: str | None = importlib.metadata.version("pysaka")
-    except Exception:
-        sdk_version = None
-    os_name: str | None
-    os_build: str | None
-    try:
-        system = platform.system()
-        if system == "Windows":
-            os_name, os_build = f"{system} {platform.release()}", platform.version()
-        else:
-            os_name, os_build = system, platform.release()
-    except Exception:
-        os_name = os_build = None
-    logger.info(
-        "app_start_info",
-        app_version=APP_VERSION,
-        sdk_version=sdk_version,
-        os=os_name,
-        os_build=os_build,
-        locale=locale_tag(),
-        ram_gb=ram_gb(),
-        cpu_count=os.cpu_count(),
-        frozen=bool(getattr(sys, "frozen", False)),
-    )
+    later = webview_facts()
+    fields = {key: value for key, value in machine_facts().items() if key not in later}
+    logger.info("app_start_info", **fields)
 
 
 # --- WebView2 ---
+
+# What ``webview_info`` last logged. Replaced as a whole (the GUI thread writes it,
+# any thread reads it).
+_webview_facts: dict[str, Any] = {"webview2_version": None, "scale_percent": None}
+
+
+def webview_facts() -> dict[str, Any]:
+    """``webview2_version`` and ``scale_percent`` as ``webview_info`` last logged
+    them; both ``None`` before a window exists. Any thread."""
+    return dict(_webview_facts)
 
 
 def scale_percent(control: Any, *, user32: Any = None) -> int | None:
@@ -654,14 +645,20 @@ def scale_percent(control: Any, *, user32: Any = None) -> int | None:
 
 
 def _log_webview_info(control: Any) -> None:
-    """Log ``webview_info``; a value that cannot be read is ``None``."""
+    """Log ``webview_info`` and keep its values for ``webview_facts``.
+
+    A value that cannot be read is ``None``.
+    """
+    global _webview_facts
     try:
         version: str | None = str(control.CoreWebView2.Environment.BrowserVersionString)
     except Exception:
         version = None
-    logger.info(
-        "webview_info", webview2_version=version, scale_percent=scale_percent(control)
-    )
+    _webview_facts = {
+        "webview2_version": version,
+        "scale_percent": scale_percent(control),
+    }
+    logger.info("webview_info", **_webview_facts)
 
 
 def _log_process_failed(_sender: Any, args: Any) -> None:
