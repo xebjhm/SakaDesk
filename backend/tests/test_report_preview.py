@@ -7,7 +7,8 @@ import json
 import platform
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 import respx
@@ -74,12 +75,12 @@ def _issue(data: dict) -> tuple[str, str]:
 # --- The payload ---
 
 
-def test_the_body_is_schema_1_in_a_fixed_order_without_escapes():
+def test_the_body_is_schema_2_in_a_fixed_order_without_escapes():
     data = _preview(contact="@はな🌸")
 
     assert set(data) == {"id", "body", "text", "can_send", "github_url"}
     assert data["body"] == (
-        '{"schema":1,"kind":"problem","area":"messages",'
+        '{"schema":2,"kind":"problem","area":"messages",'
         '"text":"ボイスが再生できません🎧","contact":"@はな🌸",'
         '"app":{"version":"9.8.7","sdk":"6.5.4"},'
         '"os":{"name":"Windows","release":"11"},"locale":"ja"}'
@@ -153,7 +154,7 @@ def test_a_long_token_like_run_comes_back_as_the_redaction_mark():
     data = _preview(text="x" * 4000)
 
     assert json.loads(data["body"])["text"] == "[REDACTED_SECRET]"
-    assert data["text"].startswith("[REDACTED_SECRET]\n\nschema: 1\nkind: ")
+    assert data["text"].startswith("[REDACTED_SECRET]\n\nschema: 2\nkind: ")
     title, issue = _issue(data)
     assert title == "[REDACTED_SECRET]"
     assert issue.startswith("[REDACTED_SECRET]\n\nkind: problem\n")
@@ -391,7 +392,7 @@ def test_the_readable_text_shows_every_fact_of_the_body():
     assert _preview(contact="@はな🌸")["text"] == (
         "ボイスが再生できません🎧\n"
         "\n"
-        "schema: 1\n"
+        "schema: 2\n"
         "kind: problem\n"
         "area: messages\n"
         "app.version: 9.8.7\n"
@@ -574,7 +575,7 @@ def test_the_public_address_mentions_nobody(typed, public):
     assert issue.startswith(f"{public}\n\nkind: problem\n")
     # Everything that is not public stays as typed.
     assert json.loads(data["body"])["text"] == typed
-    assert data["text"].startswith(f"{typed}\n\nschema: 1\nkind: ")
+    assert data["text"].startswith(f"{typed}\n\nschema: 2\nkind: ")
     saved = client.get(f"/api/report/file/{data['id']}").content.decode("utf-8")
     assert saved == data["text"]
     assert "\u200b" not in data["body"] + data["text"]
@@ -624,3 +625,247 @@ def test_the_logs_hold_codes_and_counts_only():
     everything = str(logs)
     for private in (DRAFT["text"], CONTACT, LOGIN, NICK, data["id"]):
         assert private not in everything
+
+
+# --- The diagnostics attachment ---
+
+FACTS = {
+    "machine": {"app_version": "9.8.7", "memory_gb": 15.8, "webview": None},
+    "sync": {
+        "first_sync": {"hinatazaka46": "done"},
+        "queue": {"paused": False, "waiting": []},
+        "services": {"hinatazaka46": {"state": "running"}},
+        "free_gb": 120,
+    },
+}
+TRAIL = [f"trail {i:02d} 同期" for i in range(60)]
+ERRORS = [f'[error] e{i:02d} "失敗"\n  Traceback' for i in range(15)]
+CRASH_LINES = [f"frame {i} 落ちた" for i in range(8)]
+CRASH = "\n".join(CRASH_LINES)
+
+
+def _attachment(**changes) -> report_payload.Attachment:
+    parts: dict[str, Any] = {
+        "facts": FACTS,
+        "errors": ERRORS,
+        "trail": TRAIL,
+        "crash": CRASH,
+        **changes,
+    }
+    return report_payload.Attachment(**parts)
+
+
+def _body(attachment=None, text="止まりました", contact=None) -> bytes:
+    draft = report_payload.check_draft("problem", "app", text, contact, "ja")
+    return report_payload.build_body(draft, draft.text, "9.8.7", "6.5.4", attachment)
+
+
+def _encoded(payload: dict) -> bytes:
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return text.encode("utf-8")
+
+
+def test_schema_is_2_and_the_key_order_is_fixed():
+    assert report_payload.SCHEMA == 2
+    plain = json.loads(_body(contact="@はな"))
+    keys = ["schema", "kind", "area", "text", "contact", "app", "os", "locale"]
+    assert list(plain) == keys
+    assert plain["schema"] == 2
+
+    attached = json.loads(_body(_attachment(), contact="@はな"))
+    assert list(attached) == [*keys, "diagnostics"]
+    assert list(attached["diagnostics"]) == [
+        "facts",
+        "errors",
+        "trail",
+        "crash",
+        "omitted",
+    ]
+    assert attached.pop("diagnostics") == {
+        "facts": FACTS,
+        "errors": ERRORS,
+        "trail": TRAIL,
+        "crash": CRASH,
+        "omitted": {"errors": 0, "trail": 0, "crash_chars": 0},
+    }
+    assert attached == plain
+
+
+def test_attach_defaults_to_on_for_a_problem_and_off_for_an_idea():
+    def attach(kind, *given):
+        return report_payload.check_draft(kind, "app", "x", None, "ja", *given).attach
+
+    assert attach("problem") is True
+    assert attach("idea") is False
+    assert attach("problem", None) is True
+    assert attach("problem", False) is False
+    assert attach("idea", True) is True
+
+
+@pytest.mark.parametrize("attach", [1, 0, "true", "", [], {}])
+def test_attach_must_be_a_boolean(attach):
+    with pytest.raises(report_payload.ReportRefused) as refused:
+        report_payload.check_draft("problem", "app", "x", None, "ja", attach)
+    assert (refused.value.code, refused.value.status) == ("invalid_request", 400)
+
+
+def test_a_large_attachment_is_fitted_not_refused():
+    trail = [f"{i:03d} ".ljust(120, "t") for i in range(400)]
+    errors = [f"{i:03d} ".ljust(600, "e") for i in range(100)]
+    crash = "".join(f"{i:03d} ".ljust(99, "c") + "\n" for i in range(640))
+    assert len(crash) == 64_000
+    text = "報" * 4000
+    given = _attachment(trail=trail, errors=errors, crash=crash)
+
+    body = _body(given, text=text)
+
+    assert len(body) <= 49_152
+    payload = json.loads(body)
+    part = payload["diagnostics"]
+    assert payload["text"] == text
+    assert part["facts"] == FACTS
+    assert part["trail"] == trail[-40:]
+    assert part["errors"] == errors[-10:]
+    assert part["crash"] and crash.endswith(part["crash"])
+    assert part["omitted"] == {
+        "errors": 90,
+        "trail": 360,
+        "crash_chars": 64_000 - len(part["crash"]),
+    }
+    assert part["omitted"]["crash_chars"] > 0
+    # The caller's own lists are left alone.
+    assert (len(given.trail), len(given.errors)) == (400, 100)
+
+
+@pytest.mark.parametrize(
+    ("trail", "errors", "crash_lines"),
+    [
+        (45, 15, 8),  # 1: the trail, down to its newest 40
+        (40, 15, 8),
+        (40, 12, 8),  # 2: the errors, down to their newest 10
+        (40, 10, 8),
+        (40, 10, 4),  # 3: the crash, by halves
+        (40, 10, 2),
+        (40, 10, 0),
+        (25, 10, 0),  # 4: the rest of the trail
+        (0, 10, 0),
+        (0, 4, 0),  # 5: the rest of the errors
+        (0, 0, 0),
+    ],
+)
+def test_what_is_dropped_goes_oldest_first_and_keeps_the_newest_of_each_part(
+    monkeypatch, trail, errors, crash_lines
+):
+    """With room for exactly this much, exactly this much is kept."""
+    crash = "\n".join(CRASH_LINES[8 - crash_lines :])
+    expected = json.loads(_body(_attachment()))
+    expected["diagnostics"] = {
+        "facts": FACTS,
+        "errors": ERRORS[15 - errors :],
+        "trail": TRAIL[60 - trail :],
+        "crash": crash,
+        "omitted": {
+            "errors": 15 - errors,
+            "trail": 60 - trail,
+            "crash_chars": len(CRASH) - len(crash),
+        },
+    }
+    room = _encoded(expected)
+    monkeypatch.setattr(report_payload, "MAX_BODY_BYTES", len(room))
+
+    assert _body(_attachment()) == room
+
+
+def test_a_crash_without_a_line_start_after_its_middle(monkeypatch):
+    """Cut at the last line start before the middle; one single line goes whole."""
+    long_line = "x" * 1000
+    given = _attachment(trail=[], errors=[], crash=f"a\n{long_line}\n")
+    size = len(_body(given))
+
+    monkeypatch.setattr(report_payload, "MAX_BODY_BYTES", size - 1)
+    part = json.loads(_body(given))["diagnostics"]
+    assert (part["crash"], part["omitted"]["crash_chars"]) == (f"{long_line}\n", 2)
+
+    monkeypatch.setattr(report_payload, "MAX_BODY_BYTES", size - 10)
+    part = json.loads(_body(given))["diagnostics"]
+    assert (part["crash"], part["omitted"]["crash_chars"]) == ("", 1003)
+
+
+def test_half_an_emoji_in_the_attachment_is_replaced_instead_of_failing():
+    part = json.loads(_body(_attachment(trail=["x\ud83c"])))["diagnostics"]
+    assert part["trail"] == ["x\ufffd"]
+
+
+def test_the_readable_text_shows_every_part_and_says_what_was_left_out(monkeypatch):
+    plain = report_payload.render_text(_body())
+    whole = _attachment(errors=ERRORS[:1], trail=TRAIL[:2], crash="")
+    assert report_payload.render_text(_body(whole)) == plain + (
+        "\n"
+        "Diagnostics\n"
+        "\n"
+        "This PC and sync\n"
+        "machine.app_version: 9.8.7\n"
+        "machine.memory_gb: 15.8\n"
+        "machine.webview: null\n"
+        "sync.first_sync.hinatazaka46: done\n"
+        "sync.queue.paused: false\n"
+        "sync.queue.waiting: []\n"
+        "sync.services.hinatazaka46.state: running\n"
+        "sync.free_gb: 120\n"
+        "\n"
+        "Recent errors\n"
+        f"{ERRORS[0]}\n"
+        "\n"
+        "Activity trail\n"
+        f"{TRAIL[0]}\n{TRAIL[1]}\n"
+        "\n"
+        "Last crash\n"
+        "(none)\n"
+    )
+
+    # Room for 40 trail lines, 10 errors and no more than half of the crash.
+    newest = _attachment(errors=ERRORS[-10:], trail=TRAIL[-40:])
+    monkeypatch.setattr(report_payload, "MAX_BODY_BYTES", len(_body(newest)) - 1)
+    text = report_payload.render_text(_body(_attachment()))
+    assert f"{ERRORS[-1]}\n(5 older lines left out to fit)\n\nActivity" in text
+    assert f"{TRAIL[-1]}\n(20 older lines left out to fit)\n\nLast crash" in text
+    assert text.endswith(f"{CRASH_LINES[-1]}\n(48 older characters left out to fit)\n")
+
+
+def test_the_readable_text_holds_everything_the_body_holds():
+    def strings(value) -> list[str]:
+        if isinstance(value, dict):
+            return [s for inner in value.values() for s in strings(inner)]
+        if isinstance(value, list):
+            return [s for inner in value for s in strings(inner)]
+        return [value] if isinstance(value, str) else []
+
+    facts = {**FACTS, "listed": ["一つ目", {"deep": "二つ目"}]}
+    body = _body(_attachment(facts=facts))
+    found = strings(json.loads(body)["diagnostics"])
+    assert {"一つ目", "二つ目", "running", CRASH, *TRAIL, *ERRORS} <= set(found)
+    text = report_payload.render_text(body)
+    assert [s for s in found if s not in text] == []
+
+
+def test_the_github_address_never_carries_the_attachment():
+    marked = _attachment(
+        facts={"machine": {"mark": "MARKfacts"}},
+        errors=["MARKerrors"],
+        trail=["MARKtrail"],
+        crash="MARKcrash",
+    )
+    body = _body(marked)
+    assert body.count(b"MARK") == 4
+    address = report_payload.build_github_url(body)
+    assert "MARK" not in unquote(address.url)
+    assert address == report_payload.build_github_url(_body())
+
+
+def test_a_body_too_large_without_an_attachment_is_still_refused(monkeypatch):
+    size = len(_body())
+    monkeypatch.setattr(report_payload, "MAX_BODY_BYTES", size - 1)
+    for attachment in (None, _attachment()):
+        with pytest.raises(report_payload.ReportRefused) as refused:
+            _body(attachment)
+        assert (refused.value.code, refused.value.status) == ("too_large", 413)
