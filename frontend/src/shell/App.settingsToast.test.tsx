@@ -62,7 +62,7 @@ describe('App settings error toast', () => {
     const toast = await screen.findByTestId('settings-error-toast')
     expect(toast.style.zIndex).toBe(String(Z_INDEX.TOAST))
     expect(deferrals()).toHaveLength(1)
-    // D2d: a translated status card with a Debug action.
+    // D2d: a translated status card with a button that opens the report dialog.
     expect(toast).toHaveAttribute('role', 'alert')
     expect(within(toast).getByText(i18n.t('common.error'))).toBeInTheDocument()
     expect(within(toast).getByText(i18n.t('settings.saveFailed'))).toBeInTheDocument()
@@ -89,10 +89,7 @@ describe('App settings error toast', () => {
   })
 
   it('the report button opens the report dialog', async () => {
-    server.use(
-      http.post('/api/settings', () => new HttpResponse(null, { status: 500 })),
-      http.get('/api/diagnostics', () => new HttpResponse(null, { status: 503 })),
-    )
+    server.use(http.post('/api/settings', () => new HttpResponse(null, { status: 500 })))
     const user = userEvent.setup()
     render(<AuthProvider><App /></AuthProvider>)
 

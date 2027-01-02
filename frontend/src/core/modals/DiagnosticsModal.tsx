@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Copy, RefreshCw, CheckCircle2, AlertCircle, Database, HardDrive, Clock, AlertTriangle, Unplug, ChevronRight, Terminal } from 'lucide-react';
 import { useAuth } from '../../shell/hooks/useAuth';
 import { getServiceDisplayName, sortByServiceOrder } from '../../data/services';
@@ -116,7 +116,7 @@ interface MachineFacts {
     locale: string | null;
     ram_gb: number | null;
     cpu_count: number | null;
-    frozen: boolean;
+    frozen: boolean | null;
     webview2_version: string | null;
     scale_percent: number | null;
 }
@@ -319,6 +319,9 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
     const [loading, setLoading] = useState(false);
     const [failed, setFailed] = useState(false);
     const [copyState, setCopyState] = useState<'idle' | 'busy' | 'copied' | 'failed'>('idle');
+    /** The latest press on Copy; a refresh counts up too, so that the result of an earlier press is dropped. */
+    const copyPressRef = useRef(0);
+    const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const crashTitleId = useId();
     const [logTab, setLogTab] = useState<LogTab>('recent');
     // A disk-usage poll request itself failed (backend unreachable); Refresh clears it.
@@ -357,14 +360,22 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
         return t('diagnostics.remaining', { time: formatMinutes(refreshAt - now) });
     };
 
+    /** Ends what the last press on Copy still had to say, and gives the number of the new one. */
+    const startCopyPress = useCallback(() => {
+        clearTimeout(copiedTimerRef.current);
+        copyPressRef.current += 1;
+        return copyPressRef.current;
+    }, []);
+
     /**
      * Load the summary. It answers at once; disk usage may still be `pending`
      * (then the poll effect below takes over). `refreshDiskUsage` (the Refresh
      * button) asks the backend to recompute its cached disk usage.
      */
-    const fetchDiagnostics = async (refreshDiskUsage = false) => {
+    const fetchDiagnostics = useCallback(async (refreshDiskUsage = false) => {
         setLoading(true);
         setFailed(false);
+        startCopyPress();
         setCopyState('idle');
         setDiskPollFailed(false);
         try {
@@ -380,13 +391,13 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [startCopyPress]);
 
     useEffect(() => {
         if (isOpen) {
             fetchDiagnostics();
         }
-    }, [isOpen]);
+    }, [isOpen, fetchDiagnostics]);
 
     // While disk usage is `pending`, poll the background result until it is
     // `ready` / `failed`. Stops when the panel closes or unmounts while still
@@ -438,14 +449,16 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
     const handleCopy = async () => {
         if (!data) return;
         const text = JSON.stringify({ ...data, frontend_bundle: frontendBundle }, null, 2);
+        const press = startCopyPress();
         setCopyState('busy');
-        if (await writeClipboardText(text) !== 'copied') {
+        const outcome = await writeClipboardText(text);
+        if (press !== copyPressRef.current) return;
+        if (outcome !== 'copied') {
             setCopyState('failed');
             return;
         }
         setCopyState('copied');
-        // Only its own word is taken back, never what a later press said.
-        setTimeout(() => setCopyState((now) => (now === 'copied' ? 'idle' : now)), 2000);
+        copiedTimerRef.current = setTimeout(() => setCopyState('idle'), 2000);
     };
 
     const getLogsForTab = (): string[] => {
@@ -456,6 +469,10 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
             default: return data.logs.recent;
         }
     };
+
+    // Said in place of the logs and of the crash: neither was read, so "none" would not be known.
+    const logsUnreadable = data?.logs.recent.length === 1 && data.logs.recent[0] === 'logs_unreadable';
+    const logNoticeKey = data?.withheld ? 'diagnostics.logsWithheld' : logsUnreadable ? 'loading.error' : null;
 
     return (
         <Modal scope="brand" isOpen={isOpen} onClose={onClose} title={t('diagnostics.title')} header="console" icon={<Terminal className="text-console-prompt" />} closeLabel={t('common.close')} logId="diagnostics" className="max-w-3xl"
@@ -724,7 +741,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                             <div>
                                 <div className="flex items-center gap-2 mb-2">
                                     <h4 className="text-caption font-semibold uppercase tracking-wider text-muted">{t('diagnostics.logs')}</h4>
-                                    {!data.withheld && <div className="flex gap-1 ml-auto">
+                                    {!logNoticeKey && <div className="flex gap-1 ml-auto">
                                         <Pill selected={logTab === 'recent'} onClick={() => setLogTab('recent')}>{t('diagnostics.recent')} ({data.logs.recent.length})</Pill>
                                         <Pill selected={logTab === 'errors'} onClick={() => setLogTab('errors')}>
                                             <AlertCircle className="h-3 w-3 text-status-danger" />
@@ -736,8 +753,8 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                         </Pill>
                                     </div>}
                                 </div>
-                                {data.withheld ? (
-                                    <p className="text-small text-secondary">{t('diagnostics.logsWithheld')}</p>
+                                {logNoticeKey ? (
+                                    <p className="text-small text-secondary">{t(logNoticeKey)}</p>
                                 ) : <div data-surface="dark" className={cn('h-48', CONSOLE_BLOCK)}>
                                     {getLogsForTab().length > 0 ? (
                                         getLogsForTab().map((line, i) => (
@@ -760,7 +777,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                             {/* Last crash */}
                             <div>
                                 <SectionTitle id={crashTitleId}>{t('diagnostics.lastCrash')}</SectionTitle>
-                                {data.crash && !data.withheld ? (
+                                {data.crash && !logNoticeKey ? (
                                     <div
                                         data-surface="dark"
                                         data-testid="diagnostics-crash"
@@ -773,7 +790,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                         {data.crash}
                                     </div>
                                 ) : (
-                                    <p className="text-small text-secondary">{t(data.withheld ? 'diagnostics.logsWithheld' : 'diagnostics.noCrash')}</p>
+                                    <p className="text-small text-secondary">{t(logNoticeKey ?? 'diagnostics.noCrash')}</p>
                                 )}
                             </div>
                         </>

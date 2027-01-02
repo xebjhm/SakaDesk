@@ -1119,7 +1119,7 @@
     "queueWaiting": "排緊隊",
     "firstSync": "第一次同步",
     "current": "而家狀態",
-    "failedItems": "未完成數",
+    "failedItems": "失敗數",
     "syncByService": "各團體嘅同步狀況",
     "lastSync": "上次同步",
     "members": "成員",
@@ -1131,8 +1131,8 @@
     "warnings": "警告",
     "noLogs": "呢度冇紀錄。",
     "logsWithheld": "今次未能夠安全咁準備好記錄檔，所以冇顯示。",
-    "lastCrash": "上次意外關閉",
-    "noCrash": "冇意外關閉嘅紀錄。"
+    "lastCrash": "上次意料之外嘅錯誤",
+    "noCrash": "冇意料之外嘅錯誤紀錄。"
   },
   "memories": {
     "chunkFailed": "開唔到回憶",

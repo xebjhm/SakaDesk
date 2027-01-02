@@ -1102,7 +1102,7 @@
     "freeSpace": "空き容量",
     "signIn": "グループごとのログイン",
     "noServices": "まだグループが設定されていません",
-    "disconnected": "接続が切れています",
+    "disconnected": "連携が切れています",
     "notLoggedIn": "ログインしていません",
     "expires": "有効期限",
     "renewal": "更新",
@@ -1119,7 +1119,7 @@
     "queueWaiting": "順番待ち",
     "firstSync": "最初の同期",
     "current": "いまの状態",
-    "failedItems": "完了しなかった数",
+    "failedItems": "失敗した数",
     "syncByService": "グループごとの同期状況",
     "lastSync": "最終同期",
     "members": "メンバー",
@@ -1131,8 +1131,8 @@
     "warnings": "警告",
     "noLogs": "ここには、まだ記録がありません。",
     "logsWithheld": "今回はログを安全に用意できなかったため、表示していません。",
-    "lastCrash": "前回の強制終了",
-    "noCrash": "強制終了の記録はありません。"
+    "lastCrash": "前回の予期しないエラー",
+    "noCrash": "予期しないエラーの記録はありません。"
   },
   "memories": {
     "chunkFailed": "思い出を開けませんでした",

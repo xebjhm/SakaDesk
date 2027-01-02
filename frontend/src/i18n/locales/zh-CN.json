@@ -1119,7 +1119,7 @@
     "queueWaiting": "排队中",
     "firstSync": "第一次同步",
     "current": "目前状态",
-    "failedItems": "未完成数",
+    "failedItems": "失败数",
     "syncByService": "各团体的同步状况",
     "lastSync": "上次同步",
     "members": "成员",
@@ -1131,8 +1131,8 @@
     "warnings": "警告",
     "noLogs": "这里没有记录。",
     "logsWithheld": "这次没能安全地准备好日志，所以没有显示。",
-    "lastCrash": "上次意外关闭",
-    "noCrash": "没有意外关闭的记录。"
+    "lastCrash": "上次的意外错误",
+    "noCrash": "没有意外错误的记录。"
   },
   "memories": {
     "chunkFailed": "无法打开回忆",

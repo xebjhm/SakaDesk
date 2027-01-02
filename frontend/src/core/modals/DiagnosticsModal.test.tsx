@@ -252,7 +252,7 @@ describe('DiagnosticsModal', () => {
             const live = screen.getByTestId('sync-facts-hinatazaka46');
             expect(live).toHaveTextContent('First sync:complete');
             expect(live).toHaveTextContent('Right now:running · downloading · 3/10');
-            expect(live).toHaveTextContent('Not finished:1');
+            expect(live).toHaveTextContent('Failed:1');
             expect(live).toHaveTextContent('Error:media_incomplete');
             const quiet = screen.getByTestId('sync-facts-nogizaka46');
             expect(quiet).toHaveTextContent('First sync:pending');
@@ -304,6 +304,14 @@ describe('DiagnosticsModal', () => {
             expect(screen.queryByRole('button', { name: /^Recent/ })).toBeNull();
         });
 
+        it('logs that could not be read are said so in both sections, never "no crash"', async () => {
+            serve({ logs: { recent: ['logs_unreadable'], errors: [], warnings: [] } });
+            await open();
+            expect(screen.getAllByText(en.loading.error)).toHaveLength(2);
+            expect(screen.queryByText(en.diagnostics.noCrash)).toBeNull();
+            expect(screen.queryByText('logs_unreadable')).toBeNull();
+        });
+
         it('no English literal is left on the screen in ja', async () => {
             await act(async () => { await i18n.changeLanguage('ja'); });
             const service = { service_id: 'yodel', display_name: 'Yodel', message_count: 1, member_count: 1, last_sync: null, last_error: 'refresh_failed' };
@@ -348,6 +356,35 @@ describe('DiagnosticsModal', () => {
             expect(screen.getByTestId('diagnostics-copy-status')).toBeEmptyDOMElement();
             await act(async () => { await vi.advanceTimersByTimeAsync(1); });
             expect(screen.getByTestId('diagnostics-copy-status')).toHaveTextContent(en.diagnostics.copyFailed);
+        });
+
+        it('a second copy within 2 s keeps its own 2 s', async () => {
+            serve();
+            copyWith(() => Promise.resolve());
+            await open();
+            vi.useFakeTimers();
+            const press = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: /Copy JSON|Copied!/ })); });
+            const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+            await press();
+            await pass(1500);
+            await press();
+            await pass(1900);
+            expect(screen.getByRole('button', { name: 'Copied!' })).toBeInTheDocument();
+            await pass(100);
+            expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeInTheDocument();
+        });
+
+        it('the result of a copy pressed before a refresh is not shown after it', async () => {
+            let refuse!: (reason: unknown) => void;
+            serve();
+            copyWith(() => new Promise((_, reject) => { refuse = reject; }));
+            await open();
+            fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+            expect(screen.getByRole('button', { name: 'Copy JSON' })).toHaveAttribute('aria-busy', 'true');
+            await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+            expect(screen.getByRole('button', { name: 'Copy JSON' })).not.toHaveAttribute('aria-busy');
+            await act(async () => { refuse(new DOMException('no', 'NotAllowedError')); });
+            expect(screen.getByTestId('diagnostics-copy-status')).toBeEmptyDOMElement();
         });
 
         it('a failed load says so without the text of the error', async () => {
