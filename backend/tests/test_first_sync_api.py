@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
 from backend.api import settings as settings_api
+from backend.api.auth import auth_service
 from backend.main import app
 from backend.services import first_sync, output_dir_policy, shutdown_state
 from backend.services.auto_sync_scheduler import AutoSyncScheduler
@@ -102,6 +103,66 @@ async def test_a_sync_in_progress_after_the_key_is_not_read_as_complete(
     assert await recognise_existing_installs() == "already"
 
     assert service_status(tmp_path, OTHER, root_seen=str(tmp_path)) == "pending"
+
+
+def _signed_in_to(*services: str):
+    async def read() -> list[str]:
+        return list(services)
+
+    return read
+
+
+@pytest.mark.asyncio
+async def test_an_upgrade_counts_a_signed_in_service_with_no_archive(
+    tmp_settings, tmp_path
+):
+    # An older version wrote nothing for an account without rooms.
+    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+    _write(tmp_path, SERVICE, "sync_metadata.json", {"groups": {}, "last_sync": T1})
+
+    with capture_logs() as logs:
+        outcome = await recognise_existing_installs(_signed_in_to(OTHER))
+
+    assert outcome == "stamped"
+    root = str(tmp_path)
+    assert service_status(tmp_path, SERVICE, root_seen=root) == "complete"
+    assert service_status(tmp_path, OTHER, root_seen=root) == "complete"
+    # Not signed in: still the first sync when the user signs in later.
+    assert service_status(tmp_path, THIRD, root_seen=root) == "pending"
+    (summary,) = [e for e in logs if e["event"] == "first_sync_existing_stamped"]
+    assert (summary["services"], summary["signed_in"]) == (2, 1)
+
+
+@pytest.mark.asyncio
+async def test_sign_ins_are_not_read_once_the_install_is_recognised(
+    tmp_settings, tmp_path
+):
+    _configure(
+        tmp_settings, is_configured=True, output_dir=str(tmp_path), first_sync_gate=1
+    )
+    read = AsyncMock(return_value=[OTHER])
+
+    assert await recognise_existing_installs(read) == "already"
+
+    read.assert_not_awaited()
+    assert service_status(tmp_path, OTHER, root_seen=str(tmp_path)) == "pending"
+
+
+def test_a_status_or_a_sync_never_counts_a_sign_in(tmp_settings, tmp_path):
+    # Only the start-up passes the sign-ins: a new setup whose folder was out
+    # of reach when it was saved must still be held for its first sync.
+    _configure(tmp_settings, is_configured=True, output_dir=str(tmp_path))
+
+    outcome, _ = asyncio.run(first_sync.recognise_if_due(asyncio.run(load_config())))
+
+    assert outcome == "stamped"
+    assert service_status(tmp_path, SERVICE, root_seen=str(tmp_path)) == "pending"
+
+
+def test_a_first_folder_save_never_counts_a_sign_in(tmp_settings, tmp_path):
+    asyncio.run(first_sync.recognise_saved_folder({"output_dir": str(tmp_path)}))
+
+    assert service_status(tmp_path, SERVICE, root_seen=str(tmp_path)) == "pending"
 
 
 @pytest.mark.asyncio
@@ -420,7 +481,8 @@ async def test_start_sync_itself_refuses_a_missing_folder(tmp_settings, tmp_path
 def test_start_up_recognises_before_the_start_up_jobs(monkeypatch):
     order: list[str] = []
 
-    async def recognise() -> str:
+    async def recognise(signed_in) -> str:
+        assert signed_in == auth_service.stored_sign_ins
         order.append("recognise")
         return "fresh"
 
@@ -669,7 +731,7 @@ def test_the_scheduler_is_woken_after_the_recognition(
 
 
 def test_start_up_goes_on_when_the_recognition_raises(monkeypatch):
-    async def recognise() -> str:
+    async def recognise(signed_in) -> str:
         raise PermissionError("held")
 
     monkeypatch.setattr(first_sync, "recognise_existing_installs", recognise)

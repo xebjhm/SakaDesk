@@ -370,10 +370,11 @@ async def lifespan(app: FastAPI):
 
     # Before any start-up job: an install that synced before the first-sync
     # marker existed gets it, once, so it is never read as new.
+    from backend.api.auth import auth_service
     from backend.services.first_sync import recognise_existing_installs
 
     try:
-        await recognise_existing_installs()
+        await recognise_existing_installs(auth_service.stored_sign_ins)
     except Exception as exc:
         logger.warning(
             "first_sync_gate_migration_failed", error_type=type(exc).__name__

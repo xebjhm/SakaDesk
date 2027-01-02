@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -313,11 +313,15 @@ def _has_scanned_room(state: dict[str, Any]) -> bool:
     )
 
 
-def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[bool]:
+def _stamp_service(
+    output_dir: Path, service: str, now_iso: str, *, signed_in: bool = False
+) -> Optional[bool]:
     """Write the marker for a service that synced before it existed.
 
-    True if written, False if there is nothing to write, None if a file could
-    not be read or the marker could not be written.
+    ``signed_in`` also counts a service with neither file: an older version
+    wrote nothing for an account without rooms. True if written, False if
+    there is nothing to write, None if a file could not be read or the marker
+    could not be written.
     """
     path = _service_file(output_dir, service, _METADATA_FILE)
     metadata, readable = _read_object(path, service)
@@ -333,7 +337,8 @@ def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[boo
         state, readable = _read_object(state_path, service)
         if not readable:
             return None
-        if state is None or not _has_scanned_room(state):
+        no_archive = signed_in and metadata is None and state is None
+        if not no_archive and (state is None or not _has_scanned_room(state)):
             return False
     if metadata is None:
         # The sync expects "groups" in every metadata file it reads.
@@ -341,6 +346,7 @@ def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[boo
     metadata[MARKER_KEY] = now_iso
     _close_left_out(metadata)
     try:
+        path.parent.mkdir(exist_ok=True)
         atomic_write_json(path, metadata)
     except (OSError, ValueError) as e:
         logger.warning(
@@ -353,12 +359,19 @@ def _stamp_service(output_dir: Path, service: str, now_iso: str) -> Optional[boo
 
 
 def stamp_existing(
-    output_dir: Path, now_iso: str, services: Optional[Iterable[str]] = None
+    output_dir: Path,
+    now_iso: str,
+    services: Optional[Iterable[str]] = None,
+    *,
+    signed_in: Iterable[str] = (),
 ) -> tuple[list[str], list[str]]:
     """Mark the services under ``output_dir`` that synced before the marker existed.
 
     A service counts when its metadata records a sync (``last_sync`` or
     ``last_partial_sync``) or its ``sync_state.json`` records a scanned room.
+    A service in ``signed_in`` also counts when it has neither file (an older
+    version wrote nothing for an account without rooms); only the start-up
+    recognition of an older install passes any.
     Returns ``(stamped, skipped)``: the services stamped now, and those skipped
     because a file that exists could not be read or the marker could not be
     written. A service already marked, or with no sign of a sync, is in neither.
@@ -366,13 +379,20 @@ def stamp_existing(
     """
     stamped: list[str] = []
     skipped: list[str] = []
+    with_session = set(signed_in)
     for service in get_all_services() if services is None else services:
-        written = _stamp_service(output_dir, service, now_iso)
+        written = _stamp_service(
+            output_dir, service, now_iso, signed_in=service in with_session
+        )
         if written is None:
             skipped.append(service)
         elif written:
             stamped.append(service)
-    logger.info("first_sync_existing_stamped", services=len(stamped))
+    logger.info(
+        "first_sync_existing_stamped",
+        services=len(stamped),
+        signed_in=len(with_session),
+    )
     return stamped, skipped
 
 
@@ -466,10 +486,17 @@ def _unsettled(config: Mapping[str, Any]) -> list[str]:
     return [service for service in get_all_services() if service in value]
 
 
-async def recognise_existing_installs() -> str:
+SignedIn = Callable[[], Awaitable[Iterable[str]]]
+
+
+async def recognise_existing_installs(signed_in: Optional[SignedIn] = None) -> str:
     """Mark, once, the services that synced before the marker existed.
 
-    Runs at start-up, and again through :func:`recognise_if_due`. Returns and
+    Runs at start-up, and again through :func:`recognise_if_due`. ``signed_in``
+    (the start-up passes it, nothing else does) gives the services with a
+    stored sign-in: an older install's service with no archive files is marked
+    too, so an account without rooms does not hold the app after an upgrade.
+    It is awaited only when there is something to stamp. Returns and
     logs (``first_sync_gate_migration``, ``outcome``) one of: ``already``
     (``GATE_KEY`` present; services left unsettled are retried, see
     :func:`_retry_unsettled`), ``fresh`` (not configured; nothing is written,
@@ -479,11 +506,11 @@ async def recognise_existing_installs() -> str:
     ``stamped`` (``GATE_KEY``, ``ROOT_SEEN_KEY`` and ``UNSETTLED_KEY`` are
     saved in one write; ``skipped`` counts the unsettled services).
     """
-    outcome, _ = await _recognise()
+    outcome, _ = await _recognise(signed_in)
     return outcome
 
 
-async def _recognise() -> tuple[str, list[str]]:
+async def _recognise(signed_in: Optional[SignedIn] = None) -> tuple[str, list[str]]:
     """:func:`recognise_existing_installs`, with the services still unsettled."""
     async with _recognition_lock:
         config = await load_config()
@@ -496,7 +523,8 @@ async def _recognise() -> tuple[str, list[str]]:
         output_dir = _output_dir(config)
         if not await asyncio.to_thread(_is_reachable, output_dir):
             return _migration_outcome("deferred"), []
-        skipped = await _stamp_then_mark(output_dir)
+        with_session = list(await signed_in()) if signed_in else []
+        skipped = await _stamp_then_mark(output_dir, with_session)
         if skipped is None:
             return _migration_outcome("deferred"), []
         return _migration_outcome("stamped", skipped=len(skipped)), skipped
@@ -586,8 +614,12 @@ async def recognise_saved_folder(config: Mapping[str, Any]) -> None:
     logger.info("first_sync_saved_folder", outcome="gate_set", skipped=len(skipped))
 
 
-async def _stamp_then_mark(output_dir: Path) -> Optional[list[str]]:
+async def _stamp_then_mark(
+    output_dir: Path, signed_in: Iterable[str] = ()
+) -> Optional[list[str]]:
     """Stamp the archive in ``output_dir`` (reachable when called), save the keys.
+
+    ``signed_in`` is passed on to :func:`stamp_existing`.
 
     Returns the skipped services, saved as ``UNSETTLED_KEY``, or None, with
     nothing saved, when the folder cannot be reached after stamping (a folder
@@ -595,7 +627,10 @@ async def _stamp_then_mark(output_dir: Path) -> Optional[list[str]]:
     if the output folder was changed meanwhile.
     """
     now_iso = datetime.now(timezone.utc).isoformat()
-    _, skipped = await asyncio.to_thread(stamp_existing, output_dir, now_iso)
+    with_session = list(signed_in)
+    _, skipped = await asyncio.to_thread(
+        lambda: stamp_existing(output_dir, now_iso, signed_in=with_session)
+    )
     if not await asyncio.to_thread(_is_reachable, output_dir):
         return None
 

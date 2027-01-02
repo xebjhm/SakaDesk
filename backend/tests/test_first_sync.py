@@ -206,6 +206,37 @@ def test_existing_install_is_stamped_from_any_old_signal(tmp_path):
     assert (d.read_bytes(), d_state.read_bytes()) == before
 
 
+def test_a_signed_in_service_with_no_files_is_stamped(tmp_path):
+    stamped, skipped = stamp_existing(tmp_path, T2, signed_in=[SERVICE])
+    assert (stamped, skipped) == ([SERVICE], [])
+    path = tmp_path / get_service_display_name(SERVICE) / "sync_metadata.json"
+    assert _read(path) == {"groups": {}, "first_sync_completed_at": T2}
+    assert service_status(tmp_path, SERVICE, root_seen=None) == "complete"
+    assert service_status(tmp_path, "nogizaka46", root_seen=None) == "pending"
+
+
+def test_a_sign_in_does_not_stamp_a_sync_that_has_begun(tmp_path):
+    # Either file without a sign of a finished sync: a first sync in progress.
+    meta = _write(tmp_path, SERVICE, "sync_metadata.json", {"groups": {}})
+    state = _write(tmp_path, "nogizaka46", "sync_state.json", {"room_7": {}})
+    before = meta.read_bytes(), state.read_bytes()
+
+    assert stamp_existing(tmp_path, T2, signed_in=[SERVICE, "nogizaka46"]) == ([], [])
+
+    assert (meta.read_bytes(), state.read_bytes()) == before
+
+
+def test_a_signed_in_service_that_cannot_be_written_is_skipped(tmp_path):
+    (tmp_path / get_service_display_name(SERVICE)).write_text("x", encoding="utf-8")
+
+    with capture_logs() as logs:
+        assert stamp_existing(tmp_path, T2, signed_in=[SERVICE]) == ([], [SERVICE])
+
+    assert [e["service"] for e in logs if e["event"] == "first_sync_stamp_failed"] == [
+        SERVICE
+    ]
+
+
 def test_stamping_skips_unreadable_files(tmp_path):
     broken = _write(tmp_path, "hinatazaka46", "sync_metadata.json", "{")
     _write(

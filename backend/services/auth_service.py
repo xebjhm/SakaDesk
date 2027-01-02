@@ -535,6 +535,37 @@ class AuthService:
             }
         }
 
+    async def stored_sign_ins(self) -> list[str]:
+        """The services with a stored session, whatever its state.
+
+        Nothing is renewed and the network is not used: an expired or a dead
+        session still counts, and so does a service that is not on the rail. A
+        store that cannot be read counts as none for that service (one
+        ``stored_sign_in_unread``). Empty in test mode. Never raises.
+        """
+        if is_test_mode():
+            return []
+
+        def read() -> list[str]:
+            found: list[str] = []
+            for service in get_all_services():
+                try:
+                    session = self._load_session_cached(self._get_group(service).value)
+                except Exception as e:
+                    logger.warning(
+                        "stored_sign_in_unread",
+                        service=service,
+                        error_type=type(e).__name__,
+                    )
+                    continue
+                if session:
+                    found.append(service)
+            return found
+
+        found = await asyncio.to_thread(read)
+        logger.info("stored_sign_ins_read", services=len(found))
+        return found
+
     async def _unselected(self) -> frozenset[str]:
         """The services the user does not have on the rail.
 
