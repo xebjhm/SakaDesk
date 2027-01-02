@@ -8,7 +8,7 @@ import { openExternal } from '../../utils/openExternal';
 import { cn } from '../../utils/classnames';
 import { joinIds } from '../../design/primitives/joinIds';
 import { checkReportFile, reportFileUrl, requestPreview, sendReport, type PreviewRefusal, type ReportPreview } from './reportApi';
-import { endLeftSend, forgetDraft, keepDraft, leaveSend, readDraft, watchLeftSend, REPORT_AREAS, REPORT_KINDS, type LeftSend, type ReportArea, type ReportDraft } from './reportDraft';
+import { attachByDefault, endLeftSend, forgetDraft, keepDraft, leaveSend, readDraft, watchLeftSend, REPORT_AREAS, REPORT_KINDS, type LeftSend, type ReportArea, type ReportDraft } from './reportDraft';
 
 /** The backend's limits (`report_payload.MAX_TEXT_CHARS`, `MAX_CONTACT_CHARS`), in code points. */
 const TEXT_MAX = 4000;
@@ -51,6 +51,10 @@ type FocusTarget = 'heading' | 'text' | 'contact';
  *
  * - Step two shows `text` as the backend rendered it from the kept report, the same words Copy and
  *   the saved file hold. The dialog composes no version of its own.
+ * - The diagnostics are attached when the person leaves that choice on: on for a problem, off for an
+ *   idea, set again each time the kind changes. Step two says whether they are there, how many older
+ *   lines were left out, and what they hold; when they could not be prepared, the report goes without.
+ *   GitHub never gets them.
  * - A refused preview shows nothing to copy or save: the person stays at step one, with a line under
  *   the field when it can be changed there, else one line without a cause.
  * - The draft (text and contact included) outlives closing the dialog, until the report is sent or
@@ -314,6 +318,8 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
     const statusId = `${fieldId}-status`;
     const headingId = `${fieldId}-heading`;
     const aboutId = `${fieldId}-about`;
+    const githubHintId = `${fieldId}-github-hint`;
+    const attached = preview?.attachment === 'attached';
     const headingKey = {
         write: 'reportFlow.writeHeading',
         check: canSend ? 'reportFlow.sendHeading' : 'reportFlow.checkHeading',
@@ -343,10 +349,11 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                     {view === 'check' && preview && (
                         <div key="check" className="flex flex-col gap-3">
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                                <Button variant="ghost" size="sm" disabledReason={heldBy()} logTarget="report_github" onClick={openNotice}>{t('reportFlow.github')}</Button>
+                                <Button variant="ghost" size="sm" disabledReason={heldBy()} aria-describedby={attached ? githubHintId : undefined} logTarget="report_github" onClick={openNotice}>{t('reportFlow.github')}</Button>
                                 <Button variant="secondary" size="sm" disabledReason={heldBy('save')} logTarget="report_save" loading={busy === 'save'} onClick={() => void save(preview)}>{t('reportFlow.save')}</Button>
                                 <Button variant={canSend ? 'secondary' : 'primary'} size="sm" disabledReason={heldBy('copy')} logTarget="report_copy" loading={busy === 'copy'} onClick={() => void copy(preview)}>{t('reportFlow.copy')}</Button>
                             </div>
+                            {attached && <p id={githubHintId} className="text-right text-caption text-muted">{t('reportFlow.githubNoAttachment')}</p>}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <Button variant="ghost" disabledReason={heldBy()} logTarget="report_back" onClick={back}>{t('reportFlow.back')}</Button>
                                 {canSend && (
@@ -385,8 +392,12 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                     <div id={aboutId} className="flex flex-col gap-1 text-small text-secondary">
                         {/* After `way_out` neither line holds: the standing line says what is left. */}
                         {unsent !== 'way_out' && <p>{t(canSend ? 'reportFlow.sendNote' : 'reportFlow.notSentHere')}</p>}
-                        {/* A crash report starts from a text the app put in. */}
-                        <p>{t(crashError ? 'reportFlow.crashAdded' : 'reportFlow.nothingAdded')}</p>
+                        {attached && <p>{preview.omitted > 0 ? t('reportFlow.attachedOmitted', { count: preview.omitted }) : t('reportFlow.attached')}</p>}
+                        {preview.attachment === 'unavailable' && <p>{t('reportFlow.attachUnavailable')}</p>}
+                        {/* A crash report starts from a text the app put in, with or without the diagnostics. */}
+                        {crashError && <p>{t('reportFlow.crashAdded')}</p>}
+                        {attached && <p>{t('reportFlow.whatIsAdded')}</p>}
+                        {!crashError && !attached && <p>{t('reportFlow.nothingAdded')}</p>}
                     </div>
                     <div
                         data-testid="report-preview"
@@ -426,7 +437,7 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                                         name={`${fieldId}-kind`}
                                         checked={draft.kind === kind}
                                         disabled={building}
-                                        onChange={() => change({ kind })}
+                                        onChange={() => change({ kind, attach: attachByDefault(kind) })}
                                         className="h-4 w-4 accent-accent"
                                     />
                                     {t(`reportFlow.kind.${kind}`)}
@@ -469,6 +480,20 @@ function OpenReport({ onClose, crashError }: Omit<ReportIssueModalProps, 'isOpen
                         />
                         {contactError && <p id={`${fieldId}-contact-error`} className="text-small text-semantic-danger">{contactError}</p>}
                         <p id={`${fieldId}-contact-hint`} className="text-caption text-muted">{t('reportFlow.contactHint')}</p>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                        <label className="flex cursor-pointer items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={draft.attach}
+                                disabled={building}
+                                onChange={(e) => change({ attach: e.target.checked })}
+                                aria-describedby={joinIds(building && statusId, `${fieldId}-attach-hint`)}
+                                className="h-4 w-4 accent-accent"
+                            />
+                            {t('reportFlow.attach')}
+                        </label>
+                        <p id={`${fieldId}-attach-hint`} className="text-caption text-muted">{t('reportFlow.attachHint')}</p>
                     </div>
                 </>
             )}

@@ -14,7 +14,12 @@ export interface ReportDraft {
     area: ReportArea;
     text: string;
     contact: string;
+    /** Whether the diagnostics go with the report. */
+    attach: boolean;
 }
+
+/** What `attach` starts as, and becomes again each time another kind is chosen. */
+export const attachByDefault = (kind: ReportKind): boolean => kind === 'problem';
 
 /**
  * The drafts by crash text, `''` for the dialog opened from the menu: a crash report starts from
@@ -22,9 +27,12 @@ export interface ReportDraft {
  */
 const drafts = new Map<string, ReportDraft>();
 
-/** The kept draft, else a new one, whose text is the crash text (empty without a crash). */
+/**
+ * The kept draft, else a new one: a problem, with the diagnostics, whose text is the crash text
+ * (empty without a crash).
+ */
 export function readDraft(crashError = ''): ReportDraft {
-    return drafts.get(crashError) ?? { kind: 'problem', area: 'other', text: crashError, contact: '' };
+    return drafts.get(crashError) ?? { kind: 'problem', area: 'other', text: crashError, contact: '', attach: attachByDefault('problem') };
 }
 
 export function keepDraft(draft: ReportDraft, crashError = ''): void {
